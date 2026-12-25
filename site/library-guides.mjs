@@ -50,6 +50,8 @@ export const nativeLibraryGuides=[
  native('native-gpu','native_services_gpu.md','GPU devices and compute (@gpu)','Dispositivos GPU e computação (@gpu)','system','native_gpu'),
  native('native-schema','native-schema.md','JSON schema validation (@schema / @zod)','Validação de schemas JSON (@schema / @zod)','data','native_schema',{gateway:false}),
  native('native-effect','native-effect.md','Explicit effects (@effect)','Efeitos explícitos (@effect)','language','native_effect',{gateway:false}),
+ native('native-pdf','native-pdf.md','PDF documents (@pdf)','Documentos PDF (@pdf)','data','native_pdf'),
+ native('native-browser','native-browser.md','Browser automation (@browser)','Automação de navegador (@browser)','system','native_browser',{gateway:false}),
  native('native-image','native-image.md','Image manipulation (@image)','Manipulação de imagens (@image)','data','native_image'),
  native('native-process','native-process.md','Commands and child processes (@process / @command)','Comandos e processos filhos (@process / @command)','system','native_process',{gateway:false}),
  native('native-terminal','native-terminal.md','Terminal and ANSI controls (@terminal)','Terminal e controles ANSI (@terminal)','system','native_terminal',{gateway:false}),
@@ -65,6 +67,7 @@ export const nativeLibraryGuides=[
  native('native-toml-documents','native-toml-documents.md','TOML documents (@toml)','Documentos TOML (@toml)','data','toml',{sharedApi:'native-formats.md'}),
  native('native-kson-documents','native-kson-documents.md','KSON documents (@kson)','Documentos KSON (@kson)','data','kson',{sharedApi:'native-formats.md'}),
  native('native-xml-documents','native-xml-documents.md','XML documents (@xml)','Documentos XML (@xml)','data','xml',{sharedApi:'native-formats.md'}),
+ native('metaprogramming','metaprogramming.md','Compile-time metaprogramming','Metaprogramação em tempo de compilação','language','metaprogramming',{gateway:false}),
  native('macros','macros.md','Declarative macros','Macros declarativas','language','macros'),
  native('native-reflect','native_reflect.md','Checked record reflection (@reflect)','Reflexão verificada de registros (@reflect)','language','native_reflect',{gateway:false}),
 ];

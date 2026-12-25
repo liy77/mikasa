@@ -95,7 +95,10 @@ fn broker(
                     && !(1080..=1109).contains(&op)
                     && !(1110..=1117).contains(&op)
                     && !(1140..=1152).contains(&op)
+                    && !(1160..=1177).contains(&op)
+                    && !(1180..=1187).contains(&op)
                     && !(1210..=1225).contains(&op)
+                    && !(1230..=1234).contains(&op)
                 {
                     return Err(format!("unknown native service opcode {op}"));
                 }
@@ -271,6 +274,9 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
                 215 => Some(2),
                 223 | 1062 | 1066 | 1068 => Some(3),
                 1087 | 1090 | 1099 => Some(1),
+                1180 | 1184 | 1185 => Some(3),
+                1181 => Some(1),
+                1187 => Some(2),
                 _ => None,
             };
             if let Some(idx) = timeout_index.filter(|&idx| (1..=60_000).contains(&args[idx])) {

@@ -2,7 +2,7 @@
 
 [English](../en/simpler-code.md)
 
-O Mikasa mantém o que o programa precisa dizer e deixa de fora a cerimônia que o compilador consegue completar. A mesma ideia aparece no `auto` do C++, nos lifetimes omitidos do Blood e numa ligação Mikasa sem palavra extra.
+O Mikasa mantém o que o programa precisa dizer e deixa de fora a cerimônia que o compilador consegue completar. A mesma ideia aparece no `auto` do C++, na inferência sem parâmetros de lifetime nomeados do Blood e numa ligação Mikasa sem palavra extra.
 
 ## Inferir o tipo com `auto`
 
@@ -63,7 +63,7 @@ func main() {
 }
 ```
 
-Isso imprime `20` e `2`. `window(samples, 1, 3)` empresta `samples` porque o parâmetro é `&Vec<int>`. `astra run` avalia a janela. `astra run --owned`, o JIT e o compilador nativo também mantêm o dono emprestado até o último uso da fatia. Veja [lifetimes](astra-lifetimes.md).
+Isso imprime `20` e `2`. `window(samples, 1, 3)` empresta `samples` porque o parâmetro é `&Vec<int>`. `astra run` avalia a janela. `astra run --owned`, o JIT e o compilador nativo também mantêm o dono emprestado até o último uso da fatia. Veja [lifetimes opcionais](astra-lifetimes.md), com nomes explícitos, limites das projeções verificadas e a diferença das fatias copiadas na VM comum.
 
 ## Outras formas curtas
 

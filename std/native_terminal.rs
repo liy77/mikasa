@@ -16,12 +16,12 @@ fn tty(stream: i64) -> bool {
     }
 }
 fn interactive(stream: i64) -> bool {
-    tty(stream) && !std::env::var_os("TERM").is_some_and(|v| v == "dumb")
+    tty(stream) && std::env::var_os("TERM").is_none_or(|v| v != "dumb")
 }
 fn colors(stream: i64) -> bool {
     interactive(stream)
         && std::env::var_os("NO_COLOR").is_none()
-        && !std::env::var_os("CLICOLOR").is_some_and(|v| v == "0")
+        && std::env::var_os("CLICOLOR").is_none_or(|v| v != "0")
 }
 fn clean(text: &str) -> Cow<'_, str> {
     let control = |ch: char| ch.is_control() && ch != '\n' && ch != '\t';

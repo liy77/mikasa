@@ -1,0 +1,1086 @@
+// Shared real Chromium CDP host for Astra and Rust-transpiled @browser.
+// The WebSocket is loopback-only and belongs to a browser we launched with
+// an exclusive temporary profile. Browser state is never taken from a user profile.
+mod __mikasa_browser_host {
+    use super::__mikasa_host_process::resolve_executable;
+    use base64::Engine;
+    use serde_json::{json, Value};
+    use std::{
+        collections::BTreeMap,
+        fs,
+        io::{self, Write},
+        net::{Ipv4Addr, SocketAddr, TcpStream},
+        path::{Path, PathBuf},
+        process::{Child, Command, Stdio},
+        sync::atomic::{AtomicU64, Ordering},
+        thread,
+        time::{Duration, Instant},
+    };
+    use tungstenite::{client::client_with_config, protocol::WebSocketConfig, Message, WebSocket};
+    pub const INVALID: i64 = -1;
+    pub const NOT_FOUND: i64 = -2;
+    pub const IO: i64 = -5;
+    pub const BAD_HANDLE: i64 = -7;
+    pub const TIMEOUT: i64 = -8;
+    pub const LIMIT: i64 = -9;
+    pub const PROTOCOL: i64 = -12;
+    const MAX_MSG: usize = 16 * 1024 * 1024;
+    const MAX_TEXT: usize = 65536;
+    static NEXT_PROFILE: AtomicU64 = AtomicU64::new(0);
+    type Error = (i64, String);
+    type Result<T> = std::result::Result<T, Error>;
+    fn err(code: i64, msg: impl Into<String>) -> Error {
+        let mut message = msg.into();
+        if message.len() > 8192 {
+            let mut end = 8192;
+            while !message.is_char_boundary(end) {
+                end -= 1;
+            }
+            message.truncate(end);
+        }
+        (code, message)
+    }
+    fn timeout(ms: i64) -> Result<Instant> {
+        if !(1..=60000).contains(&ms) {
+            return Err(err(INVALID, "Browser timeout must be 1..60000 ms"));
+        }
+        Ok(Instant::now() + Duration::from_millis(ms as u64))
+    }
+    fn remaining(deadline: Instant) -> Result<Duration> {
+        let duration = deadline.saturating_duration_since(Instant::now());
+        if duration.is_zero() {
+            Err(err(TIMEOUT, "Browser operation timed out"))
+        } else {
+            Ok(duration.max(Duration::from_millis(1)))
+        }
+    }
+    fn browser_executable(spec: &str) -> Result<String> {
+        if spec.is_empty() || spec.len() > 4096 || spec.contains('\0') {
+            return Err(err(INVALID, "Invalid browser executable"));
+        }
+        let path = Path::new(spec);
+        if path.is_absolute() {
+            return resolve_executable(spec, std::env::var_os("PATH").as_deref())
+                .map_err(|c| err(c, "Browser executable not available"));
+        }
+        if path.file_name() != Some(path.as_os_str()) {
+            return Err(err(
+                INVALID,
+                "Use a browser command name or an absolute executable path",
+            ));
+        }
+        let name = spec.to_ascii_lowercase();
+        let alias = name.trim_end_matches(".exe");
+        let chrome = matches!(
+            alias,
+            "chrome" | "google-chrome" | "google-chrome-stable" | "chromium" | "chromium-browser"
+        );
+        let edge = matches!(
+            alias,
+            "edge" | "msedge" | "microsoft-edge" | "microsoft-edge-stable"
+        );
+        let mut candidates = Vec::new();
+        if cfg!(windows) {
+            if edge {
+                candidates.push("msedge.exe".to_owned())
+            } else if chrome {
+                candidates.push("chrome.exe".to_owned());
+                candidates.push("chromium.exe".to_owned())
+            } else if name.ends_with(".exe") {
+                candidates.push(spec.to_owned())
+            } else {
+                candidates.push(format!("{spec}.exe"))
+            }
+        } else {
+            candidates.push(spec.to_owned());
+            if chrome {
+                candidates.extend(
+                    ["google-chrome", "chromium", "chromium-browser"]
+                        .into_iter()
+                        .map(str::to_owned),
+                );
+            }
+            if edge {
+                candidates.extend(
+                    ["microsoft-edge", "microsoft-edge-stable", "msedge"]
+                        .into_iter()
+                        .map(str::to_owned),
+                );
+            }
+        }
+        let path = std::env::var_os("PATH");
+        for candidate in candidates {
+            if let Ok(exe) = resolve_executable(&candidate, path.as_deref()) {
+                return Ok(exe);
+            }
+        }
+        // Known installation locations are checked literally; never fetch or install.
+        #[cfg(windows)]
+        for var in ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"] {
+            if let Some(root) = std::env::var_os(var)
+                .map(PathBuf::from)
+                .filter(|p| p.is_absolute())
+            {
+                let relative = if edge {
+                    "Microsoft/Edge/Application/msedge.exe"
+                } else if chrome {
+                    "Google/Chrome/Application/chrome.exe"
+                } else {
+                    continue;
+                };
+                if let Some(p) = root.join(relative).to_str() {
+                    if let Ok(exe) = resolve_executable(p, None) {
+                        return Ok(exe);
+                    }
+                }
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let p = if edge {
+                "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"
+            } else if chrome {
+                "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+            } else {
+                ""
+            };
+            if let Ok(exe) = resolve_executable(p, None) {
+                return Ok(exe);
+            }
+        }
+        Err(err(
+            NOT_FOUND,
+            "Installed Chromium/Edge executable not found; supply its absolute path",
+        ))
+    }
+    struct Profile(PathBuf);
+    impl Profile {
+        fn new() -> Result<Self> {
+            for _ in 0..32 {
+                let path = std::env::temp_dir().join(format!(
+                    "mikasa-browser-{}-{}",
+                    std::process::id(),
+                    NEXT_PROFILE.fetch_add(1, Ordering::Relaxed)
+                ));
+                #[cfg_attr(not(unix), allow(unused_mut))]
+                let mut builder = fs::DirBuilder::new();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::DirBuilderExt;
+                    builder.mode(0o700);
+                }
+                match builder.create(&path) {
+                    Ok(()) => return Ok(Self(path)),
+                    Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+                    Err(e) => {
+                        return Err(err(
+                            IO,
+                            format!("Cannot create isolated browser profile: {e}"),
+                        ))
+                    }
+                }
+            }
+            Err(err(LIMIT, "Cannot allocate isolated browser profile"))
+        }
+    }
+    impl Drop for Profile {
+        fn drop(&mut self) {
+            // This exact directory was exclusively created by this instance.
+            // No existing user's profile is opened, deleted or reused.
+            // Chromium renderer processes may release temporary profile files shortly after the parent exits.
+            for _ in 0..40 {
+                if fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
+    struct OwnedChild(Child);
+    impl Drop for OwnedChild {
+        fn drop(&mut self) {
+            let _ = self.terminate(Instant::now() + Duration::from_secs(1));
+        }
+    }
+    impl OwnedChild {
+        fn terminate(&mut self, deadline: Instant) -> bool {
+            if self.0.try_wait().ok().flatten().is_some() {
+                return true;
+            }
+            let _ = self.0.kill();
+            loop {
+                if self.0.try_wait().ok().flatten().is_some() {
+                    return true;
+                }
+                if Instant::now() >= deadline {
+                    return false;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+    struct Cdp {
+        socket: WebSocket<TcpStream>,
+        child: OwnedChild,
+        _profile: Profile,
+        next: u64,
+        closed: bool,
+    }
+    impl Cdp {
+        fn launch(spec: &str, headless: bool, ms: i64) -> Result<Self> {
+            let deadline = timeout(ms)?;
+            let path = browser_executable(spec)?;
+            let profile = Profile::new()?;
+            let port_file = profile.0.join("DevToolsActivePort");
+            let mut command = Command::new(path);
+            let mut user_data = std::ffi::OsString::from("--user-data-dir=");
+            user_data.push(&profile.0);
+            command
+                .args([
+                    "--remote-debugging-port=0",
+                    "--remote-debugging-address=127.0.0.1",
+                    "--no-first-run",
+                    "--no-default-browser-check",
+                    "--disable-background-networking",
+                    "--disable-component-update",
+                    "--disable-sync",
+                    "--disable-extensions",
+                    "--disable-default-apps",
+                    "--window-size=1280,720",
+                ])
+                .arg(user_data);
+            if headless {
+                command.arg("--headless=new");
+            }
+            // No --no-sandbox, no existing debugging endpoint, no user profile.
+            command
+                .arg("about:blank")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            let mut child = OwnedChild(
+                command
+                    .spawn()
+                    .map_err(|e| err(IO, format!("Cannot start browser: {e}")))?,
+            );
+            let (port, endpoint) = loop {
+                remaining(deadline)?;
+                if let Ok(meta) = fs::metadata(&port_file) {
+                    if meta.is_file() && meta.len() <= 4096 {
+                        if let Ok(text) = fs::read_to_string(&port_file) {
+                            let mut lines = text.lines();
+                            if let (Some(port), Some(endpoint)) = (
+                                lines
+                                    .next()
+                                    .and_then(|s| s.trim().parse::<u16>().ok())
+                                    .filter(|p| *p != 0),
+                                lines.next(),
+                            ) {
+                                let endpoint = endpoint.trim();
+                                if endpoint.starts_with("/devtools/browser/")
+                                    && endpoint.len() < 512
+                                    && endpoint.bytes().all(|b| {
+                                        b.is_ascii_alphanumeric() || matches!(b, b'/' | b'-' | b'_')
+                                    })
+                                {
+                                    break (port, endpoint.to_owned());
+                                }
+                            }
+                        }
+                    }
+                }
+                if child
+                    .0
+                    .try_wait()
+                    .map_err(|e| err(IO, e.to_string()))?
+                    .is_some()
+                {
+                    return Err(err(
+                        IO,
+                        "Browser exited before exposing its private DevTools endpoint",
+                    ));
+                }
+                thread::sleep(Duration::from_millis(20).min(remaining(deadline)?));
+            };
+            let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+            let stream = TcpStream::connect_timeout(&address, remaining(deadline)?)
+                .map_err(|e| err(IO, format!("Private CDP connect: {e}")))?;
+            stream
+                .set_nodelay(true)
+                .map_err(|e| err(IO, e.to_string()))?;
+            stream
+                .set_read_timeout(Some(remaining(deadline)?))
+                .map_err(|e| err(IO, e.to_string()))?;
+            stream
+                .set_write_timeout(Some(remaining(deadline)?))
+                .map_err(|e| err(IO, e.to_string()))?;
+            let config = WebSocketConfig::default()
+                .max_message_size(Some(MAX_MSG))
+                .max_frame_size(Some(MAX_MSG))
+                .write_buffer_size(0)
+                .max_write_buffer_size(MAX_MSG);
+            let (socket, _) = client_with_config(
+                format!("ws://127.0.0.1:{port}{endpoint}"),
+                stream,
+                Some(config),
+            )
+            .map_err(|e| err(PROTOCOL, format!("Private CDP handshake: {e}")))?;
+            let mut cdp = Self {
+                socket,
+                child,
+                _profile: profile,
+                next: 0,
+                closed: false,
+            };
+            cdp.call(None, "Browser.getVersion", json!({}), deadline)?;
+            Ok(cdp)
+        }
+        fn socket_error(e: tungstenite::Error) -> Error {
+            match e {
+                tungstenite::Error::Io(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+                    ) =>
+                {
+                    err(TIMEOUT, "Browser operation timed out")
+                }
+                _ => err(PROTOCOL, format!("CDP connection: {e}")),
+            }
+        }
+        fn call(
+            &mut self,
+            session: Option<&str>,
+            method: &str,
+            params: Value,
+            deadline: Instant,
+        ) -> Result<Value> {
+            self.next = self
+                .next
+                .checked_add(1)
+                .ok_or(err(LIMIT, "CDP request limit reached"))?;
+            let id = self.next;
+            let mut request = json!({"id":id,"method":method,"params":params});
+            if let Some(id) = session {
+                request["sessionId"] = json!(id);
+            }
+            let text = serde_json::to_string(&request).map_err(|e| err(INVALID, e.to_string()))?;
+            if text.len() > MAX_TEXT {
+                return Err(err(LIMIT, "CDP request too large"));
+            }
+            self.socket
+                .get_mut()
+                .set_write_timeout(Some(remaining(deadline)?))
+                .map_err(|e| err(IO, e.to_string()))?;
+            self.socket
+                .send(Message::Text(text.into()))
+                .map_err(Self::socket_error)?;
+            loop {
+                self.socket
+                    .get_mut()
+                    .set_read_timeout(Some(remaining(deadline)?))
+                    .map_err(|e| err(IO, e.to_string()))?;
+                match self.socket.read().map_err(Self::socket_error)? {
+                    Message::Text(text) => {
+                        let v: Value = serde_json::from_str(&text)
+                            .map_err(|_| err(PROTOCOL, "Malformed CDP response"))?;
+                        if v["id"].as_u64() != Some(id) {
+                            continue;
+                        }
+                        if let Some(e) = v.get("error") {
+                            return Err(err(
+                                PROTOCOL,
+                                e["message"].as_str().unwrap_or("CDP command failed"),
+                            ));
+                        }
+                        return v
+                            .get("result")
+                            .cloned()
+                            .ok_or(err(PROTOCOL, "Missing CDP result"));
+                    }
+                    Message::Close(_) => {
+                        return Err(err(PROTOCOL, "Browser closed its private CDP connection"))
+                    }
+                    Message::Ping(_) => {
+                        self.socket.flush().map_err(Self::socket_error)?;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        fn shutdown(&mut self, deadline: Instant) -> bool {
+            if self.closed {
+                return self.child.0.try_wait().ok().flatten().is_some();
+            }
+            self.closed = true;
+            // Graceful shutdown of the browser associated with this profile,
+            // falling back only to the exact child process we started.
+            let grace = deadline.min(Instant::now() + Duration::from_millis(500));
+            let _ = self.call(None, "Browser.close", json!({}), grace);
+            while Instant::now() < grace {
+                if self.child.0.try_wait().ok().flatten().is_some() {
+                    return true;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+            self.child.terminate(deadline)
+        }
+        fn page(&mut self, deadline: Instant) -> Result<(String, String)> {
+            let target = self.call(
+                None,
+                "Target.createTarget",
+                json!({"url":"about:blank"}),
+                deadline,
+            )?["targetId"]
+                .as_str()
+                .ok_or(err(PROTOCOL, "Missing target ID"))?
+                .to_owned();
+            let session = match self.call(
+                None,
+                "Target.attachToTarget",
+                json!({"targetId":target,"flatten":true}),
+                deadline,
+            ) {
+                Ok(value) => value["sessionId"].as_str().map(str::to_owned),
+                Err(e) => {
+                    let _ = self.call(
+                        None,
+                        "Target.closeTarget",
+                        json!({"targetId":target}),
+                        deadline,
+                    );
+                    return Err(e);
+                }
+            }
+            .ok_or(err(PROTOCOL, "Missing page session ID"))?;
+            self.call(Some(&session), "Page.enable", json!({}), deadline)?;
+            self.call(Some(&session), "DOM.enable", json!({}), deadline)?;
+            Ok((target, session))
+        }
+        fn evaluate(&mut self, session: &str, expr: &str, deadline: Instant) -> Result<Value> {
+            let duration = remaining(deadline)?.as_millis().min(60000) as u64;
+            let r=self.call(Some(session),"Runtime.evaluate",json!({"expression":expr,"returnByValue":true,"awaitPromise":true,"timeout":duration}),deadline)?;
+            if let Some(e) = r.get("exceptionDetails") {
+                return Err(err(
+                    PROTOCOL,
+                    e["exception"]["description"]
+                        .as_str()
+                        .or_else(|| e["text"].as_str())
+                        .unwrap_or("JavaScript evaluation threw"),
+                ));
+            }
+            if r["result"].get("unserializableValue").is_some() {
+                return Err(err(PROTOCOL, "JavaScript value is not JSON-transferable"));
+            }
+            Ok(r["result"].get("value").cloned().unwrap_or(Value::Null))
+        }
+        fn query(&mut self, session: &str, selector: &str, deadline: Instant) -> Result<i64> {
+            loop {
+                let attempt: Result<i64> = (|| {
+                    let doc = self.call(
+                        Some(session),
+                        "DOM.getDocument",
+                        json!({"depth":0}),
+                        deadline,
+                    )?;
+                    let root = doc["root"]["nodeId"]
+                        .as_i64()
+                        .ok_or(err(PROTOCOL, "Missing DOM root"))?;
+                    self.call(
+                        Some(session),
+                        "DOM.querySelector",
+                        json!({"nodeId":root,"selector":selector}),
+                        deadline,
+                    )?["nodeId"]
+                        .as_i64()
+                        .ok_or(err(PROTOCOL, "Missing DOM node ID"))
+                })();
+                match attempt {
+                    Ok(node) if node != 0 => return Ok(node),
+                    Ok(_) => {}
+                    Err((PROTOCOL, message))
+                        if message.contains("Could not find node with given id")
+                            || message.contains("No node with given id") =>
+                    {
+                        // A navigation may replace the root between the two CDP
+                        // calls; reacquire it within the original deadline.
+                    }
+                    Err(error) => return Err(error),
+                }
+                thread::sleep(Duration::from_millis(20).min(remaining(deadline)?));
+            }
+        }
+        fn navigate(&mut self, session: &str, url: &str, deadline: Instant) -> Result<()> {
+            let parsed = url::Url::parse(url)
+                .map_err(|_| err(INVALID, "Use an absolute http/https URL or about:blank"))?;
+            if !(matches!(parsed.scheme(), "http" | "https") || (url == "about:blank")) {
+                return Err(err(
+                    INVALID,
+                    "Only http/https and about:blank navigation are supported",
+                ));
+            }
+            let mut response =
+                self.call(Some(session), "Page.navigate", json!({"url":url}), deadline)?;
+            // Chromium can report this preconnection transport error while
+            // starting a fresh profile. The socket was not connected, so one
+            // bounded GET-navigation retry is safe; do not retry HTTP errors,
+            // timeouts, or state-changing DOM actions.
+            if response["errorText"].as_str() == Some("net::ERR_SOCKET_NOT_CONNECTED") {
+                thread::sleep(Duration::from_millis(40).min(remaining(deadline)?));
+                response =
+                    self.call(Some(session), "Page.navigate", json!({"url":url}), deadline)?;
+            }
+            if let Some(text) = response["errorText"].as_str() {
+                return Err(err(PROTOCOL, text));
+            }
+            let loader = response["loaderId"].as_str();
+            loop {
+                remaining(deadline)?;
+                // Prevent a still-complete previous document from satisfying
+                // the wait: the committed top-level frame must use the loader
+                // returned by Page.navigate. Same-document navigation omits it.
+                if let Some(expected) = loader {
+                    let tree =
+                        self.call(Some(session), "Page.getFrameTree", json!({}), deadline)?;
+                    if tree["frameTree"]["frame"]["loaderId"].as_str() != Some(expected) {
+                        thread::sleep(Duration::from_millis(20).min(remaining(deadline)?));
+                        continue;
+                    }
+                }
+                match self.evaluate(session, "document.readyState", deadline) {
+                    Ok(state) if state == "complete" => return Ok(()),
+                    Ok(_) => {}
+                    Err((PROTOCOL, _)) => {} // execution context may be switching
+                    Err(e) => return Err(e),
+                }
+                thread::sleep(Duration::from_millis(20).min(remaining(deadline)?));
+            }
+        }
+        fn element_value(
+            &mut self,
+            session: &str,
+            selector: &str,
+            attribute: Option<&str>,
+            deadline: Instant,
+        ) -> Result<Value> {
+            let node = self.query(session, selector, deadline)?;
+            let r = self.call(
+                Some(session),
+                "DOM.resolveNode",
+                json!({"nodeId":node}),
+                deadline,
+            )?;
+            let object = r["object"]["objectId"]
+                .as_str()
+                .ok_or(err(PROTOCOL, "Missing DOM object ID"))?
+                .to_owned();
+            let fun = if attribute.is_some() {
+                "function(name){return this.getAttribute(name)}"
+            } else {
+                "function(){return this.innerText === undefined ? this.textContent : this.innerText}"
+            };
+            let args = attribute
+                .map(|value| vec![json!({"value":value})])
+                .unwrap_or_default();
+            let result=self.call(Some(session),"Runtime.callFunctionOn",json!({"objectId":object,"functionDeclaration":fun,"arguments":args,"returnByValue":true}),deadline);
+            let _ = self.call(
+                Some(session),
+                "Runtime.releaseObject",
+                json!({"objectId":object}),
+                deadline,
+            );
+            let result = result?;
+            if result.get("exceptionDetails").is_some() {
+                return Err(err(PROTOCOL, "DOM result threw"));
+            }
+            Ok(result["result"]
+                .get("value")
+                .cloned()
+                .unwrap_or(Value::Null))
+        }
+        fn click(&mut self, session: &str, selector: &str, deadline: Instant) -> Result<()> {
+            let node = self.query(session, selector, deadline)?;
+            self.call(
+                Some(session),
+                "DOM.scrollIntoViewIfNeeded",
+                json!({"nodeId":node}),
+                deadline,
+            )?;
+            let model = self.call(
+                Some(session),
+                "DOM.getBoxModel",
+                json!({"nodeId":node}),
+                deadline,
+            )?;
+            let content = model["model"]["content"]
+                .as_array()
+                .filter(|v| v.len() == 8)
+                .ok_or(err(PROTOCOL, "Element has no clickable box"))?;
+            let numbers = content
+                .iter()
+                .map(Value::as_f64)
+                .collect::<Option<Vec<_>>>()
+                .ok_or(err(PROTOCOL, "Invalid DOM box"))?;
+            let x = (numbers[0] + numbers[2] + numbers[4] + numbers[6]) / 4.0;
+            let y = (numbers[1] + numbers[3] + numbers[5] + numbers[7]) / 4.0;
+            if !x.is_finite()
+                || !y.is_finite()
+                || x < 0.0
+                || y < 0.0
+                || model["model"]["width"].as_f64().unwrap_or(0.0) <= 0.0
+                || model["model"]["height"].as_f64().unwrap_or(0.0) <= 0.0
+            {
+                return Err(err(PROTOCOL, "Element has no visible click point"));
+            }
+            self.call(
+                Some(session),
+                "Input.dispatchMouseEvent",
+                json!({"type":"mousePressed","x":x,"y":y,"button":"left","clickCount":1}),
+                deadline,
+            )?;
+            self.call(
+                Some(session),
+                "Input.dispatchMouseEvent",
+                json!({"type":"mouseReleased","x":x,"y":y,"button":"left","clickCount":1}),
+                deadline,
+            )?;
+            Ok(())
+        }
+        fn enter(
+            &mut self,
+            session: &str,
+            selector: &str,
+            text: &str,
+            fill: bool,
+            deadline: Instant,
+        ) -> Result<()> {
+            let node = self.query(session, selector, deadline)?;
+            self.call(
+                Some(session),
+                "DOM.scrollIntoViewIfNeeded",
+                json!({"nodeId":node}),
+                deadline,
+            )?;
+            self.call(Some(session), "DOM.focus", json!({"nodeId":node}), deadline)?;
+            if fill {
+                let modifiers = if cfg!(target_os = "macos") { 4 } else { 2 };
+                // Select all inside the focused editable element, then insert
+                // via CDP input rather than rewriting its value through script.
+                for kind in ["rawKeyDown", "keyUp"] {
+                    self.call(Some(session),"Input.dispatchKeyEvent",json!({"type":kind,"modifiers":modifiers,"key":"a","code":"KeyA","windowsVirtualKeyCode":65}),deadline)?;
+                }
+                if text.is_empty() {
+                    for kind in ["rawKeyDown", "keyUp"] {
+                        self.call(Some(session),"Input.dispatchKeyEvent",json!({"type":kind,"key":"Backspace","code":"Backspace","windowsVirtualKeyCode":8}),deadline)?;
+                    }
+                    return Ok(());
+                }
+            }
+            self.call(
+                Some(session),
+                "Input.insertText",
+                json!({"text":text}),
+                deadline,
+            )?;
+            Ok(())
+        }
+        fn screenshot(&mut self, session: &str, path: &str, deadline: Instant) -> Result<()> {
+            let value = self.call(
+                Some(session),
+                "Page.captureScreenshot",
+                json!({"format":"png","fromSurface":true,"captureBeyondViewport":false}),
+                deadline,
+            )?;
+            let data = value["data"]
+                .as_str()
+                .ok_or(err(PROTOCOL, "Missing screenshot bytes"))?;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(data)
+                .map_err(|_| err(PROTOCOL, "Invalid screenshot encoding"))?;
+            if bytes.len() > MAX_MSG || !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+                return Err(err(PROTOCOL, "Browser returned invalid PNG data"));
+            }
+            let path = resolve_output(path)?;
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&path)
+                .map_err(|e| {
+                    err(
+                        IO,
+                        format!("Cannot create screenshot {}: {e}", path.display()),
+                    )
+                })?;
+            if let Err(e) = file.write_all(&bytes) {
+                drop(file);
+                let _ = fs::remove_file(&path);
+                return Err(err(IO, format!("Screenshot write failed: {e}")));
+            }
+            Ok(())
+        }
+    }
+    impl Drop for Cdp {
+        fn drop(&mut self) {
+            let _ = self.shutdown(Instant::now() + Duration::from_millis(800));
+        }
+    }
+    fn resolve_output(path: &str) -> Result<PathBuf> {
+        if path.is_empty() || path.len() > 4096 || path.contains('\0') {
+            return Err(err(INVALID, "Invalid screenshot path"));
+        }
+        let path = Path::new(path);
+        if path.is_absolute() {
+            return Ok(path.to_owned());
+        }
+        if let Some(root) = std::env::var_os("MIKASA_RUN_ROOT")
+            .map(PathBuf::from)
+            .filter(|p| p.is_absolute() && p.is_dir())
+        {
+            return Ok(root.join(path));
+        }
+        std::path::absolute(path).map_err(|e| err(IO, e.to_string()))
+    }
+
+    struct Browser {
+        cdp: Option<Cdp>,
+        status: i64,
+        error: String,
+    }
+    #[derive(Clone)]
+    struct Page {
+        browser: i64,
+        target: String,
+        session: String,
+        status: i64,
+        error: String,
+    }
+    struct Locator {
+        page: i64,
+        selector: String,
+    }
+    struct BrowserValue {
+        status: i64,
+        error: String,
+        value: Value,
+    }
+    #[derive(Default)]
+    pub struct State {
+        next: i64,
+        browsers: BTreeMap<i64, Browser>,
+        pages: BTreeMap<i64, Page>,
+        locators: BTreeMap<i64, Locator>,
+        values: BTreeMap<i64, BrowserValue>,
+        value_bytes: usize,
+    }
+    impl State {
+        fn id(&mut self) -> Result<i64> {
+            self.next = self
+                .next
+                .checked_add(1)
+                .ok_or(err(LIMIT, "Browser handle limit"))?;
+            Ok(self.next)
+        }
+        pub fn launch(&mut self, spec: &str, headless: bool, ms: i64) -> i64 {
+            if self.browsers.len() >= 8 {
+                return LIMIT;
+            }
+            let result = Cdp::launch(spec, headless, ms);
+            let b = match result {
+                Ok(cdp) => Browser {
+                    cdp: Some(cdp),
+                    status: 0,
+                    error: String::new(),
+                },
+                Err((status, error)) => Browser {
+                    cdp: None,
+                    status,
+                    error,
+                },
+            };
+            let Ok(id) = self.id() else { return LIMIT };
+            self.browsers.insert(id, b);
+            id
+        }
+        pub fn new_page(&mut self, browser: i64, ms: i64) -> i64 {
+            if self.pages.len() >= 64 {
+                return LIMIT;
+            }
+            let deadline = match timeout(ms) {
+                Ok(v) => v,
+                Err((c, _)) => return c,
+            };
+            let Some(b) = self.browsers.get_mut(&browser) else {
+                return BAD_HANDLE;
+            };
+            let Some(cdp) = b.cdp.as_mut() else {
+                return b.status;
+            };
+            let result = cdp.page(deadline);
+            match result {
+                Ok((target, session)) => {
+                    b.status = 0;
+                    b.error.clear();
+                    let Ok(id) = self.id() else { return LIMIT };
+                    self.pages.insert(
+                        id,
+                        Page {
+                            browser,
+                            target,
+                            session,
+                            status: 0,
+                            error: String::new(),
+                        },
+                    );
+                    id
+                }
+                Err((code, error)) => {
+                    b.status = code;
+                    b.error = error;
+                    code
+                }
+            }
+        }
+        pub fn locator(&mut self, page: i64, selector: &str) -> i64 {
+            if !self.pages.contains_key(&page) {
+                return BAD_HANDLE;
+            }
+            if selector.is_empty() || selector.len() > 4096 || selector.contains('\0') {
+                return INVALID;
+            }
+            if self.locators.len() >= 1024 {
+                return LIMIT;
+            }
+            let Ok(id) = self.id() else { return LIMIT };
+            self.locators.insert(
+                id,
+                Locator {
+                    page,
+                    selector: selector.to_owned(),
+                },
+            );
+            id
+        }
+        fn selected(&self, id: i64, selector: &str) -> Result<(i64, String)> {
+            if let Some(locator) = self.locators.get(&id) {
+                return Ok((locator.page, locator.selector.clone()));
+            }
+            if self.pages.contains_key(&id) {
+                return Ok((id, selector.to_owned()));
+            }
+            Err(err(BAD_HANDLE, "Page or locator is closed"))
+        }
+        fn page_ref(&self, id: i64) -> Option<&Page> {
+            self.pages
+                .get(&id)
+                .or_else(|| self.locators.get(&id).and_then(|l| self.pages.get(&l.page)))
+        }
+        pub fn info(&self, id: i64, kind: i64, field: i64) -> i64 {
+            if id < 0 {
+                return id;
+            }
+            match kind {
+                0 => self.browsers.get(&id).map_or(BAD_HANDLE, |b| match field {
+                    0 => b.status,
+                    1 => i64::from(b.cdp.is_some()),
+                    _ => INVALID,
+                }),
+                1 | 2 => (if kind == 1 {
+                    self.pages.get(&id)
+                } else {
+                    self.locators.get(&id).and_then(|l| self.pages.get(&l.page))
+                })
+                .map_or(BAD_HANDLE, |p| match field {
+                    0 => p.status,
+                    1 => i64::from(
+                        self.browsers
+                            .get(&p.browser)
+                            .is_some_and(|b| b.cdp.is_some()),
+                    ),
+                    _ => INVALID,
+                }),
+                3 => self.values.get(&id).map_or(BAD_HANDLE, |v| match field {
+                    0 => v.status,
+                    1 => i64::from(v.status == 0),
+                    _ => INVALID,
+                }),
+                _ => INVALID,
+            }
+        }
+        pub fn text(&self, id: i64, field: i64) -> Result<String> {
+            match field {
+                0 => self.browsers.get(&id).map(|b| b.error.clone()),
+                1 => self.page_ref(id).map(|p| p.error.clone()),
+                2 => self.values.get(&id).map(|v| v.error.clone()),
+                3 => self.values.get(&id).map(|v| {
+                    v.value
+                        .as_str()
+                        .map(str::to_owned)
+                        .unwrap_or_else(|| v.value.to_string())
+                }),
+                4 => self.values.get(&id).map(|v| v.value.to_string()),
+                _ => None,
+            }
+            .ok_or(err(BAD_HANDLE, "Browser value is closed"))
+        }
+        fn operation(&mut self, id: i64, op: i64, a: &str, b: &str, ms: i64) -> Result<Value> {
+            let deadline = timeout(ms)?;
+            if a.len() > MAX_TEXT || b.len() > MAX_TEXT || a.contains('\0') || b.contains('\0') {
+                return Err(err(INVALID, "Invalid browser argument"));
+            }
+            let (page, selector) = self.selected(id, a)?;
+            let p = self
+                .pages
+                .get(&page)
+                .cloned()
+                .ok_or(err(BAD_HANDLE, "Page closed"))?;
+            if matches!(op, 1..=4 | 10 | 11) && (selector.is_empty() || selector.len() > 4096) {
+                return Err(err(INVALID, "Invalid CSS selector"));
+            }
+            let Some(browser) = self.browsers.get_mut(&p.browser) else {
+                return Err(err(BAD_HANDLE, "Browser closed"));
+            };
+            let Some(cdp) = browser.cdp.as_mut() else {
+                return Err(err(browser.status, "Browser not available"));
+            };
+            let session = &p.session;
+            let result: Result<Value> = (|| match op {
+                0 => {
+                    cdp.navigate(session, a, deadline)?;
+                    Ok(Value::Null)
+                }
+                1 => {
+                    cdp.query(session, &selector, deadline)?;
+                    Ok(Value::Null)
+                }
+                2 => {
+                    cdp.click(session, &selector, deadline)?;
+                    Ok(Value::Null)
+                }
+                3 | 4 => {
+                    cdp.enter(session, &selector, b, op == 4, deadline)?;
+                    Ok(Value::Null)
+                }
+                5 => {
+                    cdp.screenshot(session, a, deadline)?;
+                    Ok(Value::Null)
+                }
+                10 => cdp.element_value(session, &selector, None, deadline),
+                11 => cdp.element_value(session, &selector, Some(b), deadline),
+                12 => cdp.evaluate(session, "document.title", deadline),
+                13 => cdp.evaluate(session, a, deadline),
+                14 => cdp.evaluate(session, "location.href", deadline),
+                _ => Err(err(INVALID, "Unknown page operation")),
+            })();
+            if let Some(p) = self.pages.get_mut(&page) {
+                match &result {
+                    Ok(_) => {
+                        p.status = 0;
+                        p.error.clear()
+                    }
+                    Err((code, error)) => {
+                        p.status = *code;
+                        p.error = error.clone()
+                    }
+                }
+            }
+            result
+        }
+        pub fn action(&mut self, id: i64, op: i64, a: &str, b: &str, ms: i64) -> i64 {
+            if !(0..=5).contains(&op) {
+                return INVALID;
+            }
+            self.operation(id, op, a, b, ms)
+                .map_or_else(|(c, _)| c, |_| 0)
+        }
+        pub fn value(&mut self, id: i64, op: i64, a: &str, b: &str, ms: i64) -> i64 {
+            if !(10..=14).contains(&op) {
+                return INVALID;
+            }
+            if self.values.len() >= 1024 {
+                return LIMIT;
+            }
+            let result = self.operation(id, op, a, b, ms);
+            let v = match result {
+                Ok(value) => {
+                    let size = value.to_string().len();
+                    if size > MAX_TEXT || self.value_bytes.saturating_add(size) > 8 * 1024 * 1024 {
+                        return LIMIT;
+                    }
+                    BrowserValue {
+                        status: 0,
+                        error: String::new(),
+                        value,
+                    }
+                }
+                Err((status, error)) => BrowserValue {
+                    status,
+                    error,
+                    value: Value::Null,
+                },
+            };
+            let Ok(id) = self.id() else { return LIMIT };
+            self.value_bytes += v.value.to_string().len();
+            self.values.insert(id, v);
+            id
+        }
+        pub fn close(&mut self, id: i64, kind: i64, ms: i64) -> i64 {
+            let deadline = match timeout(ms) {
+                Ok(v) => v,
+                Err((c, _)) => return c,
+            };
+            match kind {
+                0 => {
+                    let Some(mut b) = self.browsers.remove(&id) else {
+                        return BAD_HANDLE;
+                    };
+                    let stopped = b.cdp.as_mut().is_none_or(|cdp| cdp.shutdown(deadline));
+                    self.pages.retain(|_, p| p.browser != id);
+                    self.locators
+                        .retain(|_, l| self.pages.contains_key(&l.page));
+                    if stopped {
+                        0
+                    } else {
+                        TIMEOUT
+                    }
+                }
+                1 => {
+                    let Some(p) = self.pages.remove(&id) else {
+                        return BAD_HANDLE;
+                    };
+                    self.locators.retain(|_, l| l.page != id);
+                    if let Some(cdp) = self
+                        .browsers
+                        .get_mut(&p.browser)
+                        .and_then(|b| b.cdp.as_mut())
+                    {
+                        cdp.call(
+                            None,
+                            "Target.closeTarget",
+                            json!({"targetId":p.target}),
+                            deadline,
+                        )
+                        .map_or_else(|(c, _)| c, |_| 0)
+                    } else {
+                        BAD_HANDLE
+                    }
+                }
+                2 => {
+                    if self.locators.remove(&id).is_some() {
+                        0
+                    } else {
+                        BAD_HANDLE
+                    }
+                }
+                3 => {
+                    if let Some(v) = self.values.remove(&id) {
+                        self.value_bytes -= v.value.to_string().len();
+                        0
+                    } else {
+                        BAD_HANDLE
+                    }
+                }
+                _ => INVALID,
+            }
+        }
+    }
+}

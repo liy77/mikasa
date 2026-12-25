@@ -148,3 +148,6 @@ mikasa build --backend rust examples/native/declarative_macros.mika
 ```
 
 Execute o binário nativo produzido (use um nome sem `.exe` em Linux). JIT requer o recurso `jit`. A tradução Rust gera o projeto Cargo; compile/execute o Rust gerado como de costume. Não há substituição de backend quando a expansão ou compilação encontra um erro.
+
+
+Veja também [metaprogramação em tempo de compilação](metaprogramming.md), com constantes, asserções e introspecção estática.

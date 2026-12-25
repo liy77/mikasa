@@ -42,7 +42,7 @@ O JIT opcional usa mikasa run --backend jit main.mika. Nos comandos antigos Astr
 | `valid(), status()` | Validade e estado; 0 construção, 1 host em execução, 2 host encerrou com sucesso, negativo erro. |
 | `background(rgb)` | Cor de fundo RGB inteira, de 0 a 16777215. |
 | `text(text,size,rgb)` | Texto com fonte de 1–128 e RGB. |
-| `button(text,width,height)` | Botão real do Mocida, ainda sem callback para Mikasa. |
+| `button(text,width,height)` | Botão real do Mocida; use buttonEvent para receber cliques. |
 | `input(placeholder,width,height)` | Campo editável em uma linha. |
 | `textArea(text,width,height)` | Campo de várias linhas. |
 | `rectangle(width,height,rgb)` | Retângulo colorido com bordas arredondadas. |
@@ -73,4 +73,54 @@ Validação de 24/12/2026, Windows x86-64 com Direct3D12: a VM, o AOT PE hospeda
 
 Esse caminho inclui inicialização do renderer, GPU, oito frames, codificação PNG e encerramento do host; não mede apenas criação de widgets. Nenhum ganho sobre Rust ou Blood é alegado sem medição comparável.
 
-Esta primeira API programática ainda não expõe todos os widgets, animações/cenas arbitrárias, reconfiguração após show(), callbacks em closures Mikasa ou leitura dos valores do renderer. Para esses casos use a API existente de host/renderer MocidaUI. O contador, switch e slider interagem dentro da árvore real de widgets; não simulam callbacks no Mikasa.
+A API ampliada abaixo expõe controles comuns. Animações/cenas arbitrárias, reconfiguração após show(), callbacks em closures Mikasa e leitura de texto continuam fora do escopo. Para esses casos use a API existente de host/renderer MocidaUI. O contador, switch e slider interagem dentro da árvore real de widgets; não simulam callbacks no Mikasa.
+
+## Controles nativos ampliados e componentes reutilizáveis
+
+`widget(tipo, texto, propriedadesJson)` e `beginContainer(tipo, propriedadesJson)` / `endContainer()` permitem usar diretamente os controles do Mocida. O texto é a legenda dos controles de texto, botão, checkbox, radio, switch, textarea e itens de abas, ou caminho local da imagem. Use texto vazio quando o controle utiliza propriedades nomeadas. JSON é **dados**, não código: propriedades e componentes desconhecidos, IDs duplicados, valores inválidos e `onClick` arbitrário são rejeitados. Cores são RGB inteiro ou `"#rrggbb"` / `"#rrggbbaa"`, dimensões são pixels. Crie componentes reutilizáveis em funções/classes normais do Mikasa, sem escrever `.mui`.
+
+```mikasa
+import { Window } from @uikit
+func main() {
+    app = Window::new("Preferences", 480, 380)
+    app.beginGrid(2, 10, 40)
+    app.checkbox("Notifications", true)
+    app.widget("RadioButton", "Local", "{\"group\":\"scope\",\"selected\":true}")
+    app.endContainer()
+    app.progress(64, 100, 400, 12)
+    app.buttonEvent("Save", 400, 44, 42)
+    if app.show() == 0 {
+        event = app.pollEvent(30000)
+        if event == 42 { println("Saved") }
+    }
+    app.close()
+}
+```
+
+| Componente | Propriedades selecionadas |
+| --- | --- |
+| `Text`, `Button` | `size`, `fontSize`, `fontFamily`, `weight`, `textAlign`, `color` (texto), `background`, `hoverBackground`, `textColor`, `radius`, `enabled` (botão) |
+| `Input`, `TextArea` | `value`, `placeholder`, `size`, `fontFamily`, `background`, `textColor`, `placeholderColor`, `caretColor`, `selectionColor`, `borderColor`, `borderColorFocused`, `radius`, `padding`, `maxLength`, `password`, `autofocus` |
+| `Checkbox`, `RadioButton`, `Switch` | `value` ou `selected`, `group` (radio), `size`, `labelSize`, `textColor`, cores próprias de marcação e fundo |
+| `Slider`, `ProgressBar`, `Spinner` | `value`, `min`, `max`, `trackColor`, `fillColor`, `knobColor`, `trackHeight`, `knobRadius`, `indeterminate`, `radius`, `color`, `thickness`, `speed` conforme componente |
+| `Image`, `Icon` | Caminho local da imagem, `fillMode`, `radius`; ícone `glyph`, `fontFamily`, `size`, `tint`, `fallback` local |
+| `Stack`, `HStack`, `VStack` | `orientation`, `gap`, `padding`, `align`, `justify`, `wrap`, `rowGap`, `columnGap` e padding por lado |
+| `Grid`, `GridView`, `ListView` | `columns`, `cellWidth`, `cellHeight`, `gap`, `itemHeight` conforme componente |
+| `Scroll` | `direction`, `gap`, `wheelSpeed`, `dragScroll`, `scrollbar`, cores e largura da barra |
+| `Rectangle`, `Glass`, `Popup` | `background`, `radius`, `borderColor`, `borderWidth`, `padding`, `gap`, `zIndex`, `visible` |
+| `Dialog` | `cardWidth`, `cardHeight`, `cardColor`, `backdropColor`, `radius`, `dismissOnBackdrop`, `visible` |
+| `TabBar`, `SegmentedControl`, `NavBar` | `selected`, cores e tamanho; somente filhos `TabItem`, `Segment`, `NavItem` respectivamente (`symbol`, `icon` local, `value`) |
+
+Propriedades comuns `id`, `width`, `height`, `x`, `y`, `opacity` também são aceitas. O resultado depende da versão do renderer Mocida instalada. A API não promete todas as expressões MUI, componentes especializados de mídia ou 3D.
+
+Métodos simplificados: `checkbox(label, checked)`, `progress(value, max, width, height)`, `spinner(radius, color)`, `beginGrid(columns, gap, cellHeight)`, `beginScroll(width, height, gap)`, `beginList(width, height, itemHeight)`, `beginTabs(width, height, selected, eventId)`, `tab(label)`, `buttonEvent(label, width, height, eventId)`, `sliderEvent(min, max, value, eventId)`. Feche cada container com `endContainer()`.
+
+### Eventos do host real
+
+Um `eventId` positivo e único habilita clique do botão ou mudança de slider inteiro/aba/segmento. `pollEvent(timeoutMs)` retorna o ID (0 sem evento); `eventValue()` retorna o último valor (1 no clique, inteiro atual do slider, índice de seleção começando em zero). Alterações são consolidadas por um timer de sinal real do MUI a cada 50 ms. Cada janela tem uma fila independente de 256 eventos; `droppedEvents()` retorna perdas por lotação. Não há callbacks de Mikasa atravessando o processo do renderer. Inputs funcionam localmente, mas leitura arbitrária de texto, mudanças externas ao vivo e closures de callback arbitrárias não foram implementadas. Falhas de renderização continuam sendo expostas por `status()`/`wait()` e `capture()`.
+
+[Exemplo do dashboard](../../examples/native/uikit_dashboard.mika) · [Exemplo interativo de eventos](../../examples/native/uikit_events.mika).
+
+[Abra a captura real do dashboard ampliado](https://liy77.github.io/mikasa/assets/uikit-dashboard.png) (640 × 620, Windows Direct3D12).
+
+Validação da expansão (25/12/2026, Windows x86-64): 22 verificações de builder em VM, owned VM e AOT PE; 24 verificações do dashboard e PNG idêntico em VM, owned VM, PE, ELF via WSL com broker Windows e Rust gerado. O teste de eventos `scripts/test-uikit-events.ps1` usa a automação nativa do Mocida sem mover o mouse do sistema: botão 42/1, slider 43/82, aba 44/1 em VM, owned e PE. O JIT não foi executado nesta rodada.

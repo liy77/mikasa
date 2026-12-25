@@ -16,7 +16,7 @@ func<'a> &'a [int] meio(v: &'a Vec<int>, inicio: usize, fim: usize) {
 
 In this subset the body must consist of that single return, with integer literals or integer parameter names as bounds. Arguments are evaluated exactly once, left to right, even if a parameter occurs twice in the range. The slice must retain the vector's lifetime and element type. Use the result directly in a local declaration, such as `parte = meio(&valores, 1, 3)`. Astra verifies the origin in the body and inserts the projection at the call site. Access still uses the same owner and ordinary borrow and bounds checks. There is no general ABI for returned references.
 
-The signature follows the same order as other Mikasa functions: `func<'a>`, return type `&'a [int]`, then the function name and parameters. To run the example, use `astra run --owned examples/mikasa/borrowed_slices.mika`. The ordinary VM is not the checked slice backend.
+The signature follows the same order as other Mikasa functions: `func<'a>`, return type `&'a [int]`, then the function name and parameters. To run the example, use `astra run --owned examples/mikasa/borrowed_slices.mika`. The ordinary VM is not the checked slice backend: its range implementation currently copies the subvector into runtime-managed storage. The no-copy and ownership guarantees apply to the checked profiles (owned VM, native AOT, optional JIT); the Rust backend generates real Rust slices. See [optional lifetimes](astra-lifetimes.md) for named and inferred return regions.
 
 Example: [borrowed_slices.mika](../../examples/mikasa/borrowed_slices.mika).
 

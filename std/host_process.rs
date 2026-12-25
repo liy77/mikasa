@@ -63,10 +63,10 @@ pub(crate) mod __mikasa_host_process {
             return Err(INVALID);
         }
         #[cfg(windows)]
-        if !name
+        if !(name
             .extension()
             .is_some_and(|ext| ext.eq_ignore_ascii_case("exe") || ext.eq_ignore_ascii_case("com"))
-            && !(bare && name.extension().is_none())
+            || bare && name.extension().is_none())
         {
             return Err(INVALID);
         }
@@ -150,10 +150,10 @@ pub(crate) mod __mikasa_host_process {
             {
                 let program = Path::new(&self.argv[0]);
                 let bare = program.file_name() == Some(program.as_os_str());
-                if !program
+                if !(program
                     .extension()
                     .is_some_and(|e| e.eq_ignore_ascii_case("exe") || e.eq_ignore_ascii_case("com"))
-                    && !(bare && program.extension().is_none())
+                    || bare && program.extension().is_none())
                 {
                     return Err(INVALID);
                 }

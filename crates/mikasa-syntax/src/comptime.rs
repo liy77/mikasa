@@ -11,11 +11,14 @@ use crate::{
     expr::{parse_complete_expr, BinOp, Expr, ExprKind, Literal, StrPart, UnOp},
     tokenizer::{kind::TokenKind, tokenizer::Tokenizer},
 };
-use std::{borrow::Cow, fmt, ops::Range};
+use std::{borrow::Cow, collections::BTreeMap, fmt, ops::Range};
 
 const MAX_BYTES: usize = 4096;
 const MAX_TOKENS: usize = 128;
 const MAX_DEPTH: usize = 32;
+const MAX_CONSTANTS: usize = 128;
+const MAX_FORMS: usize = 1024;
+const MAX_OUTPUT: usize = 8 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ComptimeError {
@@ -62,8 +65,45 @@ impl std::error::Error for ComptimeError {}
 /// literal fits on one of its lines. A longer replacement can shift byte
 /// offsets, but always preserves original line numbers.
 pub fn lower_source(input: &str) -> Result<Cow<'_, str>, ComptimeError> {
+    lower_source_mapped(input).map(|lowered| lowered.source)
+}
+#[derive(Debug)]
+pub struct ComptimeExpansion<'a> {
+    pub source: Cow<'a, str>,
+    shifts: Vec<(Range<usize>, Range<usize>)>,
+}
+impl ComptimeExpansion<'_> {
+    pub fn original_span(&self, span: Span) -> Span {
+        let map = |at: u32, end: bool| {
+            let at = at as usize;
+            let mut growth = 0;
+            for (new, old) in &self.shifts {
+                if at < new.start {
+                    break;
+                }
+                if at < new.end {
+                    return if end {
+                        old.end as u32
+                    } else {
+                        old.start as u32
+                    };
+                }
+                growth += new.len() - old.len();
+            }
+            at.saturating_sub(growth) as u32
+        };
+        Span::new(
+            map(span.start, false),
+            map(span.end, true).max(map(span.start, false)),
+        )
+    }
+}
+pub fn lower_source_mapped(input: &str) -> Result<ComptimeExpansion<'_>, ComptimeError> {
     if !input.contains("comptime") {
-        return Ok(Cow::Borrowed(input));
+        return Ok(ComptimeExpansion {
+            source: Cow::Borrowed(input),
+            shifts: Vec::new(),
+        });
     }
 
     let tokens: Vec<Lexeme> = Tokenizer::source_tokens(input)
@@ -81,32 +121,167 @@ pub fn lower_source(input: &str) -> Result<Cow<'_, str>, ComptimeError> {
         .collect();
     let mut output = String::new();
     let mut written = 0;
+    let mut shifts = Vec::new();
     let mut i = 0;
+    let mut stack = Vec::new();
+    let mut context = Context::new(input, &tokens);
+    let mut forms = 0;
     while let Some(t) = tokens.get(i) {
-        if t.0.value != "comptime"
-            || input.get(t.1.clone()) != Some("comptime")
+        let name = t.0.value.as_str();
+        if !matches!(name, "comptime" | "comptime_const" | "comptime_assert")
+            || input.get(t.1.clone()) != Some(name)
             || tokens.get(i + 1).and_then(opener) != Some(')')
             || is_non_expression_name(&tokens, i)
         {
+            if let Some(close) = opener(t) {
+                stack.push(close);
+            }
+            if let Some(close) = closer(t) {
+                if stack.last() == Some(&close) {
+                    stack.pop();
+                }
+            }
             i += 1;
             continue;
         }
-
-        let (last, value) = evaluate_form(input, &tokens, i)?;
+        forms += 1;
+        if forms > MAX_FORMS {
+            return Err(ComptimeError::at(
+                &t.1,
+                "too many compile-time forms in this file",
+            ));
+        }
+        let (last, args) = collect_form(input, &tokens, i)?;
         let range = t.1.start..tokens[last].1.end;
+        let span = Span::new(range.start as u32, range.end as u32);
         if written == 0 {
             output.reserve(input.len());
         }
         output.push_str(&input[written..range.start]);
-        write_replacement(&mut output, &input[range.clone()], &value.source_literal());
+        if name == "comptime" {
+            if args.len() != 1 {
+                return Err(ComptimeError::at(
+                    &range,
+                    "expected a single comptime expression",
+                ));
+            }
+            let value = evaluate(&args[0], &context)?;
+            let start = output.len();
+            write_replacement(&mut output, &input[range.clone()], &value.source_literal());
+            let generated = start..output.len();
+            if generated.len() > range.len() {
+                shifts.push((generated, range.clone()));
+            }
+        } else {
+            // These are declarations, not runtime calls. Keep statement
+            // boundaries explicit so a declaration cannot erase an operand.
+            let start_ok = i == 0
+                || tokens.get(i - 1).is_some_and(|prev| {
+                    prev.0.value == ";"
+                        || closer(prev) == Some('}')
+                        || input[prev.1.end..range.start].contains(['\r', '\n'])
+                });
+            let next = tokens.get(last + 1);
+            let end_ok = next.is_none_or(|next| {
+                next.0.value == ";" || input[range.end..next.1.start].contains(['\r', '\n'])
+            });
+            if !stack.is_empty() || !start_ok || !end_ok {
+                return Err(ComptimeError::at(
+                    &range,
+                    "compile-time declarations must be standalone file-scope forms",
+                ));
+            }
+            if name == "comptime_const" {
+                if args.len() != 2 || args[0].len() != 1 || !constant_name(&args[0][0].value) {
+                    return Err(ComptimeError::at(&range,"expected comptime_const(NAME, expression) with an uppercase ASCII constant name"));
+                }
+                let key = args[0][0].value.clone();
+                if context.constants.contains_key(&key) {
+                    return Err(ComptimeError::at(
+                        &range,
+                        format!("duplicate compile-time constant {key}"),
+                    ));
+                }
+                if context.constants.len() >= MAX_CONSTANTS {
+                    return Err(ComptimeError::at(&range, "too many compile-time constants"));
+                }
+                let value = evaluate(&args[1], &context)?;
+                context.constants.insert(key, value);
+            } else {
+                if !(1..=2).contains(&args.len()) {
+                    return Err(ComptimeError::at(
+                        &range,
+                        "expected comptime_assert(condition[, message])",
+                    ));
+                }
+                let result = evaluate(&args[0], &context)?.bool(span)?;
+                let message = if let Some(arg) = args.get(1) {
+                    let Value::Str(message) = evaluate(arg, &context)? else {
+                        return Err(ComptimeError::at(
+                            &range,
+                            "compile-time assertion message must be a string",
+                        ));
+                    };
+                    if message.len() > 256 {
+                        return Err(ComptimeError::at(
+                            &range,
+                            "compile-time assertion message exceeds 256 bytes",
+                        ));
+                    }
+                    format!(": {message:?}")
+                } else {
+                    String::new()
+                };
+                if !result {
+                    return Err(ComptimeError::at(
+                        &range,
+                        format!("compile-time assertion failed{message}"),
+                    ));
+                }
+            }
+            // Erase the optional explicit terminator too. The declaration
+            // carries no runtime binding, instruction or dependency.
+            let end = if next.is_some_and(|n| n.0.value == ";") {
+                tokens[last + 1].1.end
+            } else {
+                range.end
+            };
+            for ch in input[range.start..end].bytes() {
+                output.push(if matches!(ch, b'\r' | b'\n') {
+                    ch as char
+                } else {
+                    ' '
+                });
+            }
+            written = end;
+            i = last + 1 + usize::from(end > range.end);
+            continue;
+        }
         written = range.end;
+        if output.len() > input.len().saturating_add(MAX_OUTPUT) {
+            return Err(ComptimeError::at(
+                &range,
+                "compile-time expansion exceeds its output limit",
+            ));
+        }
         i = last + 1;
     }
     if written == 0 {
-        return Ok(Cow::Borrowed(input));
+        return Ok(ComptimeExpansion {
+            source: Cow::Borrowed(input),
+            shifts: Vec::new(),
+        });
     }
     output.push_str(&input[written..]);
-    Ok(Cow::Owned(output))
+    Ok(ComptimeExpansion {
+        source: Cow::Owned(output),
+        shifts,
+    })
+}
+fn constant_name(s: &str) -> bool {
+    let mut bytes = s.bytes();
+    bytes.next().is_some_and(|b| b.is_ascii_uppercase())
+        && bytes.all(|b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_')
 }
 
 fn is_non_expression_name(tokens: &[Lexeme], i: usize) -> bool {
@@ -140,17 +315,18 @@ fn is_non_expression_name(tokens: &[Lexeme], i: usize) -> bool {
     false
 }
 
-fn evaluate_form(
+fn collect_form(
     input: &str,
     tokens: &[Lexeme],
     first: usize,
-) -> Result<(usize, Value), ComptimeError> {
+) -> Result<(usize, Vec<Vec<crate::tokenizer::tokens::Token>>), ComptimeError> {
     let marker = &tokens[first].1;
     let mut stack = vec![')'];
+    let mut args = Vec::new();
     let mut expr_tokens: Vec<crate::tokenizer::tokens::Token> = Vec::new();
     for (i, entry) in tokens.iter().enumerate().skip(first + 2) {
         let (token, range) = entry;
-        if range.end.saturating_sub(marker.start) > MAX_BYTES || expr_tokens.len() >= MAX_TOKENS {
+        if range.end.saturating_sub(marker.start) > MAX_BYTES || i - first > MAX_TOKENS {
             return Err(ComptimeError::at(
                 marker,
                 "compile-time expression exceeds its size limit",
@@ -179,15 +355,18 @@ fn evaluate_form(
                         "expected a single comptime expression",
                     ));
                 }
-                let expr = parse_complete_expr(&expr_tokens)
-                    .map_err(|e| ComptimeError::new(e.span, e.message))?;
-                infer(&expr, 0)?;
-                return Ok((i, eval(&expr)?));
+                args.push(expr_tokens);
+                return Ok((i, args));
             }
         }
         let raw = input.get(range.clone()).unwrap_or_default();
-        // The regular parser coalesces single-char logical tokens. Here a
-        // spaced operator pair is never allowed to become a different op.
+        if raw == "," && stack.len() == 1 {
+            if expr_tokens.is_empty() {
+                return Err(ComptimeError::at(range, "empty compile-time argument"));
+            }
+            args.push(std::mem::take(&mut expr_tokens));
+            continue;
+        }
         let separated_logical = matches!(raw, "&" | "|")
             && expr_tokens.last().is_some_and(|prev| {
                 prev.value == raw
@@ -213,12 +392,21 @@ fn evaluate_form(
         "unterminated comptime expression",
     ))
 }
+fn evaluate(
+    tokens: &[crate::tokenizer::tokens::Token],
+    context: &Context,
+) -> Result<Value, ComptimeError> {
+    let expr = parse_complete_expr(tokens).map_err(|e| ComptimeError::new(e.span, e.message))?;
+    infer(&expr, 0, context)?;
+    eval(&expr, context)
+}
 
 fn allowed_token(kind: TokenKind, raw: &str, value: &str) -> bool {
     match kind {
         TokenKind::String => raw == value && valid_string(raw),
         TokenKind::Number => raw == value && raw.bytes().all(|b| b.is_ascii_digit()),
         _ if raw.trim_end_matches(' ') != value => false,
+        _ if constant_name(value) || intrinsic(value).is_some() => true,
         _ => matches!(
             value,
             "true"
@@ -305,6 +493,7 @@ enum Type {
     Str,
 }
 
+#[derive(Clone)]
 enum Value {
     Int(i64),
     Bool(bool),
@@ -312,6 +501,13 @@ enum Value {
 }
 
 impl Value {
+    fn ty(&self) -> Type {
+        match self {
+            Self::Int(_) => Type::Int,
+            Self::Bool(_) => Type::Bool,
+            Self::Str(_) => Type::Str,
+        }
+    }
     fn source_literal(&self) -> String {
         match self {
             Self::Int(n) => n.to_string(),
@@ -330,14 +526,221 @@ impl Value {
     }
 }
 
-fn infer(e: &Expr, depth: usize) -> Result<Type, ComptimeError> {
+fn intrinsic(name: &str) -> Option<(&'static [Option<Type>], Type)> {
+    use Type::{Bool, Int, Str};
+    Some(match name {
+        "ct_type" => (&[None], Str),
+        "ct_len" | "ct_bytes" => (&[Some(Str)], Int),
+        "ct_min" | "ct_max" => (&[Some(Int), Some(Int)], Int),
+        "ct_field_count" => (&[Some(Str)], Int),
+        "ct_field_name" => (&[Some(Str), Some(Int)], Str),
+        "ct_field_type" => (&[Some(Str), Some(Str)], Str),
+        "ct_has_field" => (&[Some(Str), Some(Str)], Bool),
+        _ => return None,
+    })
+}
+
+type Record = Vec<(String, String)>;
+struct Context {
+    constants: BTreeMap<String, Value>,
+    records: BTreeMap<String, Option<Record>>,
+}
+impl Context {
+    fn new(input: &str, tokens: &[Lexeme]) -> Self {
+        let mut records = BTreeMap::new();
+        if input.contains("ct_field") || input.contains("ct_has_field") {
+            let mut stack = Vec::new();
+            let mut i = 0;
+            while let Some(token) = tokens.get(i) {
+                // Use actual source token ranges, not the recovery-oriented
+                // editor's potentially approximate declaration spans.
+                if stack.is_empty()
+                    && token.0.value == "struct"
+                    && input.get(token.1.clone()) == Some("struct")
+                {
+                    if let (Some(name), Ok(end)) = (
+                        tokens.get(i + 1),
+                        crate::config::item_end(tokens, i, token.1.clone()),
+                    ) {
+                        let name = name.0.value.clone();
+                        let range = token.1.start..tokens[end - 1].1.end;
+                        if records.len() < 128 || records.contains_key(&name) {
+                            let fields = input
+                                .get(range)
+                                .filter(|source| source.len() <= MAX_BYTES * 4)
+                                .and_then(|source| {
+                                    let p = crate::program::parse_program(source);
+                                    if !p.errors.is_empty() {
+                                        return None;
+                                    }
+                                    match p.items.as_slice() {
+                                        [crate::program::Item::Struct {
+                                            name: actual,
+                                            generics: None,
+                                            fields,
+                                            ..
+                                        }] if actual == &name && fields.len() <= 256 => {
+                                            let mut seen = std::collections::BTreeSet::new();
+                                            fields
+                                                .iter()
+                                                .map(|field| {
+                                                    if !seen.insert(&field.name) {
+                                                        return None;
+                                                    }
+                                                    Some((
+                                                        field.name.clone(),
+                                                        type_spelling(field.ty.as_ref()?)?,
+                                                    ))
+                                                })
+                                                .collect::<Option<Record>>()
+                                        }
+                                        _ => None,
+                                    }
+                                });
+                            match records.entry(name) {
+                                std::collections::btree_map::Entry::Vacant(v) => {
+                                    v.insert(fields);
+                                }
+                                std::collections::btree_map::Entry::Occupied(mut o) => {
+                                    o.insert(None);
+                                }
+                            }
+                        }
+                        i = end;
+                        continue;
+                    }
+                }
+                if let Some(close) = opener(token) {
+                    stack.push(close);
+                }
+                if let Some(close) = closer(token) {
+                    if stack.last() == Some(&close) {
+                        stack.pop();
+                    }
+                }
+                i += 1;
+            }
+        }
+        Self {
+            constants: BTreeMap::new(),
+            records,
+        }
+    }
+    fn record(&self, name: &str, span: Span) -> Result<&Record, ComptimeError> {
+        self.records
+            .get(name)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| {
+                ComptimeError::new(
+                    span,
+                    format!("unknown, ambiguous or unsupported file-local record {name:?}"),
+                )
+            })
+    }
+    fn call(&self, name: &str, args: Vec<Value>, span: Span) -> Result<Value, ComptimeError> {
+        let bad = || ComptimeError::new(span, "invalid compile-time intrinsic call");
+        use Value::{Bool, Int, Str};
+        Ok(match (name, args.as_slice()) {
+            ("ct_type", [value]) => Str(match value.ty() {
+                Type::Int => "int",
+                Type::Bool => "bool",
+                Type::Str => "str",
+            }
+            .to_owned()),
+            ("ct_len", [Str(text)]) => Int(text.chars().count() as i64),
+            ("ct_bytes", [Str(text)]) => Int(text.len() as i64),
+            ("ct_min", [Int(a), Int(b)]) => Int(*a.min(b)),
+            ("ct_max", [Int(a), Int(b)]) => Int(*a.max(b)),
+            ("ct_field_count", [Str(record)]) => Int(self.record(record, span)?.len() as i64),
+            ("ct_field_name", [Str(record), Int(index)]) => {
+                let field = usize::try_from(*index).ok().and_then(|index| {
+                    self.records
+                        .get(record)
+                        .and_then(Option::as_ref)
+                        .and_then(|f| f.get(index))
+                });
+                // Distinguish unknown record from an invalid index.
+                self.record(record, span)?;
+                Str(field
+                    .ok_or_else(|| {
+                        ComptimeError::new(span, "compile-time field index out of bounds")
+                    })?
+                    .0
+                    .clone())
+            }
+            ("ct_has_field", [Str(record), Str(field)]) => Bool(
+                self.record(record, span)?
+                    .iter()
+                    .any(|(key, _)| key == field),
+            ),
+            ("ct_field_type", [Str(record), Str(field)]) => Str(self
+                .record(record, span)?
+                .iter()
+                .find(|(key, _)| key == field)
+                .ok_or_else(|| {
+                    ComptimeError::new(
+                        span,
+                        format!("unknown field {field:?} in record {record:?}"),
+                    )
+                })?
+                .1
+                .clone()),
+            _ => return Err(bad()),
+        })
+    }
+}
+fn type_spelling(ty: &crate::expr::Type) -> Option<String> {
+    render_type(ty, 0)
+}
+fn render_type(ty: &crate::expr::Type, depth: usize) -> Option<String> {
+    if depth >= MAX_DEPTH {
+        return None;
+    }
+    use crate::expr::Type::*;
+    let rendered = match ty {
+        Int => "int".to_owned(),
+        Bool => "bool".to_owned(),
+        Str => "str".to_owned(),
+        Float => "f64".to_owned(),
+        Float32 => "f32".to_owned(),
+        Unit => "()".to_owned(),
+        Vec(inner) => format!("Vec<{}>", render_type(inner, depth + 1)?),
+        Option(inner) => format!("Option<{}>", render_type(inner, depth + 1)?),
+        Named(name, args) => {
+            if args.is_empty() {
+                name.clone()
+            } else {
+                format!(
+                    "{}<{}>",
+                    name,
+                    args.iter()
+                        .map(|ty| render_type(ty, depth + 1))
+                        .collect::<std::option::Option<std::vec::Vec<_>>>()?
+                        .join(", ")
+                )
+            }
+        }
+        Fn(args, result) => format!(
+            "fn({})->{}",
+            args.iter()
+                .map(|ty| render_type(ty, depth + 1))
+                .collect::<std::option::Option<std::vec::Vec<_>>>()?
+                .join(", "),
+            render_type(result, depth + 1)?
+        ),
+        Unknown => return None,
+    };
+    (rendered.len() <= MAX_BYTES).then_some(rendered)
+}
+
+fn infer(e: &Expr, depth: usize, context: &Context) -> Result<Type, ComptimeError> {
     if depth >= MAX_DEPTH {
         return Err(ComptimeError::new(
             e.span,
             "compile-time expression is nested too deeply",
         ));
     }
-    let child = |expr: &Expr| infer(expr, depth + 1);
+    let child = |expr: &Expr| infer(expr, depth + 1, context);
     let mismatch = || ComptimeError::new(e.span, "incompatible operand types in comptime");
     match &e.kind {
         ExprKind::Literal(Literal::Int(_)) => Ok(Type::Int),
@@ -346,6 +749,18 @@ fn infer(e: &Expr, depth: usize) -> Result<Type, ComptimeError> {
             if s.parts.iter().all(|p| matches!(p, StrPart::Lit(_))) =>
         {
             Ok(Type::Str)
+        }
+        ExprKind::Ident(name) if constant_name(name) => {
+            context.constants.get(name).map(Value::ty).ok_or_else(|| {
+                let mut message = format!("unknown compile-time constant {name}");
+                if let Some(hint) = crate::builtin_imports::suggest(
+                    name,
+                    context.constants.keys().map(String::as_str),
+                ) {
+                    message.push_str(&format!("; did you mean {hint}?"));
+                }
+                ComptimeError::new(e.span, message)
+            })
         }
         ExprKind::Unary { op, expr } => match (op, child(expr)?) {
             (UnOp::Neg, Type::Int) => Ok(Type::Int),
@@ -399,8 +814,32 @@ fn infer(e: &Expr, depth: usize) -> Result<Type, ComptimeError> {
             callee,
             args,
             turbofish: None,
-        } if matches!(&callee.kind, ExprKind::Ident(n) if n == "comptime") && args.len() == 1 => {
-            child(&args[0])
+        } => {
+            let ExprKind::Ident(name) = &callee.kind else {
+                return Err(ComptimeError::new(
+                    e.span,
+                    "only pure scalar expressions are allowed in comptime",
+                ));
+            };
+            if name == "comptime" && args.len() == 1 {
+                return child(&args[0]);
+            }
+            let Some((expected, result)) = intrinsic(name) else {
+                return Err(ComptimeError::new(
+                    e.span,
+                    "only pure scalar expressions are allowed in comptime",
+                ));
+            };
+            if args.len() != expected.len() {
+                return Err(mismatch());
+            }
+            for (argument, ty) in args.iter().zip(expected) {
+                let actual = child(argument)?;
+                if ty.is_some_and(|ty| ty != actual) {
+                    return Err(mismatch());
+                }
+            }
+            Ok(result)
         }
         _ => Err(ComptimeError::new(
             e.span,
@@ -409,7 +848,7 @@ fn infer(e: &Expr, depth: usize) -> Result<Type, ComptimeError> {
     }
 }
 
-fn eval(e: &Expr) -> Result<Value, ComptimeError> {
+fn eval(e: &Expr, context: &Context) -> Result<Value, ComptimeError> {
     let invalid = || ComptimeError::new(e.span, "invalid compile-time expression");
     let overflow = || ComptimeError::new(e.span, "integer overflow in comptime");
     match &e.kind {
@@ -425,7 +864,8 @@ fn eval(e: &Expr) -> Result<Value, ComptimeError> {
             }
             Ok(Value::Str(text))
         }
-        ExprKind::Unary { op, expr } => match (op, eval(expr)?) {
+        ExprKind::Ident(name) => context.constants.get(name).cloned().ok_or_else(invalid),
+        ExprKind::Unary { op, expr } => match (op, eval(expr, context)?) {
             (UnOp::Neg, Value::Int(n)) => n.checked_neg().map(Value::Int).ok_or_else(overflow),
             (UnOp::Not, Value::Bool(b)) => Ok(Value::Bool(!b)),
             _ => Err(invalid()),
@@ -435,16 +875,16 @@ fn eval(e: &Expr) -> Result<Value, ComptimeError> {
             lhs,
             rhs,
         } => Ok(Value::Bool(
-            eval(lhs)?.bool(lhs.span)? && eval(rhs)?.bool(rhs.span)?,
+            eval(lhs, context)?.bool(lhs.span)? && eval(rhs, context)?.bool(rhs.span)?,
         )),
         ExprKind::Binary {
             op: BinOp::Or,
             lhs,
             rhs,
         } => Ok(Value::Bool(
-            eval(lhs)?.bool(lhs.span)? || eval(rhs)?.bool(rhs.span)?,
+            eval(lhs, context)?.bool(lhs.span)? || eval(rhs, context)?.bool(rhs.span)?,
         )),
-        ExprKind::Binary { op, lhs, rhs } => match (eval(lhs)?, eval(rhs)?) {
+        ExprKind::Binary { op, lhs, rhs } => match (eval(lhs, context)?, eval(rhs, context)?) {
             (Value::Int(a), Value::Int(b)) => match op {
                 BinOp::Add => a.checked_add(b),
                 BinOp::Sub => a.checked_sub(b),
@@ -484,13 +924,28 @@ fn eval(e: &Expr) -> Result<Value, ComptimeError> {
             then,
             els: Some(els),
         }
-        | ExprKind::Ternary { cond, then, els } => eval(if eval(cond)?.bool(cond.span)? {
-            then
-        } else {
-            els
-        }),
-        ExprKind::Block(block) => eval(block.tail.as_deref().ok_or_else(invalid)?),
-        ExprKind::Call { args, .. } if args.len() == 1 => eval(&args[0]),
+        | ExprKind::Ternary { cond, then, els } => eval(
+            if eval(cond, context)?.bool(cond.span)? {
+                then
+            } else {
+                els
+            },
+            context,
+        ),
+        ExprKind::Block(block) => eval(block.tail.as_deref().ok_or_else(invalid)?, context),
+        ExprKind::Call { callee, args, .. } => {
+            let ExprKind::Ident(name) = &callee.kind else {
+                return Err(invalid());
+            };
+            if name == "comptime" {
+                return eval(&args[0], context);
+            }
+            let values = args
+                .iter()
+                .map(|a| eval(a, context))
+                .collect::<Result<Vec<_>, _>>()?;
+            context.call(name, values, e.span)
+        }
         _ => Err(invalid()),
     }
 }

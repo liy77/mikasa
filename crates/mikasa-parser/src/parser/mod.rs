@@ -5818,6 +5818,7 @@ impl Parser {
                 | "csv_text"
                 | "native_tasks"
                 | "native_image"
+                | "native_pdf"
                 | "native_uikit"
                 | "native_process"
                 | "native_terminal"
@@ -5827,6 +5828,9 @@ impl Parser {
                 | "native_c"
                 | "native_js"
                 | "native_ai"
+                | "native_pubsub"
+                | "native_events"
+                | "native_browser"
         ) || portable_std::module(name).is_some()
     }
 
@@ -5856,6 +5860,7 @@ impl Parser {
                     include_str!("../../../../std/native_ai.rs")
                 ),
             )),
+            "native_pdf" => Some(("", include_str!("../../../../std/native_pdf.rs"))),
             "native_uikit" => Some(("", include_str!("../../../../std/native_uikit.rs"))),
             "native_process" => Some((
                 "",
@@ -5879,6 +5884,34 @@ impl Parser {
                     include_str!("../../../../std/native_c_runtime.rs"),
                     "\n",
                     include_str!("../../../../std/native_c.rs")
+                ),
+            )),
+            "native_pubsub" => Some((
+                "",
+                concat!(
+                    "mod shared_pubsub {\n",
+                    include_str!("../../../../crates/astra-vm/src/native_services/pubsub.rs"),
+                    "\n}\n",
+                    include_str!("../../../../std/native_pubsub.rs")
+                ),
+            )),
+            "native_events" => Some((
+                "",
+                concat!(
+                    "mod shared_events {\n",
+                    include_str!("../../../../crates/astra-vm/src/native_services/events.rs"),
+                    "\n}\n",
+                    include_str!("../../../../std/native_events.rs")
+                ),
+            )),
+            "native_browser" => Some((
+                "",
+                concat!(
+                    include_str!("../../../../std/host_process.rs"),
+                    "\n",
+                    include_str!("../../../../std/browser_host.rs"),
+                    "\n",
+                    include_str!("../../../../std/native_browser.rs")
                 ),
             )),
             "native_js" => Some((
@@ -6029,8 +6062,16 @@ impl Parser {
             "native_tasks" => &["tokio@1+rt-multi-thread+time+sync"],
             "native_js" => &["serde_json@1"],
             "native_schema" => &["serde@1", "serde_json@1"],
+            "native_browser" => &[
+                "serde_json@1",
+                "tungstenite@=0.30.0",
+                "url@2",
+                "base64@0.22",
+            ],
             "native_image" => &["image@!=0.25.10+jpeg+png+bmp+gif+webp"],
             "native_ai" => &["ureq@2", "serde_json@1", "url@2"],
+            "native_pdf" => &["lopdf@!=0.38.0", "image@!=0.25.10+jpeg+png"],
+            "native_uikit" => &["serde_json@1"],
             "native_c" => &["libloading@=0.8.9"],
             "native_terminal" => &["anstream@1", "terminal_size@=0.4.4"],
             _ => &[],

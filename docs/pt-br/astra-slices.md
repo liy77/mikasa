@@ -33,7 +33,7 @@ O Astra verifica a origem no corpo e insere a projeção no ponto de chamada.
 O acesso continua usando o mesmo proprietário e as verificações normais
 de empréstimo e índice. Não há uma ABI geral para referências retornadas.
 
-A assinatura segue a mesma ordem das outras funções do Mikasa: `func<'a>`, tipo de retorno `&'a [int]` e então o nome da função com os parâmetros. Para rodar o exemplo, use `astra run --owned examples/mikasa/borrowed_slices.mika`. A VM comum não oferece esse suporte verificado a fatias.
+A assinatura segue a mesma ordem das outras funções do Mikasa: `func<'a>`, tipo de retorno `&'a [int]` e então o nome da função com os parâmetros. Para rodar o exemplo, use `astra run --owned examples/mikasa/borrowed_slices.mika`. A VM comum não oferece esse suporte verificado a fatias: a implementação de faixa atualmente copia o subvetor para armazenamento gerenciado em runtime. As garantias de ownership e ausência de cópia aplicam-se aos perfis verificados (VM owned, AOT nativo e JIT opcional); o backend Rust gera fatias Rust reais. Veja [lifetimes opcionais](astra-lifetimes.md) para regiões de retorno nomeadas e inferidas.
 
 Exemplo: [borrowed_slices.mika](../../examples/mikasa/borrowed_slices.mika).
 

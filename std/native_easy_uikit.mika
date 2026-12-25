@@ -12,6 +12,35 @@ func int __uikit_widget(handle: int, kind: int, text: &str, a: int, b: int, c: i
     return result
 }
 
+func int __uikit_element(handle: int, kind: &str, label: &str, propertiesJson: &str, container: int) {
+    if handle < 0 { return handle }
+    k = kind.byte_len()
+    l = label.byte_len()
+    p = propertiesJson.byte_len()
+    if k > 64 || l > 4096 || p > 16384 { return -3 }
+    kindBuf = Buffer::from(kind)
+    labelBuf = Buffer::from(label)
+    propsBuf = Buffer::from(propertiesJson)
+    desc = __mika_buffer_words([__mika_buffer_base(kindBuf,k),k,__mika_buffer_base(labelBuf,l),l,__mika_buffer_base(propsBuf,p),p])
+    result = native_service(1230,handle,__mika_buffer_base(desc,48),container,0)
+    desc.free()
+    propsBuf.free()
+    labelBuf.free()
+    kindBuf.free()
+    return result
+}
+
+func int __uikit_easy(handle: int, kind: int, label: &str, a: int, b: int, c: int, d: int) {
+    if handle < 0 { return handle }
+    n = label.byte_len()
+    if n > 4096 { return -3 }
+    buf = Buffer::from(label)
+    desc = __mika_buffer_words([kind,a,b,c,d,__mika_buffer_base(buf,n),n])
+    result = native_service(1234,handle,__mika_buffer_base(desc,56),0,0)
+    desc.free()
+    buf.free()
+    return result
+}
 class Window {
     handle: int
     static Window new(title: &str, width: int, height: int) {
@@ -49,6 +78,26 @@ class Window {
         return native_service(832,self.handle,dir,gap,padding)
     }
     int endStack() { return native_service(833,self.handle,0,0,0) }
+    int checkbox(label: &str, checked: bool) {
+        mut value = 0
+        if checked { value = 1 }
+        return __uikit_easy(self.handle,1,label,value,0,0,0)
+    }
+    int progress(value: int, max: int, width: int, height: int) { return __uikit_easy(self.handle,2,"",value,max,width,height) }
+    int spinner(radius: int, color: int) { return __uikit_easy(self.handle,3,"",radius,color,0,0) }
+    int buttonEvent(label: &str, width: int, height: int, eventId: int) { return __uikit_easy(self.handle,4,label,width,height,eventId,0) }
+    int sliderEvent(min: int, max: int, value: int, eventId: int) { return __uikit_easy(self.handle,5,"",min,max,value,eventId) }
+    int beginGrid(columns: int, gap: int, cellHeight: int) { return __uikit_easy(self.handle,6,"",columns,gap,cellHeight,0) }
+    int beginScroll(width: int, height: int, gap: int) { return __uikit_easy(self.handle,7,"",width,height,gap,0) }
+    int beginList(width: int, height: int, itemHeight: int) { return __uikit_easy(self.handle,8,"",width,height,itemHeight,0) }
+    int beginTabs(width: int, height: int, selected: int, eventId: int) { return __uikit_easy(self.handle,9,"",width,height,selected,eventId) }
+    int tab(label: &str) { return __uikit_easy(self.handle,10,label,0,0,0,0) }
+    int widget(kind: &str, label: &str, propertiesJson: &str) { return __uikit_element(self.handle,kind,label,propertiesJson,0) }
+    int beginContainer(kind: &str, propertiesJson: &str) { return __uikit_element(self.handle,kind,"",propertiesJson,1) }
+    int endContainer() { return native_service(833,self.handle,0,0,0) }
+    int pollEvent(timeout: int) { return native_service(1231,self.handle,timeout,0,0) }
+    int eventValue() { return native_service(1232,self.handle,0,0,0) }
+    int droppedEvents() { return native_service(1233,self.handle,0,0,0) }
     int show() { return native_service(835,self.handle,0,0,0) }
     int wait(timeout: int) { return native_service(836,self.handle,timeout,0,0) }
     int capture(path: &str, timeout: int) {

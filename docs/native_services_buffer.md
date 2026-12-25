@@ -24,6 +24,7 @@ func main() {
 
 ### Methods
 - `valid()`: nonthrowing liveness query, false for freed aliases or unknown handles.
+- `isUtf8()`: checks the complete UTF-8 sequence without throwing; true for a valid empty Buffer, false for invalid bytes or a stale handle.
 - `length()`, `get(index)`, `set(index,value)`: size and checked byte access.
 - `fill(value)`, `write(text,index)`: fill and write text.
 - `readInt64LE(index)`, `writeInt64LE(index,value)`: signed 64-bit integer.

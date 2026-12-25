@@ -2,9 +2,33 @@
 
 [Português (Brasil)](pt-br/native_services_pubsub.md)
 
-`@pubsub` is a real local TCP publish/subscribe library inspired by ZeroMQ PUB/SUB. A publisher binds a loopback socket and a native worker accepts clients, processes subscription/unsubscription control messages and distributes framed binary publications to matching subscribers. Publishers and subscribers can live in separate processes. The transport is a bounded Mikasa TCP framing protocol (MPS1), **not ZMTP or wire-compatible with ZeroMQ**. No fake in-memory messaging, external broker or Rust source translation is used.
+`@pubsub` is a real local TCP publish/subscribe library inspired by ZeroMQ PUB/SUB. A publisher binds a loopback socket and a native worker accepts clients, processes subscription/unsubscription control messages and distributes framed binary publications to matching subscribers. Publishers and subscribers can live in separate processes. The transport is a bounded Mikasa TCP framing protocol (MPS1), **not ZMTP or wire-compatible with ZeroMQ**. The native routes use the host service; the Rust target reuses this exact protocol implementation for its text API. No fake in-memory transport or external broker is used.
 
-Use `import { ... } from @pubsub` for the reserved built-in library (canonical `native_pubsub`). Use `@buffer` to write UTF-8 or binary data and little-endian i64 descriptors. The byte bank is 1 MiB per execution; all offsets and lengths are signed `int` byte counts. Invalid bank ranges trap before access; negative results are expected failures. Positive handles refer to the owning runtime only; they are not OS socket descriptors and are never reused.
+Use `import { ... } from @pubsub` for the reserved built-in library (canonical `native_pubsub`). For advanced binary operations, use `@buffer` with byte data and little-endian i64 descriptors. The byte bank is 1 MiB per execution; all offsets and lengths are signed `int` byte counts. Invalid bank ranges trap before access; negative results are expected failures. Positive handles refer to the owning runtime only; they are not OS socket descriptors and are never reused.
+
+## Publish and receive text without a Buffer
+
+Use `address()` to discover a publisher's selected ephemeral port. `next(timeout_ms)` and `receiveText(timeout_ms)` return a managed `PubSubMessage`: `status`, `topic_len` and `payload_len` are metadata; `topic()` and `payload()` return text. No caller-managed Buffer allocation or cleanup is required; close the message when finished. Copies alias the same result; `valid()` becomes false after closing, while metadata remains available. If you only need the payload, `nextText(timeout_ms)` returns a string and closes the managed result automatically (empty also means failure/timeout; use `next()` to distinguish).
+
+```mikasa
+import { Publisher, Subscriber } from @pubsub
+
+func main() {
+    publisher = Publisher::bind("127.0.0.1:0")
+    subscriber = Subscriber::connect(publisher.address(),2000)
+    if subscriber.subscribe("news/",2000) == 0 && publisher.publish("news/local","hello") == 1 {
+        message = subscriber.next(2000)
+        if message.status == 1 {
+            println("${message.topic()}: ${message.payload()}")
+        }
+        message.close()
+    }
+    subscriber.close()
+    publisher.close();
+}
+```
+
+Status 1 means a received message (including an empty payload); -4 is a timeout and -13 is invalid UTF-8. The latter consumes the non-text message; use `receiveInto` to preserve binary bytes. `localAddress()` and `peerAddress()` return text; an empty address indicates failure. The text API above also works on the Rust backend using the same TCP protocol core, alongside Astra VM, owned VM, JIT and hosted AOT. The Buffer-based binary and raw ABI operations below remain Astra-specific.
 
 ## Object-oriented API (recommended)
 
@@ -14,6 +38,7 @@ Use `import { ... } from @pubsub` for the reserved built-in library (canonical `
 | --- | --- |
 | `status() -> int` / `valid() -> bool` | 0 / true if handle is usable; negative original bind error or stale handle |
 | `subscribers() -> int` | Number of peers with subscriptions or negative error |
+| `address() -> str` / `localAddress() -> str` | Local endpoint as text; empty on error |
 | `localInto(output: Buffer) -> int` | Actual bound address UTF-8 bytes, truncates output on success |
 | `publish(topic: &str, text: &str) -> int` | Queued matching peers |
 | `publishBuffer(topic: &str, payload: Buffer) -> int` | Binary payload |
@@ -27,6 +52,9 @@ Use `import { ... } from @pubsub` for the reserved built-in library (canonical `
 | `unsubscribe(prefix: &str, timeout_ms: int) -> int` | 0 after acknowledged removal |
 | `subscribeBuffer(prefix: Buffer, timeout_ms: int) -> int` | Binary prefix |
 | `unsubscribeBuffer(prefix: Buffer, timeout_ms: int) -> int` | Binary prefix removal |
+| `nextText(timeout_ms: int) -> str` | Payload text only; closes result automatically, empty on failure/timeout |
+| `receiveText(timeout_ms: int) -> PubSubMessage` / `next(timeout_ms: int)` | Managed message and metadata, status 1 / timeout -4 / invalid UTF-8 -13 |
+| `localAddress() -> str` / `peerAddress() -> str` | Local/remote socket address as text |
 | `receiveInto(topic: Buffer, payload: Buffer, timeout_ms: int) -> PubSubReceived` | `status` 1 on success, -4 timeout, -6 too small with required lengths, other negative errors |
 | `localInto(output: Buffer) -> int` / `peerInto(output: Buffer) -> int` | Local or remote socket address bytes; truncates on success |
 | `close() -> int` | 0 on close; -2 on stale handle |

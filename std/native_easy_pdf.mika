@@ -1,0 +1,115 @@
+// Managed PDF document; page numbers start at 1.
+func int __mika_pdf_path(op: int,handle: int,path: &str) {
+    n = path.byte_len()
+    if n == 0 || n > 4096 { return -3 }
+    b = Buffer::alloc(n)
+    if !b.valid() { return -9 }
+    _n = b.write(path,0)
+    result = native_service(op,handle,__mika_buffer_base(b,n),n,0)
+    b.free()
+    return result
+}
+func str __mika_pdf_output(op: int,handle: int,key: int) {
+    n = native_service(op,handle,key,0,0)
+    if n <= 0 || n > 262144 { return "" }
+    b = Buffer::alloc(n)
+    if !b.valid() { return "" }
+    result = native_service(op,handle,key,__mika_buffer_base(b,n),n)
+    if result < 0 { b.free(); return "" }
+    b.truncate(result)
+    text = b.toString()
+    b.free()
+    return text
+}
+class PdfDocument {
+    handle: int
+    static PdfDocument create() { return PdfDocument { handle: native_service(1160,0,0,0,0) } }
+    static PdfDocument open(path: &str) { return PdfDocument { handle: __mika_pdf_path(1161,0,path) } }
+    int status() { return native_service(1174,self.handle,0,0,0) }
+    bool valid() { return self.status() == 0 }
+    int close() { return native_service(1173,self.handle,0,0,0) }
+    int pageCount() { return native_service(1162,self.handle,0,0,0) }
+    int addPage(width: int,height: int) { return native_service(1163,self.handle,width,height,0) }
+    int pageWidth(page: int) { return native_service(1171,self.handle,page,0,0) }
+    int pageHeight(page: int) { return native_service(1172,self.handle,page,0,0) }
+    int text(page: int,x: int,y: int,size: int,value: &str) { return self.textColor(page,x,y,size,0,value) }
+    int textColor(page: int,x: int,y: int,size: int,color: int,value: &str) {
+        n = value.byte_len()
+        if n > 262144 { return -6 }
+        b = Buffer::alloc(n + 32)
+        if !b.valid() { return -9 }
+        b.writeInt64LE(0,x)
+        b.writeInt64LE(8,y)
+        b.writeInt64LE(16,size)
+        b.writeInt64LE(24,color)
+        _n = b.write(value,32)
+        result = native_service(1164,self.handle,page,__mika_buffer_base(b,n+32),n+32)
+        b.free()
+        return result
+    }
+    int line(page: int,x1: int,y1: int,x2: int,y2: int,width: int,color: int) {
+        b = Buffer::alloc(48)
+        if !b.valid() { return -9 }
+        b.writeInt64LE(0,x1)
+        b.writeInt64LE(8,y1)
+        b.writeInt64LE(16,x2)
+        b.writeInt64LE(24,y2)
+        b.writeInt64LE(32,width)
+        b.writeInt64LE(40,color)
+        result = native_service(1165,self.handle,page,__mika_buffer_base(b,48),48)
+        b.free()
+        return result
+    }
+    int rect(page: int,x: int,y: int,width: int,height: int,color: int,fill: bool) {
+        b = Buffer::alloc(48)
+        if !b.valid() { return -9 }
+        b.writeInt64LE(0,x)
+        b.writeInt64LE(8,y)
+        b.writeInt64LE(16,width)
+        b.writeInt64LE(24,height)
+        b.writeInt64LE(32,color)
+        mut flag = 0
+        if fill { flag = 1 }
+        b.writeInt64LE(40,flag)
+        result = native_service(1166,self.handle,page,__mika_buffer_base(b,48),48)
+        b.free()
+        return result
+    }
+    int image(page: int,x: int,y: int,width: int,height: int,path: &str) {
+        n = path.byte_len()
+        if n == 0 || n > 4096 { return -3 }
+        b = Buffer::alloc(n+32)
+        if !b.valid() { return -9 }
+        b.writeInt64LE(0,x)
+        b.writeInt64LE(8,y)
+        b.writeInt64LE(16,width)
+        b.writeInt64LE(24,height)
+        _n = b.write(path,32)
+        result = native_service(1177,self.handle,page,__mika_buffer_base(b,n+32),n+32)
+        b.free()
+        return result
+    }
+    int save(path: &str) { return __mika_pdf_path(1167,self.handle,path) }
+    int setMetadata(key: int,value: &str) {
+        n = value.byte_len()
+        if n > 4096 { return -6 }
+        mut cap = n
+        if n == 0 { cap = 1 }
+        b = Buffer::alloc(cap)
+        if !b.valid() { return -9 }
+        _n = b.write(value,0)
+        result = native_service(1168,self.handle,key,__mika_buffer_base(b,cap),n)
+        b.free()
+        return result
+    }
+    int setTitle(value: &str) { return self.setMetadata(0,value) }
+    int setAuthor(value: &str) { return self.setMetadata(1,value) }
+    int metadataLength(key: int) { return native_service(1169,self.handle,key,0,0) }
+    str metadata(key: int) { return __mika_pdf_output(1169,self.handle,key) }
+    str title() { return self.metadata(0) }
+    str author() { return self.metadata(1) }
+    int textLength(page: int) { return native_service(1170,self.handle,page,0,0) }
+    str extractText(page: int) { return __mika_pdf_output(1170,self.handle,page) }
+    PdfDocument split(first: int,last: int) { return PdfDocument { handle: native_service(1175,self.handle,first,last,0) } }
+    PdfDocument merge(other: PdfDocument) { return PdfDocument { handle: native_service(1176,self.handle,other.handle,0,0) } }
+}

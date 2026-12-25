@@ -53,6 +53,39 @@ pub(crate) fn invoke(
         837 => state.close(id),
         838 => state.capture(id, text(bank, a, b)?, c),
         839 => state.status(id),
+        1230 => {
+            if !(0..=1).contains(&b) {
+                return Ok(-3);
+            }
+            let data = range(bank, a, 48)?;
+            let mut words = [0i64; 6];
+            for (part, word) in data.as_chunks::<8>().0.iter().zip(words.iter_mut()) {
+                *word = i64::from_le_bytes(*part);
+            }
+            state.element(
+                id,
+                text(bank, words[0], words[1])?,
+                text(bank, words[2], words[3])?,
+                text(bank, words[4], words[5])?,
+                b == 1,
+            )
+        }
+        1231 => state.poll_event(id, a),
+        1232 => state.event_value(id),
+        1233 => state.event_dropped(id),
+        1234 => {
+            let data = range(bank, a, 56)?;
+            let mut words = [0i64; 7];
+            for (part, word) in data.as_chunks::<8>().0.iter().zip(words.iter_mut()) {
+                *word = i64::from_le_bytes(*part);
+            }
+            state.convenience(
+                id,
+                words[0],
+                text(bank, words[5], words[6])?,
+                [words[1], words[2], words[3], words[4]],
+            )
+        }
         _ => return Err("unknown UIKit operation".into()),
     })
 }

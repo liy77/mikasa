@@ -97,6 +97,9 @@ mod tests {
             "ensures",
             "invariant",
             "old",
+            "comptime_const",
+            "comptime_assert",
+            "ct_field_type",
         ] {
             assert!(
                 keywords().iter().any(|e| e.name == w),

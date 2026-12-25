@@ -1,5 +1,42 @@
 // Independent local event emitters with bounded, typed FIFO subscriptions.
 struct Event { status: int, source: int, code: int, name_length: int }
+// Checked text message. The result owns its buffers; callers only close the
+// result object, never allocate/deallocate the underlying bank ranges.
+class EventText {
+    status: int
+    source: int
+    code: int
+    name_length: int
+    name_handle: int
+    text_handle: int
+
+    bool valid() {
+        name = Buffer { handle: self.name_handle }
+        data = Buffer { handle: self.text_handle }
+        return self.status >= 0 && name.valid() && data.valid()
+    }
+    str name() {
+        data = Buffer { handle: self.name_handle }
+        if !data.valid() { return "" }
+        return data.toString()
+    }
+    str text() {
+        data = Buffer { handle: self.text_handle }
+        if !data.valid() { return "" }
+        return data.toString()
+    }
+    int close() {
+        name = Buffer { handle: self.name_handle }
+        data = Buffer { handle: self.text_handle }
+        if name.valid() { name.free() }
+        if data.valid() { data.free() }
+        return 0
+    }
+}
+
+func EventText __mika_event_text_error(status: int, source: int, code: int, name_length: int) {
+    return EventText { status: status, source: source, code: code, name_length: name_length, name_handle: 0, text_handle: 0 }
+}
 
 func int __mika_event_status(handle: int, kind: int) {
     if handle < 0 { return handle }
@@ -44,6 +81,9 @@ class EventEmitter {
         return result
     }
     int emitText(name: &str, payload: &str) {
+        status_code = self.status()
+        if status_code < 0 { return status_code }
+        if payload.byte_len() > 524288 { return -3 }
         data = Buffer::from(payload)
         result = self.emit(name,data)
         data.free()
@@ -93,6 +133,33 @@ class EventSubscription {
         event = self.receive(data,name)
         name.free()
         return event
+    }
+    EventText receiveText() {
+        status_code = self.status()
+        if status_code < 0 { return __mika_event_text_error(status_code,0,0,0) }
+        n = self.pendingLength()
+        if n < 0 { return __mika_event_text_error(n,0,0,0) }
+        data = Buffer::alloc(n)
+        name = Buffer::alloc(128)
+        event = self.receive(data,name)
+        if event.status < 0 {
+            data.free()
+            name.free()
+            return __mika_event_text_error(event.status,event.source,event.code,event.name_length)
+        }
+        if !data.isUtf8() || !name.isUtf8() {
+            data.free()
+            name.free()
+            return __mika_event_text_error(-13,event.source,event.code,event.name_length)
+        }
+        return EventText { status: event.status, source: event.source, code: event.code, name_length: event.name_length, name_handle: name.handle, text_handle: data.handle }
+    }
+    EventText next() { return self.receiveText() }
+    str nextText() {
+        event = self.receiveText()
+        text = event.text()
+        event.close()
+        return text
     }
     int close() { return native_service(906,self.handle,0,0,0) }
 }

@@ -29,8 +29,8 @@ linha que começa com `*` separa o novo comando de uma multiplicação.
   obter uma referência mutável a partir de um empréstimo somente de leitura.
   Uma referência compartilhada derivada de uma mutável ainda preserva a
   exclusividade da referência original em relação ao dono.
-- A referência não pode ser retornada, usada como valor escalar ou levada
-  para fora do bloco em que foi declarada. Use `*ler` para copiar o valor ou
+- Uma referência escalar local não pode ser retornada, usada como valor escalar ou levada
+  para fora do bloco em que foi declarada. [Projeções de fatias compartilhadas](astra-slices.md) têm uma regra verificada própria para retornos emprestados. Use `*ler` para copiar o valor ou
   `&*ler` para reemprestar a posição a um parâmetro de referência explícito.
 
 ## O que um laço muda
@@ -66,8 +66,7 @@ no teste, não para compilar ou executar o programa nativo.
 
 Essa verificação de empréstimos cobre locais do subconjunto nativo e os
 caminhos que usam o mesmo verificador. Não equivale ao modelo geral de
-ownership do Rust: não há empréstimos de campos independentes, retornos
-por referência ou lifetimes entre funções. O interpretador comum não ganha
+ownership do Rust: empréstimos arbitrários de campos independentes e retornos arbitrários por referência não são suportados. Nomes opcionais de lifetimes nas entradas, inferência e projeções de fatias compartilhadas são descritos em [lifetimes opcionais](astra-lifetimes.md). O interpretador comum não ganha
 essas garantias de aliasing. Ele grava de volta um argumento `&mut int` ou `&mut bool` no local nomeado quando a chamada retorna, inclusive quando a chamada omitiu `&mut`.
 
 ## Emprestar um valor a uma função
@@ -104,9 +103,7 @@ No nativo e no JIT, referências compartilhadas de escalares são reduzidas
 a leituras. Uma referência mutável carrega o valor na entrada e grava o
 resultado no local original no retorno, inclusive em retornos antecipados.
 A análise rejeita referências que escapam, sem criar ponteiros para esses
-empréstimos. Ainda não há parâmetros de referência a objetos de heap,
-mais de um parâmetro exclusivo, retorno por referência ou lifetimes
-expressos em assinaturas.
+empréstimos. Este perfil escalar não suporta mais de um parâmetro exclusivo ou retornos arbitrários de referências escalares. Os parâmetros de referência a vetores suportados são descritos abaixo; nomes explícitos de lifetimes e inferência são explicados em [lifetimes opcionais](astra-lifetimes.md).
 
 ## Vetores com ownership
 

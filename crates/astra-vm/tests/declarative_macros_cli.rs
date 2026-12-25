@@ -97,3 +97,39 @@ fn malformed_macro_and_expanded_capability_are_rejected() {
         assert!(!out.status.success(), "{mode:?}");
     }
 }
+
+#[test]
+fn metaprogramming_is_erased_before_all_native_backends() {
+    let p = Scratch::new();
+    p.source(
+        "main.mika",
+        include_str!("../../../examples/native/metaprogramming.mika"),
+    );
+    let expected = "true\n".repeat(10);
+    assert_eq!(stdout(p.astra(&["run", "main.mika"])), expected);
+    assert_eq!(stdout(p.astra(&["run", "--owned", "main.mika"])), expected);
+    #[cfg(feature = "jit")]
+    assert_eq!(stdout(p.astra(&["jit", "main.mika"])), expected);
+    let binary = if cfg!(windows) { "meta.exe" } else { "meta" };
+    stdout(p.astra(&["build", "--native", "main.mika", "-o", binary]));
+    assert_eq!(
+        stdout(Command::new(p.0.join(binary)).env_clear().output().unwrap()),
+        expected
+    );
+    p.source(
+        "bad.mika",
+        "comptime_assert(false, \"broken layout\")\nfunc main(){println(\"unreachable\")}",
+    );
+    for mode in [
+        &["run"][..],
+        &["run", "--owned"][..],
+        &["check", "--native"][..],
+    ] {
+        let mut args = mode.to_vec();
+        args.push("bad.mika");
+        let out = p.astra(&args);
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&out.stderr).contains("broken layout"));
+    }
+}

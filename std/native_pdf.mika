@@ -1,0 +1,4 @@
+// Native PDF bank ABI. Managed PdfDocument is preferred for portable code.
+func int pdf_create() { return native_service(1160,0,0,0,0) }
+func int pdf_status(handle: int) { return native_service(1174,handle,0,0,0) }
+func int pdf_close(handle: int) { return native_service(1173,handle,0,0,0) }

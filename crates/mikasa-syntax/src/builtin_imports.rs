@@ -20,6 +20,7 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("io", "native_io"),
     ("js", "native_js"),
     ("ai", "native_ai"),
+    ("browser", "native_browser"),
     ("mqtt", "native_mqtt"),
     ("quic", "native_quic"),
     ("tls", "native_tls"),
@@ -35,6 +36,7 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("cpu", "native_cpu"),
     ("gpu", "native_gpu"),
     ("image", "native_image"),
+    ("pdf", "native_pdf"),
     ("async", "native_tasks"),
     ("task", "native_tasks"),
     ("tasks", "native_tasks"),
@@ -194,6 +196,7 @@ pub fn is_service(module: &str) -> bool {
             | "native_io"
             | "native_js"
             | "native_ai"
+            | "native_browser"
             | "native_mqtt"
             | "native_pubsub"
             | "native_events"
@@ -203,6 +206,7 @@ pub fn is_service(module: &str) -> bool {
             | "native_cpu"
             | "native_gpu"
             | "native_image"
+            | "native_pdf"
             | "native_tasks"
             | "native_quic"
             | "native_tls"

@@ -2,7 +2,7 @@
 
 [Português (Brasil)](../pt-br/simpler-code.md)
 
-Mikasa keeps the parts of a program that carry meaning and leaves out ceremony that the compiler can fill in. The same idea shows up in C++ `auto`, in Blood's omitted lifetime names, and in a bare Mikasa binding.
+Mikasa keeps the parts of a program that carry meaning and leaves out ceremony that the compiler can fill in. The same idea shows up in C++ `auto`, in Blood's inference without named lifetime parameters, and in a bare Mikasa binding.
 
 ## Infer a type with `auto`
 
@@ -63,7 +63,7 @@ func main() {
 }
 ```
 
-This prints `20` and `2`. `window(samples, 1, 3)` borrows `samples` because the parameter is `&Vec<int>`. `astra run` evaluates the window. `astra run --owned`, the JIT, and the native compiler also keep the owner borrowed until the last use of the slice. See [lifetimes](astra-lifetimes.md).
+This prints `20` and `2`. `window(samples, 1, 3)` borrows `samples` because the parameter is `&Vec<int>`. `astra run` evaluates the window. `astra run --owned`, the JIT, and the native compiler also keep the owner borrowed until the last use of the slice. See [optional lifetimes](astra-lifetimes.md) for explicit names, checked projection limits and the ordinary VM's copied-slice behavior.
 
 ## Other short forms
 

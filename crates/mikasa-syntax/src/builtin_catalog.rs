@@ -69,6 +69,8 @@ pub fn documentation(name: &str) -> String {
         "Astra shared GPU services: real DX12, Vulkan or Metal hardware only; adapter and device availability varies by OS. No CPU fallback. VM, owned VM, JIT and service-backed AOT."
     } else if canonical == "native_cpu" {
         "Astra host CPU information in VM, owned VM, JIT and service-backed AOT. Affinity controls are available on supported Windows/Linux calling threads, deliberately disabled in the hosted AOT broker."
+    } else if canonical == "native_pdf" {
+        "Native PDF creation (text, drawings, images), trusted local PDF reading, metadata, extraction and plain page merge/split; shared class in Astra and Rust."
     } else if canonical == "native_image" {
         "PNG, JPEG, BMP, static GIF and WebP; bounded RGBA image manipulation, blur, arbitrary rotation, masks and compositing; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
     } else if canonical == "native_process" {
@@ -89,6 +91,8 @@ pub fn documentation(name: &str) -> String {
         "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
     } else if canonical == "native_ai" {
         "OpenAI-compatible model client with explicit HTTPS or loopback endpoint, text, JSON object, embeddings, tools and incremental SSE. VM, checked VM, JIT, hosted AOT and generated Rust."
+    } else if canonical == "native_browser" {
+        "Native Chromium/Edge automation over local CDP, with isolated browser profiles, Page/Locator classes, navigation, DOM actions and PNG screenshots. Requires an installed Chromium-based browser. VM, owned VM, JIT, hosted AOT and generated Rust."
     } else if canonical == "native_js" {
         "Run trusted JavaScript/TypeScript using installed Node.js, Bun or Deno selected by PATH or an absolute path; persistent local modules, checked JSON/scalar export calls, bounded capture and timeout. Native service-backed AOT, VM/owned VM, JIT and Rust; no shell, embedded JS engine, sandbox or implicit installation."
     } else if builtin_imports::is_service(canonical) {
@@ -147,8 +151,12 @@ fn build(module: &str) -> Library {
             "Managed native container adapter"
         } else if module == "native_c" {
             "Managed native C scalar FFI"
+        } else if module == "native_browser" {
+            "Managed native Chromium browser adapter"
         } else if module == "native_js" {
             "Managed native JavaScript adapter"
+        } else if matches!(module, "native_events" | "native_pubsub") {
+            "Managed messaging service (text API also on Rust)"
         } else if builtin_imports::is_service(module) {
             "Astra shared service"
         } else {
@@ -905,6 +913,27 @@ mod tests {
             );
             assert!(lib.missing_export("__private_non_export").is_some());
         }
+        let pdf = get("@pdf").unwrap();
+        let methods = &pdf.classes["PdfDocument"].methods;
+        assert!(methods["create"].is_static && methods["open"].is_static);
+        for name in [
+            "addPage",
+            "pageCount",
+            "textColor",
+            "rect",
+            "image",
+            "metadata",
+            "extractText",
+            "split",
+            "merge",
+            "save",
+        ] {
+            assert!(methods[name].signature.contains(name));
+        }
+        assert!(pdf
+            .missing_export("PdfDocumnt")
+            .unwrap()
+            .contains("PdfDocument"));
         let image = get("@image").unwrap();
         let methods = &image.classes.get("Image").unwrap().methods;
         assert!(methods["create"].is_static);
@@ -973,11 +1002,100 @@ mod tests {
     }
 
     #[test]
+    fn text_messaging_methods_and_returns_visible_to_check_and_lsp() {
+        let pubsub = get("@pubsub").unwrap();
+        assert!(pubsub.symbols.contains_key("PubSubMessage"));
+        assert!(pubsub.classes["Publisher"].methods.contains_key("address"));
+        assert_eq!(
+            pubsub.classes["Subscriber"].methods["next"]
+                .return_type
+                .as_deref(),
+            Some("PubSubMessage")
+        );
+        assert_eq!(
+            pubsub.classes["Subscriber"].methods["receiveText"]
+                .return_type
+                .as_deref(),
+            Some("PubSubMessage")
+        );
+        for module in ["@events", "@ws"] {
+            let lib = get(module).unwrap();
+            assert!(lib.symbols.contains_key("EventText"));
+            for method in ["next", "receiveText"] {
+                assert_eq!(
+                    lib.classes["EventSubscription"].methods[method]
+                        .return_type
+                        .as_deref(),
+                    Some("EventText")
+                );
+            }
+        }
+        assert_eq!(
+            get("@events").unwrap().classes["EventSubscription"].methods["nextText"]
+                .return_type
+                .as_deref(),
+            Some("str")
+        );
+        assert_eq!(
+            pubsub.classes["Subscriber"].methods["nextText"]
+                .return_type
+                .as_deref(),
+            Some("str")
+        );
+        assert!(get("@buffer").unwrap().classes["Buffer"]
+            .methods
+            .contains_key("isUtf8"));
+    }
+
+    #[test]
+    fn browser_classes_are_visible_to_check_and_lsp() {
+        let lib = get("@browser").unwrap();
+        assert!(lib.classes["Browser"].methods["launch"].is_static);
+        for name in [
+            "navigate",
+            "waitForSelector",
+            "screenshot",
+            "locator",
+            "evaluate",
+        ] {
+            assert!(!lib.classes["Page"].methods[name].is_static);
+        }
+        for name in ["click", "typeText", "fill", "text", "attribute"] {
+            assert!(!lib.classes["Locator"].methods[name].is_static);
+        }
+        assert!(lib.classes["BrowserValue"].methods.contains_key("json"));
+        assert!(lib.missing_export("Browsr").unwrap().contains("Browser"));
+    }
+
+    #[test]
     fn uikit_class_methods_are_visible_to_check_and_lsp() {
         let lib = get("@uikit").unwrap();
         let window = &lib.classes["Window"];
         assert!(window.methods["new"].is_static);
-        for method in ["text", "capture", "show", "close", "beginStack", "slider"] {
+        for method in [
+            "text",
+            "capture",
+            "show",
+            "close",
+            "beginStack",
+            "slider",
+            "widget",
+            "beginContainer",
+            "endContainer",
+            "pollEvent",
+            "eventValue",
+            "droppedEvents",
+            "checkbox",
+            "progress",
+            "spinner",
+            "buttonEvent",
+            "sliderEvent",
+            "beginGrid",
+            "beginScroll",
+            "beginList",
+            "beginTabs",
+            "tab",
+        ] {
             assert!(!window.methods[method].is_static);
         }
         assert!(lib.missing_export("Windo").unwrap().contains("Window"));

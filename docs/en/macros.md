@@ -148,3 +148,6 @@ mikasa build --backend rust examples/native/declarative_macros.mika
 ```
 
 Run the produced native binary (use a filename without `.exe` on Linux). JIT requires the `jit` feature. The Rust transpiler produces a Cargo project; build/run the generated Rust normally. No backend substitution occurs on expansion or compilation failure.
+
+
+See also [compile-time metaprogramming](metaprogramming.md) for named constants, assertions and static record metadata.

@@ -1,0 +1,21 @@
+import { Window } from @uikit
+
+func main() {
+    app = Window::new("Mikasa UIKit event test",400,260)
+    println(app.buttonEvent("Press me",320,50,42) == 0)
+    println(app.sliderEvent(0,100,50,43) == 0)
+    println(app.beginTabs(320,50,0,44) == 0)
+    println(app.tab("First") == 0)
+    println(app.tab("Second") == 0)
+    println(app.endContainer() == 0)
+    println(app.show() == 0)
+    mut i=0
+    while i < 3 {
+        event = app.pollEvent(12000)
+        println(event)
+        println(app.eventValue())
+        i += 1
+    }
+    _closed = app.close()
+    return
+}

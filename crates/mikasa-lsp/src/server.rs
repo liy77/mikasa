@@ -165,8 +165,15 @@ fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
 
     // Lightweight unused / undefined locals (analyze.rs).
     let macro_expansion = mikasa_syntax::macros::expand_source(&without_needs).ok();
+    let macro_selected = macro_expansion
+        .as_ref()
+        .and_then(|expanded| filter_source(&expanded.source, ConfigTarget::host("rust")).ok());
+    let comptime_expansion = macro_selected
+        .as_ref()
+        .and_then(|selected| mikasa_syntax::comptime::lower_source_mapped(selected).ok());
     let prog = mikasa_syntax::program::parse_diagnostics(&without_needs);
     if without_needs.contains("macro")
+        || without_needs.contains("comptime")
         || prog.items.iter().any(|item| {
             matches!(
                 item,
@@ -199,11 +206,12 @@ fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
             mikasa_syntax::analyze::Severity::Hint => DiagnosticSeverity::HINT,
         };
         diagnostics.push(Diagnostic {
-            range: doc.span_to_range(
-                macro_expansion
+            range: doc.span_to_range(macro_expansion.as_ref().map_or(d.span, |expansion| {
+                let span = comptime_expansion
                     .as_ref()
-                    .map_or(d.span, |expansion| expansion.original_span(d.span)),
-            ),
+                    .map_or(d.span, |lowered| lowered.original_span(d.span));
+                expansion.original_span(span)
+            })),
             severity: Some(severity),
             source: Some("mikasa".to_string()),
             message: d.message,
@@ -615,6 +623,11 @@ impl LanguageServer for Backend {
                     imp.local_bindings().find(|(_, local, _)| *local == word)
                 {
                     let res = imports::resolve(&imp.module, dir.as_deref());
+                    let alias = if export == name {
+                        String::new()
+                    } else {
+                        format!(" (alias of `{export}`)")
+                    };
                     let status = if res.is_found() {
                         ""
                     } else {
@@ -624,7 +637,7 @@ impl LanguageServer for Backend {
                         contents: HoverContents::Markup(MarkupContent {
                             kind: MarkupKind::Markdown,
                             value: format!(
-                                "**`{name}`** — imported from `{}`{status}.\n\n{}",
+                                "**`{name}`**{alias} — imported from `{}`{status}.\n\n{}",
                                 imp.module,
                                 res.describe(&imp.module)
                             ),
@@ -2996,6 +3009,28 @@ mod config_diagnostics_tests {
         assert_eq!(ds.len(), 1);
         assert_eq!(ds[0].range.start, Position::new(1, 0));
         assert_eq!(ds[0].severity, Some(DiagnosticSeverity::ERROR));
+    }
+
+    #[test]
+    fn editor_comptime_assertions_use_original_source_spans() {
+        let good = diagnostics(
+            "comptime_const(N,4)\ncomptime_assert(N==4)\nfunc main(){println(comptime(N))}",
+        );
+        assert!(
+            !good
+                .iter()
+                .any(|d| d.severity == Some(DiagnosticSeverity::ERROR)),
+            "{good:?}"
+        );
+        let bad = diagnostics(
+            "// metadata contract\r\ncomptime_assert(false, \"wrong fields\")\r\nfunc main(){}",
+        );
+        let error = bad
+            .iter()
+            .find(|d| d.message.contains("wrong fields"))
+            .expect("compile-time assertion diagnostic");
+        assert_eq!(error.range.start, Position::new(1, 0));
+        assert_eq!(error.severity, Some(DiagnosticSeverity::ERROR));
     }
 
     #[test]

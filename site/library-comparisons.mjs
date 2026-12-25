@@ -386,45 +386,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     'Inicie primeiro o servidor WebSocket local vinculado; ambos os clientes enviam hi, imprimem a resposta hello e realizam o fechamento. É ws:// sem criptografia apenas no loopback, não um exemplo remoto seguro; use WSS e TLS validado para tráfego externo. Rust usa o mesmo limite de quadro/mensagem, e ambos verificam a resposta de até 128 bytes antes de imprimir.',
     'tungstenite 0.30.0', 'examples/native/ws_oop_server.mika')],
   ['native-events',pair(
-    'One topic, two independent listeners', 'Um tópico, dois ouvintes independentes',
-    `import { EventEmitter } from @events
-import { Buffer } from @buffer
-
-func main() {
-    bus = EventEmitter::new()
-    first = bus.on("message")
-    second = bus.on("message")
-    bus.emitText("message","hello")
-    a = Buffer::alloc(64)
-    b = Buffer::alloc(64)
-    event_a = first.receiveInto(a)
-    if event_a.status >= 0 {
-        println(a.toString())
-    }
-    event_b = second.receiveInto(b)
-    if event_b.status >= 0 {
-        println(b.toString())
-    }
-    first.close()
-    second.close()
-    bus.close()
-    a.free()
-    b.free()
-}`,
-    `use std::sync::mpsc::sync_channel;
-
-fn main() {
-    let (first_tx, first_rx) = sync_channel::<String>(64);
-    let (second_tx, second_rx) = sync_channel::<String>(64);
-    let payload = String::from("hello");
-    first_tx.try_send(payload.clone()).unwrap();
-    second_tx.try_send(payload).unwrap();
-    println!("{}", first_rx.try_recv().unwrap());
-    println!("{}", second_rx.try_recv().unwrap());
-}`,
-    'Both print hello twice from independent bounded FIFO queues for a single fixed topic. Rust uses two channels directly; it does not implement the complete named EventEmitter API, wildcard matching or its atomic fan-out behavior. This comparison is the successful one-topic case, not a full equivalent event library.',
-    'Ambos imprimem hello duas vezes a partir de filas FIFO independentes e limitadas para um tópico fixo. Rust usa dois canais diretamente; não implementa toda a API EventEmitter com nomes, wildcard ou distribuição atômica. A comparação é o caso de sucesso de um tópico, não uma biblioteca de eventos completa.',
-    'std (Rust)', 'examples/native/event_objects.mika')],
+    'Named topic, two independent listeners', 'Tópico nomeado, dois ouvintes independentes',
+    "import { EventEmitter } from @events\n\nfunc main() {\n    bus = EventEmitter::new()\n    first = bus.on(\"message\")\n    second = bus.on(\"message\")\n    bus.emitText(\"message\",\"hello\")\n    println(first.nextText())\n    println(second.nextText())\n    first.close()\n    second.close()\n    bus.close();\n}",
+    "use std::collections::HashMap;\nuse std::sync::mpsc::{sync_channel, SyncSender, Receiver};\n\n#[derive(Default)]\nstruct EventBus {\n    listeners: HashMap<String, Vec<SyncSender<String>>>,\n}\nimpl EventBus {\n    fn on(&mut self, name: &str) -> Receiver<String> {\n        let (tx, rx) = sync_channel(64);\n        self.listeners.entry(name.to_owned()).or_default().push(tx);\n        rx\n    }\n    fn emit(&self, name: &str, text: &str) {\n        if let Some(listeners) = self.listeners.get(name) {\n            for listener in listeners {\n                listener.try_send(text.to_owned()).unwrap();\n            }\n        }\n    }\n}\n\nfn main() {\n    let mut bus = EventBus::default();\n    let first = bus.on(\"message\");\n    let second = bus.on(\"message\");\n    bus.emit(\"message\", \"hello\");\n    println!(\"{}\", first.try_recv().unwrap());\n    println!(\"{}\", second.try_recv().unwrap());\n}",
+    'Both print hello twice from named bounded FIFO subscriptions. The Rust std sample creates a named listener registry; it does not implement wildcard, atomic fan-out on exhaustion or once semantics. Mikasa also offers those features in its actual runtime.',
+    'Ambos imprimem hello duas vezes com assinaturas FIFO nomeadas e limitadas. O exemplo Rust std implementa um registro de ouvintes; não implementa wildcard, distribuição atômica em falhas nem once. O runtime real do Mikasa oferece esses recursos.',
+    'std (Rust)', 'examples/native/events_text.mika')],
+  ['pubsub',pair(
+    'TCP publish/subscribe, one acknowledged topic prefix', 'Publicação/assinatura TCP, um prefixo confirmado',
+    "import { Publisher, Subscriber } from @pubsub\n\nfunc main() {\n    publisher = Publisher::bind(\"127.0.0.1:0\")\n    subscriber = Subscriber::connect(publisher.address(),2000)\n    if subscriber.subscribe(\"news/\",2000) == 0 && publisher.publish(\"news/local\",\"hello\") == 1 {\n        message = subscriber.next(2000)\n        if message.status == 1 {\n            println(\"${message.topic()}: ${message.payload()}\")\n        }\n        message.close()\n    }\n    subscriber.close()\n    publisher.close();\n}",
+    "use std::io::{self, Read, Write};\nuse std::net::{TcpListener, TcpStream};\nuse std::thread;\nuse std::time::Duration;\n\nfn send(s: &mut TcpStream, kind: u8, topic: &[u8], data: &[u8]) -> io::Result<()> {\n    s.write_all(b\"MPS1\")?;\n    s.write_all(&[kind])?;\n    s.write_all(&(topic.len() as u16).to_be_bytes())?;\n    s.write_all(&(data.len() as u32).to_be_bytes())?;\n    s.write_all(topic)?;\n    s.write_all(data)\n}\nfn recv(s: &mut TcpStream) -> io::Result<(u8, Vec<u8>, Vec<u8>)> {\n    let mut header = [0; 11];\n    s.read_exact(&mut header)?;\n    let t = u16::from_be_bytes(header[5..7].try_into().unwrap()) as usize;\n    let p = u32::from_be_bytes(header[7..11].try_into().unwrap()) as usize;\n    if &header[..4] != b\"MPS1\" || t > 256 || p > 65536 {\n        return Err(io::ErrorKind::InvalidData.into());\n    }\n    let mut topic = vec![0; t];\n    let mut data = vec![0; p];\n    s.read_exact(&mut topic)?;\n    s.read_exact(&mut data)?;\n    Ok((header[4], topic, data))\n}\nfn main() -> io::Result<()> {\n    let listener = TcpListener::bind(\"127.0.0.1:0\")?;\n    let addr = listener.local_addr()?;\n    let publisher = thread::spawn(move || -> io::Result<()> {\n        let (mut peer, _) = listener.accept()?;\n        peer.set_read_timeout(Some(Duration::from_secs(2)))?;\n        let (kind, prefix, data) = recv(&mut peer)?;\n        if kind != 1 || !data.is_empty() { return Err(io::ErrorKind::InvalidData.into()); }\n        send(&mut peer, 4, b\"\", &[0])?;\n        if b\"news/local\".starts_with(&prefix) {\n            send(&mut peer, 3, b\"news/local\", b\"hello\")?;\n        }\n        Ok(())\n    });\n    let mut subscriber = TcpStream::connect_timeout(&addr, Duration::from_secs(2))?;\n    subscriber.set_read_timeout(Some(Duration::from_secs(2)))?;\n    send(&mut subscriber, 1, b\"news/\", b\"\")?;\n    let (kind, topic, data) = recv(&mut subscriber)?;\n    if kind != 4 || !topic.is_empty() || data != [0] { return Err(io::ErrorKind::InvalidData.into()); }\n    let (kind, topic, data) = recv(&mut subscriber)?;\n    if kind != 3 { return Err(io::ErrorKind::InvalidData.into()); }\n    let topic = std::str::from_utf8(&topic).map_err(io::Error::other)?;\n    let text = std::str::from_utf8(&data).map_err(io::Error::other)?;\n    println!(\"{topic}: {text}\");\n    publisher.join().unwrap()\n}",
+    'Both bind an ephemeral loopback TCP port, ACK the news/ subscription and print news/local: hello. Rust std manually implements the single-peer MPS1 success case with bounded frame parsing; this is not the complete multi-peer runtime, queue or unsubscribe API.',
+    'Ambos vinculam uma porta TCP loopback livre, confirmam a assinatura news/ e imprimem news/local: hello. Rust std implementa manualmente o caso MPS1 de sucesso com um peer e leitura limitada de quadros; não é a API completa de múltiplos peers, filas ou cancelamento.',
+    'std (Rust)', 'examples/native/pubsub_text.mika')],
   ['tcp',pair(
     'Loopback TCP: write and read exactly five bytes', 'TCP loopback: escrever e ler cinco bytes exatos',
     `import { TcpServer, TcpSocket } from @tcp

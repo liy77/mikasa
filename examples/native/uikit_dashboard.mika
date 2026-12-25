@@ -1,0 +1,42 @@
+import { Window } from @uikit
+
+// Reusable component assembled entirely from ordinary Mikasa source.
+func renderSummary(app: Window) {
+    _title = app.widget("Text","Dashboard","{\"id\":\"heading\",\"size\":26,\"color\":\"#f8fafc\",\"weight\":\"bold\"}")
+    _grid = app.beginContainer("Grid","{\"columns\":2,\"gap\":12,\"width\":580,\"cellHeight\":36}")
+    _a = app.widget("Checkbox","Notifications","{\"value\":true,\"textColor\":\"#e2e8f0\"}")
+    _b = app.widget("RadioButton","Local","{\"selected\":true,\"group\":\"scope\",\"textColor\":\"#e2e8f0\"}")
+    _c = app.widget("Checkbox","Auto update","{\"value\":false,\"textColor\":\"#e2e8f0\"}")
+    _d = app.widget("RadioButton","Remote","{\"selected\":false,\"group\":\"scope\",\"textColor\":\"#e2e8f0\"}")
+    _end = app.endContainer()
+}
+
+func main() {
+    app = Window::new("Mikasa UIKit dashboard",640,620)
+    println(app.valid())
+    println(app.background(1448729) == 0)
+    renderSummary(app)
+    println(app.widget("Input","","{\"id\":\"name\",\"placeholder\":\"Project name\",\"value\":\"Mikasa\",\"width\":580,\"height\":40,\"background\":\"#232936\",\"textColor\":\"#f8fafc\"}") == 0)
+    println(app.widget("Text","Storage usage","{\"size\":18,\"color\":\"#f8fafc\"}") == 0)
+    println(app.widget("ProgressBar","","{\"value\":64,\"max\":100,\"width\":580,\"height\":14,\"fillColor\":\"#6495ed\"}") == 0)
+    println(app.widget("Slider","","{\"min\":0,\"max\":100,\"value\":45,\"width\":580,\"eventId\":10}") == 0)
+    println(app.beginContainer("TabBar","{\"width\":580,\"height\":52,\"selected\":1,\"eventId\":11}") == 0)
+    println(app.widget("TabItem","Overview","{\"symbol\":\"O\"}") == 0)
+    println(app.widget("TabItem","Settings","{\"symbol\":\"S\"}") == 0)
+    println(app.widget("TabItem","Logs","{\"symbol\":\"L\"}") == 0)
+    println(app.endContainer() == 0)
+    println(app.beginContainer("Scroll","{\"width\":580,\"height\":120,\"gap\":8}") == 0)
+    println(app.text("Mocida native scrolling container",16,16777215) == 0)
+    println(app.text("Each entry is a real widget",16,16777215) == 0)
+    println(app.text("With a real scrollbar",16,16777215) == 0)
+    println(app.text("Scroll to reveal the remaining entries",16,16777215) == 0)
+    println(app.text("Native ListView and GridView are also available",16,16777215) == 0)
+    println(app.text("This last row is below the viewport",16,16777215) == 0)
+    println(app.endContainer() == 0)
+    println(app.widget("Button","Apply changes","{\"width\":580,\"height\":44,\"background\":\"#4169e1\",\"eventId\":42}") == 0)
+    println(app.widget("Text","duplicate ID","{\"id\":\"name\"}") == -3)
+    println(app.widget("Button","bad","{\"onClick\":\"arbitrary code\"}") == -3)
+    println(app.capture("uikit-dashboard.png",15000) == 0)
+    println(app.close() == 0)
+    return
+}

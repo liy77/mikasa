@@ -261,7 +261,27 @@ pub fn parse_diagnostics(source: &str) -> Program {
             }
         }
     };
-    let inheritance = match crate::inheritance::lower_source(&expansion.source) {
+    // Comptime diagnostics use exactly the same bounded evaluation as the
+    // compiler. Target attributes emitted by macros remain byte-masked.
+    let configured = if expansion.source.contains("comptime") {
+        crate::config::filter_source(&expansion.source, crate::config::ConfigTarget::host("rust"))
+    } else {
+        Ok(std::borrow::Cow::Borrowed(expansion.source.as_ref()))
+    };
+    let selected = match configured {
+        Ok(selected) => selected,
+        Err(error) => {
+            return Program {
+                items: vec![],
+                errors: vec![ProgramError {
+                    span: expansion.original_span(error.span),
+                    message: error.message,
+                }],
+                source: source.to_owned(),
+            }
+        }
+    };
+    let comptime = match crate::comptime::lower_source_mapped(&selected) {
         Ok(lowered) => lowered,
         Err(error) => {
             return Program {
@@ -274,13 +294,28 @@ pub fn parse_diagnostics(source: &str) -> Program {
             }
         }
     };
+    let inheritance = match crate::inheritance::lower_source(&comptime.source) {
+        Ok(lowered) => lowered,
+        Err(error) => {
+            return Program {
+                items: vec![],
+                errors: vec![ProgramError {
+                    span: expansion.original_span(comptime.original_span(error.span)),
+                    message: error.message,
+                }],
+                source: source.to_owned(),
+            }
+        }
+    };
     let links = match crate::link::lower_source(&inheritance.source) {
         Ok(lowered) => lowered,
         Err(error) => {
             return Program {
                 items: vec![],
                 errors: vec![ProgramError {
-                    span: expansion.original_span(inheritance.original_span(error.span)),
+                    span: expansion.original_span(
+                        comptime.original_span(inheritance.original_span(error.span)),
+                    ),
                     message: error.message,
                 }],
                 source: source.to_owned(),
@@ -304,8 +339,9 @@ pub fn parse_diagnostics(source: &str) -> Program {
         .errors
         .retain(|error| error.message != "async declarations require a backend-specific lowering");
     for error in &mut program.errors {
-        error.span =
-            expansion.original_span(inheritance.original_span(links.original_span(error.span)));
+        error.span = expansion.original_span(
+            comptime.original_span(inheritance.original_span(links.original_span(error.span))),
+        );
     }
     program
 }

@@ -189,3 +189,116 @@ fn bounds_input_token_count_and_recursion_before_evaluation() {
         );
     }
 }
+
+#[test]
+fn file_local_constants_assertions_and_record_introspection() {
+    let input = r#"
+struct User { count: int, label: string, active: bool }
+comptime_const(SIZE, ct_field_count("User"))
+comptime_const(TEXT, ct_field_name("User",1))
+comptime_const(CAPACITY, ct_max(4,SIZE*3))
+comptime_assert(SIZE==3 && ct_field_type("User","count")=="int", "layout contract")
+comptime_assert(ct_has_field("User",TEXT) && !ct_has_field("User","missing"))
+func main() {
+    println(comptime(CAPACITY)==9)
+    println(comptime(TEXT)=="label")
+    println(comptime(ct_type(SIZE))=="int")
+}
+"#;
+    let lowered = lower_source(input).unwrap();
+    assert!(!lowered.contains("comptime_const"));
+    assert!(!lowered.contains("comptime_assert"));
+    assert!(lowered.contains("9"));
+    assert!(parse_program(&lowered).errors.is_empty(), "{lowered}");
+    assert_eq!(input.lines().count(), lowered.lines().count());
+    assert!(mikasa_syntax::program::parse_diagnostics(input)
+        .errors
+        .is_empty());
+}
+
+#[test]
+fn meta_forms_respect_macro_and_config_expansion() {
+    let source = r##"
+#[config(windows)]
+comptime_const(BASE, 1)
+#[config(unix)]
+comptime_const(BASE, 7)
+macro meta_record(name: ident) { struct $name { flag: bool } }
+meta_record!(Info)
+macro check_layout(name: expr) { comptime_assert(ct_field_count($name)==1) }
+check_layout!("Info")
+func main() { println(comptime(BASE)==7) }
+"##;
+    let selected = filter_source(
+        source,
+        ConfigTarget::new("linux", "x86_64", "unix", "native"),
+    )
+    .unwrap();
+    let expanded = mikasa_syntax::macros::expand_source(&selected).unwrap();
+    let lowered = lower_source(&expanded.source).unwrap();
+    assert!(!lowered.contains("comptime_assert"));
+    assert!(parse_program(&lowered).errors.is_empty(), "{lowered}");
+}
+
+#[test]
+fn rejects_invalid_meta_forms_with_original_spans() {
+    for (source, reason) in [
+        ("comptime_const(N,1)\ncomptime_const(N,2)", "duplicate"),
+        ("comptime_const(N,N+1)", "unknown compile-time constant"),
+        ("comptime_const(lowercase,1)", "pure scalar"),
+        (
+            "comptime_assert(false, \"layout mismatch\")",
+            "layout mismatch",
+        ),
+        ("comptime_assert(0)", "expected a boolean"),
+        ("comptime_assert(true,2)", "message must be a string"),
+        ("func main() { comptime_assert(true) }", "standalone"),
+        ("mut n = comptime_const(N,2)", "standalone"),
+        (
+            "comptime(ct_field_count(\"Unknown\"))",
+            "unknown, ambiguous",
+        ),
+        (
+            "struct T { x: int }\ncomptime(ct_field_name(\"T\",1))",
+            "out of bounds",
+        ),
+        (
+            "struct T { x: int }\ncomptime(ct_field_type(\"T\",\"missing\"))",
+            "unknown field",
+        ),
+        (
+            "struct T { x: int }\nstruct T { y: int }\ncomptime(ct_field_count(\"T\"))",
+            "unknown, ambiguous",
+        ),
+    ] {
+        let error = lower_source(source).unwrap_err();
+        assert!(error.message.contains(reason), "{source}: {error:?}");
+        assert!(source
+            .get(error.span.start as usize..error.span.end as usize)
+            .is_some());
+    }
+    let typo = lower_source("comptime_const(CAPACITY,16)\ncomptime(CAPCITY)").unwrap_err();
+    assert!(typo.message.contains("did you mean CAPACITY?"), "{typo:?}");
+    let source = "/// meta contract\ncomptime_assert(false, \"layout mismatch\")\nfunc main() {}";
+    let checked = mikasa_syntax::program::parse_diagnostics(source);
+    assert_eq!(checked.errors.len(), 1);
+    assert!(checked.errors[0].message.contains("layout mismatch"));
+    assert_eq!(
+        &source[checked.errors[0].span.start as usize..checked.errors[0].span.end as usize],
+        "comptime_assert(false, \"layout mismatch\")"
+    );
+}
+
+#[test]
+fn grown_replacements_keep_original_source_mapping() {
+    let source="comptime_const(LABEL, \"abcdefghijklmnopqrstuvwxyz\")\nfunc main() { println(comptime(LABEL)); println(99) }";
+    let lowered = mikasa_syntax::comptime::lower_source_mapped(source).unwrap();
+    let after = lowered.source.find("println(99)").unwrap() as u32;
+    let original = source.find("println(99)").unwrap() as u32;
+    assert_eq!(
+        lowered.original_span(mikasa_syntax::ast::Span::new(after, after + 11)),
+        mikasa_syntax::ast::Span::new(original, original + 11)
+    );
+    assert_eq!(folded(r#"ct_len("é😀")"#), Literal::Int(2));
+    assert_eq!(folded(r#"ct_bytes("é😀")"#), Literal::Int(6));
+}

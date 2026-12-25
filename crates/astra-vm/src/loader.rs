@@ -644,6 +644,15 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
         },
     ),
     (
+        "native_pdf",
+        SourceModule {
+            name: "easy_pdf",
+            label: "bundled std/native_easy_pdf.mika",
+            source: include_str!("../../../std/native_easy_pdf.mika"),
+            exports: &["PdfDocument"],
+        },
+    ),
+    (
         "native_image",
         SourceModule {
             name: "easy_image",
@@ -685,7 +694,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             name: "easy_events",
             label: "bundled std/native_easy_events.mika",
             source: include_str!("../../../std/native_easy_events.mika"),
-            exports: &["EventEmitter", "EventSubscription", "Event"],
+            exports: &["EventEmitter", "EventSubscription", "Event", "EventText"],
         },
     ),
     (
@@ -709,6 +718,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "EventEmitter",
                 "EventSubscription",
                 "Event",
+                "EventText",
                 "ws_open",
                 "ws_listen_on",
                 "ws_open_ca",
@@ -746,6 +756,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "pubsub_peer_into",
                 "pubsub_receive_into",
                 "PubSubReceived",
+                "PubSubMessage",
             ],
         },
     ),
@@ -1069,6 +1080,12 @@ const SERVICE_MODULES: &[SourceModule] = &[
         exports: &["CLibrary", "CI32", "CI64", "CF32", "CF64"],
     },
     SourceModule {
+        name: "native_browser",
+        label: "bundled std/native_browser.mika",
+        source: include_str!("../../../std/native_browser.mika"),
+        exports: &["Browser", "Page", "Locator", "BrowserValue"],
+    },
+    SourceModule {
         name: "native_js",
         label: "bundled std/native_js.mika",
         source: include_str!("../../../std/native_js.mika"),
@@ -1107,6 +1124,12 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "cpu_restore_affinity",
             "cpu_affinity_supported",
         ],
+    },
+    SourceModule {
+        name: "native_pdf",
+        label: "bundled std/native_pdf.mika",
+        source: include_str!("../../../std/native_pdf.mika"),
+        exports: &["pdf_create", "pdf_status", "pdf_close"],
     },
     SourceModule {
         name: "native_image",
@@ -2427,7 +2450,10 @@ fn collect(
                     merge_source_library(library, kind, out, visited)?;
                     continue;
                 }
-                if matches!(library.name, "native_schema" | "native_ai") {
+                if matches!(
+                    library.name,
+                    "native_schema" | "native_ai" | "native_browser"
+                ) {
                     merge_buffer_object(out, visited)?;
                 }
                 if library.name == "native_container" {

@@ -1,0 +1,15 @@
+import { Publisher, Subscriber } from @pubsub
+
+func main() {
+    publisher = Publisher::bind("127.0.0.1:0")
+    subscriber = Subscriber::connect(publisher.address(),2000)
+    if subscriber.subscribe("news/",2000) == 0 && publisher.publish("news/local","hello") == 1 {
+        message = subscriber.next(2000)
+        if message.status == 1 {
+            println("${message.topic()}: ${message.payload()}")
+        }
+        message.close()
+    }
+    subscriber.close()
+    publisher.close();
+}

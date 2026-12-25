@@ -108,8 +108,8 @@ These are shared service APIs, not a claim of complete Rust language/trait or ar
 - [@cpu](native-cpu.md): per-core metrics and affinity where supported.
 - [@gpu](native_services_gpu.md): GPU selection and real device computation.
 - [@async](native_services_tasks.md): native tasks and promises with bounded workers.
-- [@events](native-events.md): local emitters, subscriptions and instance-specific event queues.
-- [@pubsub](native_services_pubsub.md): local TCP prefix publication/subscription.
+- [@events](native-events.md): local emitters, subscriptions and instance-specific event queues. The text API also runs on the Rust backend.
+- [@pubsub](native_services_pubsub.md): local TCP prefix publication/subscription. The Rust text API uses the same TCP core.
 - [@math](native-math.md): f32/f64 calculations, statistics, matrices and FFT.
 - [@zlib_fast](native_services_zlib_fast.md) and [@zip](native_services_zip.md): measured compression and ZIP archives.
 - [Document](native-easy-formats.md) and [@formats](native-formats.md): JSON, TOML, KSON and XML parse, queries, edits and serialization.

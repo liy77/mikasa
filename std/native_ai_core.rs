@@ -410,106 +410,6 @@ pub(crate) struct AiRegistry {
     resources: BTreeMap<i64, AiResource>,
 }
 
-#[cfg(test)]
-mod ai_core_tests {
-    use super::*;
-    fn stream(bytes: Vec<u8>) -> AiSse {
-        AiSse {
-            reader: Some(BufReader::new(Box::new(std::io::Cursor::new(bytes)))),
-            status: 200,
-            error: String::new(),
-            total: 0,
-            done: false,
-            last: Value::Null,
-            last_raw: String::new(),
-        }
-    }
-    #[test]
-    fn sse_does_not_treat_eof_invalid_json_or_oversize_as_success() {
-        let mut good=stream(b": comment\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"one\"}}]}\r\n\r\ndata: [DONE]\r\n\r\n".to_vec());
-        assert_eq!(good.next(true), "one");
-        assert!(!good.done);
-        assert_eq!(good.next(true), "");
-        assert!(good.done && good.error.is_empty());
-        for bad in [
-            b"data: never-json\n\n".to_vec(),
-            b"data: {\"choices\":[]}\n\n".to_vec(),
-            vec![b'x'; AI_EVENT + 1],
-        ] {
-            let mut value = stream(bad);
-            assert_eq!(value.next(true), "");
-            assert!(value.done && !value.error.is_empty());
-        }
-    }
-    #[test]
-    fn client_rejects_unsafe_endpoints_and_invalid_options_before_network() {
-        let mut registry = AiRegistry::default();
-        for endpoint in [
-            "http://example.com/v1",
-            "https://user:pass@example.com/v1",
-            "https://example.com/v1?key=x",
-            "file:///tmp/data",
-        ] {
-            assert!(registry.create(endpoint, "fixture").is_err(), "{endpoint}");
-        }
-        let client = registry.create("http://127.0.0.1:1/v1", "fixture").unwrap();
-        assert!(registry.configure(client, 0, "bad\nheader").is_err());
-        assert!(registry.number(client, 0, 0).is_err());
-        assert!(registry.configure(client, 2, "[]").is_err());
-        let invalid = registry
-            .request(client, 4, "{\"messages\":[],\"model\":\"other\"}")
-            .unwrap();
-        assert_eq!(registry.meta(invalid, 0), Ok(0));
-        assert_eq!(registry.meta(invalid, 1), Ok(0));
-        assert!(registry.field(invalid, 6).unwrap().contains("unsupported"));
-        assert_eq!(registry.close(invalid), Ok(0));
-        assert!(registry.meta(invalid, 0).is_err());
-        assert_eq!(registry.close(client), Ok(0));
-    }
-    #[test]
-    fn http_redirect_does_not_forward_bearer_credentials() {
-        use std::{io::Write, net::TcpListener};
-        let source = TcpListener::bind("127.0.0.1:0").unwrap();
-        let target = TcpListener::bind("127.0.0.1:0").unwrap();
-        target.set_nonblocking(true).unwrap();
-        let address = source.local_addr().unwrap();
-        let redirected = target.local_addr().unwrap();
-        let host = std::thread::spawn(move || {
-            let (mut connection, _) = source.accept().unwrap();
-            connection
-                .set_read_timeout(Some(Duration::from_secs(2)))
-                .unwrap();
-            let mut request = BufReader::new(connection.try_clone().unwrap());
-            let mut saw_bearer = false;
-            let mut line = String::new();
-            loop {
-                line.clear();
-                if request.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
-                    break;
-                }
-                if line
-                    .trim()
-                    .eq_ignore_ascii_case("Authorization: Bearer fixture")
-                {
-                    saw_bearer = true;
-                }
-            }
-            assert!(saw_bearer);
-            write!(connection,"HTTP/1.1 302 Found\r\nLocation: http://{redirected}/credential\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}} ").unwrap();
-        });
-        let mut registry = AiRegistry::default();
-        let client = registry
-            .create(&format!("http://{address}/v1"), "fixture")
-            .unwrap();
-        registry.configure(client, 0, "fixture").unwrap();
-        registry.number(client, 0, 2000).unwrap();
-        let result = registry.request(client, 0, "hello").unwrap();
-        host.join().unwrap();
-        assert_eq!(registry.meta(result, 0), Ok(302));
-        assert_eq!(registry.meta(result, 1), Ok(0));
-        assert!(target.accept().is_err());
-    }
-}
 impl AiRegistry {
     fn insert(&mut self, value: AiResource) -> Result<i64, String> {
         if self.resources.len() >= AI_RESOURCES {
@@ -664,5 +564,106 @@ impl AiRegistry {
             .remove(&handle)
             .map(|_| 0)
             .ok_or("AI: invalid handle".into())
+    }
+}
+
+#[cfg(test)]
+mod ai_core_tests {
+    use super::*;
+    fn stream(bytes: Vec<u8>) -> AiSse {
+        AiSse {
+            reader: Some(BufReader::new(Box::new(std::io::Cursor::new(bytes)))),
+            status: 200,
+            error: String::new(),
+            total: 0,
+            done: false,
+            last: Value::Null,
+            last_raw: String::new(),
+        }
+    }
+    #[test]
+    fn sse_does_not_treat_eof_invalid_json_or_oversize_as_success() {
+        let mut good=stream(b": comment\r\ndata: {\"choices\":[{\"delta\":{\"content\":\"one\"}}]}\r\n\r\ndata: [DONE]\r\n\r\n".to_vec());
+        assert_eq!(good.next(true), "one");
+        assert!(!good.done);
+        assert_eq!(good.next(true), "");
+        assert!(good.done && good.error.is_empty());
+        for bad in [
+            b"data: never-json\n\n".to_vec(),
+            b"data: {\"choices\":[]}\n\n".to_vec(),
+            vec![b'x'; AI_EVENT + 1],
+        ] {
+            let mut value = stream(bad);
+            assert_eq!(value.next(true), "");
+            assert!(value.done && !value.error.is_empty());
+        }
+    }
+    #[test]
+    fn client_rejects_unsafe_endpoints_and_invalid_options_before_network() {
+        let mut registry = AiRegistry::default();
+        for endpoint in [
+            "http://example.com/v1",
+            "https://user:pass@example.com/v1",
+            "https://example.com/v1?key=x",
+            "file:///tmp/data",
+        ] {
+            assert!(registry.create(endpoint, "fixture").is_err(), "{endpoint}");
+        }
+        let client = registry.create("http://127.0.0.1:1/v1", "fixture").unwrap();
+        assert!(registry.configure(client, 0, "bad\nheader").is_err());
+        assert!(registry.number(client, 0, 0).is_err());
+        assert!(registry.configure(client, 2, "[]").is_err());
+        let invalid = registry
+            .request(client, 4, "{\"messages\":[],\"model\":\"other\"}")
+            .unwrap();
+        assert_eq!(registry.meta(invalid, 0), Ok(0));
+        assert_eq!(registry.meta(invalid, 1), Ok(0));
+        assert!(registry.field(invalid, 6).unwrap().contains("unsupported"));
+        assert_eq!(registry.close(invalid), Ok(0));
+        assert!(registry.meta(invalid, 0).is_err());
+        assert_eq!(registry.close(client), Ok(0));
+    }
+    #[test]
+    fn http_redirect_does_not_forward_bearer_credentials() {
+        use std::{io::Write, net::TcpListener};
+        let source = TcpListener::bind("127.0.0.1:0").unwrap();
+        let target = TcpListener::bind("127.0.0.1:0").unwrap();
+        target.set_nonblocking(true).unwrap();
+        let address = source.local_addr().unwrap();
+        let redirected = target.local_addr().unwrap();
+        let host = std::thread::spawn(move || {
+            let (mut connection, _) = source.accept().unwrap();
+            connection
+                .set_read_timeout(Some(Duration::from_secs(2)))
+                .unwrap();
+            let mut request = BufReader::new(connection.try_clone().unwrap());
+            let mut saw_bearer = false;
+            let mut line = String::new();
+            loop {
+                line.clear();
+                if request.read_line(&mut line).unwrap() == 0 || line == "\r\n" {
+                    break;
+                }
+                if line
+                    .trim()
+                    .eq_ignore_ascii_case("Authorization: Bearer fixture")
+                {
+                    saw_bearer = true;
+                }
+            }
+            assert!(saw_bearer);
+            write!(connection,"HTTP/1.1 302 Found\r\nLocation: http://{redirected}/credential\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{{}} ").unwrap();
+        });
+        let mut registry = AiRegistry::default();
+        let client = registry
+            .create(&format!("http://{address}/v1"), "fixture")
+            .unwrap();
+        registry.configure(client, 0, "fixture").unwrap();
+        registry.number(client, 0, 2000).unwrap();
+        let result = registry.request(client, 0, "hello").unwrap();
+        host.join().unwrap();
+        assert_eq!(registry.meta(result, 0), Ok(302));
+        assert_eq!(registry.meta(result, 1), Ok(0));
+        assert!(target.accept().is_err());
     }
 }

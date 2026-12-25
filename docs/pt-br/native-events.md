@@ -6,29 +6,26 @@ Emissores independentes e filas tipadas de assinaturas, disponíveis na VM Astra
 
 ## Assinar, emitir e receber
 
-```mika
-import { EventEmitter, EventSubscription, Event } from @events
-import { Buffer } from @buffer
+```mikasa
+import { EventEmitter } from @events
 
 func main() {
     bus = EventEmitter::new()
-    messages = bus.on("message")
-    first = bus.once("message")
-
-    println(bus.emitText("message","hello"))
-    payload = Buffer::alloc(64)
-    event = messages.receiveInto(payload)
-    if event.status >= 0 {
-        println(payload.toString())
-    }
-    println(bus.off(messages))
-    println(first.close())
-    println(bus.close())
-    payload.free()
+    first = bus.on("message")
+    second = bus.on("message")
+    bus.emitText("message","hello")
+    println(first.nextText())
+    println(second.nextText())
+    first.close()
+    second.close()
+    bus.close();
 }
 ```
 
 Cada emissor possui assinaturas distintas. Cada assinatura correspondente recebe sua própria cópia FIFO dos bytes, mesmo se o Buffer original for editado ou liberado. `once` enfileira no máximo um evento e deixa de assinar; consuma o evento e feche a assinatura explicitamente. O nome exato ou `"*"` (curinga) seleciona eventos; "*" não pode ser emitido. Esta é uma API cooperativa de filas, não um agendador assíncrono de callbacks. Ainda não há armazenamento geral de closures/ponteiros de função no compilador nativo; chame seu handler após uma recepção bem-sucedida.
+
+
+`nextText()` devolve apenas a string e fecha automaticamente o resultado (string vazia também pode indicar fila vazia ou erro). Para distinguir resultados, `receiveText()` ou `next()` devolvem uma classe `EventText` com `status`, `source`, `code` e `name_length`; `name()` e `text()` devolvem o conteúdo. Feche a mensagem ao terminar com `event.close()`; cópias compartilham o mesmo recurso; `valid()` retorna falso após fechar e os metadados permanecem disponíveis. Zero é um evento vazio válido, -4 indica fila vazia e -13 significa dados não UTF-8 consumidos (use `receiveInto` para dados binários). Nenhum Buffer precisa ser liberado pelo chamador. A API textual também funciona no backend Rust, com o mesmo núcleo de filas e limites. A API de Buffer e os eventos de WebSocket permanecem específicos do Astra.
 
 ## EventEmitter
 
@@ -48,6 +45,8 @@ Cada emissor possui assinaturas distintas. Cada assinatura correspondente recebe
 
 | Método | Significado |
 |---|---|
+| `nextText()` | String do próximo evento, libera o resultado automaticamente (vazia em erro ou fila vazia) |
+| `receiveText()` / `next()` | Evento textual gerenciado com metadados; status -4 vazio, -13 inválido UTF-8 |
 | `receive(data: Buffer, name: Buffer)` | Recebe dados e nome; reduz ambos somente no sucesso |
 | `receiveInto(data: Buffer)` | Recebe dados; útil em assinaturas de nome exato |
 | `pending()` | Quantidade de eventos pendentes |

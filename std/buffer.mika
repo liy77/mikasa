@@ -23,6 +23,7 @@ class Buffer {
     }
 
     bool valid() { return native_service(755,self.handle,0,0,0) == 1 }
+    bool isUtf8() { return native_service(756,self.handle,0,0,0) == 1 }
 
     int length() { return native_service(751,self.handle,0,0,0) }
 

@@ -6,29 +6,26 @@ Independent event emitters and typed subscription queues, available through Astr
 
 ## Subscribe, emit and receive
 
-```mika
-import { EventEmitter, EventSubscription, Event } from @events
-import { Buffer } from @buffer
+```mikasa
+import { EventEmitter } from @events
 
 func main() {
     bus = EventEmitter::new()
-    messages = bus.on("message")
-    first = bus.once("message")
-
-    println(bus.emitText("message","hello"))
-    payload = Buffer::alloc(64)
-    event = messages.receiveInto(payload)
-    if event.status >= 0 {
-        println(payload.toString())
-    }
-    println(bus.off(messages))
-    println(first.close())
-    println(bus.close())
-    payload.free()
+    first = bus.on("message")
+    second = bus.on("message")
+    bus.emitText("message","hello")
+    println(first.nextText())
+    println(second.nextText())
+    first.close()
+    second.close()
+    bus.close();
 }
 ```
 
 Each emitter owns separate subscriptions. Every matching subscription receives its own FIFO copy of the bytes, even if the original Buffer is edited or freed. `once` queues at most one matching event and disarms; consume the queued event and explicitly close the subscription. Exact names or `"*"` (wildcard) match; "*" cannot be emitted. This is a cooperative queue API, not an asynchronous callback scheduler. Native general-purpose stored closures/function pointers are not yet supported; call your handler after a successful receive.
+
+
+`nextText()` returns the string and closes the result automatically (an empty string may also mean an empty queue or failure). For a checked result, `receiveText()` or `next()` return a managed `EventText` with `status`, `source`, `code` and `name_length`; `name()` and `text()` return the strings. Close the event when finished with `event.close()`; copies alias the same result; `valid()` becomes false after closing and metadata remains available. Zero is a valid empty event, -4 is an empty queue, and -13 means consumed non-UTF-8 data (use `receiveInto` for binary data). No caller-managed Buffer needs freeing. The text API also works on the Rust backend using the same bounded queue core. Buffer-based operations and WebSocket observations remain Astra-specific.
 
 ## EventEmitter
 
@@ -48,6 +45,8 @@ Each emitter owns separate subscriptions. Every matching subscription receives i
 
 | Method | Meaning |
 |---|---|
+| `nextText()` | Next text string, closes result automatically (empty on failure/empty queue) |
+| `receiveText()` / `next()` | Managed text event with metadata; status -4 empty, -13 invalid UTF-8 |
 | `receive(data: Buffer, name: Buffer)` | Fetch event with payload and name, trim both only on success |
 | `receiveInto(data: Buffer)` | Fetch payload; use for exact-name subscriptions |
 | `pending()` | Pending event count |

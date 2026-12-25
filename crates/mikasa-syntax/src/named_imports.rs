@@ -1,6 +1,6 @@
 //! Named import specifiers: the original export and its optional local name.
 //! Parsed once with a shared grammar by the syntax parser and Rust emitter.
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq, Eq)]
 pub struct NamedBinding {
@@ -70,7 +70,7 @@ fn identifier(name: &str) -> bool {
 }
 pub fn parse<T: AsRef<str>>(parts: &[T]) -> Result<Vec<NamedBinding>, String> {
     let mut result = Vec::new();
-    let mut seen = BTreeSet::new();
+    let mut seen = BTreeMap::new();
     let mut i = 0;
     while i < parts.len() {
         let word = parts[i].as_ref();
@@ -99,7 +99,11 @@ pub fn parse<T: AsRef<str>>(parts: &[T]) -> Result<Vec<NamedBinding>, String> {
             name: word.to_owned(),
             alias,
         };
-        if !seen.insert(binding.local().to_owned()) {
+        if let Some(previous) = seen.insert(binding.local().to_owned(), binding.name.clone()) {
+            if previous == binding.name {
+                // Preserve the original idempotent import behavior without emitting a duplicate Rust use.
+                continue;
+            }
             return Err(format!(
                 "duplicate named import binding {:?}",
                 binding.local()
@@ -125,6 +129,9 @@ mod tests {
             ["a", "b", "c"]
         );
         assert_eq!(names[0].rust_spelling(), "a as A");
+        let repeated = parse(&["score", ",", "score", ",", "score", "as", "score"]).unwrap();
+        assert_eq!(repeated.len(), 1);
+        assert_eq!(repeated[0].name, "score");
         for bad in [
             vec!["a", "as"],
             vec!["a", "as", ","],

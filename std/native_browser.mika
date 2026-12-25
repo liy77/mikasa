@@ -1,0 +1,89 @@
+func int __browser_call(id: int, op: int, a: &str, b: &str, timeout: int) {
+ if a.byte_len() > 65536 || b.byte_len() > 65536 { return -9 }
+ x = Buffer::from(a)
+ y = Buffer::from(b)
+ desc = __mika_buffer_words([__mika_buffer_base(x,x.length()),x.length(),__mika_buffer_base(y,y.length()),y.length()])
+ mut opcode = 1184
+ if op >= 10 { opcode = 1185 }
+ result = native_service(opcode,id,op,__mika_buffer_base(desc,32),timeout)
+ desc.free()
+ x.free()
+ y.free()
+ return result
+}
+func str __browser_text(id: int, field: int) {
+ n = native_service(1186,id,field,0,0)
+ if n <= 0 || n > 65536 { return "" }
+ out = Buffer::alloc(n)
+ got = native_service(1186,id,field,__mika_buffer_base(out,n),n)
+ if got != n { out.free() return "" }
+ value = out.toString()
+ out.free()
+ return value
+}
+func int __browser_launch(executable: &str, headless: bool, timeout: int) {
+ if executable.byte_len() > 4096 { return -1 }
+ text = Buffer::from(executable)
+ mut flag = 0
+ if headless { flag = 1 }
+ id = native_service(1180,__mika_buffer_base(text,text.length()),text.length(),flag,timeout)
+ text.free()
+ return id
+}
+class Browser {
+ handle: int
+ bool valid() { return native_service(1183,self.handle,0,1,0)==1 }
+ int status() { return native_service(1183,self.handle,0,0,0) }
+ str error() { return __browser_text(self.handle,0) }
+ int close(timeout: int) { return native_service(1187,self.handle,0,timeout,0) }
+ static Browser launch(executable: &str) { return Browser { handle: __browser_launch(executable,true,10000) } }
+ static Browser launchWithOptions(executable: &str,headless: bool,timeout: int) { return Browser { handle: __browser_launch(executable,headless,timeout) } }
+ Page newPage(timeout: int) { return Page { handle: native_service(1181,self.handle,timeout,0,0) } }
+}
+class Page {
+ handle: int
+ bool valid() { return native_service(1183,self.handle,1,1,0)==1 }
+ int status() { return native_service(1183,self.handle,1,0,0) }
+ str error() { return __browser_text(self.handle,1) }
+ int close(timeout: int) { return native_service(1187,self.handle,1,timeout,0) }
+ Locator locator(selector: &str) {
+ if selector.byte_len() > 4096 { return Locator { handle: -1 } }
+ text = Buffer::from(selector)
+ id = native_service(1182,self.handle,__mika_buffer_base(text,text.length()),text.length(),0)
+ text.free()
+ return Locator { handle: id }
+ }
+ int navigate(url: &str,timeout: int) { return __browser_call(self.handle,0,url,"",timeout) }
+ int waitForSelector(selector: &str,timeout: int) { return __browser_call(self.handle,1,selector,"",timeout) }
+ int click(selector: &str,timeout: int) { return __browser_call(self.handle,2,selector,"",timeout) }
+ int typeText(selector: &str,text: &str,timeout: int) { return __browser_call(self.handle,3,selector,text,timeout) }
+ int fill(selector: &str,text: &str,timeout: int) { return __browser_call(self.handle,4,selector,text,timeout) }
+ int screenshot(path: &str,timeout: int) { return __browser_call(self.handle,5,path,"",timeout) }
+ BrowserValue text(selector: &str,timeout: int) { return BrowserValue { handle: __browser_call(self.handle,10,selector,"",timeout) } }
+ BrowserValue attribute(selector: &str,name: &str,timeout: int) { return BrowserValue { handle: __browser_call(self.handle,11,selector,name,timeout) } }
+ BrowserValue title(timeout: int) { return BrowserValue { handle: __browser_call(self.handle,12,"","",timeout) } }
+ BrowserValue evaluate(expression: &str,timeout: int) { return BrowserValue { handle: __browser_call(self.handle,13,expression,"",timeout) } }
+ BrowserValue url(timeout: int) { return BrowserValue { handle: __browser_call(self.handle,14,"","",timeout) } }
+}
+class Locator {
+ handle: int
+ bool valid() { return native_service(1183,self.handle,2,1,0)==1 }
+ int status() { return native_service(1183,self.handle,2,0,0) }
+ str error() { return __browser_text(self.handle,1) }
+ int close() { return native_service(1187,self.handle,2,1000,0) }
+ int waitForSelector(timeout: int) { return __browser_call(self.handle,1,"","",timeout) }
+ int click(timeout: int) { return __browser_call(self.handle,2,"","",timeout) }
+ int typeText(text: &str,timeout: int) { return __browser_call(self.handle,3,"",text,timeout) }
+ int fill(text: &str,timeout: int) { return __browser_call(self.handle,4,"",text,timeout) }
+ BrowserValue text(timeout: int) { return BrowserValue { handle: __browser_call(self.handle,10,"","",timeout) } }
+ BrowserValue attribute(name: &str,timeout: int) { return BrowserValue { handle: __browser_call(self.handle,11,"",name,timeout) } }
+}
+class BrowserValue {
+ handle: int
+ bool valid() { return native_service(1183,self.handle,3,1,0)==1 }
+ int status() { return native_service(1183,self.handle,3,0,0) }
+ str error() { return __browser_text(self.handle,2) }
+ int close() { return native_service(1187,self.handle,3,1000,0) }
+ str text() { return __browser_text(self.handle,3) }
+ str json() { return __browser_text(self.handle,4) }
+}

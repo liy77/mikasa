@@ -1,0 +1,31 @@
+macro make_profile(name: ident) {
+    struct $name { score: int, label: string, active: bool }
+}
+make_profile!(Profile)
+
+comptime_const(FIELD_COUNT, ct_field_count("Profile"))
+comptime_const(CAPACITY, ct_max(8, FIELD_COUNT * 4))
+comptime_const(FIELD, ct_field_name("Profile", 1))
+comptime_const(READY, ct_has_field("Profile", "active"))
+comptime_assert(FIELD_COUNT == 3, "unexpected Profile field count")
+comptime_assert(ct_field_type("Profile", "score") == "int")
+comptime_assert(FIELD == "label" && READY)
+
+#[config(windows)]
+comptime_const(PLATFORM, "windows")
+#[config(not(windows))]
+comptime_const(PLATFORM, "other")
+
+func main() {
+    profile = Profile { score: comptime(CAPACITY), label: "Ana", active: comptime(READY) }
+    println(profile.score == 12)
+    println(profile.active)
+    println(comptime(FIELD) == "label")
+    println(comptime(ct_field_type("Profile", "label")) == "str")
+    println(comptime(ct_type(CAPACITY)) == "int")
+    println(comptime(ct_min(8, CAPACITY)) == 8)
+    println(comptime(ct_len("Olá")) == 3)
+    println(comptime(ct_bytes("Olá")) == 4)
+    println(comptime(PLATFORM == "windows" || PLATFORM == "other"))
+    println(comptime(!ct_has_field("Profile", "missing")))
+}

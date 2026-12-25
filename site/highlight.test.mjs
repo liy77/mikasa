@@ -270,3 +270,12 @@ test('nested interpolation also respects escaped quotation delimiters', () => {
   assert.ok(tokens.some(([type, value]) => type === 'variable' && value === 'value'));
   assert.deepEqual(tokens.at(-1), ['string', ' suffix"']);
 });
+
+
+test('Mikasa named lifetimes are not unterminated character literals', () => {
+  const input = "func<'a> &'a [int] window(src: &'a Vec<int>) { return &src[0..1] }\nprintln('x')";
+  const tokens = tokensOf(input, 'mikasa');
+  assert.equal(tokens.filter(([kind,value]) => kind === 'constant' && value === "'a").length, 3);
+  assert.ok(tokens.some(([kind,value]) => kind === 'keyword' && value === 'return'));
+  assert.ok(tokens.some(([kind,value]) => kind === 'string' && value === "'x'"));
+});

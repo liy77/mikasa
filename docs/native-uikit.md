@@ -42,7 +42,7 @@ The optional JIT uses mikasa run --backend jit main.mika. In earlier Astra entry
 | `valid(), status()` | Validity and lifecycle; status 0 building, 1 host running, 2 host exited successfully, negative error. |
 | `background(rgb)` | Set window background; integer RGB from 0 through 16777215. |
 | `text(text,size,rgb)` | Text with font size 1–128 and RGB color. |
-| `button(text,width,height)` | Actual Mocida button; no Mikasa callback bridge yet. |
+| `button(text,width,height)` | Actual Mocida button; use buttonEvent to poll click events. |
 | `input(placeholder,width,height)` | Single-line editable input. |
 | `textArea(text,width,height)` | Multiline text area. |
 | `rectangle(width,height,rgb)` | Colored rounded rectangle. |
@@ -73,4 +73,54 @@ Validation on 24 December 2026, Windows x86-64 Direct3D12: VM, hosted AOT PE and
 
 The screenshot route includes renderer startup, GPU initialization, eight frames, PNG encoding and host cleanup; this is not a pure widget throughput benchmark. No speedup over Rust or Blood is asserted without matched measurements.
 
-This initial programmatic surface does not expose all Mocida widgets, arbitrary animation/scene APIs, live reconfiguration after show(), callback closures into Mikasa, or data readback from the renderer. For these features use the existing MocidaUI renderer/host API. The counter, switch and slider interact within the native widget tree; they do not simulate callback results in Mikasa.
+The expanded programmatic surface below covers common Mocida widgets. Arbitrary animation/scene APIs, live reconfiguration after show(), callback closures into Mikasa, and text readback are not exposed. For these features use the existing MocidaUI renderer/host API. The counter, switch and slider interact within the native widget tree; they do not simulate callback results in Mikasa.
+
+## Expanded native controls and reusable components
+
+Use `widget(kind, label, propertiesJson)` and `beginContainer(kind, propertiesJson)` / `endContainer()` for the typed, validated Mocida surface. The `label` is the positional text for text/button/radio/checkbox/switch/textarea/tab items, or the path for Image. Pass an empty label for controls that use named properties. The JSON object is **data**, not source code; unknown widgets/properties, duplicate IDs, invalid ranges, and arbitrary `onClick` code are rejected. Colors accept integer RGB or `"#rrggbb"` / `"#rrggbbaa"`. Strings are escaped before generating the private view. Coordinates and dimensions use pixels. Each component can be a normal Mikasa function/class that receives a Window; no `.mui` file is authored.
+
+```mikasa
+import { Window } from @uikit
+func main() {
+    app = Window::new("Preferences", 480, 380)
+    app.beginGrid(2, 10, 40)
+    app.checkbox("Notifications", true)
+    app.widget("RadioButton", "Local", "{\"group\":\"scope\",\"selected\":true}")
+    app.endContainer()
+    app.progress(64, 100, 400, 12)
+    app.buttonEvent("Save", 400, 44, 42)
+    if app.show() == 0 {
+        event = app.pollEvent(30000)
+        if event == 42 { println("Saved") }
+    }
+    app.close()
+}
+```
+
+| Control/container | Selected supported properties |
+| --- | --- |
+| `Text`, `Button` | `size`, `fontSize`, `fontFamily`, `weight`, `textAlign`, `color` (Text), `background`, `hoverBackground`, `textColor`, `radius`, `enabled` (Button) |
+| `Input`, `TextArea` | `value`, `placeholder`, `size`, `fontFamily`, `background`, `textColor`, `placeholderColor`, `caretColor`, `selectionColor`, `borderColor`, `borderColorFocused`, `radius`, `padding`, `maxLength`, `password`, `autofocus` |
+| `Checkbox`, `RadioButton`, `Switch` | `value` or `selected`, `group` (radio), `size`, `labelSize`, `textColor`, control-specific fill/mark/dot/knob colors |
+| `Slider`, `ProgressBar`, `Spinner` | `value`, `min`, `max`, `trackColor`, `fillColor`, `knobColor`, `trackHeight`, `knobRadius`, `indeterminate`, `radius`, `color`, `thickness`, `speed` as applicable |
+| `Image`, `Icon` | Local Image path, `fillMode`, `radius`; Icon `glyph`, `fontFamily`, `size`, `tint`, local `fallback` |
+| `Stack`, `HStack`, `VStack` | `orientation`, `gap`, `padding`, `align`, `justify`, `wrap`, `rowGap`, `columnGap`, per-edge padding |
+| `Grid`, `GridView`, `ListView` | `columns`, `cellWidth`, `cellHeight`, `gap`, `itemHeight` as applicable |
+| `Scroll` | `direction`, `gap`, `wheelSpeed`, `dragScroll`, `scrollbar`, scrollbar colors/width |
+| `Rectangle`, `Glass`, `Popup` | `background`, `radius`, `borderColor`, `borderWidth`, `padding`, `gap`, `zIndex`, `visible` |
+| `Dialog` | `cardWidth`, `cardHeight`, `cardColor`, `backdropColor`, `radius`, `dismissOnBackdrop`, `visible` |
+| `TabBar`, `SegmentedControl`, `NavBar` | `selected`, theme colors and sizing; only `TabItem`, `Segment`, `NavItem` respectively as children (`symbol`, local `icon`, `value` as applicable) |
+
+The common `id`, `width`, `height`, `x`, `y`, `opacity` properties are also accepted. See the native Mocida host version for platform-specific styling differences. Colors and properties are checked by a closed allowlist, not copied as raw MUI. This is a native programmatic control surface, rather than support for every arbitrary MUI expression or specialized 3D/media component.
+
+Convenience methods: `checkbox(label, checked)`, `progress(value, max, width, height)`, `spinner(radius, color)`, `beginGrid(columns, gap, cellHeight)`, `beginScroll(width, height, gap)`, `beginList(width, height, itemHeight)`, `beginTabs(width, height, selected, eventId)`, `tab(label)`, `buttonEvent(label, width, height, eventId)`, `sliderEvent(min, max, value, eventId)`. Close nested containers using `endContainer()`.
+
+### Actual host events
+
+A positive, unique `eventId` enables a button click or integer slider/tab/segmented selection change. `pollEvent(timeoutMs)` returns its ID (0 if no event); `eventValue()` returns the last event value (1 for a click, current integer for slider, selected zero-based index for tabs/segments). Value changes are coalesced using a real MUI signal timer at 50 ms. Each window owns a separate bounded 256-event queue; `droppedEvents()` reports overflow. No callback closures cross the renderer process. The host is the authority: input widgets work locally, but arbitrary text readback, live external changes, and arbitrary callback closures are not implemented. Render failures still surface through `status()`/`wait()` and `capture()`.
+
+[Dashboard screenshot fixture](../examples/native/uikit_dashboard.mika) · [Interactive event fixture](../examples/native/uikit_events.mika).
+
+[Open the real expanded dashboard screenshot](https://liy77.github.io/mikasa/assets/uikit-dashboard.png) (640 × 620, Windows Direct3D12).
+
+Expanded control validation (2026-12-25, Windows x86-64): 22 builder checks on VM, owned VM and AOT PE; 24 dashboard checks with byte-identical PNG across VM, owned VM, PE, WSL ELF with Windows broker and generated Rust. `scripts/test-uikit-events.ps1` drives Mocida’s own hidden native automation without moving the system pointer: button 42/1, slider 43/82, tab 44/1 on VM, owned VM and PE. JIT was not executed in this round.

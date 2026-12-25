@@ -21,7 +21,7 @@ The example prints `16`. The last write through `parcela` releases `editar`. The
 - `ler = &pontos` allows reading through `*ler`. Shared reads can coexist.
 - `editar = &mut pontos` requires a mutable location and exclusive access. While any future use of `editar` remains, do not read or change `pontos` directly.
 - `outra = &*editar` borrows the same location for reading. A read-only borrow cannot yield a mutable reference. A shared reference derived from a mutable one still preserves the original reference's exclusivity with respect to the owner.
-- A reference cannot be returned, used as a scalar value, or taken outside its declaration block. Use `*ler` to copy the value or `&*ler` to reborrow the location for an explicit reference parameter.
+- A local scalar reference cannot be returned, used as a scalar value, or taken outside its declaration block. Supported [shared slice projections](astra-slices.md) have a separate checked returning-borrow rule. Use `*ler` to copy the value or `&*ler` to reborrow the location for an explicit reference parameter.
 
 ## What a loop changes
 
@@ -46,7 +46,7 @@ cargo test --locked -p astra-vm --test native_contract --test cli_native
 
 Borrows are checked and lowered to accesses to the original location. The executable exposes no addresses and incurs no reference-counting cost. On Linux x86-64 the CLI tests compare acceptance and rejection of paired programs with Rust's checker. The Rust compiler serves as a test reference, not as the compiler or runtime for the native program.
 
-Borrow checking covers locals in the native subset and paths using the same checker. It is not Rust's general ownership model: independent field borrows, reference returns, and cross-function lifetimes are not supported here. The ordinary interpreter does not automatically gain these aliasing guarantees. It does write a `&mut int` or `&mut bool` argument back to the named local when the call returns, including when the call omitted `&mut`.
+Borrow checking covers locals in the native subset and paths using the same checker. It is not Rust's general ownership model: arbitrary independent field borrows and arbitrary reference returns are not supported. Supported input lifetime names, lifetime inference and shared slice projections are described in [optional lifetimes](astra-lifetimes.md). The ordinary interpreter does not automatically gain these aliasing guarantees. It does write a `&mut int` or `&mut bool` argument back to the named local when the call returns, including when the call omitted `&mut`.
 
 ## Lending a value to a function
 
@@ -71,7 +71,7 @@ func main() {
 
 The program prints `40` and `42`. An existing borrow can be reborrowed, as in `somar(&mut *editar, 2)`. Arguments are evaluated left to right. References remain live until the call ends: you cannot borrow the same location both exclusively and shared in one call, or change the owner while computing a later argument.
 
-In native code and the JIT, shared scalar references lower to reads. A mutable reference loads the value on entry and writes the result back to its original location on return, including early returns. Analysis rejects escaping references without creating pointers for these borrows. Heap-object reference parameters, more than one exclusive parameter, reference returns, and lifetimes expressed in signatures are not yet supported here.
+In native code and the JIT, shared scalar references lower to reads. A mutable reference loads the value on entry and writes the result back to its original location on return, including early returns. Analysis rejects escaping references without creating pointers for these borrows. This scalar calling profile does not support more than one exclusive parameter or arbitrary scalar reference returns. The supported vector reference parameters are described below; explicit lifetime names and inference are covered in [optional lifetimes](astra-lifetimes.md).
 
 ## Owned vectors
 

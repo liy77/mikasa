@@ -298,6 +298,22 @@ pub(crate) fn item_end(
                 statement_end(tokens, head + 1, &guard)
             }
         }
+        "comptime_const" | "comptime_assert" => {
+            let first = skip_newlines(tokens, head + 1);
+            if tokens.get(first).and_then(opener) != Some(')') {
+                return Err(err(
+                    "expected complete compile-time declaration after config",
+                ));
+            }
+            let mut end = balanced(tokens, first, &guard)?;
+            if tokens
+                .get(end)
+                .is_some_and(|t| t.0.kind == TokenKind::Semicolon)
+            {
+                end += 1;
+            }
+            Ok(end)
+        }
         "type" | "const" | "static" => statement_end(tokens, head + 1, &guard),
         "func" | "fn" | "struct" | "class" | "enum" | "trait" | "impl" | "view" | "app" | "App"
         | "macro" | "extern" => {
@@ -349,6 +365,8 @@ fn is_new_item(head: &str) -> bool {
             | "use"
             | "func"
             | "macro"
+            | "comptime_const"
+            | "comptime_assert"
             | "extern"
             | "fn"
             | "struct"

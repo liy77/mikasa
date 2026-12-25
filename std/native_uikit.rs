@@ -1,14 +1,492 @@
 // Programmatic Mocida host binding shared by Astra and generated Rust.
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
-    io::{Read, Seek, SeekFrom, Write},
+    io::{BufRead, BufReader, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
-    sync::atomic::{AtomicU64, Ordering},
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc, Arc,
+    },
     thread,
     time::{Duration, Instant},
 };
+// Validated programmatic properties for actual MUI runtime controls. No raw
+// source, expressions, callbacks or property identifiers enter from the caller.
+use serde_json::{Map, Value};
+use std::fmt::Write as _;
+
+fn widget_kind(kind: &str, container: bool) -> bool {
+    if container {
+        matches!(
+            kind,
+            "Stack"
+                | "HStack"
+                | "VStack"
+                | "Grid"
+                | "Scroll"
+                | "ListView"
+                | "GridView"
+                | "Rectangle"
+                | "Glass"
+                | "Dialog"
+                | "Popup"
+                | "TabBar"
+                | "SegmentedControl"
+                | "NavBar"
+        )
+    } else {
+        matches!(
+            kind,
+            "Text"
+                | "Button"
+                | "Input"
+                | "TextArea"
+                | "Checkbox"
+                | "RadioButton"
+                | "Switch"
+                | "Slider"
+                | "ProgressBar"
+                | "Spinner"
+                | "Image"
+                | "Icon"
+                | "Rectangle"
+                | "TabItem"
+                | "Segment"
+                | "NavItem"
+        )
+    }
+}
+fn allowed(kind: &str, name: &str) -> bool {
+    if matches!(name, "id" | "width" | "height" | "x" | "y" | "opacity") {
+        return true;
+    }
+    match kind {
+        "Stack" | "HStack" | "VStack" => matches!(
+            name,
+            "orientation"
+                | "gap"
+                | "padding"
+                | "align"
+                | "justify"
+                | "wrap"
+                | "rowGap"
+                | "columnGap"
+                | "paddingLeft"
+                | "paddingRight"
+                | "paddingTop"
+                | "paddingBottom"
+        ),
+        "Rectangle" | "Popup" => matches!(
+            name,
+            "background"
+                | "radius"
+                | "borderColor"
+                | "borderWidth"
+                | "padding"
+                | "gap"
+                | "zIndex"
+                | "visible"
+        ),
+        "Glass" => matches!(
+            name,
+            "background"
+                | "radius"
+                | "tint"
+                | "tintOpacity"
+                | "blur"
+                | "refraction"
+                | "noise"
+                | "padding"
+                | "gap"
+                | "orientation"
+                | "align"
+                | "justify"
+                | "visible"
+        ),
+        "Dialog" => matches!(
+            name,
+            "cardWidth"
+                | "cardHeight"
+                | "cardColor"
+                | "backdropColor"
+                | "radius"
+                | "dismissOnBackdrop"
+                | "visible"
+        ),
+        "Grid" => matches!(name, "columns" | "gap" | "cellHeight"),
+        "Scroll" => matches!(
+            name,
+            "direction"
+                | "gap"
+                | "wheelSpeed"
+                | "dragScroll"
+                | "scrollbar"
+                | "scrollbarColor"
+                | "scrollbarTrackColor"
+                | "scrollbarWidth"
+        ),
+        "ListView" => name == "itemHeight",
+        "GridView" => matches!(name, "columns" | "cellWidth" | "cellHeight"),
+        "Text" => matches!(
+            name,
+            "size" | "fontSize" | "color" | "fontFamily" | "weight" | "textAlign"
+        ),
+        "Button" => matches!(
+            name,
+            "size"
+                | "fontSize"
+                | "background"
+                | "hoverBackground"
+                | "textColor"
+                | "radius"
+                | "borderWidth"
+                | "fontFamily"
+                | "weight"
+                | "textAlign"
+                | "enabled"
+                | "cursor"
+        ),
+        "Input" => matches!(
+            name,
+            "value"
+                | "placeholder"
+                | "size"
+                | "fontSize"
+                | "fontFamily"
+                | "background"
+                | "textColor"
+                | "placeholderColor"
+                | "caretColor"
+                | "selectionColor"
+                | "borderColor"
+                | "borderColorFocused"
+                | "borderWidth"
+                | "radius"
+                | "padding"
+                | "maxLength"
+                | "password"
+                | "autofocus"
+        ),
+        "TextArea" => matches!(
+            name,
+            "value"
+                | "placeholder"
+                | "size"
+                | "fontSize"
+                | "fontFamily"
+                | "background"
+                | "textColor"
+                | "selectionColor"
+                | "borderColor"
+                | "borderWidth"
+                | "radius"
+                | "padding"
+                | "maxLength"
+                | "lineSpacing"
+                | "lineNumbers"
+                | "cursor"
+                | "highlight"
+                | "wrap"
+        ),
+        "Checkbox" => matches!(
+            name,
+            "value"
+                | "size"
+                | "background"
+                | "checkColor"
+                | "borderColor"
+                | "borderWidth"
+                | "radius"
+                | "labelSize"
+                | "textColor"
+        ),
+        "RadioButton" => matches!(
+            name,
+            "selected"
+                | "group"
+                | "size"
+                | "boxColor"
+                | "dotColor"
+                | "borderColor"
+                | "borderWidth"
+                | "labelSize"
+                | "textColor"
+                | "enabled"
+        ),
+        "Switch" => matches!(
+            name,
+            "value"
+                | "onColor"
+                | "offColor"
+                | "knobColor"
+                | "borderColor"
+                | "borderWidth"
+                | "labelSize"
+                | "textColor"
+        ),
+        "Slider" => matches!(
+            name,
+            "min"
+                | "max"
+                | "value"
+                | "trackColor"
+                | "fillColor"
+                | "knobColor"
+                | "trackHeight"
+                | "knobRadius"
+        ),
+        "ProgressBar" => matches!(
+            name,
+            "value" | "max" | "trackColor" | "fillColor" | "radius" | "indeterminate"
+        ),
+        "Spinner" => matches!(name, "radius" | "color" | "thickness" | "speed"),
+        "Image" => matches!(name, "fillMode" | "radius"),
+        "Icon" => matches!(name, "glyph" | "fontFamily" | "size" | "tint" | "fallback"),
+        "TabBar" | "SegmentedControl" => matches!(
+            name,
+            "selected"
+                | "background"
+                | "selectedColor"
+                | "selectedBackground"
+                | "textColor"
+                | "selectedTextColor"
+                | "borderColor"
+                | "borderWidth"
+                | "radius"
+                | "iconSize"
+                | "fontSize"
+        ),
+        "NavBar" => matches!(
+            name,
+            "brand"
+                | "selected"
+                | "background"
+                | "titleColor"
+                | "textColor"
+                | "selectedTextColor"
+                | "fontSize"
+                | "brandSize"
+                | "fontFamily"
+                | "borderColor"
+                | "borderWidth"
+        ),
+        "TabItem" | "Segment" => matches!(name, "symbol" | "icon"),
+        "NavItem" => name == "value",
+        _ => false,
+    }
+}
+fn asset(s: &str) -> Option<String> {
+    let path = std::fs::canonicalize(s).ok()?;
+    if !path.is_file() {
+        return None;
+    }
+    Some(
+        path.to_str()?
+            .trim_start_matches(r"\\?\")
+            .replace('\\', "/"),
+    )
+}
+fn enum_token(name: &str, value: &str) -> bool {
+    match name {
+        "orientation" => matches!(value, "horizontal" | "vertical"),
+        "direction" => matches!(value, "horizontal" | "vertical" | "both"),
+        "align" => matches!(value, "start" | "center" | "end" | "stretch"),
+        "justify" => matches!(value, "start" | "center" | "end" | "spaceBetween"),
+        "textAlign" => matches!(value, "left" | "center" | "right"),
+        "weight" => matches!(value, "normal" | "bold" | "light" | "medium" | "semibold"),
+        "cursor" => matches!(value, "default" | "pointer" | "text"),
+        "fillMode" => matches!(
+            value,
+            "none"
+                | "stretch"
+                | "scale"
+                | "tile"
+                | "center"
+                | "fit"
+                | "fitwidth"
+                | "fitheight"
+                | "cover"
+        ),
+        _ => false,
+    }
+}
+fn color_prop(name: &str) -> bool {
+    name.ends_with("Color")
+        || matches!(
+            name,
+            "color"
+                | "background"
+                | "hoverBackground"
+                | "selectedBackground"
+                | "borderColorFocused"
+                | "tint"
+        )
+}
+fn rgba(value: &Value) -> Option<String> {
+    if let Some(n) = value.as_u64().filter(|&n| n <= 0xffffff) {
+        return Some(format!("#{n:06x}"));
+    }
+    let s = value.as_str()?;
+    let h = s.strip_prefix('#')?;
+    if matches!(h.len(), 6 | 8) && h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Some(s.to_owned())
+    } else {
+        None
+    }
+}
+fn render_property(kind: &str, name: &str, value: &Value) -> Option<String> {
+    if kind == "TextArea" && name == "wrap" {
+        let v = value.as_str()?;
+        return matches!(v, "word" | "none" | "char").then(|| v.to_owned());
+    }
+    if name == "highlight" {
+        let v = value.as_str()?;
+        return (valid(v) && v.len() <= 64).then(|| quote(v));
+    }
+    if color_prop(name) {
+        return rgba(value);
+    }
+    if matches!(
+        name,
+        "orientation"
+            | "direction"
+            | "align"
+            | "justify"
+            | "textAlign"
+            | "weight"
+            | "cursor"
+            | "fillMode"
+    ) {
+        let token = value.as_str()?;
+        return enum_token(name, token).then(|| token.to_owned());
+    }
+    if matches!(
+        name,
+        "id" | "fontFamily"
+            | "placeholder"
+            | "group"
+            | "glyph"
+            | "symbol"
+            | "brand"
+            | "icon"
+            | "fallback"
+    ) || name == "value" && matches!(kind, "Input" | "TextArea" | "NavItem")
+    {
+        let s = value.as_str()?;
+        if !valid(s) {
+            return None;
+        }
+        if name == "id"
+            && (s.is_empty()
+                || s.len() > 128
+                || !s
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'))
+        {
+            return None;
+        }
+        if matches!(name, "icon" | "fallback") {
+            return Some(quote(&asset(s)?));
+        }
+        return Some(quote(s));
+    }
+    if matches!(
+        name,
+        "wrap"
+            | "dragScroll"
+            | "scrollbar"
+            | "dismissOnBackdrop"
+            | "visible"
+            | "enabled"
+            | "password"
+            | "autofocus"
+            | "indeterminate"
+            | "lineNumbers"
+    ) || (matches!(kind, "Checkbox" | "Switch") && name == "value")
+        || (kind == "RadioButton" && name == "selected")
+    {
+        return Some(value.as_bool()?.to_string());
+    }
+    let n = value.as_f64()?;
+    if !n.is_finite() {
+        return None;
+    }
+    let valid = match name {
+        "width" | "height" | "cardWidth" | "cardHeight" | "cellWidth" | "cellHeight"
+        | "itemHeight" => (1.0..=8192.0).contains(&n),
+        "columns" => (1.0..=64.0).contains(&n) && n.fract() == 0.0,
+        "opacity" | "tintOpacity" => (0.0..=1.0).contains(&n),
+        "x" | "y" | "zIndex" => (-8192.0..=8192.0).contains(&n),
+        "min" | "max" | "value" => (-1000000.0..=1000000.0).contains(&n),
+        "size" | "fontSize" | "labelSize" | "iconSize" => (1.0..=128.0).contains(&n),
+        "selected" => (0.0..=63.0).contains(&n) && n.fract() == 0.0,
+        "maxLength" => (1.0..=4096.0).contains(&n) && n.fract() == 0.0,
+        _ => (0.0..=256.0).contains(&n),
+    };
+    valid.then(|| value.to_string())
+}
+fn element_props(kind: &str, props: &str) -> Option<Map<String, Value>> {
+    if props.len() > 16384 {
+        return None;
+    }
+    let Value::Object(map) = serde_json::from_str(props).ok()? else {
+        return None;
+    };
+    if map.len() > 32
+        || map.iter().any(|(name, value)| {
+            name != "eventId"
+                && (!allowed(kind, name) || render_property(kind, name, value).is_none())
+        })
+    {
+        return None;
+    }
+    Some(map)
+}
+fn content_argument(kind: &str, label: &str) -> Option<String> {
+    if !valid(label) {
+        return None;
+    }
+    if kind == "Image" {
+        return Some(quote(&asset(label)?));
+    }
+    if kind == "Icon" && !label.is_empty() {
+        return Some(quote(label));
+    }
+    if matches!(
+        kind,
+        "Text"
+            | "Button"
+            | "Checkbox"
+            | "RadioButton"
+            | "Switch"
+            | "TextArea"
+            | "TabItem"
+            | "Segment"
+            | "NavItem"
+    ) {
+        return Some(quote(label));
+    }
+    if kind == "Input" && !label.is_empty() {
+        return None;
+    }
+    label.is_empty().then(String::new)
+}
+fn prop_string(kind: &str, props: &Map<String, Value>) -> Option<String> {
+    let mut out = String::new();
+    for (name, value) in props {
+        if name == "eventId" {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str(", ");
+        }
+        write!(&mut out, "{name}: {}", render_property(kind, name, value)?).ok()?;
+    }
+    Some(out)
+}
+
 const HANDLE: i64 = -2;
 const INVALID: i64 = -3;
 const IO: i64 = -1;
@@ -84,12 +562,19 @@ impl Drop for WorkDir {
 struct Renderer {
     child: Child,
     dir: WorkDir,
+    events: Option<mpsc::Receiver<(i64, i64)>>,
+    dropped: Arc<AtomicU64>,
+    reader: Option<thread::JoinHandle<()>>,
 }
 impl Drop for Renderer {
     fn drop(&mut self) {
         if self.child.try_wait().ok().flatten().is_none() {
             let _ = self.child.kill();
             let _ = self.child.wait();
+        }
+        // Do not block close if the host inherited a stdout descriptor into another process.
+        if let Some(reader) = self.reader.take().filter(|r| r.is_finished()) {
+            let _ = reader.join();
         }
     }
 }
@@ -100,14 +585,19 @@ struct Tree {
     background: i64,
     body: String,
     declarations: String,
+    timers: String,
+    parents: Vec<String>,
+    ids: BTreeSet<String>,
+    event_ids: BTreeSet<i64>,
+    last_event: i64,
     count: usize,
     depth: usize,
     renderer: Option<Renderer>,
 }
 impl Tree {
     fn source(&self) -> String {
-        format!("App() {{\n name: {}\n width: {}\n height: {}\n background: #{:06x}\n mainContent: UIKitRoot\n}}\nview UIKitRoot() {{\n{} Stack(orientation: vertical, gap: 12, padding: 16) {{\n{} }}\n}}\n",
-                quote(&self.title),self.width,self.height,self.background,self.declarations,self.body)
+        format!("App() {{\n name: {}\n width: {}\n height: {}\n background: #{:06x}\n mainContent: UIKitRoot\n}}\nview UIKitRoot() {{\n{}{} Stack(orientation: vertical, gap: 12, padding: 16) {{\n{} }}\n}}\n",
+                quote(&self.title),self.width,self.height,self.background,self.declarations,self.timers,self.body)
     }
     fn ready(&self) -> bool {
         self.depth == 0 && self.count > 0
@@ -161,16 +651,70 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
     let mut cmd = Command::new(host);
     cmd.arg(source)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
+        .stdout(if shot { Stdio::null() } else { Stdio::piped() })
         .stderr(Stdio::inherit());
     if shot {
         cmd.env("MOCIDA_WINDOW_HIDDEN", "1")
             .env("MOCIDA_SHOT_FRAME", "8")
             .env("MOCIDA_SHOT_PATH", dir.0.join("capture.png"));
     }
+    let mut child = cmd.spawn()?;
+    let dropped = Arc::new(AtomicU64::new(0));
+    let (events, reader) = if let Some(stdout) = child.stdout.take() {
+        let (tx, rx) = mpsc::sync_channel(256);
+        let dropped_thread = dropped.clone();
+        let expected = tree.event_ids.clone();
+        let reader = thread::spawn(move || {
+            let mut input = BufReader::new(stdout);
+            let mut oversized = false;
+            loop {
+                let mut line = Vec::new();
+                let Ok(size) = (&mut input).take(4097).read_until(b'\n', &mut line) else {
+                    break;
+                };
+                if size == 0 {
+                    break;
+                }
+                let complete = line.last() == Some(&b'\n');
+                if oversized || !complete || size > 4096 {
+                    oversized = !complete;
+                    continue;
+                }
+                let Ok(line) = std::str::from_utf8(&line) else {
+                    continue;
+                };
+                let Some((id, value)) = line
+                    .trim_end_matches(['\r', '\n'])
+                    .strip_prefix("__MIKASA_UI_EVENT__:")
+                    .and_then(|s| s.split_once(':'))
+                else {
+                    continue;
+                };
+                let (Ok(id), Ok(value)) = (id.parse::<i64>(), value.parse::<i64>()) else {
+                    continue;
+                };
+                if !expected.contains(&id) {
+                    continue;
+                }
+                match tx.try_send((id, value)) {
+                    Ok(()) => {}
+                    Err(mpsc::TrySendError::Full(_)) => {
+                        dropped_thread.fetch_add(1, Ordering::Relaxed);
+                    }
+                    Err(mpsc::TrySendError::Disconnected(_)) => break,
+                }
+            }
+        });
+        (Some(rx), Some(reader))
+    } else {
+        (None, None)
+    };
     Ok(Renderer {
-        child: cmd.spawn()?,
+        child,
         dir,
+        events,
+        dropped,
+        reader,
     })
 }
 fn complete_png(path: &Path) -> bool {
@@ -211,6 +755,11 @@ impl UiState {
                 background: 0x171b24,
                 body: String::new(),
                 declarations: String::new(),
+                timers: String::new(),
+                parents: Vec::new(),
+                ids: BTreeSet::new(),
+                event_ids: BTreeSet::new(),
+                last_event: 0,
                 count: 0,
                 depth: 0,
                 renderer: None,
@@ -228,6 +777,12 @@ impl UiState {
         }
         if t.count >= 256 {
             return LIMIT;
+        }
+        if t.parents
+            .last()
+            .is_some_and(|p| matches!(p.as_str(), "TabBar" | "SegmentedControl" | "NavBar"))
+        {
+            return STATE;
         }
         if !valid(text)
             || !match kind {
@@ -284,7 +839,7 @@ impl UiState {
                 );
             }
             5 => {
-                let _ = writeln!(t.body, " TextArea({s}, width: {a}, height: {b})");
+                let _ = writeln!(t.body, " TextArea(value: {s}, width: {a}, height: {b})");
             }
             6 => {
                 let _ = writeln!(t.body, " Image({s}, width: {a}, height: {b})");
@@ -330,6 +885,12 @@ impl UiState {
         if t.count >= 256 || t.depth >= 16 {
             return LIMIT;
         }
+        if t.parents
+            .last()
+            .is_some_and(|p| matches!(p.as_str(), "TabBar" | "SegmentedControl" | "NavBar"))
+        {
+            return STATE;
+        }
         if !(0..=256).contains(&gap) || !(0..=256).contains(&padding) {
             return INVALID;
         }
@@ -339,6 +900,7 @@ impl UiState {
             " Stack(orientation: {d}, gap: {gap}, padding: {padding}) {{"
         );
         t.depth += 1;
+        t.parents.push("Stack".into());
         t.count += 1;
         0
     }
@@ -350,8 +912,224 @@ impl UiState {
             return STATE;
         }
         t.depth -= 1;
+        t.parents.pop();
         t.body.push_str(" }\n");
         0
+    }
+    pub(crate) fn element(
+        &mut self,
+        id: i64,
+        kind: &str,
+        label: &str,
+        properties: &str,
+        container: bool,
+    ) -> i64 {
+        let Some(t) = self.windows.get_mut(&id) else {
+            return HANDLE;
+        };
+        if !t.editable() {
+            return STATE;
+        }
+        if t.count >= 256 || (container && t.depth >= 16) {
+            return LIMIT;
+        }
+        if !widget_kind(kind, container) {
+            return INVALID;
+        }
+        let required_parent = match kind {
+            "TabItem" => Some("TabBar"),
+            "Segment" => Some("SegmentedControl"),
+            "NavItem" => Some("NavBar"),
+            _ => None,
+        };
+        let parent = t.parents.last().map(String::as_str);
+        if (required_parent.is_some()
+            || parent.is_some_and(|p| matches!(p, "TabBar" | "SegmentedControl" | "NavBar")))
+            && required_parent != parent
+        {
+            return STATE;
+        }
+        let raw_label = label;
+        let Some(mut label) = content_argument(kind, label) else {
+            return INVALID;
+        };
+        let Some(mut props) = element_props(kind, properties) else {
+            return INVALID;
+        };
+        if kind == "TextArea" {
+            if !raw_label.is_empty() && !props.contains_key("value") {
+                props.insert("value".into(), Value::String(raw_label.into()));
+            }
+            label.clear();
+        }
+        if kind == "Text" {
+            if let Some(size) = props.remove("fontSize") {
+                props.entry("size".to_owned()).or_insert(size);
+            }
+        }
+        let ui_id = props.get("id").and_then(Value::as_str).map(str::to_owned);
+        if ui_id.as_ref().is_some_and(|s| t.ids.contains(s)) {
+            return INVALID;
+        }
+        let event = match props.remove("eventId") {
+            Some(v) => match v.as_i64() {
+                Some(n)
+                    if (1..=i64::from(i32::MAX)).contains(&n)
+                        && !t.event_ids.contains(&n)
+                        && matches!(kind, "Button" | "Slider" | "TabBar" | "SegmentedControl") =>
+                {
+                    Some(n)
+                }
+                _ => return INVALID,
+            },
+            None => None,
+        };
+        if kind == "Slider" {
+            let min = props.get("min").and_then(Value::as_f64).unwrap_or(0.0);
+            let max = props.get("max").and_then(Value::as_f64).unwrap_or(100.0);
+            let val = props.get("value").and_then(Value::as_f64).unwrap_or(min);
+            if min >= max
+                || val < min
+                || val > max
+                || event.is_some() && [min, max, val].iter().any(|v| v.fract() != 0.0)
+            {
+                return INVALID;
+            }
+        }
+        if kind == "ProgressBar" {
+            let max = props.get("max").and_then(Value::as_f64).unwrap_or(1.0);
+            let val = props.get("value").and_then(Value::as_f64).unwrap_or(0.0);
+            if max <= 0.0 || val < 0.0 || val > max {
+                return INVALID;
+            }
+        }
+        let mut event_props = String::new();
+        let mut declarations = String::new();
+        let mut timer = String::new();
+        if let Some(event) = event {
+            if kind == "Button" {
+                event_props = format!("onClick: {{ println!(\"__MIKASA_UI_EVENT__:{event}:1\") }}");
+            } else {
+                let field = if kind == "Slider" {
+                    "value"
+                } else {
+                    "selected"
+                };
+                let initial = props
+                    .remove(field)
+                    .and_then(|v| v.as_f64())
+                    .unwrap_or_else(|| props.get("min").and_then(Value::as_f64).unwrap_or(0.0))
+                    as i32;
+                let sig = format!("mika_ui_value_{}", t.count);
+                let old = format!("mika_ui_previous_{}", t.count);
+                declarations =
+                    format!(" mut {sig} = signal({initial})\n mut {old} = signal({initial})\n");
+                event_props = format!("{field}: {sig}, onChange: {{ |v| {sig} = v }}");
+                timer=format!(" Timer(interval: 50, onTick: {{ if {sig} != {old} {{ println!(\"__MIKASA_UI_EVENT__:{event}:{{}}\", {sig}); {old} = {sig} }} }})\n");
+            }
+        }
+        let Some(properties) = prop_string(kind, &props) else {
+            return INVALID;
+        };
+        let args = [label.as_str(), properties.as_str(), event_props.as_str()]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(", ");
+        t.body.push_str(&format!(
+            " {kind}({args}){}\n",
+            if container { " {" } else { "" }
+        ));
+        t.declarations.push_str(&declarations);
+        t.timers.push_str(&timer);
+        t.count += 1;
+        if let Some(ui_id) = ui_id {
+            t.ids.insert(ui_id);
+        }
+        if let Some(event) = event {
+            t.event_ids.insert(event);
+        }
+        if container {
+            t.depth += 1;
+            t.parents.push(kind.into());
+        }
+        0
+    }
+    pub(crate) fn convenience(
+        &mut self,
+        id: i64,
+        kind: i64,
+        label: &str,
+        [a, b, c, d]: [i64; 4],
+    ) -> i64 {
+        use serde_json::json;
+        let (kind, props, container) = match kind {
+            1 if (0..=1).contains(&a) => ("Checkbox", json!({"value":a==1}), false),
+            2 => (
+                "ProgressBar",
+                json!({"value":a,"max":b,"width":c,"height":d}),
+                false,
+            ),
+            3 => ("Spinner", json!({"radius":a,"color":b}), false),
+            4 => ("Button", json!({"width":a,"height":b,"eventId":c}), false),
+            5 => (
+                "Slider",
+                json!({"min":a,"max":b,"value":c,"eventId":d}),
+                false,
+            ),
+            6 => ("Grid", json!({"columns":a,"gap":b,"cellHeight":c}), true),
+            7 => ("Scroll", json!({"width":a,"height":b,"gap":c}), true),
+            8 => (
+                "ListView",
+                json!({"width":a,"height":b,"itemHeight":c}),
+                true,
+            ),
+            9 => (
+                "TabBar",
+                json!({"width":a,"height":b,"selected":c,"eventId":d}),
+                true,
+            ),
+            10 => ("TabItem", json!({}), false),
+            _ => return INVALID,
+        };
+        self.element(id, kind, label, &props.to_string(), container)
+    }
+    pub(crate) fn poll_event(&mut self, id: i64, timeout: i64) -> i64 {
+        if !(0..=MAX_WAIT).contains(&timeout) {
+            return INVALID;
+        }
+        let Some(t) = self.windows.get_mut(&id) else {
+            return HANDLE;
+        };
+        let Some(receiver) = t.renderer.as_ref().and_then(|r| r.events.as_ref()) else {
+            return STATE;
+        };
+        let event = if timeout == 0 {
+            receiver.try_recv().ok()
+        } else {
+            receiver
+                .recv_timeout(Duration::from_millis(timeout as u64))
+                .ok()
+        };
+        if let Some((event, value)) = event {
+            t.last_event = value;
+            event
+        } else {
+            0
+        }
+    }
+    pub(crate) fn event_value(&self, id: i64) -> i64 {
+        self.windows
+            .get(&id)
+            .map(|t| t.last_event)
+            .unwrap_or(HANDLE)
+    }
+    pub(crate) fn event_dropped(&self, id: i64) -> i64 {
+        self.windows
+            .get(&id)
+            .and_then(|t| t.renderer.as_ref())
+            .map(|r| r.dropped.load(Ordering::Relaxed).min(i64::MAX as u64) as i64)
+            .unwrap_or(STATE)
     }
     pub(crate) fn background(&mut self, id: i64, value: i64) -> i64 {
         let Some(t) = self.windows.get_mut(&id) else {
@@ -547,6 +1325,88 @@ impl Window {
     pub fn endStack(&self) -> i64 {
         with_ui(|ui| ui.end(self.handle))
     }
+    pub fn checkbox(&self, label: impl AsRef<str>, checked: bool) -> i64 {
+        with_ui(|ui| {
+            ui.convenience(
+                self.handle,
+                1,
+                label.as_ref(),
+                [i64::from(checked), 0, 0, 0],
+            )
+        })
+    }
+    pub fn progress(&self, value: i64, max: i64, width: i64, height: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 2, "", [value, max, width, height]))
+    }
+    pub fn spinner(&self, radius: i64, color: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 3, "", [radius, color, 0, 0]))
+    }
+    pub fn buttonEvent(
+        &self,
+        label: impl AsRef<str>,
+        width: i64,
+        height: i64,
+        eventId: i64,
+    ) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 4, label.as_ref(), [width, height, eventId, 0]))
+    }
+    pub fn sliderEvent(&self, min: i64, max: i64, value: i64, eventId: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 5, "", [min, max, value, eventId]))
+    }
+    pub fn beginGrid(&self, columns: i64, gap: i64, cellHeight: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 6, "", [columns, gap, cellHeight, 0]))
+    }
+    pub fn beginScroll(&self, width: i64, height: i64, gap: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 7, "", [width, height, gap, 0]))
+    }
+    pub fn beginList(&self, width: i64, height: i64, itemHeight: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 8, "", [width, height, itemHeight, 0]))
+    }
+    pub fn beginTabs(&self, width: i64, height: i64, selected: i64, eventId: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 9, "", [width, height, selected, eventId]))
+    }
+    pub fn tab(&self, label: impl AsRef<str>) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 10, label.as_ref(), [0, 0, 0, 0]))
+    }
+    pub fn widget(
+        &self,
+        kind: impl AsRef<str>,
+        label: impl AsRef<str>,
+        propertiesJson: impl AsRef<str>,
+    ) -> i64 {
+        with_ui(|ui| {
+            ui.element(
+                self.handle,
+                kind.as_ref(),
+                label.as_ref(),
+                propertiesJson.as_ref(),
+                false,
+            )
+        })
+    }
+    pub fn beginContainer(&self, kind: impl AsRef<str>, propertiesJson: impl AsRef<str>) -> i64 {
+        with_ui(|ui| {
+            ui.element(
+                self.handle,
+                kind.as_ref(),
+                "",
+                propertiesJson.as_ref(),
+                true,
+            )
+        })
+    }
+    pub fn endContainer(&self) -> i64 {
+        self.endStack()
+    }
+    pub fn pollEvent(&self, timeout: i64) -> i64 {
+        with_ui(|ui| ui.poll_event(self.handle, timeout))
+    }
+    pub fn eventValue(&self) -> i64 {
+        with_ui(|ui| ui.event_value(self.handle))
+    }
+    pub fn droppedEvents(&self) -> i64 {
+        with_ui(|ui| ui.event_dropped(self.handle))
+    }
     pub fn show(&self) -> i64 {
         with_ui(|ui| ui.show(self.handle))
     }
@@ -563,6 +1423,88 @@ impl Window {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn validated_controls_and_unique_event_ids() {
+        let mut ui = UiState::default();
+        let a = ui.create("a", 480, 400);
+        let b = ui.create("b", 480, 400);
+        assert_eq!(
+            ui.element(a, "Grid", "", r#"{"columns":2,"gap":8}"#, true),
+            0
+        );
+        assert_eq!(
+            ui.element(a, "Checkbox", "one", r#"{"id":"one","value":true}"#, false),
+            0
+        );
+        assert_eq!(
+            ui.element(a, "Checkbox", "duplicate", r#"{"id":"one"}"#, false),
+            INVALID
+        );
+        assert_eq!(
+            ui.element(b, "Checkbox", "one", r#"{"id":"one","value":false}"#, false),
+            0
+        );
+        assert_eq!(
+            ui.element(a, "Button", "bad", r#"{"onClick":"raw"}"#, false),
+            INVALID
+        );
+        assert_eq!(
+            ui.element(a, "Text", "bad", r##"{"color":"#12ff;bad"}"##, false),
+            INVALID
+        );
+        assert_eq!(
+            ui.element(
+                a,
+                "Button",
+                "good",
+                r##"{"eventId":42,"background":"#4169e1"}"##,
+                false
+            ),
+            0
+        );
+        assert_eq!(
+            ui.element(
+                a,
+                "Slider",
+                "",
+                r#"{"min":0,"max":100,"value":25,"eventId":42}"#,
+                false
+            ),
+            INVALID
+        );
+        assert_eq!(
+            ui.element(
+                a,
+                "Slider",
+                "",
+                r#"{"min":0,"max":100,"value":25,"eventId":43}"#,
+                false
+            ),
+            0
+        );
+        assert_eq!(
+            ui.element(a, "Slider", "", r#"{"min":2,"max":1}"#, false),
+            INVALID
+        );
+        assert_eq!(ui.element(a, "TabItem", "bad", "{}", false), STATE);
+        assert_eq!(ui.end(a), 0);
+        assert_eq!(
+            ui.element(a, "TabBar", "", r#"{"selected":0,"eventId":44}"#, true),
+            0
+        );
+        assert_eq!(ui.widget(a, 1, "invalid child", 12, 0, 0), STATE);
+        assert_eq!(ui.element(a, "TabItem", "real tab", "{}", false), 0);
+        assert_eq!(ui.end(a), 0);
+        let source = ui.windows[&a].source();
+        assert!(source.contains("Grid("));
+        assert!(source.contains("Checkbox("));
+        assert!(source.contains("__MIKASA_UI_EVENT__:42:1"));
+        assert!(source.contains("__MIKASA_UI_EVENT__:43:{}"));
+        assert!(!source.contains("arbitrary"));
+        assert_eq!(ui.poll_event(a, 0), STATE);
+        assert_eq!(ui.close(a), 0);
+        assert_eq!(ui.close(b), 0);
+    }
     #[test]
     fn handles_and_escaped_literals() {
         let mut u = UiState::default();

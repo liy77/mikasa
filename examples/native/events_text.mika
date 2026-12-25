@@ -1,0 +1,13 @@
+import { EventEmitter } from @events
+
+func main() {
+    bus = EventEmitter::new()
+    first = bus.on("message")
+    second = bus.on("message")
+    bus.emitText("message","hello")
+    println(first.nextText())
+    println(second.nextText())
+    first.close()
+    second.close()
+    bus.close();
+}

@@ -97,8 +97,17 @@ pub fn source_is_mui(src: &str) -> bool {
         }
         if line_start {
             line_start = false;
-            if src[i..].starts_with("view ") || src[i..].starts_with("view\t") {
-                return true;
+            if let Some(after) = src[i..].strip_prefix("view") {
+                // A local named `view` is ordinary Mikasa, not a UI declaration.
+                if after.starts_with([' ', '\t'])
+                    && after
+                        .trim_start()
+                        .chars()
+                        .next()
+                        .is_some_and(|ch| ch == '_' || ch.is_alphabetic())
+                {
+                    return true;
+                }
             }
             if src[i..].starts_with("App()") || src[i..].starts_with("App ()") {
                 return true;
@@ -205,6 +214,10 @@ mod tests {
         assert!(source_is_mui("view Card() {\n  Text(\"hi\")\n}\n"));
         assert!(source_is_mui("// header\n\nApp() {\n  name: \"X\"\n}\n"));
         assert!(!source_is_mui("func main() {\n    println!(\"hi\")\n}\n"));
+        assert!(!source_is_mui(
+            "func main() {\n    view = &points\n    println(*view)\n}\n"
+        ));
+        assert!(source_is_mui("view Card {\n  Text(\"hi\")\n}\n"));
         // `view` mid-line is code, not a declaration.
         assert!(!source_is_mui("name = \"view \"\n"));
     }

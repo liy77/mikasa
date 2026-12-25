@@ -145,6 +145,15 @@ impl Buffers {
             // Nonthrowing liveness query. Positive handles are monotonic;
             // freed/unknown IDs return false, never alias another allocation.
             755 => Ok(i64::from(self.ranges.contains_key(&a))),
+            // Check complete UTF-8 (including empty strings) without trapping
+            // on binary data or a stale handle. Text convenience APIs use this
+            // before decoding a received payload.
+            756 => Ok(i64::from(
+                self.ranges
+                    .get(&a)
+                    .and_then(|range| bank.get(range.clone()))
+                    .is_some_and(|bytes| std::str::from_utf8(bytes).is_ok()),
+            )),
             _ => Err("Buffer: unknown management operation".into()),
         }
     }
@@ -153,6 +162,34 @@ impl Buffers {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn utf8_validation_is_complete_and_nonthrowing() {
+        let mut buffers = Buffers::default();
+        let mut bank = vec![0; BANK_SIZE];
+        let handle = buffers.invoke(750, [4, 0, 0, 0], &mut bank).unwrap();
+        let at = buffers.invoke(752, [handle, 0, 4, 0], &mut bank).unwrap() as usize;
+        bank[at..at + 4].copy_from_slice("🕊".as_bytes());
+        assert_eq!(
+            buffers.invoke(756, [handle, 0, 0, 0], &mut bank).unwrap(),
+            1
+        );
+        bank[at + 3] = 255;
+        assert_eq!(
+            buffers.invoke(756, [handle, 0, 0, 0], &mut bank).unwrap(),
+            0
+        );
+        buffers.invoke(754, [handle, 0, 0, 0], &mut bank).unwrap();
+        assert_eq!(
+            buffers.invoke(756, [handle, 0, 0, 0], &mut bank).unwrap(),
+            1
+        );
+        buffers.invoke(753, [handle, 0, 0, 0], &mut bank).unwrap();
+        assert_eq!(
+            buffers.invoke(756, [handle, 0, 0, 0], &mut bank).unwrap(),
+            0
+        );
+    }
+
     #[test]
     fn allocations_are_zeroed_disjoint_reclaimed_and_stale_ids_fail() {
         let mut b = Buffers::default();

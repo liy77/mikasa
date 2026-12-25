@@ -26,7 +26,7 @@ export const guides=[
   {key:'generics', file:'mikasa-generics.md', en:'Generics', pt:'Funções genéricas'},
   {key:'collections', file:'astra-collections.md', en:'Collections', pt:'Coleções'},
   {key:'ownership', file:'astra-ownership.md', en:'Ownership', pt:'Ownership'},
-  {key:'lifetimes', file:'astra-lifetimes.md', en:'Lifetimes', pt:'Lifetimes'},
+  {key:'lifetimes', file:'astra-lifetimes.md', en:'Optional lifetimes', pt:'Lifetimes opcionais'},
   {key:'slices', file:'astra-slices.md', en:'Slices', pt:'Fatias'},
   {key:'result', file:'astra-result.md', en:'Result', pt:'Result'},
   {key:'capabilities', file:'blood-inspiracao.md', en:'Capabilities', pt:'Capacidades'},

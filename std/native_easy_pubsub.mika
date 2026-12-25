@@ -1,5 +1,42 @@
 // Managed local TCP subscriptions and message buffers.
 struct PubSubReceived { status: int, topic_len: int, payload_len: int }
+// Managed text message owns two checked Buffers. Copies alias these handles;
+// closing the message invalidates the copies, without exposing raw allocation
+// to its caller. A successful empty payload has status == 1.
+class PubSubMessage {
+    status: int
+    topic_len: int
+    payload_len: int
+    topic_handle: int
+    payload_handle: int
+
+    bool valid() {
+        topic = Buffer { handle: self.topic_handle }
+        payload = Buffer { handle: self.payload_handle }
+        return self.status == 1 && topic.valid() && payload.valid()
+    }
+    str topic() {
+        data = Buffer { handle: self.topic_handle }
+        if !data.valid() { return "" }
+        return data.toString()
+    }
+    str payload() {
+        data = Buffer { handle: self.payload_handle }
+        if !data.valid() { return "" }
+        return data.toString()
+    }
+    int close() {
+        topic = Buffer { handle: self.topic_handle }
+        payload = Buffer { handle: self.payload_handle }
+        if topic.valid() { topic.free() }
+        if payload.valid() { payload.free() }
+        return 0
+    }
+}
+
+func PubSubMessage __mika_pubsub_text_error(status: int, topic_len: int, payload_len: int) {
+    return PubSubMessage { status: status, topic_len: topic_len, payload_len: payload_len, topic_handle: 0, payload_handle: 0 }
+}
 
 func int pubsub_bind_on(address: &str) {
     temp = Buffer::from(address)
@@ -105,6 +142,14 @@ func PubSubReceived pubsub_receive_into(handle: int, topic: Buffer, payload: Buf
 
 
 // Class copies alias one checked handle; independent constructors allocate separate sockets.
+func str __mika_pubsub_address(op: int, handle: int) {
+    output = Buffer::alloc(128)
+    n = __mika_pubsub_endpoint(op,handle,output)
+    if n < 0 { output.free(); return "" }
+    text = output.toString()
+    output.free()
+    return text
+}
 func int __mika_pubsub_invalid(handle: int) {
     if handle < 0 { return handle }
     return -2
@@ -144,6 +189,9 @@ class Publisher {
     int localInto(output: Buffer) {
         return __mika_pubsub_endpoint(786,self.handle,output)
     }
+
+    str address() { return __mika_pubsub_address(786,self.handle) }
+    str localAddress() { return self.address() }
 
     int publish(topic: &str, text: &str) {
         if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
@@ -223,6 +271,37 @@ class Subscriber {
 
     int localInto(output: Buffer) {
         return __mika_pubsub_endpoint(786,self.handle,output)
+    }
+
+    str address() { return __mika_pubsub_address(786,self.handle) }
+    str localAddress() { return self.address() }
+    str peerAddress() { return __mika_pubsub_address(789,self.handle) }
+
+    PubSubMessage receiveText(timeout_ms: int) {
+        if self.handle <= 0 { return __mika_pubsub_text_error(__mika_pubsub_invalid(self.handle),0,0) }
+        topic = Buffer::alloc(256)
+        data = Buffer::alloc(65536)
+        msg = self.receiveInto(topic,data,timeout_ms)
+        if msg.status != 1 {
+            topic.free()
+            data.free()
+            return __mika_pubsub_text_error(msg.status,msg.topic_len,msg.payload_len)
+        }
+        if !topic.isUtf8() || !data.isUtf8() {
+            topic.free()
+            data.free()
+            return __mika_pubsub_text_error(-13,msg.topic_len,msg.payload_len)
+        }
+        return PubSubMessage { status: 1, topic_len: msg.topic_len, payload_len: msg.payload_len, topic_handle: topic.handle, payload_handle: data.handle }
+    }
+
+    PubSubMessage next(timeout_ms: int) { return self.receiveText(timeout_ms) }
+
+    str nextText(timeout_ms: int) {
+        message = self.receiveText(timeout_ms)
+        text = message.payload()
+        message.close()
+        return text
     }
 
     int peerInto(output: Buffer) {
