@@ -1,0 +1,26 @@
+import { Buffer } from @buffer
+import { Crypto, Binary } from @data
+
+func main() {
+    alice = Crypto::random(32)
+    bob = Crypto::random(32)
+    alice_pub = Crypto::x25519Public(alice)
+    bob_pub = Crypto::x25519Public(bob)
+    s1 = Crypto::x25519Shared(alice,bob_pub)
+    s2 = Crypto::x25519Shared(bob,alice_pub)
+    println(Binary::hexEncode(s1).toString() == Binary::hexEncode(s2).toString())
+
+    key = Crypto::hkdfSha256(Buffer::alloc(32),s1,Buffer::from("demo"),32)
+    println(key.length())
+    nonce = Buffer::alloc(12)
+    sealed = Crypto::aesGcmSeal(key,nonce,Buffer::alloc(0),Buffer::from("hello"))
+    println(sealed.length())
+    opened = Crypto::aesGcmOpen(key,nonce,Buffer::alloc(0),sealed)
+    println(opened.toString())
+
+    msg = Buffer::from("signed")
+    sig = Crypto::xeddsaSign(alice,msg)
+    println(sig.length())
+    println(Crypto::xeddsaVerify(alice_pub,msg,sig))
+    println(Crypto::xeddsaVerify(bob_pub,msg,sig))
+}

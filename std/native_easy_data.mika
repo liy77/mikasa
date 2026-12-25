@@ -80,6 +80,74 @@ func int hmac_sha256_into(key: Buffer, message: Buffer, output: Buffer) {
     return n
 }
 
+// Runs a descriptor op over (offset, length) pairs and returns a Buffer
+// trimmed to the produced length (empty on failure).
+func Buffer __mika_data_desc(op: int, desc: Buffer, capacity: int) {
+    desc_n = __mika_buffer_size(desc)
+    desc_at = __mika_buffer_base(desc,desc_n)
+    out = Buffer::alloc(capacity)
+    at = __mika_buffer_base(out,capacity)
+    mut n = native_service(op,desc_at,desc_n,at,capacity)
+    _released = native_service(753,desc.handle,0,0,0)
+    if n < 0 {
+        n = 0
+    }
+    _status = native_service(754,out.handle,n,0,0)
+    return out
+}
+
+func Buffer x25519_shared_buffer(private_key: Buffer, public_key: Buffer) {
+    k_n = __mika_buffer_size(private_key)
+    p_n = __mika_buffer_size(public_key)
+    return __mika_data_desc(510,__mika_buffer_words([__mika_buffer_base(private_key,k_n),k_n,__mika_buffer_base(public_key,p_n),p_n]),32)
+}
+
+func Buffer x25519_public_buffer(private_key: Buffer) {
+    base = Buffer::alloc(32)
+    base.set(0,9)
+    return x25519_shared_buffer(private_key,base)
+}
+
+func Buffer aes_gcm_buffer(op: int, key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) {
+    k_n = __mika_buffer_size(key)
+    n_n = __mika_buffer_size(nonce)
+    a_n = __mika_buffer_size(aad)
+    d_n = __mika_buffer_size(data)
+    return __mika_data_desc(op,__mika_buffer_words([__mika_buffer_base(key,k_n),k_n,__mika_buffer_base(nonce,n_n),n_n,__mika_buffer_base(aad,a_n),a_n,__mika_buffer_base(data,d_n),d_n]),d_n+16)
+}
+
+func Buffer aes_gcm_seal_buffer(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) {
+    return aes_gcm_buffer(511,key,nonce,aad,plain)
+}
+
+func Buffer aes_gcm_open_buffer(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) {
+    return aes_gcm_buffer(512,key,nonce,aad,sealed)
+}
+
+func Buffer hkdf_sha256_buffer(salt: Buffer, ikm: Buffer, info: Buffer, length: int) {
+    s_n = __mika_buffer_size(salt)
+    i_n = __mika_buffer_size(ikm)
+    f_n = __mika_buffer_size(info)
+    return __mika_data_desc(513,__mika_buffer_words([__mika_buffer_base(salt,s_n),s_n,__mika_buffer_base(ikm,i_n),i_n,__mika_buffer_base(info,f_n),f_n]),length)
+}
+
+func Buffer xeddsa_sign_buffer(private_key: Buffer, message: Buffer) {
+    k_n = __mika_buffer_size(private_key)
+    m_n = __mika_buffer_size(message)
+    return __mika_data_desc(514,__mika_buffer_words([__mika_buffer_base(private_key,k_n),k_n,__mika_buffer_base(message,m_n),m_n]),64)
+}
+
+func bool xeddsa_verify_buffer(public_key: Buffer, message: Buffer, signature: Buffer) {
+    k_n = __mika_buffer_size(public_key)
+    m_n = __mika_buffer_size(message)
+    s_n = __mika_buffer_size(signature)
+    desc = __mika_buffer_words([__mika_buffer_base(public_key,k_n),k_n,__mika_buffer_base(message,m_n),m_n,__mika_buffer_base(signature,s_n),s_n])
+    desc_at = __mika_buffer_base(desc,48)
+    ok = native_service(515,desc_at,48,0,0)
+    _released = native_service(753,desc.handle,0,0,0)
+    return ok == 1
+}
+
 // Static namespaces delegate to the same procedural wrappers.
 class Crypto {
     marker: int
@@ -88,6 +156,25 @@ class Crypto {
     static Buffer random(size: int) { return random_buffer(size) }
     static int hmacSha256Into(key: Buffer, message: Buffer, output: Buffer) {
         return hmac_sha256_into(key,message,output)
+    }
+    static Buffer x25519Public(privateKey: Buffer) { return x25519_public_buffer(privateKey) }
+    static Buffer x25519Shared(privateKey: Buffer, publicKey: Buffer) {
+        return x25519_shared_buffer(privateKey,publicKey)
+    }
+    static Buffer aesGcmSeal(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) {
+        return aes_gcm_seal_buffer(key,nonce,aad,plain)
+    }
+    static Buffer aesGcmOpen(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) {
+        return aes_gcm_open_buffer(key,nonce,aad,sealed)
+    }
+    static Buffer hkdfSha256(salt: Buffer, ikm: Buffer, info: Buffer, length: int) {
+        return hkdf_sha256_buffer(salt,ikm,info,length)
+    }
+    static Buffer xeddsaSign(privateKey: Buffer, message: Buffer) {
+        return xeddsa_sign_buffer(privateKey,message)
+    }
+    static bool xeddsaVerify(publicKey: Buffer, message: Buffer, signature: Buffer) {
+        return xeddsa_verify_buffer(publicKey,message,signature)
     }
 }
 

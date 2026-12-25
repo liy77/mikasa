@@ -38,3 +38,28 @@ func int zlib_compress(offset: int, length: int, output: int, capacity: int) {
 func int zlib_decompress(offset: int, length: int, output: int, capacity: int) {
     return native_service(509,offset,length,output,capacity)
 }
+
+// Descriptor ops: `descriptor` holds little-endian i64 (offset, length) pairs.
+func int x25519(descriptor: int, length: int, output: int, capacity: int) {
+    return native_service(510,descriptor,length,output,capacity)
+}
+
+func int aes_gcm_seal(descriptor: int, length: int, output: int, capacity: int) {
+    return native_service(511,descriptor,length,output,capacity)
+}
+
+func int aes_gcm_open(descriptor: int, length: int, output: int, capacity: int) {
+    return native_service(512,descriptor,length,output,capacity)
+}
+
+func int hkdf_sha256(descriptor: int, length: int, output: int, capacity: int) {
+    return native_service(513,descriptor,length,output,capacity)
+}
+
+func int xeddsa_sign(descriptor: int, length: int, output: int, capacity: int) {
+    return native_service(514,descriptor,length,output,capacity)
+}
+
+func int xeddsa_verify(descriptor: int, length: int) {
+    return native_service(515,descriptor,length,0,0)
+}

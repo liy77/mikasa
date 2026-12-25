@@ -98,9 +98,137 @@ fn base64_decode(input: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// Reads `N` little-endian (offset, length) pairs from a descriptor and returns
+/// the referenced bank slices as owned copies.
+fn descriptor<const N: usize>(bank: &[u8], input: &[u8]) -> Result<Option<[Vec<u8>; N]>, String> {
+    if input.len() != N * 16 {
+        return Ok(None);
+    }
+    let words: Vec<i64> = input
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|w| i64::from_le_bytes(*w))
+        .collect();
+    let mut out: [Vec<u8>; N] = std::array::from_fn(|_| Vec::new());
+    for (i, slot) in out.iter_mut().enumerate() {
+        *slot = bank[range(bank, words[i * 2], words[i * 2 + 1])?].to_vec();
+    }
+    Ok(Some(out))
+}
+
+fn aes_gcm(seal: bool, key: &[u8], nonce: &[u8], aad: &[u8], data: &[u8]) -> Option<Vec<u8>> {
+    use aws_lc_rs::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_128_GCM, AES_256_GCM};
+    let alg = match key.len() {
+        16 => &AES_128_GCM,
+        32 => &AES_256_GCM,
+        _ => return None,
+    };
+    let key = LessSafeKey::new(UnboundKey::new(alg, key).ok()?);
+    let nonce = Nonce::try_assume_unique_for_key(nonce).ok()?;
+    let mut buf = data.to_vec();
+    if seal {
+        key.seal_in_place_append_tag(nonce, Aad::from(aad), &mut buf).ok()?;
+        Some(buf)
+    } else {
+        let n = key.open_in_place(nonce, Aad::from(aad), &mut buf).ok()?.len();
+        buf.truncate(n);
+        Some(buf)
+    }
+}
+
+fn hkdf_sha256(salt: &[u8], ikm: &[u8], info: &[u8], len: usize) -> Option<Vec<u8>> {
+    use aws_lc_rs::hkdf::{KeyType, Salt, HKDF_SHA256};
+    struct Len(usize);
+    impl KeyType for Len {
+        fn len(&self) -> usize {
+            self.0
+        }
+    }
+    if len == 0 || len > 255 * 32 {
+        return None;
+    }
+    let prk = Salt::new(HKDF_SHA256, salt).extract(ikm);
+    let mut out = vec![0u8; len];
+    prk.expand(&[info], Len(len)).ok()?.fill(&mut out).ok()?;
+    Some(out)
+}
+
+fn clamp_mont(mut k: [u8; 32]) -> [u8; 32] {
+    k[0] &= 248;
+    k[31] &= 127;
+    k[31] |= 64;
+    k
+}
+
+fn xeddsa_sign(private: &[u8], msg: &[u8]) -> Option<Vec<u8>> {
+    use curve25519_dalek::edwards::EdwardsPoint;
+    use curve25519_dalek::scalar::Scalar;
+    let k: [u8; 32] = private.try_into().ok()?;
+    let scalar = Scalar::from_bytes_mod_order(clamp_mont(k));
+    let mut a_bytes = EdwardsPoint::mul_base(&scalar).compress().to_bytes();
+    let mut a = scalar;
+    if a_bytes[31] & 0x80 != 0 {
+        a = -scalar;
+        a_bytes[31] &= 0x7f;
+    }
+    let mut z = [0u8; 64];
+    aws_lc_rs::rand::fill(&mut z).ok()?;
+    let mut h1 = Sha512::new();
+    h1.update([0xfe]);
+    h1.update([0xff; 31]);
+    h1.update(a.to_bytes());
+    h1.update(msg);
+    h1.update(z);
+    let r = Scalar::from_bytes_mod_order_wide(&h1.finalize().into());
+    let r_point = EdwardsPoint::mul_base(&r).compress().to_bytes();
+    let mut h = Sha512::new();
+    h.update(r_point);
+    h.update(a_bytes);
+    h.update(msg);
+    let s = r + Scalar::from_bytes_mod_order_wide(&h.finalize().into()) * a;
+    let mut sig = r_point.to_vec();
+    sig.extend_from_slice(&s.to_bytes());
+    Some(sig)
+}
+
+fn xeddsa_verify(public: &[u8], msg: &[u8], sig: &[u8]) -> bool {
+    use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
+    use curve25519_dalek::montgomery::MontgomeryPoint;
+    use curve25519_dalek::scalar::Scalar;
+    let (Ok(u), Ok(r_bytes), Ok(s_bytes)) = (
+        <[u8; 32]>::try_from(public),
+        <[u8; 32]>::try_from(sig.get(..32).unwrap_or_default()),
+        <[u8; 32]>::try_from(sig.get(32..).unwrap_or_default()),
+    ) else {
+        return false;
+    };
+    if s_bytes[31] & 0xe0 != 0 {
+        return false;
+    }
+    let Some(point) = MontgomeryPoint(u).to_edwards(0) else {
+        return false;
+    };
+    let Some(r_point) = CompressedEdwardsY(r_bytes).decompress() else {
+        return false;
+    };
+    let mut h = Sha512::new();
+    h.update(r_bytes);
+    h.update(point.compress().to_bytes());
+    h.update(msg);
+    let h_scalar = Scalar::from_bytes_mod_order_wide(&h.finalize().into());
+    let check = EdwardsPoint::mul_base(&Scalar::from_bytes_mod_order(s_bytes)) - point * h_scalar;
+    check.compress() == r_point.compress()
+}
+
 /// Four ranges use [input offset, input len, output offset, output capacity].
 /// Random uses [output offset, len, 0, 0]; HMAC uses an input descriptor of
 /// four little-endian i64 words [key offset,key len,message offset,message len].
+/// Ops 510-515 take descriptors of (offset, length) i64 pairs:
+/// 510 x25519 [scalar, point] -> 32 bytes; 511/512 AES-GCM seal/open
+/// [key, nonce, aad, data]; 513 HKDF-SHA256 [salt, ikm, info] fills the whole
+/// output range; 514 XEdDSA sign [private, message] -> 64 bytes; 515 XEdDSA
+/// verify [public, message, signature] -> 1 valid / 0 invalid.
 pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
     if op == 502 {
         if args[2] != 0 || args[3] != 0 {
@@ -169,6 +297,51 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
             Err(e) if e.contains("limit exceeded") => return Ok(TOO_SMALL),
             Err(_) => return Ok(BAD_DATA),
         },
+        510 => {
+            let Some([scalar, point]) = descriptor::<2>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let (Ok(k), Ok(u)) = (<[u8; 32]>::try_from(scalar), <[u8; 32]>::try_from(point)) else {
+                return Ok(BAD_DATA);
+            };
+            curve25519_dalek::montgomery::MontgomeryPoint(u)
+                .mul_clamped(k)
+                .to_bytes()
+                .to_vec()
+        }
+        511 | 512 => {
+            let Some([key, nonce, aad, data]) = descriptor::<4>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            match aes_gcm(op == 511, &key, &nonce, &aad, &data) {
+                Some(v) => v,
+                None => return Ok(BAD_DATA),
+            }
+        }
+        513 => {
+            let Some([salt, ikm, info]) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            match hkdf_sha256(&salt, &ikm, &info, dest.len()) {
+                Some(v) => v,
+                None => return Ok(BAD_DATA),
+            }
+        }
+        514 => {
+            let Some([private, msg]) = descriptor::<2>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            match xeddsa_sign(&private, &msg) {
+                Some(v) => v,
+                None => return Ok(BAD_DATA),
+            }
+        }
+        515 => {
+            let Some([public, msg, sig]) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            return Ok(i64::from(xeddsa_verify(&public, &msg, &sig)));
+        }
         _ => return Err("native data: unknown operation".into()),
     };
     Ok(write(bank, dest, &output))
@@ -205,6 +378,68 @@ mod tests {
         assert!(bank[800..832].iter().any(|&n| n != 0));
         assert!(invoke(500, [i64::MAX, 1, 0, 32], &mut bank).is_err());
     }
+    fn put_descriptor(bank: &mut [u8], at: usize, pairs: &[(i64, i64)]) -> i64 {
+        for (i, (o, l)) in pairs.iter().enumerate() {
+            bank[at + i * 16..at + i * 16 + 8].copy_from_slice(&o.to_le_bytes());
+            bank[at + i * 16 + 8..at + i * 16 + 16].copy_from_slice(&l.to_le_bytes());
+        }
+        (pairs.len() * 16) as i64
+    }
+
+    #[test]
+    fn x25519_hkdf_aes_gcm_and_xeddsa() {
+        let mut bank = vec![0; 4096];
+        // RFC 7748 section 5.2, first vector.
+        bank[0..32].copy_from_slice(
+            &unhex(b"a546e36bf0527c9d3b16154b82465edd62144c0ac1fc5a18506a2244ba449ac4").unwrap(),
+        );
+        bank[32..64].copy_from_slice(
+            &unhex(b"e6db6867583030db3594c1a424b15f7c726624ec26b3353b10a903a6d0ab1c4c").unwrap(),
+        );
+        let n = put_descriptor(&mut bank, 100, &[(0, 32), (32, 32)]);
+        assert_eq!(invoke(510, [100, n, 200, 32], &mut bank).unwrap(), 32);
+        assert_eq!(
+            bank[200..232].to_vec(),
+            unhex(b"c3da55379de9c6908e94ea4df28d084f32eccf03491c71f754b4075577a28552").unwrap()
+        );
+
+        // RFC 5869 test case 1.
+        bank[300..322].fill(0x0b);
+        bank[330..343].copy_from_slice(&unhex(b"000102030405060708090a0b0c").unwrap());
+        bank[350..360].copy_from_slice(&unhex(b"f0f1f2f3f4f5f6f7f8f9").unwrap());
+        let n = put_descriptor(&mut bank, 400, &[(330, 13), (300, 22), (350, 10)]);
+        assert_eq!(invoke(513, [400, n, 500, 42], &mut bank).unwrap(), 42);
+        assert_eq!(
+            bank[500..542].to_vec(),
+            unhex(b"3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865").unwrap()
+        );
+
+        // AES-256-GCM round trip, then a tampered tag fails.
+        bank[600..632].fill(7);
+        bank[640..652].fill(9);
+        bank[660..665].copy_from_slice(b"hello");
+        let n = put_descriptor(&mut bank, 700, &[(600, 32), (640, 12), (0, 0), (660, 5)]);
+        assert_eq!(invoke(511, [700, n, 800, 64], &mut bank).unwrap(), 21);
+        let n = put_descriptor(&mut bank, 900, &[(600, 32), (640, 12), (0, 0), (800, 21)]);
+        assert_eq!(invoke(512, [900, n, 1000, 64], &mut bank).unwrap(), 5);
+        assert_eq!(&bank[1000..1005], b"hello");
+        bank[820] ^= 1;
+        assert_eq!(invoke(512, [900, n, 1000, 64], &mut bank).unwrap(), BAD_DATA);
+
+        // XEdDSA: sign with a Curve25519 private key, verify with its public key.
+        bank[1100..1132].fill(3);
+        bank[1140] = 9;
+        let n = put_descriptor(&mut bank, 1200, &[(1100, 32), (1140, 32)]);
+        assert_eq!(invoke(510, [1200, n, 1300, 32], &mut bank).unwrap(), 32);
+        bank[1340..1343].copy_from_slice(b"msg");
+        let n = put_descriptor(&mut bank, 1400, &[(1100, 32), (1340, 3)]);
+        assert_eq!(invoke(514, [1400, n, 1500, 64], &mut bank).unwrap(), 64);
+        let n = put_descriptor(&mut bank, 1600, &[(1300, 32), (1340, 3), (1500, 64)]);
+        assert_eq!(invoke(515, [1600, n, 0, 0], &mut bank).unwrap(), 1);
+        bank[1341] = b'X';
+        assert_eq!(invoke(515, [1600, n, 0, 0], &mut bank).unwrap(), 0);
+    }
+
     #[test]
     fn overlapping_dest_is_safe_and_codecs_are_strict() {
         for len in 0..256 {

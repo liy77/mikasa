@@ -1,8 +1,8 @@
-# @data: hashes, autenticação, bytes aleatórios e codecs
+# @data: hashes, acordo de chaves, AEAD, assinaturas e codecs
 
 [English](../en/native_services_data.md)
 
-`@data` expõe algoritmos binários reais pelo [gateway nativo compartilhado](native-services.md), usando o mesmo [banco de bytes de 1 MiB](native_services_buffer.md) dos outros serviços. Utiliza implementações de produção de SHA-2, HMAC, aleatoriedade segura apoiada pelo sistema operacional e zlib do miniz; não é uma API de criptografia reversível nem uma API genérica do Rust.
+`@data` expõe algoritmos binários reais pelo [gateway nativo compartilhado](native-services.md), usando o mesmo [banco de bytes de 1 MiB](native_services_buffer.md) dos outros serviços. Utiliza implementações de produção de SHA-2, HMAC, HKDF e AES-GCM do AWS-LC, X25519 e XEdDSA do curve25519-dalek, aleatoriedade segura apoiada pelo sistema operacional e zlib do miniz. São as primitivas usadas por protocolos no estilo Signal e Noise (por exemplo o handshake do WhatsApp Web); não é uma API genérica do Rust.
 
 ## Classes Crypto e Binary (recomendadas)
 
@@ -31,6 +31,13 @@ Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
 | `Crypto::sha512(input: Buffer) -> Buffer` | Buffer próprio de digest de 64 bytes |
 | `Crypto::random(size: int) -> Buffer` | Buffer próprio de bytes aleatórios criptograficamente seguros |
 | `Crypto::hmacSha256Into(key: Buffer, message: Buffer, output: Buffer) -> int` | 32 bytes de autenticação ou status negativo |
+| `Crypto::x25519Public(privateKey: Buffer) -> Buffer` | Buffer próprio com a chave pública Curve25519 de 32 bytes |
+| `Crypto::x25519Shared(privateKey: Buffer, publicKey: Buffer) -> Buffer` | Buffer próprio com o segredo compartilhado de 32 bytes (vazio se os tamanhos forem inválidos) |
+| `Crypto::hkdfSha256(salt: Buffer, ikm: Buffer, info: Buffer, length: int) -> Buffer` | Buffer próprio com `length` bytes derivados (1..8160) |
+| `Crypto::aesGcmSeal(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado seguido da etiqueta de 16 bytes |
+| `Crypto::aesGcmOpen(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer` | Buffer próprio com o texto claro; vazio se a autenticação falhar |
+| `Crypto::xeddsaSign(privateKey: Buffer, message: Buffer) -> Buffer` | Buffer próprio com a assinatura XEdDSA de 64 bytes |
+| `Crypto::xeddsaVerify(publicKey: Buffer, message: Buffer, signature: Buffer) -> bool` | `true` apenas para assinatura válida |
 | `Binary::hexEncode(input: Buffer) -> Buffer` | Buffer próprio de hexadecimal minúsculo |
 | `Binary::base64Encode(input: Buffer) -> Buffer` | Buffer próprio de Base64 canônico preenchido |
 | `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
@@ -54,8 +61,14 @@ Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o
 | 507 | `base64_decode(offset: int, length: int, output: int, capacity: int) -> int` | bytes decodificados |
 | 508 | `zlib_compress(offset: int, length: int, output: int, capacity: int) -> int` | bytes compactados |
 | 509 | `zlib_decompress(offset: int, length: int, output: int, capacity: int) -> int` | bytes descompactados |
+| 510 | `x25519(descriptor: int, length: int, output: int, capacity: int) -> int` | 32 bytes do segredo compartilhado |
+| 511 | `aes_gcm_seal(descriptor: int, length: int, output: int, capacity: int) -> int` | comprimento dos dados + 16 bytes |
+| 512 | `aes_gcm_open(descriptor: int, length: int, output: int, capacity: int) -> int` | comprimento dos dados − 16 bytes |
+| 513 | `hkdf_sha256(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` bytes derivados |
+| 514 | `xeddsa_sign(descriptor: int, length: int, output: int, capacity: int) -> int` | 64 bytes de assinatura |
+| 515 | `xeddsa_verify(descriptor: int, length: int) -> int` | 1 válida, 0 inválida |
 
-Exceto para geração aleatória e HMAC, os argumentos descrevem o intervalo de bytes de entrada (offset, length) e o intervalo de saída (output, capacity). O retorno é o número real de bytes gravados ou um código negativo. Pode ser zero para uma carga decodificada vazia. Os intervalos de entrada e saída são verificados antes do uso; a saída é calculada separadamente primeiro, garantindo segurança mesmo com sobreposição entre entrada e saída. Apenas o número de bytes devolvido é gravado; os bytes seguintes permanecem inalterados.
+Exceto para geração aleatória, HMAC e as operações com descritor 510–515, os argumentos descrevem o intervalo de bytes de entrada (offset, length) e o intervalo de saída (output, capacity). O retorno é o número real de bytes gravados ou um código negativo. Pode ser zero para uma carga decodificada vazia. Os intervalos de entrada e saída são verificados antes do uso; a saída é calculada separadamente primeiro, garantindo segurança mesmo com sobreposição entre entrada e saída. Apenas o número de bytes devolvido é gravado; os bytes seguintes permanecem inalterados.
 
 ## Hashes, HMAC e aleatoriedade segura
 
@@ -74,6 +87,48 @@ Os quatro campos descrevem intervalos não negativos e verificados dentro do ban
 
 **secure_random** grava bytes criptograficamente seguros provenientes do provedor criptográfico do host (AWS-LC). Devolve o comprimento solicitado ou -1 em caso de falha do provedor; nessa falha o destino é zerado. Não possui semente fornecida pelo usuário, é intencionalmente não determinístico e não deve ser usado como gerador pseudoaleatório para testes reproduzíveis.
 
+## Acordo de chaves, derivação, AEAD e assinaturas
+
+As operações 510–515 recebem um descritor de pares `(offset, length)` em i64 little-endian, na ordem listada abaixo; `length` deve ser exatamente 16 bytes por par. Todo intervalo é verificado contra o banco antes do uso.
+
+| Op | Pares do descritor | Regras |
+| --- | --- | --- |
+| 510 `x25519` | escalar (32), ponto (32) | X25519 da RFC 7748; o escalar é "clamped". Passe o ponto base (`9` seguido de 31 bytes zero) para derivar a chave pública. |
+| 511 `aes_gcm_seal` | chave (16 ou 32), nonce (12), aad, texto claro | AES-128/256-GCM; a saída é o texto cifrado seguido da etiqueta de 16 bytes. |
+| 512 `aes_gcm_open` | chave (16 ou 32), nonce (12), aad, selado | Retorna -3 e não altera a saída quando a etiqueta não autentica. |
+| 513 `hkdf_sha256` | salt, ikm, info | Extract-and-expand da RFC 5869; preenche todo o intervalo de saída (1..8160 bytes). |
+| 514 `xeddsa_sign` | chave privada (32), mensagem | XEdDSA sobre uma chave privada Curve25519 (Montgomery), com 64 bytes aleatórios novos por assinatura. |
+| 515 `xeddsa_verify` | chave pública (32), mensagem, assinatura (64) | Retorna 1 ou 0; chaves ou assinaturas malformadas retornam 0. |
+
+XEdDSA permite que uma mesma chave de identidade X25519 faça acordo de chaves e assine (a construção "XEdDSA" do Signal), então `xeddsaVerify` recebe a mesma chave pública Montgomery de 32 bytes devolvida por `x25519Public`. Nunca reutilize um nonce AES-GCM com a mesma chave; derive nonces por mensagem a partir de um contador ou use 12 bytes aleatórios novos.
+
+```mika
+import { Buffer } from @buffer
+import { Crypto, Binary } from @data
+
+func main() {
+    alice = Crypto::random(32)
+    bob = Crypto::random(32)
+    alice_pub = Crypto::x25519Public(alice)
+    bob_pub = Crypto::x25519Public(bob)
+    s1 = Crypto::x25519Shared(alice,bob_pub)
+    s2 = Crypto::x25519Shared(bob,alice_pub)
+    println(Binary::hexEncode(s1).toString() == Binary::hexEncode(s2).toString())
+
+    key = Crypto::hkdfSha256(Buffer::alloc(32),s1,Buffer::from("demo"),32)
+    nonce = Buffer::alloc(12)
+    sealed = Crypto::aesGcmSeal(key,nonce,Buffer::alloc(0),Buffer::from("hello"))
+    opened = Crypto::aesGcmOpen(key,nonce,Buffer::alloc(0),sealed)
+    println(opened.toString())
+
+    msg = Buffer::from("signed")
+    sig = Crypto::xeddsaSign(alice,msg)
+    println(Crypto::xeddsaVerify(alice_pub,msg,sig))
+}
+```
+
+Arquivo executável: [data_curve_aead.mika](../../examples/native/data_curve_aead.mika). Compilado pelo backend nativo AOT padrão; execute com `mikasa run --services examples/native/data_curve_aead.mika`, que inicia o intermediário de serviços. Imprime `true`, `hello` e `true`.
+
 ## Codificação e compactação
 
 **hex_encode** grava números hexadecimais ASCII minúsculos; **hex_decode** aceita dígitos hexadecimais maiúsculos ou minúsculos, exige comprimento de entrada par e rejeita separadores, prefixos e espaços em branco. **base64_encode** grava Base64 ASCII padrão com preenchimento, usando o alfabeto RFC 4648 A-Z, a-z, 0-9, + e /. **base64_decode** aceita apenas a forma canônica com preenchimento: comprimento múltiplo de quatro, alfabeto válido, preenchimento final quando necessário e bits não utilizados dos últimos sextetos iguais a zero. Rejeita variantes seguras para URL, espaços em branco e preenchimento não canônico.
@@ -86,7 +141,7 @@ Os quatro campos descrevem intervalos não negativos e verificados dentro do ban
 | --- | --- |
 | >= 0 | Número real de bytes gravados |
 | -1 | Falha do provedor de aleatoriedade segura; destino zerado |
-| -3 | Codificação inválida, comprimento inválido do descritor HMAC ou dados zlib inválidos |
+| -3 | Codificação inválida, comprimento de descritor ou tamanho de chave/nonce inválido, falha de autenticação AES-GCM ou dados zlib inválidos |
 | -6 | Capacidade de destino insuficiente, inclusive expansão zlib além do limite |
 | Erro/interrupção de execução | Deslocamento ou comprimento negativo, estouro, intervalo fora do banco, operação ABI inválida |
 
@@ -124,7 +179,7 @@ Arquivo executável: [data_buffer_roundtrip.mika](../../examples/native/data_buf
 
 ## Backends e limites
 
-Disponível na VM Astra, na VM com ownership verificado, no JIT Cranelift (recurso jit) e no PE/ELF nativo com intermediário via `astra native-services`. O AOT emite código de máquina real e utiliza o intermediário do serviço compartilhado nessas operações; um executável dependente do serviço não é autônomo. O runtime não oferece acesso a ponteiros arbitrários, API de armazenamento arbitrário de chaves, conjunto genérico de cifras, KDF de senhas, objeto de hash incremental ou transpilação para Rust como alternativa. Execute programas locais confiáveis; o gateway geral de serviços não é uma sandbox.
+Disponível na VM Astra, na VM com ownership verificado, no JIT Cranelift (recurso jit) e no PE/ELF nativo com intermediário via `astra native-services`. O AOT emite código de máquina real e utiliza o intermediário do serviço compartilhado nessas operações; um executável dependente do serviço não é autônomo. O runtime não oferece acesso a ponteiros arbitrários, API de armazenamento arbitrário de chaves, cifras além de AES-GCM, KDF de senhas, objeto de hash incremental ou transpilação para Rust como alternativa. Execute programas locais confiáveis; o gateway geral de serviços não é uma sandbox.
 
 Veja também [banco binário e descritores](native_services_buffer.md).
 
@@ -141,6 +196,13 @@ Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native
 - `base64_decode_into(input: Buffer, output: Buffer) -> int`
 - `zlib_compress_into(input: Buffer, output: Buffer) -> int`
 - `zlib_decompress_into(input: Buffer, output: Buffer) -> int`
+- `x25519_public_buffer(private_key: Buffer) -> Buffer`
+- `x25519_shared_buffer(private_key: Buffer, public_key: Buffer) -> Buffer`
+- `hkdf_sha256_buffer(salt: Buffer, ikm: Buffer, info: Buffer, length: int) -> Buffer`
+- `aes_gcm_seal_buffer(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) -> Buffer`
+- `aes_gcm_open_buffer(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer`
+- `xeddsa_sign_buffer(private_key: Buffer, message: Buffer) -> Buffer`
+- `xeddsa_verify_buffer(public_key: Buffer, message: Buffer, signature: Buffer) -> bool`
 
 ```mika
 import { Buffer } from @buffer
