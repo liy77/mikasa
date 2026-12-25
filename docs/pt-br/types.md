@@ -133,7 +133,7 @@ func main() {
     auto user = Identifier::<UserKind> { value: 42 }
     auto order = Identifier::<OrderKind> { value: 42 }
     println(read_user(user))
-    // read_user(order)  // erro: identidade do marcador diferente
+    // read_user(order)  // error: different marker identity
 }
 ```
 
