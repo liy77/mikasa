@@ -1,6 +1,6 @@
 <div align="center">
   <a href="https://liy77.github.io/mikasa/">
-    <img src="./assets/mikasa-bird.svg" width="128" height="128" alt="Mikasa — a white dove with a red scarf" />
+    <img src="./assets/mikasa.png" width="128" height="128" alt="Mikasa logo" />
   </a>
   <h1>Mikasa</h1>
   <p><strong>Rust-inspired syntax. Native code by default.</strong></p>
