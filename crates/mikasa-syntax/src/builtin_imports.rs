@@ -12,6 +12,7 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("net", "native_net"),
     ("tcp", "native_net"),
     ("udp", "native_net"),
+    ("container", "native_container"),
     ("io", "native_io"),
     ("mqtt", "native_mqtt"),
     ("quic", "native_quic"),
@@ -177,6 +178,7 @@ pub fn is_service(module: &str) -> bool {
         module,
         "native_buffer"
             | "native_net"
+            | "native_container"
             | "native_io"
             | "native_mqtt"
             | "native_pubsub"

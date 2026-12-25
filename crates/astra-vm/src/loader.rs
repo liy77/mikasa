@@ -924,6 +924,12 @@ const SERVICE_MODULES: &[SourceModule] = &[
         exports: &[],
     },
     SourceModule {
+        name: "native_container",
+        label: "bundled std/native_easy_container.mika",
+        source: include_str!("../../../std/native_easy_container.mika"),
+        exports: &["ContainerEngine", "ContainerCommand", "ContainerResult"],
+    },
+    SourceModule {
         name: "native_cpu",
         label: "bundled std/native_cpu.mika",
         source: include_str!("../../../std/native_cpu.mika"),
@@ -2247,6 +2253,20 @@ fn collect(
             }) {
                 if visited.owned_files.is_some() || visited.source_trace.is_some() {
                     return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));
+                }
+                if library.name == "native_container" {
+                    let io = &EASY_SERVICES
+                        .iter()
+                        .find(|(name, _)| *name == "native_io")
+                        .unwrap()
+                        .1;
+                    merge_buffer_object(out, visited)?;
+                    merge_source_library(
+                        io,
+                        &ImportKind::Items(vec!["Process".into()]),
+                        out,
+                        visited,
+                    )?;
                 }
                 if let (Some((_, easy)), ImportKind::Items(names)) = (
                     EASY_SERVICES

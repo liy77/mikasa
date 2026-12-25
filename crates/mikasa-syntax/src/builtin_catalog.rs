@@ -73,6 +73,8 @@ pub fn documentation(name: &str) -> String {
         "PNG/JPEG and bounded RGBA image manipulation; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
     } else if canonical == "native_uikit" {
         "Programmatic MocidaUI Window using the installed native mui-dev renderer. VM, owned VM, JIT, hosted AOT and Rust; requires the separate Mocida host. No user-authored MUI file."
+    } else if canonical == "native_container" {
+        "ContainerEngine executes an explicitly selected Docker/Podman CLI and returns captured process results. VM, owned VM, JIT, service-backed AOT and Rust; the external container engine remains required."
     } else if canonical == "native_tasks" {
         "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
     } else if builtin_imports::is_service(canonical) {
@@ -127,7 +129,9 @@ fn build(module: &str) -> Library {
         .chain(NATIVE_MODULES)
         .find(|c| c.name == module)
     {
-        let description = if builtin_imports::is_service(module) {
+        let description = if module == "native_container" {
+            "Managed native container adapter"
+        } else if builtin_imports::is_service(module) {
             "Astra shared service"
         } else {
             "Direct native Linux x86-64 utility"
@@ -711,6 +715,23 @@ fn add_rust(lib: &mut Library, code: &str, description: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn container_classes_have_managed_methods() {
+        let lib = get("@container").expect("container metadata");
+        let engine = &lib.classes["ContainerEngine"];
+        assert!(engine.methods["open"].is_static);
+        assert!(engine.methods.contains_key("allContainers"));
+        assert!(lib.classes["ContainerCommand"].methods.contains_key("arg"));
+        assert!(lib.classes["ContainerResult"]
+            .methods
+            .contains_key("stdoutChunk"));
+        assert!(lib
+            .missing_export("ContainerEngin")
+            .unwrap()
+            .contains("did you mean"));
+        assert!(documentation("@container").contains("Rust"));
+    }
+
     #[test]
     fn every_reserved_alias_has_metadata_and_service_exports_match_loader() {
         use std::collections::BTreeSet;

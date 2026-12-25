@@ -1,0 +1,217 @@
+// Docker/Podman CLI facade. Engines remain external; each argument is one
+// explicit UTF-8 argv element, never shell source. The existing @io Process
+// service enforces the timeout, output cap and executable restrictions.
+func int __mika_container_text_valid(value: &str) {
+    for i in 0..value.byte_len() { if value.byte_at(i) == 0 { return -1 } }
+    return 0
+}
+
+class ContainerResult {
+    handle: int
+    bool valid() {
+        process = Process { handle: self.handle }
+        return process.valid()
+    }
+    int status() {
+        process = Process { handle: self.handle }
+        return process.status()
+    }
+    int stdoutLen() {
+        process = Process { handle: self.handle }
+        return process.stdoutLen()
+    }
+    int stderrLen() {
+        process = Process { handle: self.handle }
+        return process.stderrLen()
+    }
+    Vec<int> stdoutChunk(offset: int, count: int) { return __mika_container_output(self.handle,0,offset,count) }
+    Vec<int> stderrChunk(offset: int, count: int) { return __mika_container_output(self.handle,1,offset,count) }
+    str stdoutText() { return __mika_container_output_text(self.handle,0) }
+    str stderrText() { return __mika_container_output_text(self.handle,1) }
+    int close() {
+        process = Process { handle: self.handle }
+        return process.close()
+    }
+}
+
+func Vec<int> __mika_container_output(handle: int, stream: int, offset: int, count: int) {
+    empty: Vec<int> = []
+    if offset < 0 || count < 0 || count > 65536 { return empty }
+    process = Process { handle: handle }
+    if !process.valid() { return empty }
+    output = Buffer::alloc(count)
+    if !output.valid() { return empty }
+    mut n = -1
+    if stream == 0 { n = process.stdout(output,offset) }
+    else { n = process.stderr(output,offset) }
+    if n < 0 { output.free() return empty }
+    output.truncate(n)
+    bytes = output.toBytes()
+    output.free()
+    return bytes
+}
+
+// Strict UTF-8 validation before Buffer.toString so binary output never traps
+// in the text convenience method. Read arbitrary bytes with stdoutChunk.
+func bool __mika_container_utf8(data: Buffer, n: int) {
+    mut i = 0
+    while i < n {
+        first = data.get(i)
+        if first < 128 { i += 1 }
+        else {
+            mut width = 0
+            if first >= 194 && first <= 223 { width = 2 }
+            if first >= 224 && first <= 239 { width = 3 }
+            if first >= 240 && first <= 244 { width = 4 }
+            if width == 0 || i+width > n { return false }
+            second = data.get(i+1)
+            if second < 128 || second > 191 { return false }
+            if first == 224 && second < 160 { return false }
+            if first == 237 && second > 159 { return false }
+            if first == 240 && second < 144 { return false }
+            if first == 244 && second > 143 { return false }
+            for j in 2..width {
+                b = data.get(i+j)
+                if b < 128 || b > 191 { return false }
+            }
+            i += width
+        }
+    }
+    return true
+}
+
+func str __mika_container_output_text(handle: int, stream: int) {
+    process = Process { handle: handle }
+    if !process.valid() { return "" }
+    mut size = process.stdoutLen()
+    if stream == 1 { size = process.stderrLen() }
+    if size < 0 || size > 65536 { return "" }
+    data = Buffer::alloc(size)
+    mut n = -1
+    if stream == 0 { n = process.stdout(data,0) }
+    else { n = process.stderr(data,0) }
+    if n != size { data.free() return "" }
+    if !__mika_container_utf8(data,n) { data.free() return "" }
+    value = data.toString()
+    data.free()
+    return value
+}
+class ContainerCommand {
+    handle: int
+    int status() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        state = Buffer { handle: self.handle }
+        if !state.valid() || state.length() != 65544 { return -7 }
+        used = state.readInt64LE(0)
+        if used < 0 { return used }
+        if used <= 0 || used > 65536 { return -1 }
+        return 0
+    }
+    int arg(value: &str) {
+        code = self.status()
+        if code < 0 { return code }
+        state = Buffer { handle: self.handle }
+        used = state.readInt64LE(0)
+        size = value.byte_len()
+        if size > 65535-used { state.writeInt64LE(0,-9) return -9 }
+        if __mika_container_text_valid(value) < 0 { state.writeInt64LE(0,-1) return -1 }
+        state.set(8+used,0)
+        _written = state.write(value,9+used)
+        state.writeInt64LE(0,used+size+1)
+        return 0
+    }
+    ContainerResult run(timeoutMs: int) {
+        code = self.status()
+        if code < 0 { return ContainerResult { handle: code } }
+        state = Buffer { handle: self.handle }
+        used = state.readInt64LE(0)
+        manifest = state.slice(8,8+used)
+        if !manifest.valid() { return ContainerResult { handle: -9 } }
+        process = Process::runBuffer(manifest,timeoutMs)
+        manifest.free()
+        return ContainerResult { handle: process.handle }
+    }
+    int close() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        if native_service(755,self.handle,0,0,0) != 1 { return -7 }
+        return native_service(753,self.handle,0,0,0)
+    }
+}
+
+class ContainerEngine {
+    handle: int
+    static ContainerEngine open(executable: &str) {
+        n = executable.byte_len()
+        if n == 0 || n > 4096 || __mika_container_text_valid(executable) < 0 { return ContainerEngine { handle: -1 } }
+        path = Buffer::from(executable)
+        return ContainerEngine { handle: path.handle }
+    }
+    bool valid() {
+        path = Buffer { handle: self.handle }
+        return path.valid()
+    }
+    ContainerCommand command(verb: &str) {
+        if !self.valid() { return ContainerCommand { handle: __mika_io_invalid(self.handle) } }
+        if verb.byte_len() == 0 || __mika_container_text_valid(verb) < 0 { return ContainerCommand { handle: -1 } }
+        path = Buffer { handle: self.handle }
+        state = Buffer::alloc(65544)
+        if !state.valid() { return ContainerCommand { handle: -9 } }
+        n = path.length()
+        path.copyTo(state,8,0,n)
+        state.writeInt64LE(0,n)
+        cmd = ContainerCommand { handle: state.handle }
+        _status = cmd.arg(verb)
+        return cmd
+    }
+    ContainerResult version(timeoutMs: int) { return __mika_container_simple(self,"--version",timeoutMs) }
+    ContainerResult info(timeoutMs: int) { return __mika_container_simple(self,"info",timeoutMs) }
+    ContainerResult containers(timeoutMs: int) { return __mika_container_simple(self,"ps",timeoutMs) }
+    ContainerResult allContainers(timeoutMs: int) {
+        cmd = self.command("ps")
+        _arg = cmd.arg("--all")
+        result = cmd.run(timeoutMs)
+        _closed = cmd.close()
+        return result
+    }
+    ContainerResult images(timeoutMs: int) { return __mika_container_simple(self,"images",timeoutMs) }
+    ContainerResult inspect(name: &str, timeoutMs: int) { return __mika_container_subject(self,"inspect",name,timeoutMs) }
+    ContainerResult logs(name: &str, timeoutMs: int) { return __mika_container_subject(self,"logs",name,timeoutMs) }
+    ContainerResult start(name: &str, timeoutMs: int) { return __mika_container_subject(self,"start",name,timeoutMs) }
+    ContainerResult stop(name: &str, timeoutMs: int) { return __mika_container_subject(self,"stop",name,timeoutMs) }
+    ContainerResult remove(name: &str, timeoutMs: int) { return __mika_container_subject(self,"rm",name,timeoutMs) }
+    ContainerResult pull(image: &str, timeoutMs: int) { return __mika_container_subject(self,"pull",image,timeoutMs) }
+    ContainerResult runDetached(image: &str, name: &str, timeoutMs: int) {
+        if image.byte_len() == 0 || name.byte_len() == 0 { return ContainerResult { handle: -1 } }
+        cmd = self.command("run")
+        _a = cmd.arg("--detach")
+        _b = cmd.arg("--name")
+        _c = cmd.arg(name)
+        _d = cmd.arg("--")
+        _e = cmd.arg(image)
+        result = cmd.run(timeoutMs)
+        _closed = cmd.close()
+        return result
+    }
+    int close() {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        if native_service(755,self.handle,0,0,0) != 1 { return -7 }
+        return native_service(753,self.handle,0,0,0)
+    }
+}
+
+func ContainerResult __mika_container_simple(engine: ContainerEngine, verb: &str, timeoutMs: int) {
+    cmd = engine.command(verb)
+    result = cmd.run(timeoutMs)
+    _closed = cmd.close()
+    return result
+}
+
+func ContainerResult __mika_container_subject(engine: ContainerEngine, verb: &str, subject: &str, timeoutMs: int) {
+    if subject.byte_len() == 0 { return ContainerResult { handle: -1 } }
+    cmd = engine.command(verb)
+    _stop_options = cmd.arg("--")
+    _arg = cmd.arg(subject)
+    result = cmd.run(timeoutMs)
+    _closed = cmd.close()
+    return result
+}

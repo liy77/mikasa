@@ -41,6 +41,7 @@ export const nativeLibraryGuides=[
  native('http-guarded','astra-guarded-http.md','Guarded HTTP (@http_guarded)','HTTP restrito (@http_guarded)','network','http_guarded',{gateway:false}),
  native('native-net','native_services_net.md','Sockets and DNS (@net)','Sockets e DNS (@net)','network','native_net'),
  native('native-io','native_services_io.md','Native I/O (@io)','I/O nativo (@io)','system','native_io'),
+ native('container','native-container.md','Docker / Podman containers (@container)','Contêineres Docker / Podman (@container)','system','native_container',{gateway:false}),
  native('native-system','native_services_system.md','System and clocks (@system)','Sistema e relógios (@system)','system','native_system'),
  native('native-cpu','native-cpu.md','CPU information and affinity (@cpu)','Informações e afinidade de CPU (@cpu)','system','native_cpu'),
  native('native-gpu','native_services_gpu.md','GPU devices and compute (@gpu)','Dispositivos GPU e computação (@gpu)','system','native_gpu'),
