@@ -1,0 +1,1176 @@
+{
+  "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+  "affinity": [
+    2
+  ],
+  "warmup": 4,
+  "samples": 12,
+  "versions": {
+    "mikasa": {
+      "version": "mikasa v0.26.12 (build 2026-12-25, commit unknown)\nMikasa v0.26.12 (build 2026-12-25, commit unknown)",
+      "sha256": "cfe721ea652c01b943e34a65c81d5b49b5b9a2eacf332f982de5e58aa4bd452d",
+      "command": "mikasa-adaptive",
+      "source_revision": "2858a6b408f01114d1abc62c485c352035ebf922"
+    },
+    "rust": {
+      "version": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+      "sha256": "b1c8cb14e30889e7e2999e6b69e62d9e9b9ffc0f4df8180564d306d9680e6c55",
+      "command": "rustc",
+      "compiler_sha256": "4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df",
+      "compiler_path": "stable-x86_64-unknown-linux-gnu/bin/rustc"
+    },
+    "c": {
+      "version": "gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0\nCopyright (C) 2025 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.",
+      "sha256": "b5f1b773a7c733738352000c92a077dc5852a1a2fc6d836b1e411be1e9ec5f88",
+      "command": "gcc"
+    },
+    "blood": {
+      "version": "blood 0.0.22 (#22a8a91f, store vintage #97d9c993)",
+      "sha256": "00ef5d447d5caaf6ee633e00cf645aeb4904c7fd9f0e381145721d99067bfc88",
+      "command": "blood",
+      "release_archive": "https://github.com/anomalyco/blood/releases/download/v0.0.22/blood-0.0.22-linux-x86_64.tar.gz",
+      "release_archive_sha256": "f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b"
+    }
+  },
+  "commands": {
+    "mikasa": "build SOURCE --backend native --target linux-x86_64 -o OUT",
+    "rust": "--edition=2021 -C opt-level=3 -C overflow-checks=yes -C panic=abort SOURCE -o OUT",
+    "c": "-std=c23 -O3 SOURCE -o OUT",
+    "blood": "BLOOD_OBJ_CACHE=0 blood build --release --opt 3 --lto off -o OUT (warm project store)"
+  },
+  "cases": {
+    "recurrence": {
+      "checksum": 1766709249,
+      "source_sha256": {
+        "mikasa": "63f7896a7ab08086434bf7e5ebe7904fc435f6740e6cf01b3d2fc4365c175d2a",
+        "rust": "cb47a2a66ff74241762a63ab400d050b4de15106cce015550858bcb7cdcb135d",
+        "c": "68f9214fee4b20ec6c1fb90870bae54dc3d1acd5327bab71dd1d83f624815919",
+        "blood": "f918bc216dc58616a9a4b4a8d450e651c377f9a4a490a7f2d615daed187eb374"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 5521.716,
+            "p90_us": 6627.701,
+            "raw_ns": [
+              5238741,
+              5391880,
+              5258972,
+              6021109,
+              5439021,
+              5529720,
+              7555484,
+              6627701,
+              5876908,
+              5517600,
+              5152472,
+              5525832
+            ]
+          },
+          "rust": {
+            "median_us": 323029.285,
+            "p90_us": 374598.593,
+            "raw_ns": [
+              280005337,
+              276296144,
+              306141841,
+              318621426,
+              328593811,
+              312702200,
+              374598593,
+              320996548,
+              346840140,
+              396108967,
+              325062022,
+              358203177
+            ]
+          },
+          "c": {
+            "median_us": 275369.732,
+            "p90_us": 284811.842,
+            "raw_ns": [
+              209936208,
+              268532721,
+              231560361,
+              274850241,
+              282859991,
+              244516712,
+              272816578,
+              276578918,
+              281690866,
+              275889223,
+              299155185,
+              284811842
+            ]
+          },
+          "blood": {
+            "median_us": 3131624.207,
+            "p90_us": 3315925.303,
+            "raw_ns": [
+              2906447031,
+              2867772879,
+              3091025297,
+              3086959627,
+              3007592271,
+              3088595775,
+              3224979880,
+              3443520462,
+              3315925303,
+              3227399248,
+              3172223117,
+              3231243183
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 38449.897,
+            "p90_us": 39590.217,
+            "raw_ns": [
+              43138635,
+              38708272,
+              38763231,
+              39590217,
+              38995572,
+              38945400,
+              37928606,
+              38191522,
+              37787534,
+              37810885,
+              37824844,
+              37890585
+            ]
+          },
+          "rust": {
+            "median_us": 42913.612,
+            "p90_us": 45570.927,
+            "raw_ns": [
+              46046648,
+              44579931,
+              45570927,
+              42969016,
+              43189715,
+              42858208,
+              41774759,
+              41545812,
+              41679682,
+              41785671,
+              41556354,
+              43332826
+            ]
+          },
+          "c": {
+            "median_us": 42526.603,
+            "p90_us": 44815.71,
+            "raw_ns": [
+              50966750,
+              42447458,
+              42605748,
+              42328349,
+              44815710,
+              42665766,
+              43376934,
+              41361973,
+              41510954,
+              41457482,
+              44057751,
+              41705631
+            ]
+          },
+          "blood": {
+            "median_us": 40892.661,
+            "p90_us": 43809.264,
+            "raw_ns": [
+              43809264,
+              41143383,
+              41136913,
+              40880406,
+              40904916,
+              43599706,
+              40015669,
+              45997577,
+              39922245,
+              40108367,
+              40023737,
+              40095065
+            ]
+          }
+        }
+      }
+    },
+    "addsub": {
+      "checksum": 6340620445103,
+      "source_sha256": {
+        "mikasa": "630e6ac53c0443388748c44c4e322d49feb6bdc04b2db4f17791d55e054237d3",
+        "rust": "a6bcd6cb6c07cc396b7138c3d7709f68a8b69ce5e4acb0c15cae09017b9f7ab0",
+        "c": "2ffe10b5e699408334a6e13998bdfc21707594f8f6ef7eb5b24ccfd51a7b91b3",
+        "blood": "47173e2b3b6071d4179e4308e3bab512af71f6917b3baa8292b4276c394612d9"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 5760.935,
+            "p90_us": 6973.846,
+            "raw_ns": [
+              7059436,
+              5779369,
+              4831212,
+              5742501,
+              4606254,
+              6460658,
+              5705201,
+              5155532,
+              6973846,
+              6136830,
+              5354633,
+              6229279
+            ]
+          },
+          "rust": {
+            "median_us": 342233.465,
+            "p90_us": 353250.096,
+            "raw_ns": [
+              353250096,
+              344474855,
+              331902300,
+              326754712,
+              343113101,
+              367077279,
+              341353829,
+              325386254,
+              285260287,
+              294673884,
+              349015139,
+              349234537
+            ]
+          },
+          "c": {
+            "median_us": 270321.9955,
+            "p90_us": 300224.084,
+            "raw_ns": [
+              287821340,
+              291339628,
+              254560635,
+              300224084,
+              286967239,
+              316759026,
+              246465230,
+              278388562,
+              256797086,
+              252183988,
+              246132169,
+              262255429
+            ]
+          },
+          "blood": {
+            "median_us": 3186387.94,
+            "p90_us": 3525631.403,
+            "raw_ns": [
+              3525631403,
+              3456176532,
+              7223626502,
+              3434314406,
+              3474189786,
+              3092058142,
+              3130012353,
+              3028691801,
+              3135482967,
+              2935906145,
+              3089555893,
+              3237292913
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 8840.69,
+            "p90_us": 11233.481,
+            "raw_ns": [
+              10166638,
+              8163293,
+              10685074,
+              13176917,
+              9263150,
+              8486801,
+              7690604,
+              8695261,
+              8591971,
+              8520893,
+              8986119,
+              11233481
+            ]
+          },
+          "rust": {
+            "median_us": 8904.6195,
+            "p90_us": 11639.084,
+            "raw_ns": [
+              8785591,
+              9856167,
+              11639084,
+              8557781,
+              9813336,
+              8216841,
+              7985633,
+              13727505,
+              9023648,
+              8068893,
+              9397598,
+              7892243
+            ]
+          },
+          "c": {
+            "median_us": 10658.954,
+            "p90_us": 11210.391,
+            "raw_ns": [
+              10018887,
+              11210391,
+              11846030,
+              11132213,
+              10740106,
+              10816096,
+              10372975,
+              10660844,
+              10432545,
+              10628592,
+              10207566,
+              10657064
+            ]
+          },
+          "blood": {
+            "median_us": 9188.419,
+            "p90_us": 9780.903,
+            "raw_ns": [
+              9110498,
+              9266340,
+              9780903,
+              8996880,
+              9587978,
+              9321288,
+              9107767,
+              8936150,
+              9858827,
+              8574072,
+              8994470,
+              9353130
+            ]
+          }
+        }
+      }
+    },
+    "branch": {
+      "checksum": 743708,
+      "source_sha256": {
+        "mikasa": "6954bdbd541e070df489b99681bf6083944abc36db72c152c02cbfec4a923bdb",
+        "rust": "7d2db352735995636d4bd917e46745bd4e1177d1e81af8a72783e930df5da05a",
+        "c": "97fd556d8c37614b1a589df5530c0fe7a797a2f8cf461694aa721c3f1c49250a",
+        "blood": "a1499045936784102e3db04054380d3f3fbda25a59b1f6cb3828368d77a1ed1f"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 7282.3725,
+            "p90_us": 10062.725,
+            "raw_ns": [
+              5290672,
+              7068915,
+              6048618,
+              5653331,
+              4958113,
+              10062725,
+              7495830,
+              8655904,
+              9497451,
+              12713614,
+              9011460,
+              5972560
+            ]
+          },
+          "rust": {
+            "median_us": 334233.413,
+            "p90_us": 498629.527,
+            "raw_ns": [
+              325477381,
+              322792306,
+              295127408,
+              299944182,
+              316810452,
+              422449251,
+              389207998,
+              587337267,
+              498629527,
+              382553907,
+              342989445,
+              324042479
+            ]
+          },
+          "c": {
+            "median_us": 304829.9395,
+            "p90_us": 434899.239,
+            "raw_ns": [
+              270079723,
+              248748809,
+              268624440,
+              262080960,
+              340705960,
+              341694264,
+              272149854,
+              528406358,
+              378496249,
+              434899239,
+              337510025,
+              251856281
+            ]
+          },
+          "blood": {
+            "median_us": 3591202.309,
+            "p90_us": 4195240.037,
+            "raw_ns": [
+              2946138937,
+              3200852017,
+              3237500478,
+              3234807448,
+              4384967670,
+              3745951794,
+              3857361363,
+              4013534674,
+              4195240037,
+              4111668792,
+              3231017796,
+              3436452824
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 61364.1555,
+            "p90_us": 64075.309,
+            "raw_ns": [
+              62540222,
+              61695986,
+              62428013,
+              61344245,
+              60937116,
+              66183080,
+              61384066,
+              61305646,
+              61092065,
+              64075309,
+              61020477,
+              60158988
+            ]
+          },
+          "rust": {
+            "median_us": 76770.163,
+            "p90_us": 82788.501,
+            "raw_ns": [
+              76402662,
+              78247035,
+              82838570,
+              75939653,
+              75800824,
+              75388273,
+              76751727,
+              76788599,
+              76868962,
+              82788501,
+              75779343,
+              77542732
+            ]
+          },
+          "c": {
+            "median_us": 77263.8705,
+            "p90_us": 82019.583,
+            "raw_ns": [
+              80290339,
+              77464270,
+              82019583,
+              75912092,
+              76842879,
+              78498865,
+              77063471,
+              82864573,
+              76162372,
+              78613824,
+              75664272,
+              75597295
+            ]
+          },
+          "blood": {
+            "median_us": 79679.8565,
+            "p90_us": 82121.593,
+            "raw_ns": [
+              82121593,
+              79312041,
+              79472883,
+              82055263,
+              78514743,
+              79886830,
+              84690625,
+              80296537,
+              79268410,
+              81775603,
+              79239082,
+              78381436
+            ]
+          }
+        }
+      }
+    },
+    "calls": {
+      "checksum": 28712,
+      "source_sha256": {
+        "mikasa": "ad2cf557bb4f2bb372879dba0bf26490a5c84e4642fe705158d55747b4d5cda3",
+        "rust": "f13b915d516bfa882fbf32cf4ab2540bb32b079e4f1284fc1ba06ea38512545b",
+        "c": "3b8c8407b62cfae172917c2b1f21072d99e7c8d971c57f2f8bfb9bdc86514547",
+        "blood": "5003b7be35d4de20037a680cd6f61edcc21fb93ee3175b4bcebcc9de52cfb2ba"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 4808.417,
+            "p90_us": 5843.552,
+            "raw_ns": [
+              9215740,
+              5818280,
+              5326972,
+              4249525,
+              4629705,
+              4362361,
+              5843552,
+              4652887,
+              4695616,
+              4490968,
+              4921218,
+              5258973
+            ]
+          },
+          "rust": {
+            "median_us": 281008.214,
+            "p90_us": 332995.958,
+            "raw_ns": [
+              444565456,
+              317007610,
+              282499637,
+              257001840,
+              289120856,
+              273368379,
+              332995958,
+              270655174,
+              279516791,
+              278754391,
+              284213758,
+              268589315
+            ]
+          },
+          "c": {
+            "median_us": 242971.403,
+            "p90_us": 256584.03,
+            "raw_ns": [
+              243329561,
+              256584030,
+              268154668,
+              219083003,
+              225980143,
+              218669851,
+              242613245,
+              255325111,
+              236396988,
+              250358774,
+              244439207,
+              237189049
+            ]
+          },
+          "blood": {
+            "median_us": 2802873.574,
+            "p90_us": 2929430.453,
+            "raw_ns": [
+              3431356966,
+              2929430453,
+              2703109637,
+              2696349728,
+              2897286269,
+              2822181315,
+              2795918559,
+              2809828589,
+              2760954706,
+              2743082223,
+              2878305726,
+              2748070733
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 65759.1195,
+            "p90_us": 72452.468,
+            "raw_ns": [
+              70509185,
+              65323431,
+              72452468,
+              75546651,
+              65112491,
+              67522135,
+              64175865,
+              64287255,
+              63995805,
+              69106798,
+              64574054,
+              66194808
+            ]
+          },
+          "rust": {
+            "median_us": 87411.683,
+            "p90_us": 87757.989,
+            "raw_ns": [
+              90636639,
+              87423314,
+              87464491,
+              87600970,
+              87757989,
+              87200433,
+              87400052,
+              86655173,
+              86325182,
+              86868313,
+              87480179,
+              86754623
+            ]
+          },
+          "c": {
+            "median_us": 81169.294,
+            "p90_us": 82955.224,
+            "raw_ns": [
+              81215888,
+              81122700,
+              80826453,
+              82403788,
+              81553007,
+              81729109,
+              82955224,
+              80711532,
+              80995091,
+              85050618,
+              80230493,
+              80923551
+            ]
+          },
+          "blood": {
+            "median_us": 95797.584,
+            "p90_us": 102993.258,
+            "raw_ns": [
+              95830424,
+              95764744,
+              95688813,
+              102993258,
+              95973943,
+              96097783,
+              107095836,
+              94784945,
+              94551270,
+              95103248,
+              95282975,
+              95834244
+            ]
+          }
+        }
+      }
+    },
+    "signed": {
+      "checksum": 66813327,
+      "source_sha256": {
+        "mikasa": "4bccc19b03e4f6554bff491eb1252142bf3b398cd276a8ae3eb1604764188c9e",
+        "rust": "a5fae1177abfad56a65a6fcc5331b0b75285f695625e8c44ddcde5c9f901b59c",
+        "c": "aca2daee74d05bfa888e7ab1620efb576af7135ecfbb1402515c450ffb6c5c9a",
+        "blood": "f0905b9ab66c5633c2755673d557d6fb66ead8bbe21611fa97299eaa389cd2d5"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 5119.7445,
+            "p90_us": 5778.374,
+            "raw_ns": [
+              5362434,
+              5254524,
+              5778374,
+              4722077,
+              5682714,
+              5307987,
+              4849525,
+              4984965,
+              4643126,
+              4593916,
+              6328122,
+              4616776
+            ]
+          },
+          "rust": {
+            "median_us": 298542.7625,
+            "p90_us": 313306.286,
+            "raw_ns": [
+              313306286,
+              370681188,
+              288141271,
+              285198411,
+              291329743,
+              312739280,
+              279907336,
+              295260210,
+              298663605,
+              308273219,
+              302609646,
+              298421920
+            ]
+          },
+          "c": {
+            "median_us": 254245.293,
+            "p90_us": 273437.634,
+            "raw_ns": [
+              282181984,
+              258316026,
+              248146908,
+              243450831,
+              268980098,
+              273437634,
+              223475756,
+              247924112,
+              251883351,
+              226527718,
+              269460283,
+              256607235
+            ]
+          },
+          "blood": {
+            "median_us": 2909653.18,
+            "p90_us": 3186047.242,
+            "raw_ns": [
+              2843444511,
+              3186047242,
+              2853434834,
+              2870053933,
+              2898354630,
+              2808453397,
+              3159068661,
+              2920951730,
+              2889189906,
+              3180937692,
+              3323407705,
+              2930344691
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 40670.694,
+            "p90_us": 41069.497,
+            "raw_ns": [
+              40604588,
+              41069497,
+              40637129,
+              40412949,
+              40917778,
+              40403581,
+              40638259,
+              40760449,
+              40599217,
+              42088132,
+              40999578,
+              40703129
+            ]
+          },
+          "rust": {
+            "median_us": 47370.9285,
+            "p90_us": 48209.636,
+            "raw_ns": [
+              47312879,
+              47441166,
+              46980421,
+              46370421,
+              48256256,
+              46411780,
+              47530409,
+              47210819,
+              46848782,
+              48209636,
+              47428978,
+              47581857
+            ]
+          },
+          "c": {
+            "median_us": 49933.171,
+            "p90_us": 52213.615,
+            "raw_ns": [
+              53996259,
+              50082911,
+              49405634,
+              49246624,
+              49126683,
+              50717229,
+              49364752,
+              49542873,
+              50224550,
+              50606649,
+              52213615,
+              49783431
+            ]
+          },
+          "blood": {
+            "median_us": 48539.5415,
+            "p90_us": 53107.684,
+            "raw_ns": [
+              48455737,
+              47940517,
+              47872357,
+              48144356,
+              50962358,
+              48066806,
+              53784280,
+              48114277,
+              48623346,
+              53107684,
+              49448303,
+              48743115
+            ]
+          }
+        }
+      }
+    },
+    "links": {
+      "checksum": 131068846558,
+      "source_sha256": {
+        "mikasa": "9925d15dbe1dc368023869d4b6d40d2add8815a694e3068777008295b97a4904",
+        "rust": "7dc86660e4af72f0a75d23d9c80da9c3d87b1c0171995940da48113c750b5831",
+        "c": "6641265c831eeafe22c539823862a016efffe6546700b41c161a64dd14c2e8ad",
+        "blood": "8f7b332e35fa5967386ab589ef7448bbcc8d708297e224a6efa81c6abfc8bcdb"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 5375.7485,
+            "p90_us": 6491.56,
+            "raw_ns": [
+              6739640,
+              4646816,
+              5364173,
+              5598143,
+              5387324,
+              5144155,
+              5824272,
+              4622095,
+              4699946,
+              5240925,
+              6491560,
+              5951234
+            ]
+          },
+          "rust": {
+            "median_us": 320677.02,
+            "p90_us": 375728.101,
+            "raw_ns": [
+              307302030,
+              283037773,
+              321738423,
+              382874757,
+              338569300,
+              319615617,
+              293148320,
+              276905620,
+              288903632,
+              324867165,
+              375728101,
+              330738510
+            ]
+          },
+          "c": {
+            "median_us": 256278.881,
+            "p90_us": 298989.091,
+            "raw_ns": [
+              253428472,
+              238065401,
+              230282522,
+              302570107,
+              263467477,
+              259129290,
+              262385116,
+              241969677,
+              298989091,
+              243295055,
+              249206917,
+              278222176
+            ]
+          },
+          "blood": {
+            "median_us": 2902414.0425,
+            "p90_us": 2957311.864,
+            "raw_ns": [
+              3154174548,
+              2847637367,
+              2932297902,
+              2957311864,
+              2769572151,
+              2788887104,
+              2913972669,
+              2806390582,
+              2928108822,
+              2837205387,
+              2930985950,
+              2890855416
+            ]
+          }
+        },
+        "run": {
+          "mikasa": {
+            "median_us": 23098.491,
+            "p90_us": 30318.048,
+            "raw_ns": [
+              21771624,
+              23601959,
+              33763168,
+              22595023,
+              25618652,
+              23978430,
+              24109377,
+              30318048,
+              22368622,
+              21007837,
+              22303352,
+              20552727
+            ]
+          },
+          "rust": {
+            "median_us": 24538.6255,
+            "p90_us": 30816.446,
+            "raw_ns": [
+              24208507,
+              24383206,
+              30816446,
+              24694045,
+              29562541,
+              25155394,
+              23527349,
+              24363296,
+              23312399,
+              32714371,
+              30747978,
+              23765526
+            ]
+          },
+          "c": {
+            "median_us": 24040.6875,
+            "p90_us": 27367.467,
+            "raw_ns": [
+              29391884,
+              24055937,
+              24025438,
+              24369734,
+              25603222,
+              22526642,
+              21851565,
+              27367467,
+              25377874,
+              21746524,
+              22738281,
+              23127540
+            ]
+          },
+          "blood": {
+            "median_us": 25145.7185,
+            "p90_us": 26556.868,
+            "raw_ns": [
+              24885231,
+              24675916,
+              25064373,
+              25227064,
+              26847198,
+              26556868,
+              22119314,
+              25358573,
+              25483703,
+              22087924,
+              24159357,
+              25960461
+            ]
+          }
+        }
+      }
+    },
+    "scale": {
+      "checksum": 130816,
+      "source_sha256": {
+        "mikasa": "df2437ef4a3d2d9016fee3fe951ab7cecc461fb43aa811faaf1a8975d18df6da",
+        "rust": "dacd603a6eed1cf53e2656893c0fd7f58e27e7d59130f65f14775c7a66b3efed",
+        "c": "c4d112851cbf4aaae25236d4ebceb6afcb80d2059c2b90ab6fe11cae3b3d112c",
+        "blood": "a6c6024c7b5e5d3785f19fdf160fbc9839f46e4034fb610a2cc2ce33f3857054"
+      },
+      "timings": {
+        "compile": {
+          "mikasa": {
+            "median_us": 20465.773,
+            "p90_us": 26188.759,
+            "raw_ns": [
+              25362302,
+              19472318,
+              20311538,
+              19409041,
+              20620008,
+              21754961,
+              19860099,
+              26642434,
+              26188759,
+              26148781,
+              18540124,
+              19263571
+            ]
+          },
+          "rust": {
+            "median_us": 360737.571,
+            "p90_us": 395969.518,
+            "raw_ns": [
+              332062083,
+              316542048,
+              372856348,
+              362122749,
+              395969518,
+              311927647,
+              359352393,
+              398358459,
+              389348741,
+              330586378,
+              329595474,
+              363212772
+            ]
+          },
+          "c": {
+            "median_us": 324610.1135,
+            "p90_us": 396524.441,
+            "raw_ns": [
+              319163629,
+              319002500,
+              322731817,
+              328251562,
+              326488410,
+              309779990,
+              340682639,
+              396524441,
+              309173614,
+              443917730,
+              301525708,
+              340044374
+            ]
+          },
+          "blood": {
+            "median_us": 2963079.349,
+            "p90_us": 3060421.239,
+            "raw_ns": [
+              2972755023,
+              2954947100,
+              3060421239,
+              2954728462,
+              2714677237,
+              2975865959,
+              2760218410,
+              3024749107,
+              2823153452,
+              2971211598,
+              3139754738,
+              2881758616
+            ]
+          }
+        }
+      }
+    }
+  },
+  "probes": {
+    "add_max": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (888) panicked at add_max.rs:1:30:\nattempt to add with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x58ad2b210e0f\n  #1 0x58ad2b21104d\n  #2 0x78a76982a600\n  #3 0x78a76982a717\n  #4 0x58ad2b20d724\n"
+      }
+    },
+    "sub_min": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (1043) panicked at sub_min.rs:1:30:\nattempt to subtract with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x57bcecef4e0f\n  #1 0x57bcecef504d\n  #2 0x7ccb46e2a600\n  #3 0x7ccb46e2a717\n  #4 0x57bcecef1724\n"
+      }
+    },
+    "mul_max": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (1068) panicked at mul_max.rs:1:30:\nattempt to multiply with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x649b40f18e0f\n  #1 0x649b40f1904d\n  #2 0x757fafe2a600\n  #3 0x757fafe2a717\n  #4 0x649b40f15724\n"
+      }
+    },
+    "rem_min": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (1093) panicked at rem_min.rs:1:30:\nattempt to calculate the remainder with overflow\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: integer_overflow in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x615d83c01e0f\n  #1 0x615d83c0204d\n  #2 0x7a3aa982a600\n  #3 0x7a3aa982a717\n  #4 0x615d83bfe724\n"
+      }
+    },
+    "rem_zero": {
+      "mikasa": {
+        "returncode": 1,
+        "stderr": "astra: integer overflow or division by zero\n"
+      },
+      "rust": {
+        "returncode": -6,
+        "stderr": "\nthread 'main' (1129) panicked at rem_zero.rs:1:30:\nattempt to calculate the remainder with a divisor of zero\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n"
+      },
+      "c": {
+        "returncode": 1,
+        "stderr": "integer overflow or division by zero\n"
+      },
+      "blood": {
+        "returncode": 101,
+        "stderr": "blood trap: division_by_zero in native-bench:bench.probe at main.blood:2\nbacktrace:\n  #0 0x577c93f4ce0f\n  #1 0x577c93f4d04d\n  #2 0x734fc662a600\n  #3 0x734fc662a717\n  #4 0x577c93f49724\n"
+      }
+    }
+  },
+  "provenance_note": "Compiler executable locations redacted to basenames; exact hashes and all time samples unchanged. Mikasa source revision matched immutable release snapshot, whose built-in version reports unknown because the source export lacked Git metadata."
+}
