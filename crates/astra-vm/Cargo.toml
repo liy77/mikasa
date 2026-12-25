@@ -51,6 +51,12 @@ quinn = { version = "=0.11.11", default-features = false, features = ["runtime-t
 bytes = "1"
 rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
+qrcode = { version = "0.14", default-features = false, features = ["image"] }
+aes = "0.8"
+num-bigint = "0.4"
+sha1 = "0.10"
+curve25519-dalek = { version = "4", default-features = false, features = ["digest", "zeroize"] }
+md-5 = "0.10"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"

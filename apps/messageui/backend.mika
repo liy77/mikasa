@@ -1,0 +1,356 @@
+// MessageUI backend. Account switching, real WhatsApp QR, Telegram env check.
+// Sessions live under MESSAGEUI_DATA or ~/.local/share/messageui.
+
+import { env } from mika
+import { read, write, exists, mkdir } from fs
+import { now_ms } from time
+import {
+    wa_begin, wa_poll, wa_close, wa_phase, wa_status, wa_qr_path, wa_send_text, wa_export_session
+} from whatsapp
+import { tg_begin, tg_poll, tg_close, tg_status, tg_phase, tg_send_text } from telegram
+
+mut mu_ready = 0
+mut mu_dir = ""
+mut mu_accounts = ""
+mut mu_active = 0
+mut mu_live = ""
+mut mu_last = ""
+mut mu_send_note = ""
+
+func String mu_data_dir() {
+    mut override = env("MESSAGEUI_DATA")
+    if override != "" {
+        return override
+    }
+    mut home = env("HOME")
+    if home == "" {
+        return "/tmp/messageui"
+    }
+    return home + "/.local/share/messageui"
+}
+
+func String mu_esc(s: &str) {
+    mut out = s.replace("\\", "\\\\")
+    out = out.replace("\"", "\\\"")
+    out = out.replace("\n", "\\n")
+    return out
+}
+
+func String mu_field(obj: &str, key: &str) {
+    mut needle = "\"${key}\""
+    mut at = obj.find(needle)
+    if at < 0 {
+        return ""
+    }
+    mut rest = obj.slice(at + needle.len(), obj.len())
+    mut colon = rest.find(":")
+    if colon < 0 {
+        return ""
+    }
+    mut after = rest.slice(colon + 1, rest.len())
+    mut i = 0
+    while i < after.len() && after.slice(i, i + 1) == " " {
+        i = i + 1
+    }
+    after = after.slice(i, after.len())
+    if after.slice(0, 1) == "\"" {
+        mut body = after.slice(1, after.len())
+        mut end = body.find("\"")
+        if end < 0 {
+            return ""
+        }
+        return body.slice(0, end)
+    }
+    mut end = after.find(",")
+    mut end2 = after.find("}")
+    if end < 0 || (end2 >= 0 && end2 < end) {
+        end = end2
+    }
+    if end < 0 {
+        return after
+    }
+    return after.slice(0, end)
+}
+
+func int mu_count() {
+    if mu_accounts == "" {
+        return 0
+    }
+    return mu_accounts.lines().len()
+}
+
+func String mu_line(n: int) {
+    mut lines = mu_accounts.lines()
+    if n < 0 || n >= lines.len() {
+        return ""
+    }
+    return lines[n]
+}
+
+func String mu_part(line: &str, n: int) {
+    mut bits = line.split("|")
+    if n < 0 || n >= bits.len() {
+        return ""
+    }
+    return bits[n]
+}
+
+func void mu_save() {
+    mkdir(mu_dir)
+    mut saved = write(mu_dir + "/accounts.txt", mu_accounts)
+}
+
+func void mu_load() {
+    mu_dir = mu_data_dir()
+    mkdir(mu_dir)
+    mut path = mu_dir + "/accounts.txt"
+    if exists(path) {
+        mu_accounts = read(path)
+    }
+    mu_ready = 1
+}
+
+func String mu_label_of(n: int) {
+    mut line = mu_line(n)
+    if line == "" {
+        return ""
+    }
+    return mu_part(line, 2)
+}
+
+func String mu_kind_of(n: int) {
+    return mu_part(mu_line(n), 1)
+}
+
+func String mu_id_of(n: int) {
+    return mu_part(mu_line(n), 0)
+}
+
+func void mu_activate(index: int) {
+    if index < 0 {
+        index = 0
+    }
+    if mu_count() == 0 {
+        mu_active = 0
+        mu_live = ""
+        wa_close()
+        tg_close()
+        return
+    }
+    if index >= mu_count() {
+        index = mu_count() - 1
+    }
+    if mu_live != "" && mu_live != mu_id_of(index) {
+        wa_close()
+        tg_close()
+    }
+    mu_active = index
+    mut kind = mu_kind_of(index)
+    mut id = mu_id_of(index)
+    if mu_live == id && kind == "wa" && wa_phase != "idle" && wa_phase != "fail" {
+        return
+    }
+    if mu_live == id && kind == "tg" && tg_phase != "idle" {
+        return
+    }
+    mu_live = id
+    mu_send_note = ""
+    if kind == "wa" {
+        mut qr = mu_dir + "/qr-" + id + ".png"
+        wa_begin(qr, mu_dir + "/session-" + id + ".txt")
+    } else if kind == "tg" {
+        tg_begin()
+    }
+}
+
+func void mu_add(kind: &str) {
+    mut n = mu_count() + 1
+    mut id = "${kind}${n}"
+    mut label = "WA ${n}"
+    if kind == "tg" {
+        label = "TG ${n}"
+    }
+    mut line = "${id}|${kind}|${label}"
+    if mu_accounts == "" {
+        mu_accounts = line
+    } else {
+        mu_accounts = mu_accounts + "\n" + line
+    }
+    mu_save()
+    mu_activate(mu_count() - 1)
+}
+
+func String mu_status() {
+    if mu_count() == 0 {
+        return "Adicione uma conta para conectar."
+    }
+    mut kind = mu_kind_of(mu_active)
+    if kind == "wa" {
+        return wa_status
+    }
+    if kind == "tg" {
+        return tg_status
+    }
+    return "desconectado"
+}
+
+func String mu_qr() {
+    if mu_kind_of(mu_active) == "wa" && wa_phase == "qr" {
+        return wa_qr_path
+    }
+    return ""
+}
+
+func String mu_conn() {
+    if mu_count() == 0 {
+        return "sem conta"
+    }
+    mut kind = mu_kind_of(mu_active)
+    if kind == "wa" {
+        if wa_phase == "linked" {
+            return "conectado"
+        }
+        if wa_phase == "qr" {
+            return "aguardando QR"
+        }
+        if wa_phase == "fail" {
+            return "falha"
+        }
+        return "conectando"
+    }
+    if kind == "tg" {
+        if tg_phase == "fail" {
+            return "falha"
+        }
+        return "conectando"
+    }
+    return "desconectado"
+}
+
+func String mu_thread() {
+    if mu_send_note != "" {
+        return mu_send_note
+    }
+    if mu_count() == 0 {
+        return "Nenhuma conversa aberta."
+    }
+    if mu_conn() == "conectado" {
+        return "Conversa vazia."
+    }
+    return "A conversa aparece depois que esta conta conectar de verdade."
+}
+
+func String mu_patch() {
+    mut a0 = mu_label_of(0)
+    mut a1 = mu_label_of(1)
+    mut a2 = mu_label_of(2)
+    mut a3 = mu_label_of(3)
+    mut k0 = mu_kind_of(0)
+    mut k1 = mu_kind_of(1)
+    mut k2 = mu_kind_of(2)
+    mut k3 = mu_kind_of(3)
+    mut title = "MessageUI"
+    if mu_count() > 0 {
+        mut kind = mu_kind_of(mu_active)
+        mut n = mu_active + 1
+        if kind == "wa" {
+            title = "WhatsApp ${n}"
+        } else if kind == "tg" {
+            title = "Telegram ${n}"
+        }
+    }
+    mut qr = mu_qr()
+    mut show_qr = 0
+    if qr != "" {
+        show_qr = 1
+    }
+    mut body = "{"
+    body = body + "\"account_count\":" + "${mu_count()}"
+    body = body + ",\"active\":" + "${mu_active}"
+    body = body + ",\"show_qr\":" + "${show_qr}"
+    body = body + ",\"a0\":\"" + mu_esc(a0) + "\""
+    body = body + ",\"a1\":\"" + mu_esc(a1) + "\""
+    body = body + ",\"a2\":\"" + mu_esc(a2) + "\""
+    body = body + ",\"a3\":\"" + mu_esc(a3) + "\""
+    body = body + ",\"k0\":\"" + mu_esc(k0) + "\""
+    body = body + ",\"k1\":\"" + mu_esc(k1) + "\""
+    body = body + ",\"k2\":\"" + mu_esc(k2) + "\""
+    body = body + ",\"k3\":\"" + mu_esc(k3) + "\""
+    body = body + ",\"title\":\"" + mu_esc(title) + "\""
+    body = body + ",\"status\":\"" + mu_esc(mu_status()) + "\""
+    body = body + ",\"conn\":\"" + mu_esc(mu_conn()) + "\""
+    body = body + ",\"qr_path\":\"" + mu_esc(qr) + "\""
+    body = body + ",\"thread\":\"" + mu_esc(mu_thread()) + "\""
+    body = body + ",\"chat0\":\"" + mu_esc("Nenhuma conversa") + "\""
+    body = body + ",\"chat1\":\"" + "" + "\""
+    body = body + "}"
+    return body
+}
+
+func String gui_seed() {
+    mu_load()
+    if mu_count() > 0 {
+        mu_activate(0)
+    }
+    mu_last = mu_patch()
+    return mu_last
+}
+
+func String gui_watch() {
+    return "active,add_wa,add_tg,send_n,connect_n"
+}
+
+func String gui_on(event: &str, state_json: &str) {
+    if mu_ready == 0 {
+        mu_load()
+    }
+    if event == "add_wa" {
+        mu_add("wa")
+    } else if event == "add_tg" {
+        mu_add("tg")
+    } else if event == "active" {
+        mut raw = mu_field(state_json, "active")
+        mut idx = 0
+        if raw == "1" {
+            idx = 1
+        } else if raw == "2" {
+            idx = 2
+        } else if raw == "3" {
+            idx = 3
+        }
+        mu_activate(idx)
+    } else if event == "connect_n" {
+        mu_activate(mu_active)
+    } else if event == "send_n" {
+        mut draft = mu_field(state_json, "draft")
+        mut kind = mu_kind_of(mu_active)
+        if draft == "" {
+            mu_send_note = "Escreva uma mensagem antes de enviar."
+        } else if kind == "wa" {
+            mu_send_note = wa_send_text("", draft)
+        } else if kind == "tg" {
+            mu_send_note = tg_send_text("", draft)
+        } else {
+            mu_send_note = "não enviado: nenhuma conta ativa"
+        }
+    }
+    mu_last = mu_patch()
+    return mu_last
+}
+
+func String gui_poll(state_json: &str) {
+    if mu_ready == 0 {
+        mu_load()
+    }
+    wa_poll()
+    tg_poll()
+    if wa_phase == "linked" {
+        mut saved_session = write(mu_dir + "/session-" + mu_live + ".txt", wa_export_session())
+    }
+    mut patch = mu_patch()
+    if patch == mu_last {
+        return "{}"
+    }
+    mu_last = patch
+    return patch
+}

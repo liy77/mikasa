@@ -12,7 +12,17 @@ use std::rc::Rc;
 pub fn handles(module: &str) -> bool {
     matches!(
         module,
-        "crypto" | "json" | "http" | "http_guarded" | "zlib_bytes" | "csv_text" | "text_data"
+        "crypto"
+            | "json"
+            | "http"
+            | "http_guarded"
+            | "zlib_bytes"
+            | "csv_text"
+            | "text_data"
+            | "wss"
+            | "qr"
+            | "tlsock"
+            | "psock"
     )
 }
 
@@ -23,7 +33,13 @@ pub fn dispatch(
     span: Span,
 ) -> Option<Result<Value, RuntimeError>> {
     let r = match module {
-        "crypto" => crypto(name, args, span),
+        "crypto" => {
+            if let Some(extra) = crate::stdlib_link::crypto_extra(name, args, span) {
+                extra
+            } else {
+                crypto(name, args, span)
+            }
+        }
         "json" => {
             crate::stdlib_data::json(name, args, span).unwrap_or_else(|| json(name, args, span))
         }
@@ -31,6 +47,9 @@ pub fn dispatch(
         "http" => http(name, args, span),
         "text_data" => crate::stdlib_text_data::dispatch(name, args, span),
         "zlib_bytes" => zlib_bytes(name, args, span),
+        "wss" | "qr" | "tlsock" | "psock" => {
+            return crate::stdlib_link::dispatch(module, name, args, span);
+        }
         _ => return None,
     };
     Some(r)

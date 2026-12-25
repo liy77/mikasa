@@ -1,0 +1,5 @@
+.sessions/
+data/
+qr-*.png
+session-*.txt
+accounts.txt
