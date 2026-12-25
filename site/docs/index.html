@@ -87,29 +87,29 @@
       </nav>
       <p class="eyebrow">Documentation</p>
       <h1 id="overview">Mikasa documentation</h1>
-      <p class="lead">Install the tools, write a program, and choose the backend that matches the subset you need. Mikasa is the language. Astra runs the VM and the experimental native compiler.</p>
+      <p class="lead">Start with native AOT: Astra compiles Mikasa directly into Linux ELF and Windows PE machine code for supported x86-64 programs. Standalone binaries run without an embedded VM or Rust toolchain.</p>
       <p><a href="./pt-br/" lang="pt-BR" hreflang="pt-BR">Comece em português</a></p>
       <h2 id="advantages">What Mikasa simplifies</h2>
-      <p>Mikasa source is shorter than the equivalent Rust a person would write: the return type comes before the function name, a binding can start without <code>let</code>, <code>println</code> is a function, and strings interpolate with <code>${expression}</code>. A class keeps fields, the constructor, and methods in one declaration. The <a href="../#compare">homepage comparison</a> shows both languages side by side.</p>
+      <p>Write concise native programs: the return type comes before the function name, a binding can start without <code>let</code>, <code>println</code> is a function, and supported classes keep fields, constructors and methods together.</p>
       <ul>
-        <li><a href="./language/">One source</a> can run in the Astra VM without Cargo, transpile to Rust when you need Cargo libraries, or compile to a native executable for the supported subset.</li>
+        <li><a href="./backends/">Native AOT</a> emits machine code directly, without an external linker or generated Rust. Choose <a href="./native-services/">hosted native services</a> explicitly for supported OS resources.</li>
         <li><a href="./capabilities/">Capability contracts</a> list host effects. They are compile-time checks, not an operating-system sandbox.</li>
         <li><a href="./language/#comptime">comptime</a> folds bounded scalar expressions before the program runs.</li>
         <li><a href="./contracts/">Contracts and verification</a> cover a documented subset, including requires, ensures, and invariants.</li>
-        <li><a href="./ownership/">Ownership</a> stays in force. Classes follow the Rust rules after transpilation.</li>
+        <li><a href="./ownership/">Ownership</a> stays in force. Native ownership checks cover a documented subset.</li>
         <li><a href="./libraries/">Libraries</a>, <a href="./interop/">Rust and Cargo</a>, <a href="./c-interop/">C and C++</a>, and <a href="./mocidaui/">MocidaUI</a> cover the surrounding tools.</li>
       </ul>
-      <p>Native builds reject features outside their subset. Classes need the Rust backend. The benchmark measures compile time, not runtime.</p>
+      <p>Native builds reject unsupported features rather than falling back. The <a href="./aot-stdlib-coverage/">AOT coverage table</a> identifies actual library support. <a href="./benchmarks/">Benchmarks</a> separate compile time, execution time and executable size.</p>
       <h2 id="start-here">Start here</h2>
       <ol>
-        <li><a href="./install/">Install and run your first program</a>. Begin with <code>mikasa run</code>. Plain Mikasa does not need Rust or Cargo.</li>
+        <li><a href="./install/">Install and run your first program</a>. Begin with <code>mikasa run</code>. The installed native compiler does not launch Rust or Cargo.</li>
         <li><a href="./language/">Learn the language</a>. Functions, bindings, collections, records, capabilities, and compile-time expressions.</li>
         <li><a href="./ownership/">Read the ownership rules</a>. Local borrows end at the last use. Lifetimes and slices have their own pages.</li>
-        <li><a href="./backends/">Choose a backend</a>. A VM artifact and a standalone executable are different outputs.</li>
+        <li><a href="./backends/#run-and-build">Build and run a native executable</a>. Choose a fresh output path and run on the matching OS.</li>
       </ol>
       <h2 id="language-map">Language reference</h2>
       <ul>
-        <li><a href="./classes/">Classes</a> through the Rust transpiler</li>
+        <li><a href="./classes/">Classes</a> and backend-specific dispatch</li>
         <li><a href="./generics/">Generic functions</a> and specialization</li>
         <li><a href="./collections/">Typed vectors</a> and collection operations</li>
         <li><a href="./lifetimes/">Input lifetimes</a> and <a href="./slices/">shared slices</a></li>

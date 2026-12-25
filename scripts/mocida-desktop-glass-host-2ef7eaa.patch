@@ -1,0 +1,518 @@
+--- a/mocida-rs/mui-dev/Cargo.toml
++++ b/mocida-rs/mui-dev/Cargo.toml
+@@ -12,11 +12,17 @@
+ [features]
+ webgpu = ["mui-runtime/webgpu"]
+ standalone-native = []
++native-desktop-glass = ["mui-runtime/desktop-glass"]
+ native-scene3d = ["mui-runtime/native-scene3d"]
+ versailles-asr = ["dep:ort"]
+ versailles-agent = ["dep:windows", "dep:windows-core", "dep:serde_json", "mui-runtime/desktop-glass"]
+ 
+ [[bin]]
++name = "mui-glass-host"
++path = "src/bin/mui-glass-host.rs"
++required-features = ["native-desktop-glass"]
++
++[[bin]]
+ name = "mui-signal-host"
+ path = "src/bin/mui-signal-host.rs"
+ required-features = ["standalone-native"]
+--- /dev/null
++++ b/mocida-rs/mui-dev/src/bin/mui-glass-host.rs
+@@ -0,0 +1,495 @@
++//! Dedicated app-owned layered Win32 glass overlay. The only IPC output is
++//! readiness after real Windows.Graphics.Capture and UpdateLayeredWindow.
++//! Captured pixels never leave the renderer process.
++use std::process::ExitCode;
++#[derive(Clone, Copy)]
++#[cfg_attr(not(windows), allow(dead_code))]
++struct Geometry {
++    x: i32,
++    y: i32,
++    width: i32,
++    height: i32,
++    radius: i32,
++}
++fn arguments() -> Result<Geometry, String> {
++    let mut args = std::env::args().skip(1);
++    if args.next().as_deref() != Some("--desktop-glass-v1") {
++        return Err("usage: mui-glass-host --desktop-glass-v1 x y width height radius".into());
++    }
++    let mut values = [0i32; 5];
++    for value in &mut values {
++        *value = args
++            .next()
++            .ok_or("missing geometry")?
++            .parse()
++            .map_err(|_| "invalid geometry")?;
++    }
++    let [x, y, width, height, radius] = values;
++    if args.next().is_some()
++        || !(-32768..=32767).contains(&x)
++        || !(-32768..=32767).contains(&y)
++        || !(1..=2048).contains(&width)
++        || !(1..=2048).contains(&height)
++        || width * height > 1_048_576
++        || !(0..=width.min(height) / 2).contains(&radius)
++    {
++        return Err("desktop glass geometry outside limits".into());
++    }
++    Ok(Geometry {
++        x,
++        y,
++        width,
++        height,
++        radius,
++    })
++}
++#[cfg(not(windows))]
++fn run(_: Geometry) -> Result<(), String> {
++    Err("desktop glass requires Windows.Graphics.Capture and Win32".into())
++}
++#[cfg(windows)]
++mod win32 {
++    use super::Geometry;
++    use mui_runtime::native::desktop_glass::{self, Region};
++    use std::{
++        ffi::c_void,
++        io::{Read, Write},
++        ptr,
++        sync::atomic::{AtomicBool, AtomicIsize, Ordering},
++    };
++    type Handle = isize;
++    const WM_CLOSE: u32 = 0x0010;
++    const WM_DESTROY: u32 = 0x0002;
++    const WM_TIMER: u32 = 0x0113;
++    const WM_REFRESH: u32 = 0x8001;
++    const START_TIMER: usize = 1;
++    static WINDOW: AtomicIsize = AtomicIsize::new(0);
++    static REFRESH_PENDING: AtomicBool = AtomicBool::new(false);
++
++    #[repr(C)]
++    #[derive(Default)]
++    struct Point {
++        x: i32,
++        y: i32,
++    }
++    #[repr(C)]
++    struct Size {
++        cx: i32,
++        cy: i32,
++    }
++    #[repr(C)]
++    struct Message {
++        hwnd: Handle,
++        message: u32,
++        wparam: usize,
++        lparam: isize,
++        time: u32,
++        point: Point,
++        private: u32,
++    }
++    #[repr(C)]
++    struct WindowClass {
++        style: u32,
++        proc: unsafe extern "system" fn(Handle, u32, usize, isize) -> isize,
++        class_extra: i32,
++        window_extra: i32,
++        instance: Handle,
++        icon: Handle,
++        cursor: Handle,
++        brush: Handle,
++        menu: *const u16,
++        name: *const u16,
++    }
++    #[repr(C)]
++    struct BitmapInfo {
++        size: u32,
++        width: i32,
++        height: i32,
++        planes: u16,
++        bits: u16,
++        compression: u32,
++        image_size: u32,
++        xppm: i32,
++        yppm: i32,
++        colors: u32,
++        important: u32,
++        color: u32,
++    }
++    #[repr(C)]
++    struct Blend {
++        op: u8,
++        flags: u8,
++        alpha: u8,
++        format: u8,
++    }
++    #[link(name = "user32")]
++    extern "system" {
++        fn RegisterClassW(class: *const WindowClass) -> u16;
++        fn CreateWindowExW(
++            ex: u32,
++            class: *const u16,
++            title: *const u16,
++            style: u32,
++            x: i32,
++            y: i32,
++            w: i32,
++            h: i32,
++            parent: Handle,
++            menu: Handle,
++            instance: Handle,
++            param: *mut c_void,
++        ) -> Handle;
++        fn DefWindowProcW(window: Handle, msg: u32, wparam: usize, lparam: isize) -> isize;
++        fn DestroyWindow(window: Handle) -> i32;
++        fn PostQuitMessage(code: i32);
++        fn PostMessageW(window: Handle, msg: u32, wparam: usize, lparam: isize) -> i32;
++        fn GetMessageW(msg: *mut Message, window: Handle, min: u32, max: u32) -> i32;
++        fn TranslateMessage(msg: *const Message) -> i32;
++        fn DispatchMessageW(msg: *const Message) -> isize;
++        fn SetWindowPos(
++            window: Handle,
++            after: Handle,
++            x: i32,
++            y: i32,
++            w: i32,
++            h: i32,
++            flags: u32,
++        ) -> i32;
++        fn UpdateLayeredWindow(
++            window: Handle,
++            dst: Handle,
++            dst_at: *const Point,
++            size: *const Size,
++            src: Handle,
++            src_at: *const Point,
++            key: u32,
++            blend: *const Blend,
++            flags: u32,
++        ) -> i32;
++        fn GetDC(window: Handle) -> Handle;
++        fn ReleaseDC(window: Handle, dc: Handle) -> i32;
++        fn SetTimer(window: Handle, event: usize, ms: u32, callback: usize) -> usize;
++        fn KillTimer(window: Handle, event: usize) -> i32;
++        fn SetThreadDpiAwarenessContext(context: Handle) -> Handle;
++    }
++    #[link(name = "kernel32")]
++    extern "system" {
++        fn GetModuleHandleW(name: *const u16) -> Handle;
++    }
++    #[link(name = "gdi32")]
++    extern "system" {
++        fn CreateCompatibleDC(dc: Handle) -> Handle;
++        fn DeleteDC(dc: Handle) -> i32;
++        fn CreateDIBSection(
++            dc: Handle,
++            info: *const BitmapInfo,
++            usage: u32,
++            bits: *mut *mut u32,
++            section: Handle,
++            offset: u32,
++        ) -> Handle;
++        fn SelectObject(dc: Handle, obj: Handle) -> Handle;
++        fn DeleteObject(obj: Handle) -> i32;
++    }
++    #[link(name = "runtimeobject")]
++    extern "system" {
++        fn RoInitialize(kind: u32) -> i32;
++        fn RoUninitialize();
++    }
++    struct Com;
++    impl Drop for Com {
++        fn drop(&mut self) {
++            unsafe { RoUninitialize() }
++        }
++    }
++    struct GlassWindow(Handle);
++    impl Drop for GlassWindow {
++        fn drop(&mut self) {
++            if WINDOW.swap(0, Ordering::SeqCst) != 0 {
++                desktop_glass::stop();
++                unsafe {
++                    KillTimer(self.0, START_TIMER);
++                    DestroyWindow(self.0);
++                }
++            } else {
++                desktop_glass::stop();
++            }
++        }
++    }
++    struct Layer {
++        dc: Handle,
++        bitmap: Handle,
++        previous: Handle,
++        bits: *mut u32,
++        length: usize,
++    }
++    impl Drop for Layer {
++        fn drop(&mut self) {
++            unsafe {
++                SelectObject(self.dc, self.previous);
++                DeleteObject(self.bitmap);
++                DeleteDC(self.dc);
++            }
++        }
++    }
++    impl Layer {
++        fn new(g: Geometry) -> Result<Self, String> {
++            unsafe {
++                let screen = GetDC(0);
++                if screen == 0 {
++                    return Err("GetDC failed".into());
++                }
++                let dc = CreateCompatibleDC(screen);
++                ReleaseDC(0, screen);
++                if dc == 0 {
++                    return Err("CreateCompatibleDC failed".into());
++                }
++                let info = BitmapInfo {
++                    size: 40,
++                    width: g.width,
++                    height: -g.height,
++                    planes: 1,
++                    bits: 32,
++                    compression: 0,
++                    image_size: 0,
++                    xppm: 0,
++                    yppm: 0,
++                    colors: 0,
++                    important: 0,
++                    color: 0,
++                };
++                let mut bits = ptr::null_mut();
++                let bitmap = CreateDIBSection(dc, &info, 0, &mut bits, 0, 0);
++                if bitmap == 0 || bits.is_null() {
++                    if bitmap != 0 {
++                        DeleteObject(bitmap);
++                    }
++                    DeleteDC(dc);
++                    return Err("CreateDIBSection failed".into());
++                }
++                let previous = SelectObject(dc, bitmap);
++                if previous == 0 || previous == -1 {
++                    DeleteObject(bitmap);
++                    DeleteDC(dc);
++                    return Err("SelectObject failed".into());
++                }
++                let length = (g.width * g.height) as usize;
++                ptr::write_bytes(bits, 0, length);
++                Ok(Self {
++                    dc,
++                    bitmap,
++                    previous,
++                    bits,
++                    length,
++                })
++            }
++        }
++        fn pixels(&mut self) -> &mut [u32] {
++            unsafe { std::slice::from_raw_parts_mut(self.bits, self.length) }
++        }
++        fn present(&self, window: Handle, g: Geometry) -> bool {
++            let at = Point { x: g.x, y: g.y };
++            let size = Size {
++                cx: g.width,
++                cy: g.height,
++            };
++            let origin = Point::default();
++            let blend = Blend {
++                op: 0,
++                flags: 0,
++                alpha: 255,
++                format: 1,
++            };
++            unsafe {
++                UpdateLayeredWindow(window, 0, &at, &size, self.dc, &origin, 0, &blend, 2) != 0
++            }
++        }
++    }
++    unsafe extern "system" fn window_proc(w: Handle, m: u32, a: usize, b: isize) -> isize {
++        match m {
++            WM_CLOSE => {
++                unsafe {
++                    DestroyWindow(w);
++                }
++                0
++            }
++            WM_DESTROY => {
++                WINDOW.store(0, Ordering::SeqCst);
++                unsafe {
++                    PostQuitMessage(0);
++                }
++                0
++            }
++            _ => unsafe { DefWindowProcW(w, m, a, b) },
++        }
++    }
++    fn refresh() {
++        let w = WINDOW.load(Ordering::SeqCst);
++        if w != 0 && !REFRESH_PENDING.swap(true, Ordering::SeqCst) {
++            if unsafe { PostMessageW(w, WM_REFRESH, 0, 0) } == 0 {
++                REFRESH_PENDING.store(false, Ordering::SeqCst);
++            }
++        }
++    }
++    fn render(layer: &mut Layer, window: Handle, g: Geometry) -> Result<bool, String> {
++        layer.pixels().fill(0);
++        let Some(back) = desktop_glass::backdrop() else {
++            // Never present stale captured pixels when no live frame exists.
++            if !layer.present(window, g) {
++                return Err("transparent glass present failed".into());
++            }
++            return Ok(false);
++        };
++        if back.width != g.width || back.height != g.height {
++            return Err("desktop glass capture dimensions differ from the owned window".into());
++        }
++        desktop_glass::paint(
++            layer.pixels(),
++            &back,
++            &[Region {
++                x: 0.,
++                y: 0.,
++                width: g.width as f32,
++                height: g.height as f32,
++                radius: g.radius as f32,
++            }],
++            1.,
++        );
++        if !layer.pixels().iter().any(|v| v >> 24 != 0) {
++            return Err("desktop glass produced no visible pixels".into());
++        }
++        if !layer.present(window, g) {
++            return Err("UpdateLayeredWindow failed".into());
++        }
++        // UpdateLayeredWindow copied the premultiplied pixels into the owned
++        // HWND. Clear our temporary DIB; the capture runtime retains only its
++        // in-memory live source state.
++        layer.pixels().fill(0);
++        Ok(true)
++    }
++    pub fn run(g: Geometry) -> Result<(), String> {
++        if unsafe { RoInitialize(1) } < 0 {
++            return Err("WinRT initialization failed".into());
++        }
++        let _com = Com;
++        unsafe {
++            SetThreadDpiAwarenessContext(-4);
++        }
++        let wide = |text: &str| {
++            text.encode_utf16()
++                .chain(std::iter::once(0))
++                .collect::<Vec<u16>>()
++        };
++        let class = wide("MocidaDesktopGlassHostV1");
++        let title = wide("Mocida Desktop Glass");
++        let instance = unsafe { GetModuleHandleW(ptr::null()) };
++        let wc = WindowClass {
++            style: 0,
++            proc: window_proc,
++            class_extra: 0,
++            window_extra: 0,
++            instance,
++            icon: 0,
++            cursor: 0,
++            brush: 0,
++            menu: ptr::null(),
++            name: class.as_ptr(),
++        };
++        if unsafe { RegisterClassW(&wc) } == 0 {
++            return Err("RegisterClassW failed".into());
++        }
++        // WS_EX_LAYERED | TOOLWINDOW | NOACTIVATE | TRANSPARENT: glass only,
++        // no input interception, no foreign HWND supplied by the guest.
++        let hwnd = unsafe {
++            CreateWindowExW(
++                0x80000 | 0x80 | 0x08000000 | 0x20,
++                class.as_ptr(),
++                title.as_ptr(),
++                0x80000000,
++                g.x,
++                g.y,
++                g.width,
++                g.height,
++                0,
++                0,
++                instance,
++                ptr::null_mut(),
++            )
++        };
++        if hwnd == 0 {
++            return Err("CreateWindowExW failed".into());
++        }
++        WINDOW.store(hwnd, Ordering::SeqCst);
++        let _window = GlassWindow(hwnd);
++        let mut layer = Layer::new(g)?;
++        if !layer.present(hwnd, g)
++            || unsafe { SetWindowPos(hwnd, -1, g.x, g.y, g.width, g.height, 0x10 | 0x40) } == 0
++        {
++            return Err("could not mount layered glass window".into());
++        }
++        // The input pipe is a lifetime lease, not a command interface. Parent
++        // loss closes it and stops the host, even during the initial capture.
++        std::thread::spawn(|| {
++            let _ = std::io::stdin().read(&mut [0u8; 1]);
++            let w = WINDOW.load(Ordering::SeqCst);
++            if w != 0 {
++                unsafe {
++                    PostMessageW(w, WM_CLOSE, 0, 0);
++                }
++            }
++        });
++        desktop_glass::follow(hwnd, refresh);
++        if unsafe { SetTimer(hwnd, START_TIMER, 5500, 0) } == 0 {
++            return Err("startup timer failed".into());
++        }
++        refresh();
++        let mut ready = false;
++        loop {
++            let mut msg: Message = unsafe { std::mem::zeroed() };
++            let result = unsafe { GetMessageW(&mut msg, 0, 0, 0) };
++            if result < 0 {
++                return Err("Win32 message loop failed".into());
++            }
++            if result == 0 {
++                return if ready {
++                    Ok(())
++                } else {
++                    Err("glass closed before first live frame".into())
++                };
++            }
++            if msg.hwnd == hwnd && msg.message == WM_REFRESH {
++                REFRESH_PENDING.store(false, Ordering::SeqCst);
++                if render(&mut layer, hwnd, g)? && !ready {
++                    ready = true;
++                    unsafe {
++                        KillTimer(hwnd, START_TIMER);
++                    }
++                    println!("__MIKASA_GLASS_READY__:1:win32:live");
++                    std::io::stdout().flush().map_err(|e| e.to_string())?;
++                }
++            } else if msg.hwnd == hwnd && msg.message == WM_TIMER && msg.wparam == START_TIMER {
++                if !ready {
++                    return Err("no live Windows.Graphics.Capture backdrop arrived".into());
++                }
++            } else {
++                unsafe {
++                    TranslateMessage(&msg);
++                    DispatchMessageW(&msg);
++                }
++            }
++        }
++    }
++}
++#[cfg(windows)]
++fn run(g: Geometry) -> Result<(), String> {
++    win32::run(g)
++}
++fn main() -> ExitCode {
++    match arguments().and_then(run) {
++        Ok(()) => ExitCode::SUCCESS,
++        Err(e) => {
++            eprintln!("mui-glass-host: {e}");
++            ExitCode::FAILURE
++        }
++    }
++}

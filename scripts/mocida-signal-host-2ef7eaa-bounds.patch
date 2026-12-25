@@ -1,0 +1,244 @@
+diff --git a/mocida-rs/mui-runtime/src/native.rs b/mocida-rs/mui-runtime/src/native.rs
+index 61ff5b1..cfd832d 100644
+--- a/mocida-rs/mui-runtime/src/native.rs
++++ b/mocida-rs/mui-runtime/src/native.rs
+@@ -2269,12 +2269,15 @@ impl Form<'_> {
+         request: signal_ipc::Request,
+     ) -> Result<(signal_ipc::Reply, bool), &'static str> {
+         let name = request.signal_name();
++        // Entry parameters are immutable defaults, not externally settable signals.
++        let declared = !self.parameters.contains(&name)
++            && !matches!(name.as_str(), "is_windows" | "is_linux" | "is_macos");
+         match request {
+             signal_ipc::Request::Get { .. } | signal_ipc::Request::GetNamed { .. } => {
+                 let current = self
+                     .env
+                     .get(&name)
+-                    .filter(|_| self.integers.contains(&name))
++                    .filter(|_| declared && self.integers.contains(&name))
+                     .and_then(|v| v.parse::<i32>().ok());
+                 match current {
+                     None => Ok((signal_ipc::Reply::Int { status: -2, value: 0 }, false)),
+@@ -2286,7 +2289,7 @@ impl Form<'_> {
+                 let exists = self
+                     .env
+                     .get(&name)
+-                    .filter(|_| self.integers.contains(&name))
++                    .filter(|_| declared && self.integers.contains(&name))
+                     .and_then(|v| v.parse::<i32>().ok())
+                     .is_some();
+                 if !exists {
+@@ -2318,7 +2321,7 @@ impl Form<'_> {
+                 let current = self
+                     .env
+                     .get(&name)
+-                    .filter(|_| !self.integers.contains(&name))
++                    .filter(|_| declared && !self.integers.contains(&name))
+                     .map(|v| v.to_string());
+                 match current {
+                     None => Ok((
+@@ -2328,7 +2331,10 @@ impl Form<'_> {
+                         },
+                         false,
+                     )),
+-                    Some(v) => Ok((signal_ipc::Reply::Str { status: 0, value: v }, false)),
++                    Some(v) if v.len() <= signal_ipc::MAX_SIGNAL_BYTES && !v.contains('\0') => {
++                        Ok((signal_ipc::Reply::Str { status: 0, value: v }, false))
++                    }
++                    Some(_) => Ok((signal_ipc::Reply::Str { status: -11, value: String::new() }, false)),
+                 }
+             }
+             signal_ipc::Request::SetStr { value, .. }
+@@ -2336,7 +2342,7 @@ impl Form<'_> {
+                 let exists = self
+                     .env
+                     .get(&name)
+-                    .filter(|_| !self.integers.contains(&name))
++                    .filter(|_| declared && !self.integers.contains(&name))
+                     .is_some();
+                 if !exists {
+                     return Ok((
+@@ -2347,6 +2353,9 @@ impl Form<'_> {
+                         false,
+                     ));
+                 }
++                if value.len() > signal_ipc::MAX_SIGNAL_BYTES || value.contains('\0') {
++                    return Ok((signal_ipc::Reply::Str { status: -3, value: String::new() }, false));
++                }
+                 self.update(name.clone(), value.clone())?;
+                 let actual = self
+                     .env
+@@ -2788,6 +2797,66 @@ mod tests {
+         assert_eq!(preflight(&doc, &cfg).is_ok(), cfg!(target_os = "windows"));
+     }
+ 
++    #[test]
++    fn named_signal_requests_share_the_live_form_with_ui_events() {
++        use signal_ipc::{Reply, Request};
++        let source = include_str!("../../../mui/examples/native_webgpu.mui");
++        let doc = mui_syntax::parse(source);
++        let cfg = crate::window_config(&doc, "Studio");
++        let mut form = Form::prepare(&doc, &cfg).unwrap();
++        assert!(
++            matches!(form.signal_bridge_request(Request::SetNamedStr { seq: 1, name: "name".into(), value: "Maré".into() }).unwrap(), (Reply::Str { status: 0, ref value }, true) if value == "Maré")
++        );
++        assert_eq!(form.env.get("name"), Some("Maré"));
++        form.event(4, 0, "Azul").unwrap();
++        assert!(
++            matches!(form.signal_bridge_request(Request::GetNamedStr { seq: 2, name: "name".into() }).unwrap(), (Reply::Str { status: 0, ref value }, false) if value == "Azul")
++        );
++        assert!(matches!(
++            form.signal_bridge_request(Request::SetNamed {
++                seq: 3,
++                name: "intensity".into(),
++                value: 42
++            })
++            .unwrap(),
++            (
++                Reply::Int {
++                    status: 0,
++                    value: 42
++                },
++                true
++            )
++        ));
++        assert_eq!(form.controls[6].value, 42);
++        form.event(8, 0, "").unwrap();
++        assert!(matches!(
++            form.signal_bridge_request(Request::GetNamed {
++                seq: 4,
++                name: "editable".into()
++            })
++            .unwrap(),
++            (
++                Reply::Int {
++                    status: 0,
++                    value: 0
++                },
++                false
++            )
++        ));
++        form.env.vars.insert("parameter".into(), "immutable".into());
++        form.parameters.insert("parameter".into());
++        assert!(matches!(
++            form.signal_bridge_request(Request::SetNamedStr {
++                seq: 5,
++                name: "parameter".into(),
++                value: "changed".into()
++            })
++            .unwrap(),
++            (Reply::Str { status: -2, .. }, false)
++        ));
++        assert_eq!(form.env.get("parameter"), Some("immutable"));
++    }
++
+     #[test]
+     fn native_web_form_keeps_edits_and_button_state_across_actions() {
+         let source = include_str!("../../../mui/examples/native_webgpu.mui");
+diff --git a/mocida-rs/mui-runtime/src/native/signal_ipc.rs b/mocida-rs/mui-runtime/src/native/signal_ipc.rs
+index b33a261..037d96d 100644
+--- a/mocida-rs/mui-runtime/src/native/signal_ipc.rs
++++ b/mocida-rs/mui-runtime/src/native/signal_ipc.rs
+@@ -6,17 +6,48 @@ use std::{
+     thread,
+ };
+ 
+-const MAX_LINE_BYTES: usize = 8192;
++pub(super) const MAX_SIGNAL_BYTES: usize = 4096;
++// Leave space for the operation, sequence, 64-byte name and newline in
++// addition to two hex characters per UTF-8 byte.
++const MAX_LINE_BYTES: usize = 2 * MAX_SIGNAL_BYTES + 128;
+ 
+ pub(super) enum Request {
+-    Get { seq: i64, id: u16 },
+-    Set { seq: i64, id: u16, value: i32 },
+-    GetStr { seq: i64, id: u16 },
+-    SetStr { seq: i64, id: u16, value: String },
+-    GetNamed { seq: i64, name: String },
+-    SetNamed { seq: i64, name: String, value: i32 },
+-    GetNamedStr { seq: i64, name: String },
+-    SetNamedStr { seq: i64, name: String, value: String },
++    Get {
++        seq: i64,
++        id: u16,
++    },
++    Set {
++        seq: i64,
++        id: u16,
++        value: i32,
++    },
++    GetStr {
++        seq: i64,
++        id: u16,
++    },
++    SetStr {
++        seq: i64,
++        id: u16,
++        value: String,
++    },
++    GetNamed {
++        seq: i64,
++        name: String,
++    },
++    SetNamed {
++        seq: i64,
++        name: String,
++        value: i32,
++    },
++    GetNamedStr {
++        seq: i64,
++        name: String,
++    },
++    SetNamedStr {
++        seq: i64,
++        name: String,
++        value: String,
++    },
+ }
+ 
+ pub(super) enum Reply {
+@@ -76,7 +107,7 @@ fn hex_nibble(b: u8) -> Option<u8> {
+ 
+ fn decode_hex_utf8(hex: &str) -> Option<String> {
+     let bytes = hex.as_bytes();
+-    if bytes.len() % 2 != 0 {
++    if bytes.len() % 2 != 0 || bytes.len() > MAX_SIGNAL_BYTES * 2 {
+         return None;
+     }
+     let mut out = Vec::with_capacity(bytes.len() / 2);
+@@ -85,7 +116,7 @@ fn decode_hex_utf8(hex: &str) -> Option<String> {
+         let lo = hex_nibble(pair[1])?;
+         out.push((hi << 4) | lo);
+     }
+-    String::from_utf8(out).ok()
++    String::from_utf8(out).ok().filter(|s| !s.contains('\0'))
+ }
+ 
+ fn encode_hex(text: &str) -> String {
+@@ -238,6 +269,26 @@ impl Pipe {
+ #[cfg(test)]
+ mod tests {
+     use super::*;
++    #[test]
++    fn utf8_payload_has_room_for_full_limit_and_rejects_overflow_and_nul() {
++        let text = "é".repeat(MAX_SIGNAL_BYTES / 2);
++        let line = format!(
++            "SETSN {} {} {}\n",
++            i64::MAX,
++            "a".repeat(64),
++            encode_hex(&text)
++        );
++        assert!(line.len() <= MAX_LINE_BYTES);
++        assert!(matches!(parse(&line), Some(Request::SetNamedStr { value, .. }) if value == text));
++        assert!(
++            matches!(parse("SETSN 1 value\n"), Some(Request::SetNamedStr { value, .. }) if value.is_empty())
++        );
++        let too_large = format!("SETS 1 2 {}", "61".repeat(MAX_SIGNAL_BYTES + 1));
++        assert!(parse(&too_large).is_none());
++        assert!(parse("SETSN 1 name 00").is_none());
++        assert!(parse("SETSN 1 name ff").is_none());
++    }
++
+     #[test]
+     fn exact_integer_string_and_named_protocol() {
+         assert!(matches!(

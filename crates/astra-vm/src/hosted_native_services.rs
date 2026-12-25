@@ -98,6 +98,7 @@ fn broker(
                     && !(1250..=1261).contains(&op)
                     && !(1290..=1298).contains(&op)
                     && !(1400..=1429).contains(&op)
+                    && !(1470..=1476).contains(&op)
                 {
                     return Err(format!("unknown native service opcode {op}"));
                 }

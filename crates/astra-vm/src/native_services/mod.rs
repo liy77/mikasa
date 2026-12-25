@@ -102,7 +102,9 @@ impl ServiceState {
             780..=799 => self.pubsub.invoke(op, args, bank),
             800..=805 => zip::invoke(op, args, bank),
             810..=821 => compression::invoke(op, args, bank),
-            830..=839 | 1230..=1239 | 1270..=1273 => uikit::invoke(&mut self.uikit, op, args, bank),
+            830..=839 | 1230..=1239 | 1270..=1273 | 1470..=1476 => {
+                uikit::invoke(&mut self.uikit, op, args, bank)
+            }
             850..=879 => math::invoke(op, args, bank),
             880..=899 => self.formats.invoke(op, args, bank),
             909 => {

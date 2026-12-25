@@ -2,14 +2,14 @@
 
 [Português (Brasil)](pt-br/native-uikit.md)
 
-Build interfaces from Mikasa code or integrate directly into a Mocida host using Precise. These are different profiles: choose before importing. The library does not automatically supply the renderer.
+Build desktop interfaces in **Native AOT** with typed components, events and live Mocida signals. App logic compiles to native machine code; the specialized renderer runs separately. Precise is not required. The library does not automatically install the renderer.
 
-[First window](#first-window) · [Lifecycle](#window-lifecycle) · [Controls](#controls-and-feedback) · [Layout](#layout-and-composition) · [Anchors](#anchors-and-positioning) · [Events](#events-and-polling) · [Properties](#json-properties) · [Errors](#limits-and-errors) · [Precise](#in-process-mocida-integration-precise-projects-only) · [Captures](#reproducible-screenshot)
+[First window](#first-window) · [Lifecycle](#window-lifecycle) · [Controls](#controls-and-feedback) · [Layout](#layout-and-composition) · [Anchors](#anchors-and-positioning) · [Events](#events-and-polling) · [Properties](#json-properties) · [Errors](#limits-and-errors) · [Desktop glass](#live-desktop-glass-overlay-windows) · [Advanced host](#advanced-in-process-mocida-integration) · [Captures](#reproducible-screenshot)
 
 | Profile | Import | Execution |
 | --- | --- | --- |
-| Hosted programmatic | `Window` | VM, generated Rust, hosted Native AOT; optional JIT. Compatible external renderer. |
-| In-process Precise | `SignalBridge`, `desktop_glass` | Cargo project with mui-runtime; glass Windows + feature only. |
+| Native AOT (primary) | `Window`, `SignalBridge`, `DesktopGlass` | Hosted native machine code; compatible external renderer. Same API on VM, optional JIT and generated Rust. |
+| Advanced linked host | Borrowed `mui-runtime` APIs | Optional Precise integration; not required by ordinary SignalBridge. |
 
 ## First window
 
@@ -35,11 +35,9 @@ Install Mocida's compatible renderer first, then set MUI_DEV_BIN to its built mu
 
 ```sh
 mikasa run --services main.mika
-mikasa run --backend vm main.mika
-mikasa run --backend rust main.mika
 ```
 
-The optional JIT uses mikasa run --backend jit main.mika. In earlier Astra entry points, astra native-services main.mika, astra run main.mika, and astra jit main.mika select the equivalent execution modes. Native AOT runs real PE/ELF machine code and brokers UIKit services; it is not freestanding. Windows and Linux x86-64 are the hosted AOT targets; the installed Mocida renderer is platform-dependent. No cross-platform GPU/renderer parity is implied.
+Native AOT with services is the primary route. Complementary routes can be selected with `--backend vm`, `--backend jit` (optional feature) or `--backend rust`. Native AOT runs real PE/ELF machine code and brokers UIKit services; it is not freestanding. Windows and Linux x86-64 are the hosted AOT targets; the installed Mocida renderer is platform-dependent. No cross-platform GPU/renderer parity is implied.
 
 ## Window lifecycle
 
@@ -333,17 +331,19 @@ Event IDs must be unique per window: 1–2147483647. `show()` confirms process s
 | Cross-widget pointer anchors, HWND, GPU/Scene3D/custom Canvas | Not transported by broker | Use declarative MocidaUI or low-level host linkage in Precise. |
 | Gestures, keyboard, FileDrop, live text, arbitrary callbacks/timers | Not returned by current protocol | Events limited to button, integer slider and tab/segment selection. |
 | WebView and video | Static configuration when renderer supports it | No DOM/JS bridge, media control or external callbacks. |
-| SignalBridge | Dedicated native renderer, integer signals through typed IPC | [Hosted SignalBridge guide](en/native-uikit-signal.md); linked Precise remains separate. |
-| desktop_glass | Not available in hosted profile | In-process Precise integration below. |
+| SignalBridge | Integer, boolean and text signals, by ID or name | [Hosted SignalBridge guide](en/native-uikit-signal.md); same ordinary API on all five routes. |
+| desktop_glass | Managed Windows desktop glass via `DesktopGlass` | Native AOT with a compatible glass host; same API on complementary backends. |
 | Strict Win32/GTK/AppKit route | A subset of documents passes native preflight | Configure compatible renderer/backend; builder is not proof of native GUI. |
 
 The full MUI surface also supports dynamic trees, views/imports, reactivity, commands and specialized events; for these capabilities use a real MUI document or a linked host. Unsupported properties do not become implemented by documentation.
 
-## Hosted SignalBridge (VM, Rust and Native AOT)
+## SignalBridge (Native AOT and other backends)
 
 With the compatible **mui-signal-host** renderer, declare signals with the methods above. `bind(window,id)` selects a signal; `get_i32()` returns a SignalRead with `ok()`, `status()` and `value()`; `set_i32(value)` returns status 0 only after the renderer acknowledges the live update. This bridge uses typed IPC, not a simulated local value or a Rust borrowed pointer. [Full configuration, protocol and limits](en/native-uikit-signal.md).
 
-Also available are `get_bool()` and `set_bool(value)` for 0/1 signals. False may indicate failure: check `get_i32().ok()` to distinguish it. `get_string_into(out: Buffer)` returns bytes of UTF-8 written or a negative status; `set_string(value: &str)` sends up to 4096 bytes. String IPC requires a compatible renderer; the IPC fixture does not prove real GUI execution.
+Use `get_bool()` and `set_bool(value)` for 0/1 signals. `get_string()` returns a `SignalText` with `ok()`, `status()`, `text()` and `close()`; no Buffer import is needed. `set_string(value: &str)` sends up to 4096 UTF-8 bytes. `get_string_into(out: Buffer)` remains an Astra-profile alternative. `bind_named(window, name)` on `SignalBridge` or `bind(window, name)` on `NamedSignalBridge` offers the same methods for named signals. Release the bound name with `close()` without closing the window.
+
+**Validation:** 29 numbered-signal and 26 named-signal checks passed with identical source on hosted Native AOT, VM, owned VM, JIT and generated Rust. The test host verifies real IPC, not GUI pixels.
 
 ### Named signals in an existing MUI file
 
@@ -353,12 +353,15 @@ Use `Window::open_mui("panel.mui")`, check `valid()`, then call `show()`. The re
 | --- | --- |
 | `get_named_i32(name: &str) -> SignalRead` | Read a declared integer signal; check `ok()` before using `value()`. |
 | `set_named_i32(name: &str, value: int) -> int` | Set a signed i32; zero only after renderer acknowledgement. |
-| `get_named_string_into(name: &str, out: Buffer) -> int` | Read UTF-8 into a caller-owned Buffer; returns bytes written or a negative error. |
+| `get_named_string(name: &str) -> SignalText` | Read managed text; check `ok()` and release with `close()`. |
+| `get_named_bool(name: &str) -> bool` | Read a 0/1 boolean; check the integer result to distinguish failure. |
+| `set_named_bool(name: &str, value: bool) -> int` | Write a boolean and return an acknowledged status. |
+| `get_named_string_into(name: &str, out: Buffer) -> int` | Astra Buffer alternative; returns bytes written or a negative error. |
 | `set_named_string(name: &str, value: &str) -> int` | Send up to 4096 UTF-8 bytes; zero after acknowledgement. |
 
-Names must be 1–64 bytes with no whitespace or control characters. Check return codes and call `close()` when finished. Named operations require a compatible renderer. The VM and hosted native AOT support these methods; the generated Rust builder does not yet expose them. The protocol fixture verifies acknowledged integer and UTF-8 operations, including a 4096-byte payload; independent real-GUI validation remains outstanding.
+Names are 1–64-byte ASCII identifiers starting with a letter or `_`. Check statuses; an unknown signal fails explicitly. A compatible renderer is required. [SignalBridge setup and examples](en/native-uikit-signal.md).
 
-## In-process Mocida integration (Precise projects only)
+## Advanced in-process Mocida integration
 
 A Rust-backed project with `syntax = "precise"` can import the **real** Mocida
 host APIs:
@@ -400,7 +403,7 @@ the compatible Windows dependency and its feature enabled.
 The `Window` builder documented here is a different, subprocess-backed
 service profile. Its bounded renderer event protocol cannot pass an HWND,
 a mutable borrowed host reference or its callback across the process boundary.
-These two imports are **not** Astra VM/JIT/hosted Native AOT APIs and have no
+These low-level borrowed APIs are separate from the normal `SignalBridge` and `DesktopGlass` APIs, and have no
 SDL or synthetic fallback; a Precise Cargo project must supply the compatible
 native renderer dependency. Conversely, the hosted builder is not implicitly
 aliased to the in-process API in Precise code.
@@ -440,3 +443,53 @@ The programmatic surface covers common Mocida widgets. Arbitrary animation/scene
 Expanded control validation (2026-12-25, Windows x86-64): 22 builder checks on VM, owned VM and AOT PE; 24 dashboard checks with byte-identical PNG across VM, owned VM, PE, WSL ELF with Windows broker and generated Rust. `scripts/test-uikit-events.ps1` drives Mocida’s hidden renderer automation (`MOCIDA_SCRIPT`) without moving the system pointer: button 42/1, slider 43/82, tab 44/1 on VM, owned VM and PE. The script does not assert the UI backend; these event results and Direct3D12 captures are not evidence of a Win32 UI without SDL. JIT was not executed in this round.
 
 ![Real MocidaUI dashboard capture](https://liy77.github.io/mikasa/assets/uikit-dashboard.png)
+
+## Live desktop glass overlay (Windows)
+
+Use the managed `DesktopGlass` class or compatibility constructor
+`desktop_glass` from `@uikit`:
+
+```mikasa
+import { DesktopGlass } from @uikit
+func main() {
+    glass = DesktopGlass::new(80,120,420,140)
+    glass.radius(24)
+    if glass.show() == 0 { glass.wait(5000) }
+    println(glass.status())
+    glass.close()
+}
+```
+
+This is a separate app-owned, click-through Win32 layered overlay at a fixed
+screen rectangle in physical pixels. It does not attach to arbitrary existing
+windows, replace the ordinary `Window` renderer, or expose native HWNDs or
+captured desktop pixels. It follows the desktop behind **only its own overlay**
+using Mocida's Windows.Graphics.Capture desktop_glass implementation and the
+actual refractive material paint. Frames stay in the renderer process; the
+Mikasa guest receives only status. The renderer acknowledges show only after a
+real captured backdrop is painted and UpdateLayeredWindow succeeds. No SDL
+fallback, opaque approximation, or simulated success is accepted.
+
+The `mui-glass-host` source is available as a [reproducible patch for Mocida 2ef7eaa](../scripts/mocida-desktop-glass-host-2ef7eaa.patch); verify with `git apply --check` and build the compatible renderer separately:
+`cargo build -p mui-dev --release --features native-desktop-glass --bin mui-glass-host`
+from the Mocida Rust workspace. Set `MUI_GLASS_HOST_BIN` to its executable,
+or place it next to the SDK, under `MOCIDA_RS_DIR/target/release`, or on PATH.
+`available()` checks the Windows platform and executable presence, not capture
+permission or first-frame readiness. The primary route is native service-backed AOT; the same API is available on VM, owned VM, optional JIT and generated Rust. The Windows host cross-check passes. The same unsupported-host fixture passed on all five routes. Actual capture/presentation in a Windows session still needs validation. Standalone
+freestanding AOT cannot launch GUI processes. Linux/macOS hosts return -13
+even if an executable is configured. Windows requires a supported graphics
+capture session and an eligible live backdrop; absent/blocked capture fails
+explicitly. A Windows-hosted broker may serve a guest artifact only on the
+actual Windows host.
+
+Coordinates must be -32768..32767, dimensions 1..2048 with at most 1,048,576
+pixels, radius 0..half the smaller dimension, and at most four configured
+glass overlays per UI execution. `radius(value)` is configurable only before show.
+`status()`: 0 configured, 1 renderer running after first presentation, 2
+closed normally, -1 renderer failure, -2 invalid/stale handle, -3 invalid
+geometry, -7 invalid state, -11 capacity, -12 timeout, -13 unsupported/host
+absent. `wait(ms)` uses the ordinary UIKit time limit; it returns -12 if the
+renderer remains live. Close explicitly or on execution cleanup; the host
+lifetime is tied to the parent pipe. Pixels are never returned by this API.
+The existing Precise import of Mocida's actual in-process desktop_glass
+module remains a separate Rust host interface.

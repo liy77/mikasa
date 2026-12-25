@@ -125,6 +125,13 @@ pub(crate) fn invoke(
             let value = text(bank, words[2], words[3])?;
             state.signal_set_named_string(id, name, value)
         }
+        1470 => state.glass_create(id, a, b, c),
+        1471 => state.glass_radius(id, a),
+        1472 => state.glass_show(id),
+        1473 => state.glass_wait(id, a),
+        1474 => state.glass_close(id),
+        1475 => state.glass_status(id),
+        1476 => state.glass_available(),
         _ => return Err("unknown UIKit operation".into()),
     })
 }

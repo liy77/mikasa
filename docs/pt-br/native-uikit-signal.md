@@ -2,22 +2,11 @@
 
 [English](../en/native-uikit-signal.md)
 
-Native AOT hospedado, VM e Rust gerado acessam sinais inteiros reais de
-um renderer desktop nativo Mocida compatível. A ponte usa IPC tipado,
-não um ponteiro bruto de outro processo nem um valor de evento em cache.
-Precise mantém sua API SignalBridge separada, vinculada ao Rust.
+Use o `SignalBridge` normal do `@uikit` diretamente em **Native AOT**. A mesma API também está disponível na VM, no JIT opcional e no Rust gerado. Ela comunica sinais reais do renderer nativo Mocida por IPC tipado, sem ponteiros entre processos e sem valores simulados.
 
-O código-fonte do host compatível está disponível como [patch reproduzível](../../scripts/mocida-signal-host-b83b1a7.patch) para o commit Mocida `b83b1a7ae4b973cfda47fc1c95d65b347896753b`. Ainda não está na main do Mocida nem em um renderer publicado. Em um checkout limpo correspondente, verifique e aplique com `git apply --check` e `git apply`. Siga as instruções de build da biblioteca nativa e compile o binário `mui-signal-host` com `--features standalone-native`. A aplicação do patch e a checagem de tipos Rust passaram; ainda falta executar a GUI desktop vinculada.
+O host oficial `mui-signal-host` já está no [Mocida, revisão 2ef7eaa](https://github.com/liy77/mocida/tree/2ef7eaa46a1d6ccc4994e46832dd0e333f7c142c/mocida-rs/mui-dev). Para a garantia do limite de 4096 bytes e as validações adicionais, use o [patch complementar de protocolo](../../scripts/mocida-signal-host-2ef7eaa-bounds.patch) nessa revisão, com `git apply --check` e `git apply`. O parser do protocolo passou os testes e o código do host foi verificado pelo compilador; a GUI vinculada ainda requer teste real.
 
-Compile o binário dedicado **mui-signal-host** do checkout Mocida
-correspondente com a biblioteca desktop nativa (feature standalone-native).
-Defina MUI_SIGNAL_HOST_BIN para esse executável confiável, ou coloque-o ao
-lado do SDK/no PATH. Windows, GTK no Linux e AppKit no macOS precisam da
-biblioteca nativa correspondente. mui-dev comum ou mui-native antigo não
-substituem esse host. A janela negocia protocolo versão 1 e backend nativo
-esperado após a montagem. Renderer ausente ou incompatível faz show()
-falhar, sem fallback SDL. Janelas comuns sem sinais da ponte continuam
-usando o renderer existente.
+Compile o binário dedicado `mui-signal-host` com `--features standalone-native` seguindo as instruções da biblioteca nativa do Mocida. Defina `MUI_SIGNAL_HOST_BIN` para o executável confiável ou coloque-o no PATH. Execute o programa com `mikasa run main.mika` (Native AOT por padrão). Windows (Win32), Linux (GTK) e macOS (AppKit) precisam do renderer correspondente. A abertura valida a versão e as capacidades necessárias: renderer ausente ou incompatível falha explicitamente, sem SDL.
 
 ```mikasa
 import { Window, SignalBridge, SignalRead } from @uikit
@@ -65,14 +54,30 @@ O teste de protocolo valida IPC entre processos, mas não é um teste de
 GUI; a compilação do renderer nativo correspondente e a interação com a
 janela real precisam ser testadas separadamente.
 
-## Sinais booleanos e strings
+## Booleanos, texto e sinais por nome
 
-As APIs de janela também oferecem sinais booleanos como inteiros 0/1 e sinais UTF-8. O cliente de protocolo e a fixture de IPC dão suporte aos pedidos; o renderer desktop precisa implementar essas mensagens de string. A execução real da GUI com essa extensão ainda deve ser validada.
+`SignalBridge::bind(w,id)` usa um ID numérico. Para carregar um arquivo MUI existente, `Window::open_mui("panel.mui")` e `SignalBridge::bind_named(w,"caption")` vinculam o nome diretamente. `NamedSignalBridge::bind(w,"caption")` é equivalente. Ambos têm as mesmas operações de leitura e escrita; o sinal precisa existir e ter o tipo correspondente.
 
 | API | Comportamento |
 |---|---|
-| Window.signalBool(id, initial) | Declara sinal booleano como 0/1. |
-| Window.signalString(id, initial) | Declara sinal UTF-8, até 4096 bytes. |
-| get_bool() / set_bool(value) | Leitura simplificada: false também representa falha. Use get_i32().ok() para distinguir. A escrita retorna status. |
-| get_string_into(out: Buffer) | Retorna o número de bytes UTF-8 escritos ou status negativo; não presume terminador NUL. |
-| set_string(value: &str) | Envia até 4096 bytes e retorna status da confirmação. |
+| `signalBool(id, initial)` | Declara booleano como 0/1. |
+| `signalString(id, initial)` | Declara texto UTF-8. |
+| `get_bool()` / `set_bool(value)` | Leitura booleana e escrita confirmada. Para distinguir false de falha, use `get_i32().ok()`. |
+| `get_string()` → SignalText | Resultado gerenciado: `ok()`, `status()` e `text()`. Libere com `close()`. |
+| `set_string(value)` | Envia até 4096 bytes UTF-8, sem NUL. |
+| `get_string_into(out)` | Alternativa com Buffer nos perfis Astra, retorna comprimento ou erro negativo. |
+
+Para texto, não é necessário importar Buffer: `SignalText.text()` retorna a string; confira `ok()` (texto vazio também é válido) e libere o resultado com `close()`. O `NamedSignalBridge.close()` libera apenas o nome vinculado, não fecha a janela. Nomes de 1–64 bytes correspondem a identificadores ASCII: primeira letra ou `_`, depois letras, dígitos ou `_`.
+
+Exemplo direto após abrir uma janela com sinal `caption`:
+
+```mikasa
+caption = SignalBridge::bind_named(w,"caption")
+println(caption.set_string("Olá!"))
+reading = caption.get_string()
+if reading.ok() { println(reading.text()) }
+reading.close()
+caption.close()
+```
+
+[Fixture de sinais numerados](../../tests/fixtures/uikit_signal_portable.mika) · [Fixture de sinais nomeados](../../tests/fixtures/uikit_named_signal_portable.mika). A integração por IPC não equivale a validar pixels, interação física ou todos os renderers.

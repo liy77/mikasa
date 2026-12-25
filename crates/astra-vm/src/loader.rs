@@ -699,8 +699,12 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             source: include_str!("../../../std/native_easy_uikit.mika"),
             exports: &[
                 "Window",
+                "DesktopGlass",
+                "desktop_glass",
                 "SignalBridge",
                 "SignalRead",
+                "SignalText",
+                "NamedSignalBridge",
                 "Widget",
                 "Text",
                 "Button",

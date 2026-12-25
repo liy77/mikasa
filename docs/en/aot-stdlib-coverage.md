@@ -2,10 +2,12 @@
 
 [Português (Brasil)](../pt-br/aot-stdlib-coverage.md) · [Precise Rust standard library](precise-stdlib.md)
 
-Precise imports the actual Rust standard modules through Cargo. Astra instead
-has independently implemented, checked APIs. This table identifies the available
-AOT route for the Rust-inspired module names; it is not a claim of complete
-Rust trait, generic, pointer, or ABI compatibility.
+Astra Native AOT is the primary execution route for Mikasa. Its own checked
+standard library makes common systems, data and application operations available
+without generating Rust. This table identifies the available AOT profile for each
+module; it is not a claim that arbitrary Rust traits, generics, pointers or ABIs
+are supported. Precise provides actual Rust modules through Cargo as an optional
+interoperability route.
 
 - **Standalone AOT:** the generated PE/ELF program performs the operation
   without a running Astra interpreter or broker.

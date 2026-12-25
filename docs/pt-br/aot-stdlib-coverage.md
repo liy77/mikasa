@@ -2,10 +2,11 @@
 
 [English](../en/aot-stdlib-coverage.md) · [Biblioteca padrão Rust no Precise](precise-stdlib.md)
 
-O Precise importa os módulos reais do Rust por meio do Cargo. O Astra possui
-APIs próprias, verificadas. A tabela identifica a rota AOT disponível para
-os nomes inspirados no Rust; não significa compatibilidade completa de traits,
-genéricos, ponteiros ou ABI.
+O Native AOT do Astra é o caminho principal de execução do Mikasa. Sua biblioteca
+padrão própria e verificada permite operações de sistemas, dados e aplicações sem
+gerar Rust. A tabela indica o perfil AOT de cada módulo; não garante suporte a
+traits, genéricos, ponteiros ou ABI arbitrários do Rust. O Precise oferece
+módulos reais do Rust via Cargo como integração opcional.
 
 - **AOT independente:** o programa PE/ELF gerado executa sem interpretador
   Astra ou broker em funcionamento.

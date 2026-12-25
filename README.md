@@ -3,9 +3,9 @@
     <img src="./assets/mikasa.png" width="128" height="128" alt="Mikasa logo" />
   </a>
   <h1>Mikasa</h1>
-  <p><strong>Rust-inspired syntax. Native code by default.</strong></p>
+  <p><strong>Small syntax. Native machine code.</strong></p>
   <p>A programming language, native compiler, VM and developer toolbox.<br />
-  Write in Mikasa, choose your execution backend, and build with the libraries you need.</p>
+  Write in Mikasa and compile directly to native machine code.</p>
 
   <p>
     <a href="https://github.com/liy77/mikasa/actions/workflows/ci.yml"><img src="https://github.com/liy77/mikasa/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
@@ -17,7 +17,7 @@
 
 ---
 
-Mikasa is designed for concise native programs, automation and systems-oriented development. Its compiler, **Astra**, can emit Linux ELF and Windows PE machine code directly, interpret Mikasa, or use an optional JIT. The Rust backend generates a Cargo project for applications that need Rust's wider ecosystem.
+Mikasa is designed for concise native programs, automation and systems-oriented development. Its primary compiler, **Astra AOT**, emits Linux ELF and Windows PE machine code directly, with no generated Rust, Cargo subprocess, external linker or embedded VM in supported standalone programs. For richer OS operations, request [hosted AOT services](./docs/en/native-services.md) explicitly: they run native code with a companion runtime. The VM, optional JIT and Rust/Cargo interoperability are additional routes, not the default.
 
 The toolchain is under active development. A supported program can run on multiple backends, but their language and library coverage is not identical. Unsupported native code reports an error rather than silently switching to Rust or the VM.
 
@@ -96,7 +96,7 @@ mikasa build main.mika --target linux-x86_64 -o hello
 mikasa build main.mika --target windows-x86_64 -o hello.exe
 ```
 
-Run the result on its matching platform. Select a fresh output path; native builds do not overwrite existing files. [Full CLI reference](./docs/en/cli-reference.md) · [Project configuration](./docs/en/project-cli.md)
+Run the result on its matching platform. Select a fresh output path; native builds do not overwrite existing files. Explore the [AOT library coverage](./docs/en/aot-stdlib-coverage.md), [measured executable sizes](./docs/en/native-size.md) and [reproducible benchmarks](./scripts/benchmarks/). [Full CLI reference](./docs/en/cli-reference.md) · [Project configuration](./docs/en/project-cli.md)
 
 ## Language and tools
 

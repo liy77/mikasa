@@ -172,6 +172,64 @@ function setupGuideNavigation() {
 }
 setupGuideNavigation();
 
+// Single semantic table of contents: inline on small screens and a separate
+// reading rail on wide screens. No duplicated anchors, IDs, or navigation.
+function setupPageIndex() {
+  if(!document.querySelector('.guide-disclosure'))return;
+  const layout=document.querySelector('.docs-layout');
+  const toc=layout?.querySelector('.prose > .page-toc');
+  if(!toc)return;
+  const wide=window.matchMedia('(min-width: 88rem)');
+  const origin=document.createComment('inline table of contents');
+  toc.before(origin);
+  const pairs=[...toc.querySelectorAll('a[href^="#"]')].map(link=>{
+    let id;
+    try{id=decodeURIComponent(link.getAttribute('href').slice(1));}catch{return null;}
+    const heading=document.getElementById(id);
+    return heading?{link,heading}:null;
+  }).filter(Boolean);
+  if(!pairs.length)return;
+  let pending=false,current=null;
+  const sync=()=>{
+    pending=false;
+    if(!wide.matches)return;
+    // The header can resize when a language or browser zoom changes. Use its
+    // measured bottom edge and the actual heading positions.
+    const edge=(document.querySelector('.site-header')?.getBoundingClientRect().bottom||0)+40;
+    let selected=null;
+    for(const pair of pairs){
+      if(pair.heading.getBoundingClientRect().top<=edge)selected=pair.link;
+    }
+    if(selected===current)return;
+    current?.removeAttribute('aria-current');
+    current=selected;
+    current?.setAttribute('aria-current','location');
+  };
+  const schedule=()=>{
+    if(wide.matches&&!pending){pending=true;window.requestAnimationFrame(sync);}
+  };
+  const apply=()=>{
+    const active=toc.contains(document.activeElement)?document.activeElement:null;
+    if(wide.matches){
+      layout.append(toc);layout.dataset.indexRail='';
+      toc.open=true;
+    }else{
+      origin.after(toc);delete layout.dataset.indexRail;
+      current?.removeAttribute('aria-current');current=null;
+      toc.open=!window.matchMedia('(max-width: 49rem)').matches;
+    }
+    active?.focus({preventScroll:true});
+    schedule();
+  };
+  apply();
+  wide.addEventListener('change',apply);
+  window.addEventListener('scroll',schedule,{passive:true});
+  window.addEventListener('resize',schedule,{passive:true});
+  window.addEventListener('hashchange',schedule);
+  window.addEventListener('load',schedule,{once:true});
+}
+setupPageIndex();
+
 // Preserve navigation-list position independently of article scrolling.
 // Session storage is per-tab and scoped to locale and layout; a closed phone
 // disclosure must never overwrite a nonzero position with its hidden scrollTop.

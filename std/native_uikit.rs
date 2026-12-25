@@ -846,6 +846,7 @@ const IO: i64 = -1;
 const STATE: i64 = -7;
 const LIMIT: i64 = -11;
 const TIMEOUT: i64 = -12;
+const GLASS_UNSUPPORTED: i64 = -13;
 const MAX_WAIT: i64 = 120_000;
 fn dim(n: i64) -> bool {
     (1..=8192).contains(&n)
@@ -1466,6 +1467,25 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
             }
         }
     }
+    if let Some(&id) = tree.string_signal_ids.iter().next() {
+        renderer.request_string_signal(id, None).map_err(|_| {
+            std::io::Error::other("signal host lacks declared UTF-8 signal support")
+        })?;
+    }
+    if tree.external_mui.is_some() {
+        let probe = "__mikasa_capability_probe__";
+        if !matches!(
+            renderer.request_named_signal(probe, None),
+            Ok(_) | Err(HANDLE) | Err(INVALID)
+        ) || !matches!(
+            renderer.request_named_string_signal(probe, None),
+            Ok(_) | Err(HANDLE) | Err(INVALID)
+        ) {
+            return Err(std::io::Error::other(
+                "signal host lacks named/UTF-8 signal support",
+            ));
+        }
+    }
     Ok(renderer)
 }
 fn complete_png(path: &Path) -> bool {
@@ -1480,9 +1500,139 @@ fn complete_png(path: &Path) -> bool {
         && f.read_exact(&mut end).is_ok()
         && end == *b"\x00\x00\x00\x00IEND\xaeB\x60\x82"
 }
+// Separate, app-owned layered native glass renderer. No desktop pixels or
+// foreign HWNDs are returned to any Mikasa backend.
+fn glass_binary() -> Option<PathBuf> {
+    if !cfg!(windows) {
+        return None;
+    }
+    if let Some(path) = std::env::var_os("MUI_GLASS_HOST_BIN") {
+        return fs::canonicalize(path).ok().filter(|p| p.is_file());
+    }
+    let name = "mui-glass-host.exe";
+    if let Some(path) = std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|p| p.join(name)))
+        .filter(|p| p.is_file())
+    {
+        return Some(path);
+    }
+    if let Some(root) = std::env::var_os("MOCIDA_RS_DIR") {
+        for profile in ["release", "debug"] {
+            let path = PathBuf::from(&root).join("target").join(profile).join(name);
+            if path.is_file() {
+                return fs::canonicalize(path).ok();
+            }
+        }
+    }
+    std::env::var_os("PATH").and_then(|paths| {
+        std::env::split_paths(&paths)
+            .filter(|p| p.is_absolute())
+            .map(|p| p.join(name))
+            .find(|p| p.is_file())
+    })
+}
+
+#[derive(Clone, Copy)]
+struct GlassGeometry {
+    x: i64,
+    y: i64,
+    width: i64,
+    height: i64,
+    radius: i64,
+}
+impl GlassGeometry {
+    fn new(x: i64, y: i64, width: i64, height: i64) -> Option<Self> {
+        if !(-32768..=32767).contains(&x)
+            || !(-32768..=32767).contains(&y)
+            || !(1..=2048).contains(&width)
+            || !(1..=2048).contains(&height)
+            || width * height > 1_048_576
+        {
+            return None;
+        }
+        Some(Self {
+            x,
+            y,
+            width,
+            height,
+            radius: 16.min(width.min(height) / 2),
+        })
+    }
+}
+struct GlassChild {
+    child: Child,
+    lease: Option<ChildStdin>,
+}
+impl Drop for GlassChild {
+    fn drop(&mut self) {
+        // EOF is the graceful close message for the app-owned glass window.
+        // Do not leave a persistent overlay after the creator exits.
+        self.lease.take();
+        let until = Instant::now() + Duration::from_millis(250);
+        loop {
+            match self.child.try_wait() {
+                Ok(Some(_)) => return,
+                Ok(None) if Instant::now() < until => thread::sleep(Duration::from_millis(10)),
+                _ => break,
+            }
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+struct GlassTree {
+    geometry: GlassGeometry,
+    renderer: Option<GlassChild>,
+}
+
+fn launch_glass(geometry: GlassGeometry) -> Result<GlassChild, i64> {
+    let host = glass_binary().ok_or(GLASS_UNSUPPORTED)?;
+    launch_glass_at(&host, geometry)
+}
+fn launch_glass_at(host: &Path, geometry: GlassGeometry) -> Result<GlassChild, i64> {
+    let g = geometry;
+    let child = Command::new(host)
+        .arg("--desktop-glass-v1")
+        .args([
+            g.x.to_string(),
+            g.y.to_string(),
+            g.width.to_string(),
+            g.height.to_string(),
+            g.radius.to_string(),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|_| IO)?;
+    let mut renderer = GlassChild { child, lease: None };
+    renderer.lease = renderer.child.stdin.take();
+    let stdout = renderer.child.stdout.take().ok_or(IO)?;
+    // Bounded exact handshake after real layered presentation. An old or
+    // incompatible binary cannot return success just by spawning.
+    let (tx, rx) = mpsc::sync_channel(1);
+    thread::spawn(move || {
+        let mut buf = Vec::new();
+        let result = BufReader::new(stdout.take(96))
+            .read_until(b'\n', &mut buf)
+            .map(|_| {
+                buf == b"__MIKASA_GLASS_READY__:1:win32:live\n"
+                    || buf == b"__MIKASA_GLASS_READY__:1:win32:live\r\n"
+            });
+        let _ = tx.send(result);
+    });
+    match rx.recv_timeout(Duration::from_secs(7)) {
+        Ok(Ok(true)) if matches!(renderer.child.try_wait(), Ok(None)) => Ok(renderer),
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(TIMEOUT),
+        _ => Err(IO),
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct UiState {
     windows: BTreeMap<i64, Tree>,
+    glass: BTreeMap<i64, GlassTree>,
     next: i64,
 }
 // Named signals are whitespace-delimited in the renderer IPC protocol.
@@ -1490,10 +1640,112 @@ pub(crate) struct UiState {
 fn valid_named_signal(name: &str) -> bool {
     !name.is_empty()
         && name.len() <= 64
-        && !name.chars().any(|c| c.is_whitespace() || c.is_control())
+        && name
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+        && name
+            .as_bytes()
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || *b == b'_')
 }
 
 impl UiState {
+    pub(crate) fn glass_available(&self) -> i64 {
+        i64::from(glass_binary().is_some())
+    }
+    pub(crate) fn glass_create(&mut self, x: i64, y: i64, width: i64, height: i64) -> i64 {
+        let Some(geometry) = GlassGeometry::new(x, y, width, height) else {
+            return INVALID;
+        };
+        if glass_binary().is_none() {
+            return GLASS_UNSUPPORTED;
+        }
+        if self.glass.len() >= 4 {
+            return LIMIT;
+        }
+        let Some(id) = self.next.checked_add(1) else {
+            return LIMIT;
+        };
+        self.next = id;
+        self.glass.insert(
+            id,
+            GlassTree {
+                geometry,
+                renderer: None,
+            },
+        );
+        id
+    }
+    pub(crate) fn glass_radius(&mut self, id: i64, radius: i64) -> i64 {
+        let Some(tree) = self.glass.get_mut(&id) else {
+            return HANDLE;
+        };
+        if tree.renderer.is_some() {
+            return STATE;
+        }
+        if !(0..=tree.geometry.width.min(tree.geometry.height) / 2).contains(&radius) {
+            return INVALID;
+        }
+        tree.geometry.radius = radius;
+        0
+    }
+    pub(crate) fn glass_show(&mut self, id: i64) -> i64 {
+        let Some(tree) = self.glass.get_mut(&id) else {
+            return HANDLE;
+        };
+        if tree.renderer.is_some() {
+            return STATE;
+        }
+        match launch_glass(tree.geometry) {
+            Ok(renderer) => {
+                tree.renderer = Some(renderer);
+                0
+            }
+            Err(code) => code,
+        }
+    }
+    pub(crate) fn glass_wait(&mut self, id: i64, ms: i64) -> i64 {
+        if !(0..=MAX_WAIT).contains(&ms) {
+            return INVALID;
+        }
+        let Some(tree) = self.glass.get_mut(&id) else {
+            return HANDLE;
+        };
+        let Some(renderer) = tree.renderer.as_mut() else {
+            return STATE;
+        };
+        let deadline = Instant::now() + Duration::from_millis(ms as u64);
+        loop {
+            match renderer.child.try_wait() {
+                Ok(Some(status)) => return if status.success() { 0 } else { IO },
+                Ok(None) if Instant::now() >= deadline => return TIMEOUT,
+                Ok(None) => thread::sleep(Duration::from_millis(10)),
+                Err(_) => return IO,
+            }
+        }
+    }
+    pub(crate) fn glass_close(&mut self, id: i64) -> i64 {
+        if self.glass.remove(&id).is_some() {
+            0
+        } else {
+            HANDLE
+        }
+    }
+    pub(crate) fn glass_status(&mut self, id: i64) -> i64 {
+        let Some(tree) = self.glass.get_mut(&id) else {
+            return HANDLE;
+        };
+        match tree.renderer.as_mut() {
+            None => 0,
+            Some(renderer) => match renderer.child.try_wait() {
+                Ok(None) => 1,
+                Ok(Some(status)) if status.success() => 2,
+                _ => IO,
+            },
+        }
+    }
+
     pub(crate) fn create(&mut self, title: &str, width: i64, height: i64) -> i64 {
         if title.is_empty() || !valid(title) || !dim(width) || !dim(height) {
             return INVALID;
@@ -3149,6 +3401,41 @@ impl Window {
     pub fn signalInt(&self, signal: i64, initial: i64) -> i64 {
         with_ui(|ui| ui.convenience(self.handle, 15, "", [signal, initial, 0, 0]))
     }
+    pub fn signalBool(&self, signal: i64, initial: bool) -> i64 {
+        self.signalInt(signal, i64::from(initial))
+    }
+    pub fn signalString(&self, signal: i64, initial: impl AsRef<str>) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 24, initial.as_ref(), [signal, 0, 0, 0]))
+    }
+    pub fn open_mui(path: impl AsRef<str>) -> Self {
+        Self {
+            handle: with_ui(|ui| ui.open_mui(path.as_ref())),
+            _thread: std::marker::PhantomData,
+        }
+    }
+    pub fn get_named_i32(&self, name: impl AsRef<str>) -> SignalRead {
+        SignalRead::from_raw(with_ui(|ui| {
+            ui.signal_get_named(self.handle, name.as_ref())
+        }))
+    }
+    pub fn set_named_i32(&self, name: impl AsRef<str>, value: i64) -> i64 {
+        with_ui(|ui| ui.signal_set_named(self.handle, name.as_ref(), value))
+    }
+    pub fn get_named_bool(&self, name: impl AsRef<str>) -> bool {
+        let r = self.get_named_i32(name);
+        r.ok() && r.value() != 0
+    }
+    pub fn set_named_bool(&self, name: impl AsRef<str>, value: bool) -> i64 {
+        self.set_named_i32(name, i64::from(value))
+    }
+    pub fn get_named_string(&self, name: impl AsRef<str>) -> SignalText {
+        SignalText::read(|out| {
+            with_ui(|ui| ui.signal_get_named_string(self.handle, name.as_ref(), out))
+        })
+    }
+    pub fn set_named_string(&self, name: impl AsRef<str>, value: impl AsRef<str>) -> i64 {
+        with_ui(|ui| ui.signal_set_named_string(self.handle, name.as_ref(), value.as_ref()))
+    }
     pub fn pollEvent(&self, timeout: i64) -> i64 {
         with_ui(|ui| ui.poll_event(self.handle, timeout))
     }
@@ -3179,6 +3466,19 @@ pub struct SignalRead {
     number: i64,
 }
 impl SignalRead {
+    fn from_raw(raw: i64) -> Self {
+        if raw > 0 && raw <= 4294967296 {
+            Self {
+                code: 0,
+                number: raw - 2147483649,
+            }
+        } else {
+            Self {
+                code: if raw < 0 { raw } else { IO },
+                number: 0,
+            }
+        }
+    }
     pub fn status(&self) -> i64 {
         self.code
     }
@@ -3198,24 +3498,142 @@ impl SignalBridge {
     pub fn bind(window: Window, signal: i64) -> Self {
         Self { window, signal }
     }
+    pub fn bind_named(window: Window, name: impl AsRef<str>) -> NamedSignalBridge {
+        NamedSignalBridge::bind(window, name)
+    }
     pub fn get_i32(&self) -> SignalRead {
-        let raw = with_ui(|ui| ui.signal_get(self.window.handle, self.signal));
-        if raw > 0 && raw <= 4294967296 {
-            SignalRead {
-                code: 0,
-                number: raw - 2147483649,
-            }
-        } else {
-            SignalRead {
-                code: if raw < 0 { raw } else { IO },
-                number: 0,
-            }
-        }
+        SignalRead::from_raw(with_ui(|ui| ui.signal_get(self.window.handle, self.signal)))
     }
     pub fn set_i32(&self, value: i64) -> i64 {
         with_ui(|ui| ui.signal_set(self.window.handle, self.signal, value))
     }
+    pub fn get_bool(&self) -> bool {
+        let r = self.get_i32();
+        r.ok() && r.value() != 0
+    }
+    pub fn set_bool(&self, value: bool) -> i64 {
+        self.set_i32(i64::from(value))
+    }
+    pub fn get_string(&self) -> SignalText {
+        SignalText::read(|out| {
+            with_ui(|ui| ui.signal_get_string(self.window.handle, self.signal, out))
+        })
+    }
+    pub fn set_string(&self, value: impl AsRef<str>) -> i64 {
+        with_ui(|ui| ui.signal_set_string(self.window.handle, self.signal, value.as_ref()))
+    }
 }
+/// A managed text result. Clones share one lifetime; close releases the value.
+#[derive(Clone)]
+pub struct SignalText {
+    code: i64,
+    data: std::rc::Rc<std::cell::RefCell<Option<String>>>,
+}
+impl SignalText {
+    fn failure(code: i64) -> Self {
+        Self {
+            code,
+            data: std::rc::Rc::new(std::cell::RefCell::new(None)),
+        }
+    }
+    fn read(f: impl FnOnce(&mut [u8]) -> i64) -> Self {
+        let mut data = vec![0; 4096];
+        let n = f(&mut data);
+        if n < 0 {
+            return Self::failure(n);
+        }
+        if n as usize > data.len() {
+            return Self::failure(IO);
+        }
+        data.truncate(n as usize);
+        match String::from_utf8(data) {
+            Ok(text) => Self {
+                code: 0,
+                data: std::rc::Rc::new(std::cell::RefCell::new(Some(text))),
+            },
+            Err(_) => Self::failure(IO),
+        }
+    }
+    pub fn status(&self) -> i64 {
+        if self.code < 0 {
+            self.code
+        } else if self.data.borrow().is_some() {
+            0
+        } else {
+            STATE
+        }
+    }
+    pub fn ok(&self) -> bool {
+        self.status() == 0
+    }
+    pub fn text(&self) -> String {
+        self.data.borrow().clone().unwrap_or_default()
+    }
+    pub fn close(&self) -> i64 {
+        if self.data.borrow_mut().take().is_some() {
+            0
+        } else {
+            STATE
+        }
+    }
+}
+#[derive(Clone)]
+pub struct NamedSignalBridge {
+    window: Window,
+    name: std::rc::Rc<std::cell::RefCell<Option<String>>>,
+}
+impl NamedSignalBridge {
+    pub fn bind(window: Window, name: impl AsRef<str>) -> Self {
+        let name = name.as_ref();
+        Self {
+            window,
+            name: std::rc::Rc::new(std::cell::RefCell::new(
+                (!name.is_empty() && name.len() <= 64).then(|| name.to_owned()),
+            )),
+        }
+    }
+    pub fn get_i32(&self) -> SignalRead {
+        self.name
+            .borrow()
+            .as_deref()
+            .map_or(SignalRead::from_raw(INVALID), |n| {
+                self.window.get_named_i32(n)
+            })
+    }
+    pub fn set_i32(&self, value: i64) -> i64 {
+        self.name
+            .borrow()
+            .as_deref()
+            .map_or(INVALID, |n| self.window.set_named_i32(n, value))
+    }
+    pub fn get_bool(&self) -> bool {
+        let r = self.get_i32();
+        r.ok() && r.value() != 0
+    }
+    pub fn set_bool(&self, value: bool) -> i64 {
+        self.set_i32(i64::from(value))
+    }
+    pub fn get_string(&self) -> SignalText {
+        self.name.borrow().as_deref().map_or_else(
+            || SignalText::failure(INVALID),
+            |n| self.window.get_named_string(n),
+        )
+    }
+    pub fn set_string(&self, value: impl AsRef<str>) -> i64 {
+        self.name
+            .borrow()
+            .as_deref()
+            .map_or(INVALID, |n| self.window.set_named_string(n, value))
+    }
+    pub fn close(&self) -> i64 {
+        if self.name.borrow_mut().take().is_some() {
+            0
+        } else {
+            STATE
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3328,6 +3746,51 @@ mod tests {
         assert_eq!(ui.close(a), 0);
         assert_eq!(ui.close(b), 0);
     }
+    // This tests only the bounded subprocess protocol against a deliberate
+    // fake peer. It is NOT a Windows renderer or capture witness.
+    #[cfg(unix)]
+    #[test]
+    fn desktop_glass_protocol_requires_exact_live_ready_and_reaps_peer() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = WorkDir::new().unwrap();
+        let host = dir.0.join("fixture");
+        let geometry = GlassGeometry::new(0, 0, 200, 100).unwrap();
+        let write_fixture = |line: &str| {
+            fs::write(
+                &host,
+                format!("#!/bin/sh\nprintf '%s\\n' '{line}'\ncat >/dev/null\n"),
+            )
+            .unwrap();
+            fs::set_permissions(&host, fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        write_fixture("__MIKASA_GLASS_READY__:1:win32:live");
+        let mut renderer = launch_glass_at(&host, geometry).unwrap();
+        assert!(matches!(renderer.child.try_wait(), Ok(None)));
+        renderer.lease.take();
+        assert!(renderer.child.wait().unwrap().success());
+        write_fixture("__MIKASA_GLASS_READY__:1:gtk:live");
+        assert!(matches!(launch_glass_at(&host, geometry), Err(IO)));
+        write_fixture("__MIKASA_GLASS_READY__:1:win32:simulated");
+        assert!(matches!(launch_glass_at(&host, geometry), Err(IO)));
+        assert!(!DesktopGlass::available());
+    }
+
+    #[test]
+    fn desktop_glass_geometry_and_unsupported_host() {
+        assert!(GlassGeometry::new(-100, 20, 512, 256).is_some());
+        assert!(GlassGeometry::new(0, 0, 0, 1).is_none());
+        assert!(GlassGeometry::new(0, 0, 2048, 2048).is_none());
+        assert!(GlassGeometry::new(i64::MAX, 0, 10, 10).is_none());
+        if !cfg!(windows) {
+            assert!(!DesktopGlass::available());
+            let glass = desktop_glass(0, 0, 200, 100);
+            assert!(!glass.valid());
+            assert_eq!(glass.status(), GLASS_UNSUPPORTED);
+            assert_eq!(glass.show(), GLASS_UNSUPPORTED);
+            assert_eq!(glass.close(), HANDLE);
+        }
+    }
+
     #[test]
     fn handles_and_escaped_literals() {
         let mut u = UiState::default();
@@ -3347,4 +3810,50 @@ mod tests {
         assert_eq!(u.close(id), 0);
         assert_eq!(u.status(id), HANDLE);
     }
+}
+
+/// App-owned click-through native desktop backdrop overlay, Windows only.
+/// No raw HWNDs or captured pixels are exposed to the caller.
+#[derive(Clone, Copy)]
+pub struct DesktopGlass {
+    handle: i64,
+}
+impl DesktopGlass {
+    pub fn available() -> bool {
+        with_ui(|ui| ui.glass_available()) == 1
+    }
+    pub fn new(x: i64, y: i64, width: i64, height: i64) -> Self {
+        Self {
+            handle: with_ui(|ui| ui.glass_create(x, y, width, height)),
+        }
+    }
+    pub fn valid(&self) -> bool {
+        self.status() >= 0
+    }
+    pub fn status(&self) -> i64 {
+        if self.handle < 0 {
+            self.handle
+        } else {
+            with_ui(|ui| ui.glass_status(self.handle))
+        }
+    }
+    pub fn radius(&self, radius: i64) -> i64 {
+        with_ui(|ui| ui.glass_radius(self.handle, radius))
+    }
+    pub fn show(&self) -> i64 {
+        if self.handle < 0 {
+            self.handle
+        } else {
+            with_ui(|ui| ui.glass_show(self.handle))
+        }
+    }
+    pub fn wait(&self, timeout: i64) -> i64 {
+        with_ui(|ui| ui.glass_wait(self.handle, timeout))
+    }
+    pub fn close(&self) -> i64 {
+        with_ui(|ui| ui.glass_close(self.handle))
+    }
+}
+pub fn desktop_glass(x: i64, y: i64, width: i64, height: i64) -> DesktopGlass {
+    DesktopGlass::new(x, y, width, height)
 }

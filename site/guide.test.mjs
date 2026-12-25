@@ -137,3 +137,38 @@ test('guide search placement is independent of the collapsible list', async()=>{
  assert.match(css,/\.docs-page \.header-inner > \.guide-search/);
  assert.match(css,/\.docs-page \.guide-body \{ overflow-y: auto/);
 });
+
+test('wide reading index moves one existing outline and tracks the current heading',()=>{
+ const positions=[280,740,1120],attrs=[{}, {}, {}],events={};
+ const links=positions.map((_,i)=>({
+   getAttribute(name){assert.equal(name,'href');return '#section-'+i},
+   setAttribute(name,value){attrs[i][name]=value},removeAttribute(name){delete attrs[i][name]}
+ }));
+ const headings=positions.map((_,i)=>({getBoundingClientRect(){return {top:positions[i]}}}));
+ const wide={matches:true,addEventListener(type,fn){this.change=fn}};
+ const mobile={matches:false};
+ const toc={querySelectorAll(){return links},contains(){return false},before(){},open:false};
+ const layout={dataset:{},querySelector(){return toc},append(node){assert.equal(node,toc);node.parent='rail'}};
+ const origin={after(node){assert.equal(node,toc);node.parent='article'}};
+ let frame;
+ const doc={querySelectorAll(){return []},querySelector(s){
+   if(s==='.guide-disclosure')return {querySelector(){return null}};
+   if(s==='.docs-layout')return layout;
+   if(s==='.site-header')return {getBoundingClientRect(){return {bottom:72}}};
+ },getElementById(id){return headings[Number(id.replace('section-',''))]},createComment(){return origin}};
+ runInNewContext(script,{navigator:{},document:doc,window:{
+   matchMedia(q){return q.includes('min-width')?wide:mobile},
+   requestAnimationFrame(fn){frame=fn},addEventListener(type,fn){events[type]=fn}
+ }});
+ assert.equal(toc.parent,'rail');assert.equal(layout.dataset.indexRail,'');assert.equal(toc.open,true);
+ frame();assert.equal(attrs[0]['aria-current'],undefined);
+ positions[0]=50;positions[1]=240;events.scroll();frame();
+ assert.equal(attrs[0]['aria-current'],'location');
+ positions[1]=90;events.scroll();frame();
+ assert.equal(attrs[0]['aria-current'],undefined);assert.equal(attrs[1]['aria-current'],'location');
+ wide.matches=false;mobile.matches=true;wide.change();
+ assert.equal(toc.parent,'article');assert.equal(toc.open,false);assert.equal(layout.dataset.indexRail,undefined);
+ assert.equal(attrs[1]['aria-current'],undefined);
+ wide.matches=true;mobile.matches=false;wide.change();frame();
+ assert.equal(toc.parent,'rail');assert.equal(toc.open,true);
+});

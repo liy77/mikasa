@@ -53,7 +53,7 @@ view Page() {
           Title() {
             Text("Small syntax. ")
             Emphasis() {
-              Text("Three backends.")
+              Text("Native machine code.")
             }
           }
           Paragraph(class: "hero-lead") {
@@ -61,7 +61,7 @@ view Page() {
             Code() {
               Text(".mika")
             }
-            Text(" file. Compile and run native code by default. Choose VM or Rust explicitly when needed. Built-in tools, one CLI.")
+            Text(" file. Compile directly to machine code with Astra AOT. No generated Rust, Cargo subprocess or embedded VM in standalone output.")
           }
           HStack(class: "hero-actions") {
             Link(href: "\x23start") {
@@ -140,7 +140,7 @@ view Page() {
             }
           }
           Paragraph(class: "hero-note") {
-            Text("Astra runs plain Mikasa without Cargo. Native builds target Linux and Windows x86-64.")
+            Text("Build native executables for Windows and Linux x86-64 with mikasa build. The installed compiler needs no Cargo subprocess for native emission.")
           }
         }
         Figure(class: "sample") {
@@ -289,13 +289,13 @@ view Page() {
       Section(class: "shell band", aria_hlabelledby: "paths-title") {
         VStack(class: "band-copy") {
           Title(id: "paths-title") {
-            Text("Backends")
+            Text("Native first")
           }
           Paragraph() {
-            Text("One CLI, three routes. Native AOT is the default on supported hosts. Choose VM for interpretation or Rust for Cargo libraries.")
+            Text("AOT is the default. Build standalone executables for the supported subset, or explicitly request hosted native services for richer OS access. VM, optional JIT and Rust interoperability remain alternatives.")
           }
           Link(class: "text-link", href: "./docs/backends/") {
-            Text("Compare backends ↗")
+            Text("Explore native compilation ↗")
           }
         }
         NumberedList(class: "backend-list") {
@@ -312,7 +312,7 @@ view Page() {
               }
             }
             Paragraph() {
-              Text("Emit a standalone Linux or Windows x86-64 executable for the supported subset.")
+              Text("Emit a standalone Linux ELF or Windows PE for supported x86-64 programs. Run the binary directly, without Astra or Cargo on the target.")
             }
             Code() {
               Text("mikasa build main.mika")
@@ -353,7 +353,7 @@ view Page() {
               }
             }
             Paragraph() {
-              Text("Generate Rust and run through Cargo. Broadest language and library coverage.")
+              Text("Optional interoperability: generate Rust through Cargo when an application needs that ecosystem.")
             }
             Code() {
               Text("mikasa run --backend rust main.mika")
@@ -403,10 +403,10 @@ view Page() {
       }
       Section(class: "shell compare-band", id: "compare", aria_hlabelledby: "compare-title") {
         Title(id: "compare-title") {
-          Text("Mikasa beside Rust")
+          Text("Syntax comparison · optional reference")
         }
         Paragraph() {
-          Text("These pairs do the same work. The Rust column is the program a person would write, not the transpiler output. Both sides print the same result.")
+          Text("Mikasa is a language in its own right; AOT does not translate it to Rust. These examples compare source syntax only, not compiler output or runtime performance.")
         }
         VStack(class: "compare") {
           Figure() {
@@ -476,7 +476,7 @@ view Page() {
           Code() {
             Text("0")
           }
-          Text(". Classes run through the Rust backend.")
+          Text(". Supported value classes also have checked native dispatch; see the class guide for backend-specific limits.")
         }
       }
       Section(class: "shell advantage-band", id: "advantages", aria_hlabelledby: "advantages-title") {
@@ -484,7 +484,7 @@ view Page() {
           Text("What you get")
         }
         Paragraph() {
-          Text("Mikasa keeps the ownership model of the Rust it generates, and removes ceremony from the source you write. The limits below are part of the same picture.")
+          Text("Native compilation is the primary path: direct machine code, checked arithmetic, explicit effects, and a standard library that keeps common operations concise.")
         }
         List(class: "advantage-list") {
           ListItem() {
@@ -521,13 +521,13 @@ view Page() {
           }
           ListItem() {
             Strong() {
-              Text("Run without Cargo")
+              Text("Optional interpretation")
             }
             Span() {
               Code() {
                 Text("mikasa run --backend vm")
               }
-              Text(" interprets plain Mikasa. A packaged ")
+              Text(" is an optional interpreter route. A packaged ")
               Code() {
                 Text(".ast")
               }
@@ -536,7 +536,7 @@ view Page() {
           }
           ListItem() {
             Strong() {
-              Text("Rust when you need it")
+              Text("Optional Rust interoperability")
             }
             Span() {
               Code() {
@@ -550,11 +550,11 @@ view Page() {
               Text("A native executable")
             }
             Span() {
-              Text("For the supported subset, ")
+              Text("For the supported standalone subset, ")
               Code() {
                 Text("mikasa build")
               }
-              Text(" writes a Linux or Windows x86-64 binary with no Rust subprocess and no embedded VM.")
+              Text(" writes an ELF or PE binary with no external linker, Rust subprocess, embedded VM or broker. Hosted services use a separate runtime explicitly.")
             }
           }
           ListItem() {

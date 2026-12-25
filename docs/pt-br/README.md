@@ -2,7 +2,7 @@
 
 [English](../en/README.md)
 
-Guias de instalação, ferramentas, linguagem e backends.
+O AOT nativo é o caminho principal: código de máquina ELF/PE direto em hosts x86-64 suportados. Comece pela [instalação](INSTALL.md), pela [compilação e execução nativa](https://liy77.github.io/mikasa/docs/pt-br/backends/#run-and-build) e pela [cobertura da biblioteca padrão AOT](aot-stdlib-coverage.md). VM, JIT e integração Rust são rotas opcionais.
 
 - [Catálogo individual de bibliotecas](https://liy77.github.io/mikasa/docs/pt-br/library-index/)
 - [Serviços nativos compartilhados](native-services.md)

@@ -2,22 +2,11 @@
 
 [Português (Brasil)](pt-br/native-uikit-signal.md)
 
-Hosted Native AOT, VM and generated Rust access the live integer signals
-of a compatible Mocida native desktop renderer. The bridge is a typed IPC
-connection, not a raw pointer to another process and not a cached event value.
-Precise retains its separate linked Rust SignalBridge API.
+Use ordinary `@uikit` SignalBridge directly in **Native AOT**. The same API is also available on VM, optional JIT and generated Rust. Typed IPC accesses live state in the Mocida renderer, without cross-process pointers or simulated values.
 
-The compatible host source is available as a [reproducible patch](../scripts/mocida-signal-host-b83b1a7.patch) for Mocida commit `b83b1a7ae4b973cfda47fc1c95d65b347896753b`. It is not yet in the upstream Mocida main or a released renderer. In a matching clean Mocida checkout, verify and apply it using `git apply --check` and `git apply`. Follow the native library build instructions of that checkout and build the `mui-signal-host` binary with `--features standalone-native`. The patch passes source application and Rust type checking; real linked desktop execution remains unverified.
+The official `mui-signal-host` is in [Mocida revision 2ef7eaa](https://github.com/liy77/mocida/tree/2ef7eaa46a1d6ccc4994e46832dd0e333f7c142c/mocida-rs/mui-dev). For the full 4096-byte payload boundary and extra validation, apply the [companion protocol patch](../scripts/mocida-signal-host-2ef7eaa-bounds.patch) to that revision after `git apply --check`. The protocol parser tests and host type check passed; a linked desktop GUI still requires real-device validation.
 
-Build the matching Mocida checkout's dedicated **mui-signal-host** binary
-with its native desktop library (standalone-native feature). Set
-MUI_SIGNAL_HOST_BIN to that trusted renderer executable, or place it next
-to the SDK/PATH. Windows, Linux GTK and macOS AppKit require their matching
-native library. A normal mui-dev or older mui-native is not a substitute.
-The signal window negotiates protocol version 1 and the expected native
-backend after mounting. An incompatible or missing renderer fails show();
-there is no SDL fallback. Ordinary Window usage without bridge signals
-continues to launch the existing renderer.
+Build the dedicated `mui-signal-host` binary with `--features standalone-native` following the corresponding Mocida native library instructions. Set `MUI_SIGNAL_HOST_BIN` to the trusted executable or place it on PATH. Run your program with `mikasa run main.mika` (Native AOT by default). Windows (Win32), Linux (GTK) and macOS (AppKit) need a matching renderer. Startup checks the protocol and required capabilities; an absent or incompatible renderer fails explicitly, without SDL fallback.
 
 ```mikasa
 import { Window, SignalBridge, SignalRead } from @uikit
@@ -65,14 +54,30 @@ The protocol fixture validates actual process IPC but is not a GUI test;
 the matching native renderer build and real window interaction must be
 tested separately.
 
-## Boolean and string signals
+## Boolean, text and named signals
 
-The window API also exposes booleans as 0/1 integers and UTF-8 string signals. The protocol client and IPC fixture support these requests; the desktop renderer must implement the string messages. Actual GUI execution with the extension still needs validation.
+`SignalBridge::bind(w,id)` uses a numeric ID. For an existing MUI file, `Window::open_mui("panel.mui")` and `SignalBridge::bind_named(w,"caption")` select a named signal. `NamedSignalBridge::bind(w,"caption")` is equivalent. Both offer the same reads and writes; the signal must exist and have the matching type.
 
 | API | Behavior |
 |---|---|
-| Window.signalBool(id, initial) | Declare a boolean as 0/1. |
-| Window.signalString(id, initial) | Declare a UTF-8 signal, up to 4096 bytes. |
-| get_bool() / set_bool(value) | Convenience read: false also means failure. Use get_i32().ok() to distinguish. The write returns a status. |
-| get_string_into(out: Buffer) | Returns bytes of UTF-8 written or a negative status; no NUL terminator is assumed. |
-| set_string(value: &str) | Sends up to 4096 bytes and returns acknowledgement status. |
+| `signalBool(id, initial)` | Declare a 0/1 boolean. |
+| `signalString(id, initial)` | Declare UTF-8 text. |
+| `get_bool()` / `set_bool(value)` | Read a boolean and acknowledge writes. Use `get_i32().ok()` to distinguish false from failure. |
+| `get_string()` → SignalText | Managed result: `ok()`, `status()` and `text()`. Release using `close()`. |
+| `set_string(value)` | Send up to 4096 UTF-8 bytes, without NUL. |
+| `get_string_into(out)` | Buffer-based alternative on Astra profiles; returns length or a negative error. |
+
+For text, no Buffer import is necessary: `SignalText.text()` returns a string; check `ok()` (empty text is also valid), then release the result with `close()`. `NamedSignalBridge.close()` releases only the bound name, not the window. Names are 1–64 bytes, ASCII identifiers starting with a letter or `_`, followed by letters, digits or `_`.
+
+After opening a window with a `caption` signal:
+
+```mikasa
+caption = SignalBridge::bind_named(w,"caption")
+println(caption.set_string("Olá!"))
+reading = caption.get_string()
+if reading.ok() { println(reading.text()) }
+reading.close()
+caption.close()
+```
+
+[Numbered signal fixture](../tests/fixtures/uikit_signal_portable.mika) · [Named signal fixture](../tests/fixtures/uikit_named_signal_portable.mika). IPC integration evidence is not a claim about rendered pixels, physical input or every renderer.

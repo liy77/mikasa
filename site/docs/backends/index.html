@@ -87,38 +87,49 @@
         </ol>
       </nav>
       <p class="eyebrow">Execution</p>
-      <h1 id="backends">Choose a backend</h1>
-      <p class="lead">One Mikasa CLI selects the backend. Ordinary run/build default to native AOT.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#comparison">Comparison</a> <a href="#run-and-build">Run and build</a> <a href="#limits">Native limits</a></nav>
-      <h2 id="comparison">Compare the three paths</h2>
-      <div class="table-scroll"><table>
-        <thead><tr><th scope="col">Path</th><th scope="col">Use it for</th><th scope="col">Output and tools</th></tr></thead>
-        <tbody>
-          <tr><th scope="row">Mikasa Rust backend</th><td>Rust integration and broader language features</td><td>For CLI programs, <code>mikasa build --backend rust</code> normally emits Rust under <code>dist/rust/</code>. Use <code>mikasa run --backend rust</code> to build and execute it via Cargo, or <code>mikasa build --backend rust --target</code> to request a target build.</td></tr>
-          <tr><th scope="row">Astra VM</th><td>Scripts, <a href="../libraries/">VM libraries</a>, and deterministic tests</td><td><code>mikasa run --backend vm</code> interprets source without transpiling. <code>mikasa build --backend vm</code> creates a portable <code>.ast</code> that still needs Astra to run.</td></tr>
-          <tr><th scope="row">Astra native AOT (default)</th><td>Standalone programs in the supported subset</td><td><code>mikasa build</code> emits machine code directly: ELF for Linux x86-64 or PE for Windows x86-64.</td></tr>
-        </tbody>
-      </table></div>
-      <h2 id="run-and-build">Run and build</h2>
-      <p>Use <code>main.mika</code> from <a href="../install/#first-program">the first program</a>. Run through the VM, or package and run a VM artifact:</p>
-      <pre><code data-lang="shell">mikasa run main.mika
-mikasa run --backend vm main.mika
-mikasa build --backend vm main.mika -o hello.ast
-mikasa run hello.ast</code></pre>
-      <p>Use <code>mikasa run --backend rust main.mika</code> in a project with <code>properties.kson</code> (run <code>mikasa init</code> in a new project) and Cargo installed to transpile, build, and run. When Cargo is absent from <code>PATH</code>, this command falls back to Astra for file execution; <code>mikasa vm run main.mika</code> explicitly asks for the VM.</p>
-      <p>Native Linux x86-64:</p>
-      <pre><code data-lang="shell">mikasa check --backend native --target linux-x86_64 main.mika
-mikasa build --target linux-x86_64 main.mika -o hello
+      <h1 id="backends">Native AOT compilation</h1>
+      <p class="lead">Native AOT is the primary Mikasa path and the default for run/build on supported x86-64 hosts. Astra writes machine code directly instead of generating Rust.</p>
+      <nav class="docs-toc" aria-label="On this page"><a href="#why-native">Why native?</a> <a href="#run-and-build">Run and build</a> <a href="#comparison">Execution profiles</a> <a href="#limits">Native limits</a></nav>
+      <h2 id="why-native">Why use native AOT?</h2>
+      <ul>
+        <li><strong>Deploy the binary, not the toolchain.</strong> Standalone output is an ELF or PE executable. It does not embed Astra, a VM or the Rust runtime. Native emission does not invoke Cargo or an external linker.</li>
+        <li><strong>Predictable checks.</strong> Supported arithmetic, contracts, bounds and effects retain their checks in machine code. Unsupported native source is rejected instead of silently switching engines.</li>
+        <li><strong>Small outputs and quick feedback.</strong> A recorded Linux x86-64 arithmetic size pilot produced 935 B and 838 B Mikasa binaries (two particular programs). A separate 512-function compilation study recorded a median of 4.18 ms for Astra AOT, 57.44 ms for checked C23 and 70.55 ms for Rust. These are historical, workload-specific measurements, not universal size or speed guarantees.</li>
+      </ul>
+      <p>Inspect the <a href="../native-size/">size receipt and reproduction commands</a>, the <a href="../benchmarks/">benchmark methodology and results</a>, and the <a href="https://github.com/liy77/mikasa/tree/main/scripts/benchmarks/">benchmark sources</a>. Compile time is distinct from runtime.</p>
+      <h2 id="run-and-build">Build and run native</h2>
+      <p>Save the following as <code>main.mika</code>:</p>
+      <pre><code data-lang="mikasa">#[needs()]
+func int answer() {
+    return comptime(6 * 7)
+}
+#[needs(io)]
+func main() {
+    println(answer())
+}</code></pre>
+      <pre><code data-lang="shell">mikasa check --backend native main.mika
+mikasa run main.mika</code></pre>
+      <p>Output: <code>42</code>. To keep a standalone executable, choose an explicit target and a fresh output path:</p>
+      <pre><code data-lang="shell">mikasa build --target linux-x86_64 main.mika -o hello
 ./hello</code></pre>
-      <p>Native Windows x86-64, in PowerShell:</p>
       <pre><code data-lang="shell">mikasa build --target windows-x86_64 main.mika -o hello.exe
 .\hello.exe</code></pre>
-      <p>You can emit either target from a supported host, then run the output on a matching system. Choose a new output path; a native build will not overwrite an existing file.</p>
+      <p>Run the Linux binary on Linux and the PE on Windows. Emitting the other target does not test its execution. Native builds do not overwrite an existing output. The SDK itself still uses Rust/Cargo when built from source.</p>
+      <h2 id="comparison">Native profiles and optional backends</h2>
+      <div class="table-scroll"><table>
+        <thead><tr><th scope="col">Path</th><th scope="col">Use it for</th><th scope="col">Command and runtime</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Standalone AOT (default)</th><td>Independent executables using supported native operations</td><td><code>mikasa build main.mika</code>; no Astra runtime needed by the resulting binary.</td></tr>
+          <tr><th scope="row">Hosted AOT</th><td>Managed libraries that need host services, e.g. supported path, filesystem, HTTP or cryptography operations</td><td><code>mikasa run --services main.mika</code> or <code>astra native-services main.mika</code>; executes machine code with a companion broker, not an interpreter.</td></tr>
+          <tr><th scope="row">Astra VM</th><td>Interpretation or portable .ast artifacts</td><td><code>mikasa run --backend vm main.mika</code>; <code>mikasa build --backend vm main.mika -o hello.ast</code> requires Astra at execution.</td></tr>
+          <tr><th scope="row">Optional JIT</th><td>In-process compilation, where supported</td><td><code>mikasa run --backend jit main.mika</code>; requires an SDK with the JIT feature.</td></tr>
+          <tr><th scope="row">Optional Rust interoperability</th><td>Rust/Cargo dependencies or features specific to that backend</td><td><code>mikasa run --backend rust main.mika</code> with Cargo in a configured project; <code>mikasa build --backend rust</code> emits Rust for CLI projects.</td></tr>
+        </tbody>
+      </table></div>
+      <p>Hosted AOT is still native machine code but not freestanding: the broker owns OS resources and must be present, and some libraries require an external renderer/device. Native services are for trusted code, not an OS sandbox. See <a href="../native-services/">shared native services</a> and <a href="../aot-stdlib-coverage/">AOT standard library coverage</a> before choosing a library. The explicitly requested Rust run may fall back to Astra for file execution when Cargo is absent; do not use that route as evidence of AOT support.</p>
       <h2 id="limits">Native limits</h2>
-      <p>The native backend supports checked <code>int</code> arithmetic, booleans, UTF-8 string literals, direct function calls, common control flow, text output, records, enums, <code>Option</code>, class methods, <code>defer</code>, <code>guard</code>, <code>auto</code>, contracts, and <code>int</code>/<code>bool</code> invariants. It does not currently support floats, the VM’s filesystem and networking APIs, or Rust, Cargo, and WebAssembly imports. Unsupported source is rejected rather than silently run on another backend.</p>
-      <p>The native checker can verify inclusive integer-range refinements, simple local borrows that do not escape the block, and I/O effects. These checks are not heap ownership, a full Rust borrow checker, or a sandbox. For native-only syntax and examples, see the <a href="https://github.com/liy77/mikasa/tree/main/crates/astra-vm#compilação-nativa-experimental">Astra native reference</a>.</p>
-      <p>Native emission does not launch Rust, Cargo, an external linker, or a VM. The Astra compiler binary itself is built with Rust and Cargo. AOT writes an executable before it runs; it is not a JIT.</p>
-    <p><a href="../contracts/#compatibility">Contracts &amp; verification</a>: See the examples, supported backends, and limitations.</p>
+      <p>The native backend supports documented checked arithmetic, scalar floats, booleans, UTF-8 text, direct calls, control flow, records, enums, supported Option/Result, class methods, collections, defer, guard, contracts and more. Support is operation-specific. Arbitrary Rust, Cargo and Wasm imports are not supported in direct native compilation. Native checking is not a full heap ownership verifier, a general borrow checker or an operating-system sandbox.</p>
+      <p>For supported and unsupported operations, see <a href="../aot-stdlib-coverage/">AOT library coverage</a>, <a href="../contracts/#compatibility">contracts and verification</a>, and <a href="https://github.com/liy77/mikasa/tree/main/crates/astra-vm#compilação-nativa-experimental">the native compiler reference</a>.</p>
       <nav class="docs-pager" aria-label="Adjacent pages">
       <a href="/mikasa/docs/checked/">Previous: Checked programs</a>
       <a href="/mikasa/docs/safety/">Next: Backend safety</a>

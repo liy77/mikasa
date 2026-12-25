@@ -120,6 +120,26 @@ try {
  // Desktop: field is visible at both ends of the article; scrolling the
  // category column, navigating, reloading and clearing search keep its place.
  await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:'light'}]});
+ // The shared MUI guide shell exposes a single, responsive reading index.
+ // A wide desktop relocates it to a sticky rail; resizing to phone returns
+ // the same element to the article without replacing links or losing anchors.
+ await metrics(1440,900,false);await navigate(base+'pt-br/language/');
+ await eventually(()=>js('document.querySelector(".docs-layout > .page-toc")?.open'), 'wide reading index');
+ assert.equal(await js('document.querySelectorAll(".page-toc").length'),1);
+ await js('window.readingIndex=document.querySelector(".page-toc");window.readingIndex.querySelector("a").click()');
+ await eventually(()=>js('!!document.querySelector(".page-toc a[aria-current=location]")'),'reading index highlights visible heading');
+ assert.ok(await js('(()=>{const article=document.querySelector(".prose").getBoundingClientRect(),toc=document.querySelector(".page-toc").getBoundingClientRect();return toc.left>=article.right-1&&document.documentElement.scrollWidth<=innerWidth+1})()'));
+ if(process.env.MIKASA_READING_DESKTOP_SCREENSHOT){
+   await js('window.scrollTo(0,0)');
+   const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_READING_DESKTOP_SCREENSHOT,Buffer.from(shot.data,'base64'));
+ }
+ await metrics(390,844,true);
+ await eventually(()=>js('window.readingIndex===document.querySelector(".prose > .page-toc")&&!readingIndex.open'),'same index restored inline');
+ assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));
+ if(process.env.MIKASA_READING_MOBILE_SCREENSHOT){
+   await js('window.scrollTo(0,0)');
+   const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_READING_MOBILE_SCREENSHOT,Buffer.from(shot.data,'base64'));
+ }
  await metrics(1440,900,false);await navigate(base+'pt-br/library-index/');
  await compactControls(false);
  await appearance(true);

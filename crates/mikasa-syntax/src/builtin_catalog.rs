@@ -82,7 +82,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_terminal" {
         "Terminal, Color, Style and Key: ANSI palette/RGB foreground and background, text styling, frames/tables/progress, bounded key events, menu and interactive RGB picker with scoped terminal restoration. Plain output for pipes. VM, owned VM, JIT, hosted AOT and Rust."
     } else if canonical == "native_uikit" {
-        "Programmatic MocidaUI Window using the installed native mui-dev renderer. VM, owned VM, JIT, hosted AOT and Rust; requires the separate Mocida host. No user-authored MUI file."
+        "Native AOT-first MocidaUI Window with typed controls and an installed renderer. SignalBridge reads/writes integer, boolean and UTF-8 signals by ID or name; open_mui loads trusted MUI documents. DesktopGlass is a separate click-through Windows overlay using mui-glass-host, not arbitrary HWND capture; other hosts return Unsupported (-13). Same API on VM, owned VM, JIT and generated Rust."
     } else if canonical == "native_schema" {
         "Bounded JSON schema validation, defaults, constraints and JSON Pointer error paths. Shared Astra hosted and Rust implementation."
     } else if canonical == "native_effect" {

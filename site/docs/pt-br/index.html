@@ -88,19 +88,19 @@
       </nav>
       <p class="eyebrow">Primeiros passos</p>
       <h1 id="inicio">Comece com Mikasa</h1>
-      <p class="lead">Mikasa é a linguagem e a CLI. O padrão é o AOT nativo em Windows/Linux x86-64; VM e Rust são opções explícitas.</p>
+      <p class="lead">Comece pelo AOT nativo: o Astra compila Mikasa diretamente em código de máquina ELF para Linux e PE para Windows x86-64. Binários independentes não precisam de VM embutida nem do toolchain Rust.</p>
       <nav class="docs-toc" aria-label="Nesta página"><a href="#instalar">Instalar</a> <a href="#programa">Primeiro programa</a> <a href="#executar">Executar e compilar</a> <a href="#sintaxe">Funções e variáveis</a> <a href="#defer">Defer e guard</a> <a href="#recursos">Recursos avançados</a></nav>
       <p><a href="./contracts/">Contratos e verificação</a>. Defina regras de execução para funções e tipos ou verifique operações simples sem rodar o programa.</p>
       <h2 id="vantagens">O que o Mikasa simplifica</h2>
-      <p>O código Mikasa é mais curto do que o Rust equivalente que uma pessoa escreveria: o tipo de retorno vem antes do nome, uma variável nova pode nascer sem <code>let</code>, <code>println</code> é uma função e o texto interpola com <code>${expressão}</code>. Uma classe junta campos, construtor e métodos. A <a href="../../#compare">comparação na página inicial</a> mostra as duas linguagens lado a lado.</p>
+      <p>Escreva programas nativos concisos: o tipo de retorno vem antes do nome, uma variável pode nascer sem <code>let</code>, <code>println</code> é uma função e classes suportadas juntam campos, construtor e métodos.</p>
       <ul>
-        <li>O mesmo fonte pode rodar na VM Astra sem Cargo, transpilar para Rust quando você precisa de bibliotecas do Cargo, ou gerar um executável nativo no subconjunto suportado.</li>
+        <li>O <a href="./backends/">AOT nativo</a> emite código de máquina sem linker externo nem geração de Rust. Escolha <a href="./native-services/">serviços nativos hospedados</a> explicitamente para acessar recursos do sistema.</li>
         <li>Os contratos <code>#[needs(...)]</code> listam efeitos. São checagens de compilação, não um isolamento do sistema operacional.</li>
         <li><code>comptime</code> calcula expressões escalares limitadas antes da execução.</li>
         <li>Contratos e verificação cobrem um subconjunto documentado.</li>
-        <li>As regras de ownership continuam valendo. Classes seguem as regras do Rust gerado.</li>
+        <li>As regras de ownership continuam valendo. As checagens de propriedade nativas cobrem um subconjunto documentado.</li>
       </ul>
-      <p>A compilação nativa recusa o que está fora do subconjunto. Classes suportadas funcionam no nativo. Os benchmarks distinguem compilação e execução.</p>
+      <p>A compilação nativa recusa o que não suporta, sem trocar de backend. Consulte a <a href="./aot-stdlib-coverage/">cobertura real das bibliotecas no AOT</a>. Os <a href="./benchmarks/">benchmarks</a> distinguem compilação, execução e tamanho dos binários.</p>
       <h2 id="instalar">Instale as ferramentas</h2>
       <p>Para instalar a versão atual, use <a href="./install/#curl">o script via curl</a> ou <a href="./install/#agent">copie o pedido para um agente</a>. Para versões binárias anteriores, veja o <a href="./install/#release">download manual</a>.</p>
       <pre><code data-lang="shell">mikasa --version
@@ -122,7 +122,7 @@ func main() {
 }</code></pre>
       <h2 id="executar">Execute ou compile</h2>
       <pre><code data-lang="shell">mikasa run main.mika</code></pre>
-      <p>O resultado é <code>42</code>. Para guardar um artefato que ainda roda na VM, use <code>mikasa build --backend vm main.mika -o ola.ast</code> e depois <code>mikasa run ola.ast</code>.</p>
+      <p>O resultado é <code>42</code>. O comando compila e executa o programa pelo AOT nativo no host suportado.</p>
       <p>No Windows x86-64, abra o PowerShell para gerar um executável independente:</p>
       <pre><code data-lang="shell">mikasa build --target windows-x86_64 main.mika -o ola.exe
 .\ola.exe</code></pre>
@@ -145,7 +145,7 @@ func main() {
     }
     println(total)
 }</code></pre>
-      <p>Salve em <code>main.mika</code> e rode <code>astra run main.mika</code>. O resultado é <code>20</code>. Use <code>bool</code> para <code>true</code> e <code>false</code>, <code>string</code> para texto e <code>Vec&lt;int&gt;</code> para uma sequência de inteiros. Consulte <a href="./language/">o guia de sintaxe</a> para tipos, ramificações e coleções.</p>
+      <p>Salve em <code>main.mika</code> e rode <code>mikasa run main.mika</code>. O resultado é <code>20</code>. Use <code>bool</code> para <code>true</code> e <code>false</code>, <code>string</code> para texto e <code>Vec&lt;int&gt;</code> para uma sequência de inteiros. Consulte <a href="./language/">o guia de sintaxe</a> para tipos, ramificações e coleções.</p>
       <h2 id="defer">Programe a limpeza com <code>defer</code></h2>
       <p><code>defer { ... }</code> registra um bloco para rodar quando o escopo termina. Se dois blocos forem registrados no mesmo escopo, o último roda primeiro. Um <code>defer</code> depois de um <code>return</code> não é registrado. Use <code>guard condição else { return ... }</code> quando quiser tratar uma entrada inválida logo no início.</p>
       <pre><code data-lang="mikasa">func int processar(valor: int) {

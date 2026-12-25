@@ -9,7 +9,7 @@ fn main() {
     let source = std::fs::read_to_string(args.next().unwrap()).unwrap();
     assert!(args.next().is_none());
     let mode = std::env::var("MIKASA_SIGNAL_TEST_PROTOCOL").unwrap_or_default();
-    if mode == "named" {
+    if mode.starts_with("named") {
         assert!(source.contains("mut count = signal(4)"));
         assert!(source.contains("mut caption = signal("));
     } else {
@@ -39,7 +39,7 @@ fn main() {
         let line = line.unwrap();
         let args: Vec<_> = line.split_ascii_whitespace().collect();
         let seq = args[1].parse::<i64>().unwrap();
-        let id = if mode == "named" {
+        let id = if mode.starts_with("named") {
             match args[2] {
                 "count" => 1,
                 "caption" => 4,
@@ -49,7 +49,12 @@ fn main() {
             args[2].parse::<i32>().unwrap()
         };
         if matches!(args[0], "GETS" | "SETS" | "GETSN" | "SETSN") {
-            if mode != "named" {
+            if matches!(mode.as_str(), "no-string" | "named-int-only") {
+                writeln!(out, "__MIKASA_SIGNAL_REPLY__:1:{seq}:-2:0").unwrap();
+                out.flush().unwrap();
+                continue;
+            }
+            if !mode.starts_with("named") {
                 assert!(source.contains("mut mika_bridge_4 = signal(\"é\")"));
             }
             let (status, value) = match (args[0], strings.get_mut(&id)) {

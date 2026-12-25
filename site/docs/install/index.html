@@ -88,7 +88,7 @@
       </nav>
       <p class="eyebrow">Getting started</p>
       <h1 id="install">Install Mikasa</h1>
-      <p class="lead">Get <code>mikasa</code> for project commands and the Rust backend, <code>astra</code> for the VM and native compiler, and optionally <code>mikasa-lsp</code> for your editor.</p>
+      <p class="lead">Install <code>mikasa</code> for project commands and the default native AOT route, <code>astra</code> for the native compiler and optional VM/JIT routes, and optionally <code>mikasa-lsp</code> for your editor.</p>
       <nav class="docs-toc" aria-label="On this page"><a href="#agent">Install with an agent</a> <a href="#curl">Install via curl</a> <a href="#release">Release binaries</a> <a href="#source">Build from source</a> <a href="#first-program">First program</a> <a href="#troubleshooting">Troubleshooting</a></nav>
       <h2 id="agent">Install with an agent</h2>
 <p>Paste this request into a coding agent that can access your terminal. The prompt installs Mikasa and adds its <a href="../agents/">official agent skills</a> to your project.</p>
@@ -107,7 +107,7 @@
       <p>On Linux or macOS, make the files executable and place them in a directory on <code>PATH</code>. On Windows, put the <code>.exe</code> files in a directory on your user <code>Path</code> and open a fresh PowerShell window.</p>
       <pre><code data-lang="shell">mikasa --version
 astra --help</code></pre>
-      <p class="callout">An installed Astra runs plain Mikasa in the VM without invoking Rust or Cargo. Building the SDK from source, using the Rust backend, or compiling Rust interoperability code requires the appropriate Rust tools.</p>
+      <p class="callout">Once installed, native AOT emits machine code without invoking Rust or Cargo. Building the SDK itself from source or explicitly using Rust interoperability requires the appropriate Rust tools.</p>
       <h2 id="source">Build from source</h2>
       <p>Install Git and the stable Rust toolchain with <a href="https://rustup.rs/">rustup</a>. Clone the repository with its submodules:</p>
       <pre id="source-commands"><code data-lang="shell">git clone --recurse-submodules https://github.com/liy77/mikasa.git
@@ -143,7 +143,7 @@ func main() {
       <ul>
         <li><strong>Command not found:</strong> check <code>PATH</code> and reopen your terminal. In PowerShell, use <code>Get-Command mikasa -All</code>.</li>
         <li><strong>Missing <code>lson-src/Cargo.toml</code>:</strong> run <code>git submodule update --init --recursive</code> inside the checkout.</li>
-        <li><strong>Missing Rust tooling:</strong> check <code>rustc --version</code> and <code>cargo --version</code>. To run plain Mikasa without Cargo, use <code>astra run</code>.</li>
+        <li><strong>Missing Rust tooling:</strong> check <code>rustc --version</code> and <code>cargo --version</code>. An installed native compiler can build supported Mikasa source without Cargo; try <code>mikasa build main.mika</code>.</li>
       </ul>
       <p id="copy-status" class="sr-only" role="status"></p>
           <nav class="docs-pager" aria-label="Adjacent pages">
