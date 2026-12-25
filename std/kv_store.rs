@@ -75,6 +75,7 @@ fn regular_or_missing(path: &Path) -> io::Result<()> {
 }
 
 fn private_file() -> OpenOptions {
+    #[allow(unused_mut)]
     let mut opts = OpenOptions::new();
     #[cfg(unix)]
     {

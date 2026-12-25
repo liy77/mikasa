@@ -306,6 +306,7 @@ impl Scratch {
         let base = std::path::absolute(std::env::temp_dir())?;
         for index in 0..64 {
             let path = base.join(format!("astra-property-{}-{index}", std::process::id()));
+            #[allow(unused_mut)]
             let mut builder = fs::DirBuilder::new();
             #[cfg(unix)]
             {
