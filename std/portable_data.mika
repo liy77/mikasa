@@ -4,7 +4,7 @@
 // No filesystem access, external provider, or backend switch is involved.
 
 // Count Unicode scalars (not grapheme clusters); Err(-1) means >65,536 bytes.
-func Result<int,int> portable_scalar_count(text: &str) {
+pub func Result<int,int> portable_scalar_count(text: &str) {
     size = text.byte_len()
     if size > 65536 { return Err(-1) }
     mut offset = 0
@@ -22,7 +22,7 @@ func Result<int,int> portable_scalar_count(text: &str) {
 // records, including LF/CR inside quotes. Err(-1) means a byte (256 KiB),
 // record (4,096) or field (16,384) limit. Other errors report the zero-based
 // UTF-8 byte offset; an unclosed quote reports EOF. No partial result.
-func Result<int,int> portable_csv_row_count(text: &str) {
+pub func Result<int,int> portable_csv_row_count(text: &str) {
     size = text.byte_len()
     if size > 262144 { return Err(-1) }
     mut i = 0
@@ -77,7 +77,7 @@ func bool portable_path_sep(byte: int, windows: bool) {
 // text check only: no join, lookup, OS validation, symlink resolution, or
 // confinement. Err(-1): >4096 bytes; -2: empty/rooted/no component or Windows
 // colon; -3: parent component; -4: NUL. No partial result.
-func Result<int,int> portable_relative_segments(path: &str, windows: bool) {
+pub func Result<int,int> portable_relative_segments(path: &str, windows: bool) {
     length = path.byte_len()
     if length > 4096 { return Err(-1) }
     if length == 0 || portable_path_sep(path.byte_at(0), windows) { return Err(-2) }
@@ -106,7 +106,7 @@ func Result<int,int> portable_relative_segments(path: &str, windows: bool) {
 
 // Return a bounded owned buffer with one integer in 0..255 per UTF-8 byte.
 // The source never changes. -1 means the 65,536-byte input cap was exceeded.
-func Result<Vec<int>,int> portable_utf8_to_bytes(text: &str) {
+pub func Result<Vec<int>,int> portable_utf8_to_bytes(text: &str) {
     size = text.byte_len()
     if size > 65536 { return Err(-1) }
     mut buffer: Vec<int> = []
@@ -120,7 +120,7 @@ func Result<Vec<int>,int> portable_utf8_to_bytes(text: &str) {
 // Err(-1): input exceeds 65,536 UTF-8 bytes; Err(-2): invalid scalar range.
 // Empty valid intervals produce Ok([]), including at the end of the input.
 // Validate both endpoints before allocating any output bytes.
-func Result<Vec<int>,int> portable_scalar_slice_bytes(text: &str, start: int, end: int) {
+pub func Result<Vec<int>,int> portable_scalar_slice_bytes(text: &str, start: int, end: int) {
     size = text.byte_len()
     if size > 65536 { return Err(-1) }
     if start < 0 || end < start || end > size { return Err(-2) }

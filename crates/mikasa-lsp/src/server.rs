@@ -1379,12 +1379,14 @@ fn describe_target_presence(item: &mut CompletionItem, targets: &[&str], target:
 
 fn symbol_markdown(module: &str, symbol: &builtin_catalog::Symbol) -> String {
     let lang = if symbol.rust { "rust" } else { "mikasa" };
+    let targets_note = system_targets(module, &symbol.name).map_or(String::new(), |targets| format!(
+        "\n\nSupported host OS: {}. Unsupported (-11) on others. Hosted native service; not an arbitrary platform syscall.",
+        targets.join(", ")
+    ));
     format!(
-        "```{lang}\n{}\n```\n\nFrom `{module}`. {}\n\n{}",
+        "```{lang}\n{}\n```\n\nFrom `{module}`. {}{targets_note}\n\n{}",
         symbol.signature,
-        format!("{}{}", symbol.description, system_targets(module, &symbol.name).map_or(String::new(), |targets| format!(
-            "\n\nSupported host OS: {}. Unsupported (-11) on others. Hosted native service; not an arbitrary platform syscall.",
-            targets.join(", ")))) ,
+        symbol.description,
         builtin_catalog::documentation(module)
     )
 }

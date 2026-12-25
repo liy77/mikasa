@@ -936,7 +936,7 @@ fn encode_hex(bytes: &[u8]) -> String {
     out
 }
 fn decode_hex_utf8(hex: &str) -> Option<String> {
-    if hex.len() % 2 != 0 || hex.len() > 8192 {
+    if !hex.len().is_multiple_of(2) || hex.len() > 8192 {
         return None;
     }
     let bytes = hex.as_bytes();
@@ -2434,8 +2434,9 @@ fn with_ui<T>(f: impl FnOnce(&mut UiState) -> T) -> T {
     SHARED.with(|state| f(&mut state.borrow_mut()))
 }
 // A one-shot typed descriptor; cloning never duplicates ownership.
+type WidgetDescriptor = (i64, i64, String, [i64; 4]);
 #[derive(Clone)]
-pub struct Widget(std::rc::Rc<std::cell::RefCell<Option<(i64, i64, String, [i64; 4])>>>);
+pub struct Widget(std::rc::Rc<std::cell::RefCell<Option<WidgetDescriptor>>>);
 impl Widget {
     fn component(route: i64, kind: i64, label: impl AsRef<str>, a: [i64; 4]) -> Self {
         let label = label.as_ref();
@@ -2472,6 +2473,7 @@ impl Text {
     ) -> Widget {
         Widget::component(2, 22, label, [size, color, width, height])
     }
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(label: impl AsRef<str>, size: i64, color: i64) -> Widget {
         Widget::component(1, 1, label, [size, color, 0, 0])
     }
@@ -2479,6 +2481,7 @@ impl Text {
 pub struct Button;
 #[allow(non_snake_case)]
 impl Button {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(label: impl AsRef<str>, width: i64, height: i64) -> Widget {
         Widget::component(1, 2, label, [width, height, 0, 0])
     }
@@ -2486,6 +2489,7 @@ impl Button {
 pub struct Input;
 #[allow(non_snake_case)]
 impl Input {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(label: impl AsRef<str>, width: i64, height: i64) -> Widget {
         Widget::component(1, 3, label, [width, height, 0, 0])
     }
@@ -2514,6 +2518,7 @@ impl Rectangle {
     pub fn rounded(width: i64, height: i64, color: i64, radius: i64) -> Widget {
         Widget::component(2, 23, "", [width, height, color, radius])
     }
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(width: i64, height: i64, color: i64) -> Widget {
         Widget::component(1, 4, "", [width, height, color, 0])
     }
@@ -2521,6 +2526,7 @@ impl Rectangle {
 pub struct TextArea;
 #[allow(non_snake_case)]
 impl TextArea {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(label: impl AsRef<str>, width: i64, height: i64) -> Widget {
         Widget::component(1, 5, label, [width, height, 0, 0])
     }
@@ -2528,6 +2534,7 @@ impl TextArea {
 pub struct Image;
 #[allow(non_snake_case)]
 impl Image {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(path: impl AsRef<str>, width: i64, height: i64) -> Widget {
         Widget::component(1, 6, path, [width, height, 0, 0])
     }
@@ -2535,6 +2542,7 @@ impl Image {
 pub struct Counter;
 #[allow(non_snake_case)]
 impl Counter {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(label: impl AsRef<str>, initial: i64) -> Widget {
         Widget::component(1, 7, label, [initial, 0, 0, 0])
     }
@@ -2542,6 +2550,7 @@ impl Counter {
 pub struct Toggle;
 #[allow(non_snake_case)]
 impl Toggle {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(label: impl AsRef<str>, checked: bool) -> Widget {
         Widget::component(1, 8, label, [i64::from(checked), 0, 0, 0])
     }
@@ -2549,6 +2558,7 @@ impl Toggle {
 pub struct Slider;
 #[allow(non_snake_case)]
 impl Slider {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(minimum: i64, maximum: i64, value: i64) -> Widget {
         Widget::component(1, 9, "", [minimum, maximum, value, 0])
     }
@@ -2556,6 +2566,7 @@ impl Slider {
 pub struct Spacer;
 #[allow(non_snake_case)]
 impl Spacer {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(length: i64) -> Widget {
         Widget::component(1, 10, "", [length, 0, 0, 0])
     }
@@ -2563,6 +2574,7 @@ impl Spacer {
 pub struct Divider;
 #[allow(non_snake_case)]
 impl Divider {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(color: i64) -> Widget {
         Widget::component(1, 11, "", [color, 0, 0, 0])
     }
@@ -2570,6 +2582,7 @@ impl Divider {
 pub struct Checkbox;
 #[allow(non_snake_case)]
 impl Checkbox {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(label: impl AsRef<str>, checked: bool) -> Widget {
         Widget::component(2, 1, label, [i64::from(checked), 0, 0, 0])
     }
@@ -2577,6 +2590,7 @@ impl Checkbox {
 pub struct ProgressBar;
 #[allow(non_snake_case)]
 impl ProgressBar {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(value: i64, maximum: i64, width: i64, height: i64) -> Widget {
         Widget::component(2, 2, "", [value, maximum, width, height])
     }
@@ -2584,6 +2598,7 @@ impl ProgressBar {
 pub struct Spinner;
 #[allow(non_snake_case)]
 impl Spinner {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(radius: i64, color: i64) -> Widget {
         Widget::component(2, 3, "", [radius, color, 0, 0])
     }
@@ -2591,6 +2606,7 @@ impl Spinner {
 pub struct ButtonEvent;
 #[allow(non_snake_case)]
 impl ButtonEvent {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(label: impl AsRef<str>, width: i64, height: i64, eventId: i64) -> Widget {
         Widget::component(2, 4, label, [width, height, eventId, 0])
     }
@@ -2598,6 +2614,7 @@ impl ButtonEvent {
 pub struct SliderEvent;
 #[allow(non_snake_case)]
 impl SliderEvent {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(minimum: i64, maximum: i64, value: i64, eventId: i64) -> Widget {
         Widget::component(2, 5, "", [minimum, maximum, value, eventId])
     }
@@ -2605,6 +2622,7 @@ impl SliderEvent {
 pub struct FlexSpacer;
 #[allow(non_snake_case)]
 impl FlexSpacer {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(minLength: i64) -> Widget {
         Widget::component(2, 11, "", [minLength, 0, 0, 0])
     }
@@ -2612,6 +2630,7 @@ impl FlexSpacer {
 pub struct StretchDivider;
 #[allow(non_snake_case)]
 impl StretchDivider {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(thickness: i64, color: i64) -> Widget {
         Widget::component(2, 12, "", [thickness, color, 0, 0])
     }
@@ -2636,6 +2655,7 @@ impl HStack {
             height: -1,
         }
     }
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(spacing: i64, padding: i64, alignment: i64) -> Layout {
         Layout {
             kind: 16,
@@ -2657,6 +2677,7 @@ impl VStack {
             height: -1,
         }
     }
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(spacing: i64, padding: i64, alignment: i64) -> Layout {
         Layout {
             kind: 17,
@@ -2678,6 +2699,7 @@ impl ZStack {
             height,
         }
     }
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(height: i64, alignment: i64, padding: i64) -> Layout {
         Layout {
             kind: 18,
@@ -2866,6 +2888,7 @@ impl Anchor {
 pub struct RadioButton;
 #[allow(non_snake_case)]
 impl RadioButton {
+    #[allow(clippy::new_ret_no_self)]
     pub fn new(label: impl AsRef<str>, group: i64, selected: bool) -> Widget {
         Widget::component(2, 32, label, [group, i64::from(selected), 0, 0])
     }

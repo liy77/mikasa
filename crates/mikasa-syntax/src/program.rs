@@ -581,11 +581,9 @@ impl ItemParser {
         // Accept one explicit modifier only on a named declaration.
         let visibility = if matches!(self.peek_val(), Some("pub" | "public" | "private")) {
             let token = self.bump().unwrap();
-            if token.value != "private" && self.eat("(") {
-                if !self.eat("crate") || !self.eat(")") {
-                    self.err("expected pub(crate) visibility");
-                    return;
-                }
+            if token.value != "private" && self.eat("(") && (!self.eat("crate") || !self.eat(")")) {
+                self.err("expected pub(crate) visibility");
+                return;
             }
             Some(span_of(&token))
         } else {

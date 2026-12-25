@@ -33,6 +33,22 @@ bash install-mikasa.sh
 
 The installer builds the current source and installs `mikasa` and `astra` in your user bin directory (normally `$HOME/.local/bin`). On Windows, use Git Bash with the MSVC Rust toolchain and build tools. See the [complete installation guide](./INSTALL.md) for prerequisites, the optional language server, and manual installation.
 
+**Upgrading from an older checkout?** Named imports of project-local modules now require explicit visibility. Add `pub` to the functions or types you intend other modules to import; keep implementation helpers private.
+
+```mika
+// calculations.mika
+pub func int calculate() { return helper() }
+func int helper() { return 42 }
+```
+
+```mika
+// main.mika (in the same directory)
+import { calculate } from calculations
+func main() { println(calculate()) }
+```
+
+Use `pub(crate)` only for supported same-crate profiles; frozen owned artifacts and source locks have additional restrictions. See the [visibility guide](./docs/en/module-visibility.md) ([Portuguese](./docs/pt-br/module-visibility.md)) for the migration rules.
+
 ## Quickstart
 
 ```sh

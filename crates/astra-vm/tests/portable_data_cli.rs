@@ -228,6 +228,34 @@ fn named_data_does_not_resolve_a_local_shadow_and_links_in_vm_and_native() {
 }
 
 #[test]
+fn installed_portable_data_explicit_path_exports_only_the_public_api() {
+    let scratch = Scratch::new();
+    let dir = scratch.0.join("fresh install").join("std");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("portable_data.mika"), MODULE).unwrap();
+    let import = "import { portable_scalar_count, portable_csv_row_count, portable_relative_segments } from \"./fresh install/std/portable_data.mika\"\n";
+    let input = named_source(&scratch, &format!("{import}{MAIN}"));
+    let golden = GOLDEN.replace("\r\n", "\n");
+    assert_eq!(checked(scratch.astra(&["run"], &input, None)), golden);
+    let (target, filename) = if cfg!(windows) {
+        ("windows-x86_64", "installed-data.exe")
+    } else {
+        ("linux-x86_64", "installed-data")
+    };
+    assert_eq!(
+        scratch.execute(&scratch.native(&input, target, filename)),
+        golden
+    );
+    let private = named_source(
+        &scratch,
+        "import { portable_path_sep } from \"./fresh install/std/portable_data.mika\"\nprintln(7)",
+    );
+    let refusal = scratch.astra(&["run"], &private, None);
+    assert!(!refusal.status.success() && refusal.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&refusal.stderr).contains("private"));
+}
+
+#[test]
 fn named_data_refuses_private_and_unknown_names_and_owned_artifact_without_closure() {
     let scratch = Scratch::new();
     for name in ["portable_path_sep", "portable_undefined"] {

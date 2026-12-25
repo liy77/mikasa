@@ -240,7 +240,7 @@ fn reserved_utilities_ignore_same_named_local_files_but_bare_imports_keep_workin
     let p = Project::new();
     fs::write(
         p.0.join("grep.mika"),
-        r#"func Vec<String> grep(text: string, pattern: string) { return ["local"] }"#,
+        r#"pub func Vec<String> grep(text: string, pattern: string) { return ["local"] }"#,
     )
     .unwrap();
     for (module, expected) in [("@grep", "alpha"), ("grep", "local")] {
