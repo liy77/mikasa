@@ -1175,6 +1175,15 @@ fn main() -> std::process::ExitCode {
     if let Some(status) = astra_vm::cli_tools::Tool::run_direct(&argv) {
         return status;
     }
+    compiler_cli(argv)
+}
+
+// Keep the full compiler parser and runtime setup in a separate stack frame.
+// Release inlining previously made every standalone host-tool invocation
+// reserve and probe the compiler's (~9 KiB on x86-64 Linux) entry stack, even
+// though direct tools never execute the compiler path.
+#[inline(never)]
+fn compiler_cli(argv: Vec<std::ffi::OsString>) -> std::process::ExitCode {
     use std::io::IsTerminal;
     let streams_are_terminals = std::io::stdout().is_terminal() && std::io::stderr().is_terminal();
     colored::control::set_override(astra_vm::terminal::use_color(streams_are_terminals));

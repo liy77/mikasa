@@ -296,6 +296,22 @@ impl GrepWork {
                     run_start = end + 1;
                 }
                 run_end = end + 1;
+                // A complete following record beginning with the exact
+                // literal is already known to match. Extend this coalesced
+                // run with the newline iterator, without another memmem
+                // search per row. Fall back before gaps, CRLF normalization
+                // or an unterminated record; the ordinary scanner owns them.
+                let needle = finder.needle();
+                if !needle.is_empty() && bytes[run_end..].starts_with(needle) {
+                    let base = run_end;
+                    for next_end in memchr_iter(b'\n', &bytes[base..]).map(|n| base + n) {
+                        let next = &bytes[run_end..next_end];
+                        if !next.starts_with(needle) || next.last() == Some(&b'\r') {
+                            break;
+                        }
+                        run_end = next_end + 1;
+                    }
+                }
                 offset = run_end;
             } else {
                 self.output.extend_from_slice(&bytes[run_start..run_end]);
@@ -1363,6 +1379,45 @@ mod tests {
             assert_eq!(Grep::simple_args(&args).unwrap(), canonical(&args));
             let args = vec![OsString::from_vec(b"bad\xff".to_vec())];
             assert!(Grep::simple_args(&args).is_none());
+        }
+    }
+
+    #[test]
+    fn dense_prefix_runs_preserve_exact_binary_records() {
+        // Prefix, infix and repeated matches are interleaved with empty,
+        // CRLF, unmatched and unterminated records. The binary bytes must
+        // survive exactly; a prefix run cannot consume anything unselected.
+        for data in [
+            b"WARN first\nWARN\nWARN\xff\0\nWARN CRLF\r\nWARN again\nmiss\ninside WARN\nWARN end\r"
+                .as_slice(),
+            b"before WARN\nWARN\nWARN\n\nWARN\r\nWARN final".as_slice(),
+            b"a\naba\naa\n\r\na\r\na tail\n".as_slice(),
+            b"WARN\nWAR\nWARN\nWARN\n".as_slice(),
+        ] {
+            for needle in [
+                b"WARN".as_slice(),
+                b"a".as_slice(),
+                b"aba".as_slice(),
+                b"R".as_slice(),
+            ] {
+                let finder = memmem::Finder::new(needle);
+                let mut work = GrepWork::new(data.len()).unwrap();
+                work.input.copy_from_slice(data);
+                work.length = data.len();
+                work.scan(&finder);
+                let mut expected = Vec::new();
+                each_literal_match(
+                    &mut BufReader::with_capacity(7, data),
+                    &finder,
+                    |record, _| {
+                        expected.extend_from_slice(record);
+                        expected.push(b'\n');
+                        Ok(true)
+                    },
+                )
+                .unwrap();
+                assert_eq!(work.output, expected, "data={data:?}, needle={needle:?}");
+            }
         }
     }
 
