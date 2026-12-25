@@ -110,6 +110,8 @@ Expected output is `42` and `true`. On Linux x86-64 the example passed exactly t
 
 Automatic adaptation covers safe public functions with 0–3 homogeneous arguments and return values of `i32`, `i64`, `f32` or `f64`. Local crates and path dependencies must reside in dedicated project subdirectories with an existing Cargo lock. A standalone `.rs` file must be self-contained. Complex Rust types, generics, references and methods are not automatically adapted. Freestanding AOT cannot load dynamic libraries; this integration requires Astra services. Native code and build scripts are trusted, not sandboxed; `--trust` is explicit authorization.
 
+On supported x86-64 hosts, a Mikasa binary built with the optional JIT feature can run the same prepared source via `mikasa run --backend jit main.mika`. The JIT loads the checked C-ABI wrapper through its native service gateway; it does not execute Cargo or compile Rust on import. Before preparation, or after a source/dependency/lock change, resolution fails without executing the application. Direct Rust/Wasm bridge imports remain unsupported by the JIT. The native adapter is trusted host code, not sandboxed by JIT fuel.
+
 ### Custom adapters
 
 For manually declared C-ABI interfaces, the optional `mikasa cargo bind @cargo/NAME --manifest adapter/Cargo.toml --exports exports.json --trust` route remains available. See the [advanced libm example](../examples/native/cargo-libm/), with a 7.25 KiB ELF (7,422 bytes) and 407.10 KiB adapter (416,872 bytes), plus the Astra broker. This route is not required for the supported natural imports above. `mikasa cargo unbind @cargo/NAME` removes only the target wrapper without clearing the cache. Adapters are reused in the global cache and verified by SHA-256 before loading.

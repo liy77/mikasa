@@ -1,7 +1,8 @@
 //! Checked Mikasa source -> in-memory Wasm -> native Cranelift machine code.
 //!
-//! Host imports are checked output, UTF-8 data, and vector storage. No WASI, dynamic host symbols,
-//! serialized native code, guest memory, threads or interpreter fallback.
+//! Host imports are checked output, UTF-8 data, vector storage, and the native service gateway.
+//! No direct WASI, arbitrary dynamic host symbols, serialized native code, guest memory,
+//! threads or interpreter fallback. Explicit trusted C-ABI calls go through the gateway.
 //! Wasmtime owns the executable mappings. Project code calls only its safe API.
 
 #![forbid(unsafe_code)]
@@ -41,7 +42,7 @@ impl JitProgram {
         let target = native_cli::target(None)?;
         let mut resolved = loader::resolve_native_source(path, native_cli::config(path, target)?)?;
         if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
-            return Err("foreign Rust/Wasm imports are not supported by the JIT".into());
+            return Err("direct foreign Rust/Wasm imports are not supported by the JIT".into());
         }
         let allow_collection_reads = text::prepare(&mut resolved.program)?;
         let checked = native_contract::prepare_jit(resolved.program, allow_collection_reads)?;

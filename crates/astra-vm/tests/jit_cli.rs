@@ -235,7 +235,7 @@ mod enabled {
     }
 
     #[test]
-    fn resolves_project_entry_and_local_native_imports_but_never_rust() {
+    fn resolves_project_entry_and_local_native_imports_but_requires_prepared_rust() {
         let project = Project::new("println(0)");
         fs::write(
             project.0.join("mikasa.toml"),
@@ -266,9 +266,10 @@ mod enabled {
         assert_eq!(out.status.code(), Some(1));
         assert!(out.stdout.is_empty());
         assert!(
-            String::from_utf8_lossy(&out.stderr).contains("foreign Rust/Wasm"),
+            String::from_utf8_lossy(&out.stderr).contains("Rust native adapter not prepared"),
             "{out:?}"
         );
+        assert!(!project.0.join(".mikasa").exists());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Ordinary .rs and local Cargo directory imports stay on hosted native AOT.
+//! Ordinary .rs and local Cargo directory imports use explicitly prepared native adapters.
 #![cfg(all(target_arch = "x86_64", any(target_os = "linux", windows)))]
 use std::{
     fs,
@@ -67,7 +67,26 @@ fn prepared_rust_file_and_locked_internal_crate_use_native_aot_and_refuse_stale_
             .unwrap()
     };
     let run = ["run", "--backend", "native", "--services", "main.mika"];
+    #[cfg(feature = "jit")]
+    let jit = || {
+        // Adapter preparation must be explicit; the JIT only consumes the
+        // checked wrapper and cached shared library. Neither Cargo nor rustc
+        // is available on PATH for these invocations.
+        Command::new(env!("CARGO_BIN_EXE_mikasa"))
+            .current_dir(root)
+            .env("PATH", "")
+            .env("CARGO_HOME", &home)
+            .args(["run", "--backend", "jit", "main.mika"])
+            .output()
+            .unwrap()
+    };
     fail(cli(&run), "not prepared");
+    #[cfg(feature = "jit")]
+    {
+        let out = jit();
+        assert!(out.stdout.is_empty());
+        fail(out, "not prepared");
+    }
     fail(cli(&["rust", "bind", "helper.rs"]), "--trust");
     assert!(!root.join(".mikasa/cargo").exists());
     ok(Command::new("cargo")
@@ -90,6 +109,8 @@ fn prepared_rust_file_and_locked_internal_crate_use_native_aot_and_refuse_stale_
         original_lock
     );
     assert_eq!(ok(cli(&run)).trim(), "true\ntrue\ntrue");
+    #[cfg(feature = "jit")]
+    assert_eq!(ok(jit()).trim(), "true\ntrue\ntrue");
     let image = if cfg!(windows) {
         "guest.exe"
     } else {
@@ -128,12 +149,26 @@ fn prepared_rust_file_and_locked_internal_crate_use_native_aot_and_refuse_stale_
         &format!("{helper}\n// changed Rust source"),
     );
     fail(cli(&run), "stale");
+    #[cfg(feature = "jit")]
+    {
+        let out = jit();
+        assert!(out.stdout.is_empty());
+        fail(out, "stale");
+    }
     ok(cli(&["rust", "bind", "helper.rs", "--trust"]));
     assert_eq!(ok(cli(&run)).trim(), "true\ntrue\ntrue");
     write(root, "core/src/lib.rs", "pub fn scale(x:i64)->i64{x*3}\n");
     fail(cli(&run), "stale");
+    #[cfg(feature = "jit")]
+    {
+        let out = jit();
+        assert!(out.stdout.is_empty());
+        fail(out, "stale");
+    }
     ok(cli(&["rust", "bind", "internal-crate", "--trust"]));
     assert_eq!(ok(cli(&run)).trim(), "true\ntrue\nfalse");
+    #[cfg(feature = "jit")]
+    assert_eq!(ok(jit()).trim(), "true\ntrue\nfalse");
     write(root, "external.rs", "mod other; pub fn f(x:i64)->i64{x}\n");
     fail(
         cli(&["rust", "bind", "external.rs", "--trust"]),
