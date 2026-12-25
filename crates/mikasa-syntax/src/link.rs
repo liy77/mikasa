@@ -82,9 +82,18 @@ struct Tok<'a> {
 fn lex(source: &str) -> Vec<Tok<'_>> {
     Tokenizer::source_tokens(source)
         .filter_map(|(t, r)| {
+            let text = source.get(r.clone())?.trim();
+            // The lexer may consume an explicit semicolon together with the
+            // following line break (notably CRLF). Preserve the terminator,
+            // but never turn an implicit newline into a C declaration `;`.
+            let kind = if t.kind == TokenKind::Newline && text == ";" {
+                TokenKind::Semicolon
+            } else {
+                t.kind
+            };
             if r.is_empty()
                 || matches!(
-                    t.kind,
+                    kind,
                     TokenKind::Whitespace
                         | TokenKind::Newline
                         | TokenKind::Comment
@@ -95,8 +104,8 @@ fn lex(source: &str) -> Vec<Tok<'_>> {
                 return None;
             }
             Some(Tok {
-                text: source.get(r.clone())?.trim(),
-                kind: t.kind,
+                text,
+                kind,
                 range: r,
             })
         })
@@ -673,6 +682,17 @@ func main(){println(add(20,22))}"#;
         let at = lowered.source.find("bindLinkedI32").unwrap() as u32;
         let mapped = lowered.original_span(Span::new(at, at + 3));
         assert!(src[mapped.start as usize..mapped.end as usize].contains("func i32 add"));
+    }
+
+    #[test]
+    fn explicit_link_terminators_are_preserved_with_crlf() {
+        let source = "#[link(path=\"C:/fixture.dll\")]\r\nextern \"C\" {\r\n    func i32 add(x:i32,y:i32);\r\n    #[link_name=\"actual\"]\r\n    fn square(x:f64) -> f64;\r\n}\r\nfunc main(){println(add(20,22))}\r\n";
+        for sample in [source.to_owned(), source.replace("\r\n", "\n")] {
+            let lowered = lower_source(&sample).unwrap();
+            assert!(lowered.source.contains("func int add(x: int, y: int)"));
+            assert!(lowered.source.contains("bindLinkedF64(\"actual\",1)"));
+            assert!(lower_source(&sample.replace(';', "")).is_err());
+        }
     }
 
     #[test]

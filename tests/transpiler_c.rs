@@ -41,11 +41,14 @@ fn portable_scalar_c_fixture_runs_through_generated_rust() {
         (include_str!("../examples/native/c_link.mika"), 7),
         (include_str!("../examples/native/c_link_repr.mika"), 2),
     ] {
-        fs::write(
-            f.0.join("main.mika"),
-            source.replace("/absolute/path/to/libmikasa_c_fixture.so", &path),
-        )
-        .unwrap();
+        let source = source.replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
+        // Exercise Windows-style C declarations even on an LF checkout.
+        let source = if source.contains("#[link(") {
+            source.replace("\r\n", "\n").replace('\n', "\r\n")
+        } else {
+            source
+        };
+        fs::write(f.0.join("main.mika"), source).unwrap();
         let emitted = Command::new(env!("CARGO_BIN_EXE_mikasa"))
             .current_dir(&f.0)
             .args(["build", "--backend", "rust", "main.mika"])

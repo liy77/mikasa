@@ -32,7 +32,9 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
     let good = include_str!("../../../examples/native/c_ffi.mika")
         .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
     let linked = include_str!("../../../examples/native/c_link.mika")
-        .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
+        .replace("/absolute/path/to/libmikasa_c_fixture.so", &path)
+        .replace("\r\n", "\n")
+        .replace('\n', "\r\n");
     let combined = include_str!("../../../examples/native/c_link_repr.mika")
         .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
     #[allow(unused_mut)]
