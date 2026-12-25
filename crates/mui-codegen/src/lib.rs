@@ -250,6 +250,8 @@ fn generate_view_fn(view: &View, comps: &Registry, win_w: f32, win_h: f32) -> St
         window_h: Some(win_h),
         screen_w: Some(win_w),
         screen_h: Some(win_h),
+        design_w: Some(win_w),
+        design_h: Some(win_h),
         ids: mui_syntax::style::collect_id_dims(&view.body),
     };
     let params = view

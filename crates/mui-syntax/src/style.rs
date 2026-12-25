@@ -141,6 +141,9 @@ pub struct DimEnv {
     pub window_h: Option<f32>,
     pub screen_w: Option<f32>,
     pub screen_h: Option<f32>,
+    /// The `App`'s declared width/height; `Window.scale` is how far the window has grown from it.
+    pub design_w: Option<f32>,
+    pub design_h: Option<f32>,
     /// `id → (width, height)` literal sizes collected from the view.
     pub ids: HashMap<String, (Option<f32>, Option<f32>)>,
 }
@@ -151,6 +154,11 @@ pub fn resolve_metric(env: &DimEnv, ns: &str, field: &str) -> Option<f32> {
     match (ns, field) {
         ("Window" | "App", "width") => env.window_w,
         ("Window" | "App", "height") => env.window_h,
+        // Never shrinks below the design size (the window has a minimum size anyway).
+        ("Window" | "App", "scale") => match (env.window_w, env.window_h, env.design_w, env.design_h) {
+            (Some(w), Some(h), Some(dw), Some(dh)) if dw > 0.0 && dh > 0.0 => Some((w / dw).min(h / dh).max(1.0)),
+            _ => Some(1.0),
+        },
         ("Screen", "width") => env.screen_w,
         ("Screen", "height") => env.screen_h,
         (id, "width") => env.ids.get(id).and_then(|d| d.0),
@@ -178,6 +186,17 @@ pub fn eval_dim(e: &Expr, env: &DimEnv) -> Option<f32> {
                 BinOp::Sub => Some(a - b),
                 BinOp::Mul => Some(a * b),
                 BinOp::Div if b != 0.0 => Some(a / b),
+                _ => None,
+            }
+        }
+        // `min(a, b, …)`, `max(a, b, …)` and `clamp(v, lo, hi)` bound sizes that follow the window.
+        ExprKind::Call { callee, args, .. } => {
+            let ExprKind::Ident(name) = &callee.kind else { return None };
+            let values = args.iter().map(|a| eval_dim(a, env)).collect::<Option<Vec<f32>>>()?;
+            match (name.as_str(), values.as_slice()) {
+                ("min", [first, rest @ ..]) => Some(rest.iter().fold(*first, |m, v| m.min(*v))),
+                ("max", [first, rest @ ..]) => Some(rest.iter().fold(*first, |m, v| m.max(*v))),
+                ("clamp", [v, lo, hi]) => Some(v.max(*lo).min(*hi)),
                 _ => None,
             }
         }
