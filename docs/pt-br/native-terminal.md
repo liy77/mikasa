@@ -18,6 +18,7 @@ func main() {
     term.writeLine("")
     err = Terminal::stderr()
     err.writeLine("Diagnóstico")
+    return
 }
 ```
 

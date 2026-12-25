@@ -198,6 +198,7 @@ func main() {
     }
     if child.valid() { child.close() }
     cmd.close()
+    return
 }`,
     `use std::process::Command;
 fn main() -> std::io::Result<()> {
@@ -219,6 +220,7 @@ func main() {
     term = Terminal::stdout()
     term.styled("Ready",46,-1,1)
     term.writeLine("")
+    return
 }`,
     `use std::{env, io::{self, IsTerminal}};
 fn main() {

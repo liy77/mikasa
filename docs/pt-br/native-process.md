@@ -14,6 +14,7 @@ func main() {
     }
     if child.valid() { child.close() }
     cmd.close()
+    return
 }
 ```
 
@@ -32,6 +33,7 @@ func main() {
     println(result.status())
     if result.valid() { result.close() }
     cmd.close()
+    return
 }
 ```
 
@@ -55,6 +57,7 @@ func main() {
         child.close()
     }
     cmd.close()
+    return
 }
 ```
 
