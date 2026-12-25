@@ -1,0 +1,833 @@
+{
+  "schema_version": 1,
+  "recorded_at": "2026-12-25T04:18:26.188713+00:00",
+  "mikasa_revision": "candidate-scout",
+  "baseline_mikasa_revision": "d1a7db3",
+  "methodology": {
+    "samples": 6,
+    "warmup": 2,
+    "seed": 20261224,
+    "description": "Fresh processes, warm local files, seeded randomized interleaving, stdout to null. Exact independent expected output and exit status verified before and after timing."
+  },
+  "tools": {
+    "mikasa": {
+      "version": "mikasa v0.26.12 (build 2026-12-25, commit unknown)",
+      "binary_sha256": "08ba4a2ac2f9932f76632cd9d49993e215e1b688412ddec74f24d366b223425a"
+    },
+    "baseline_mikasa": {
+      "version": "mikasa v0.26.12 (build 2026-12-25, commit unknown)",
+      "binary_sha256": "c2fd946dff6feef90ab0ce587168123cf687ea021671a45d5da572fb72c9788b"
+    },
+    "ripgrep": {
+      "version": "ripgrep 15.1.0 (rev af60c2de9d)",
+      "binary_sha256": "ebeaf56f8a25e102e9419933423738b3a2a613a444fd749d695e15eba53f71f2"
+    },
+    "bgrep": {
+      "version": "bgrep 0.1.9",
+      "binary_sha256": "6136bd55dc6ff473388241ff0c4adbd2a6dc852f89e6a38fc9e0ce95c330359c"
+    }
+  },
+  "workloads": [
+    {
+      "id": "small-mixed",
+      "rows": 40000,
+      "matches": 10000,
+      "input_bytes": 2760000,
+      "input_sha256": "2ffe92bf127ac19df67bb11bc9470c7044a4cf9bc361c42033982adc038d3ad4",
+      "output_bytes": 690000,
+      "output_sha256": "4185d25d7688daa41031a80ad0695e000a5da1fcb2542ba33eec07a22c0c9b52",
+      "exit_status": 0,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 2.7625235,
+          "p95_ms": 5.639869,
+          "samples_ms": [
+            2.760452,
+            2.764595,
+            3.331228,
+            2.655206,
+            5.639869,
+            2.485884
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 2.740488,
+          "p95_ms": 5.804235,
+          "samples_ms": [
+            2.697593,
+            2.456964,
+            2.330314,
+            3.078622,
+            5.804235,
+            2.783383
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 2.9216895000000003,
+          "p95_ms": 3.125619,
+          "samples_ms": [
+            2.786584,
+            2.963546,
+            2.883903,
+            2.826473,
+            3.125619,
+            2.959476
+          ]
+        },
+        "bgrep": {
+          "median_ms": 2.7682469999999997,
+          "p95_ms": 3.161116,
+          "samples_ms": [
+            3.161116,
+            2.818899,
+            2.396063,
+            2.656544,
+            2.79369,
+            2.742804
+          ]
+        }
+      }
+    },
+    {
+      "id": "small-sparse",
+      "rows": 40000,
+      "matches": 1,
+      "input_bytes": 2760000,
+      "input_sha256": "517a4ddf38b8aeabd41e28c079038281637a81f5e03948eddb621d6e3595e4ec",
+      "output_bytes": 69,
+      "output_sha256": "6a2823a2312c041bf0432dcfb5a9110d63073f62ef9da6c1bddeba5c9ebf7ea9",
+      "exit_status": 0,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 2.172778,
+          "p95_ms": 2.283124,
+          "samples_ms": [
+            2.113765,
+            2.283124,
+            2.221724,
+            2.045747,
+            2.141772,
+            2.203784
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 2.0367165,
+          "p95_ms": 2.185178,
+          "samples_ms": [
+            1.97338,
+            2.053368,
+            2.020065,
+            2.185178,
+            2.116274,
+            1.979196
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 2.2315335000000003,
+          "p95_ms": 2.476287,
+          "samples_ms": [
+            2.210022,
+            2.039842,
+            2.253045,
+            2.310394,
+            2.132175,
+            2.476287
+          ]
+        },
+        "bgrep": {
+          "median_ms": 2.3770725,
+          "p95_ms": 2.556783,
+          "samples_ms": [
+            2.401921,
+            2.519316,
+            2.352224,
+            2.315619,
+            2.263674,
+            2.556783
+          ]
+        }
+      }
+    },
+    {
+      "id": "small-no-match",
+      "rows": 40000,
+      "matches": 0,
+      "input_bytes": 2760000,
+      "input_sha256": "2558ab5e017d009727cb405866d872e13801a4742016b6cafa461e31ac8fc68a",
+      "output_bytes": 0,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit_status": 1,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 3.1453405,
+          "p95_ms": 3.892551,
+          "samples_ms": [
+            3.190132,
+            2.125745,
+            3.100549,
+            2.819552,
+            3.892551,
+            3.530285
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 2.4796245,
+          "p95_ms": 4.563888,
+          "samples_ms": [
+            2.554667,
+            2.462634,
+            2.496615,
+            2.186872,
+            2.130034,
+            4.563888
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 2.7386135,
+          "p95_ms": 3.331811,
+          "samples_ms": [
+            3.331811,
+            3.086779,
+            2.385025,
+            2.807233,
+            2.133694,
+            2.669994
+          ]
+        },
+        "bgrep": {
+          "median_ms": 3.050955,
+          "p95_ms": 3.783584,
+          "samples_ms": [
+            2.63895,
+            3.783584,
+            3.194684,
+            3.038662,
+            3.020766,
+            3.063248
+          ]
+        }
+      }
+    },
+    {
+      "id": "small-dense",
+      "rows": 40000,
+      "matches": 40000,
+      "input_bytes": 2760000,
+      "input_sha256": "4ec3a1b14abda87b098a5360fcaafa585f8fbec761358670865e85142c2ba4f5",
+      "output_bytes": 2760000,
+      "output_sha256": "4ec3a1b14abda87b098a5360fcaafa585f8fbec761358670865e85142c2ba4f5",
+      "exit_status": 0,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 4.2598945,
+          "p95_ms": 5.781167,
+          "samples_ms": [
+            3.052934,
+            2.925152,
+            4.510249,
+            4.045251,
+            4.474538,
+            5.781167
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 3.865511,
+          "p95_ms": 5.510117,
+          "samples_ms": [
+            3.040889,
+            2.769283,
+            3.022772,
+            5.510117,
+            4.690133,
+            4.911037
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 5.918288,
+          "p95_ms": 6.335673,
+          "samples_ms": [
+            5.086548,
+            4.898229,
+            6.287334,
+            5.742662,
+            6.335673,
+            6.093914
+          ]
+        },
+        "bgrep": {
+          "median_ms": 3.778019,
+          "p95_ms": 4.71852,
+          "samples_ms": [
+            3.173135,
+            3.19514,
+            3.680411,
+            4.71852,
+            3.875627,
+            4.118419
+          ]
+        }
+      }
+    },
+    {
+      "id": "large-mixed",
+      "rows": 1200000,
+      "matches": 300000,
+      "input_bytes": 82800000,
+      "input_sha256": "f4b31752f66cd058725ae9b753ac86ac72ef5a2b31496618e37e3b20768d455c",
+      "output_bytes": 20700000,
+      "output_sha256": "2455c76bced5d2f94e1144c93089c763d066b647c2797ee8ebaf3ec568e51aa4",
+      "exit_status": 0,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 15.8373915,
+          "p95_ms": 21.614803,
+          "samples_ms": [
+            18.696325,
+            15.551461,
+            21.614803,
+            16.123322,
+            13.751194,
+            11.311622
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 13.08754,
+          "p95_ms": 27.457091,
+          "samples_ms": [
+            13.90387,
+            12.27121,
+            27.457091,
+            17.810754,
+            12.252219,
+            11.92791
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 33.651865,
+          "p95_ms": 38.525466,
+          "samples_ms": [
+            33.291866,
+            34.011864,
+            32.395208,
+            38.525466,
+            34.555716,
+            31.95147
+          ]
+        },
+        "bgrep": {
+          "median_ms": 24.8613835,
+          "p95_ms": 32.214349,
+          "samples_ms": [
+            25.81825,
+            32.214349,
+            21.548514,
+            26.363744,
+            23.904517,
+            16.456019
+          ]
+        }
+      }
+    },
+    {
+      "id": "large-no-match",
+      "rows": 1200000,
+      "matches": 0,
+      "input_bytes": 82800000,
+      "input_sha256": "75a7f2795c49d330b221e295654bbda4f7ba9e5220749f27d1a55def20671ca6",
+      "output_bytes": 0,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit_status": 1,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 6.1452145,
+          "p95_ms": 7.146612,
+          "samples_ms": [
+            6.691692,
+            5.938303,
+            5.636316,
+            6.136264,
+            7.146612,
+            6.154165
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 11.123617,
+          "p95_ms": 12.519728,
+          "samples_ms": [
+            12.519728,
+            10.383794,
+            11.067022,
+            11.180212,
+            11.340515,
+            10.229713
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 14.5198185,
+          "p95_ms": 15.220821,
+          "samples_ms": [
+            14.590154,
+            15.220821,
+            14.146284,
+            14.008184,
+            14.449483,
+            14.878382
+          ]
+        },
+        "bgrep": {
+          "median_ms": 7.956900500000001,
+          "p95_ms": 13.790256,
+          "samples_ms": [
+            13.790256,
+            7.754152,
+            8.03869,
+            7.069569,
+            8.457289,
+            7.875111
+          ]
+        }
+      }
+    },
+    {
+      "id": "dense",
+      "rows": 400000,
+      "matches": 400000,
+      "input_bytes": 27600000,
+      "input_sha256": "b6c3d19b4c02f4f06898ef569c50cd4e80dad57849c6eb8be662b1e8c6cb0c7b",
+      "output_bytes": 27600000,
+      "output_sha256": "b6c3d19b4c02f4f06898ef569c50cd4e80dad57849c6eb8be662b1e8c6cb0c7b",
+      "exit_status": 0,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 9.472791,
+          "p95_ms": 12.701667,
+          "samples_ms": [
+            12.701667,
+            8.472576,
+            9.368336,
+            9.577246,
+            8.599419,
+            10.515003
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 9.565257500000001,
+          "p95_ms": 15.383384,
+          "samples_ms": [
+            12.405589,
+            8.151859,
+            15.383384,
+            9.869958,
+            8.056619,
+            9.260557
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 36.590447999999995,
+          "p95_ms": 43.62229,
+          "samples_ms": [
+            43.62229,
+            35.242261,
+            33.817585,
+            42.60252,
+            37.087747,
+            36.093149
+          ]
+        },
+        "bgrep": {
+          "median_ms": 14.270884500000001,
+          "p95_ms": 17.980615,
+          "samples_ms": [
+            17.980615,
+            14.036845,
+            13.114737,
+            15.021882,
+            13.855834,
+            14.504924
+          ]
+        }
+      }
+    },
+    {
+      "id": "sparse",
+      "rows": 400000,
+      "matches": 1,
+      "input_bytes": 27600000,
+      "input_sha256": "dfea72e5ff69dfd2c3348465f534e21c0d71eb0303dc0e81aaf0c26aa5bb60c0",
+      "output_bytes": 69,
+      "output_sha256": "6b06ece5dc9a7b7fa616a044c852d3915c1d9b8f9c686b898fe676c151530d93",
+      "exit_status": 0,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 4.80129,
+          "p95_ms": 5.403402,
+          "samples_ms": [
+            3.948475,
+            4.810037,
+            4.646048,
+            4.792543,
+            5.403402,
+            4.976568
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 6.713839,
+          "p95_ms": 7.186282,
+          "samples_ms": [
+            5.453127,
+            5.763066,
+            7.036012,
+            7.186282,
+            6.391666,
+            7.10485
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 8.486046,
+          "p95_ms": 14.114825,
+          "samples_ms": [
+            8.221213,
+            8.757468,
+            7.656006,
+            8.750879,
+            14.114825,
+            7.864402
+          ]
+        },
+        "bgrep": {
+          "median_ms": 5.7093555,
+          "p95_ms": 6.039236,
+          "samples_ms": [
+            4.956928,
+            4.868508,
+            5.648551,
+            5.77016,
+            6.039236,
+            5.839614
+          ]
+        }
+      }
+    },
+    {
+      "id": "no-match",
+      "rows": 400000,
+      "matches": 0,
+      "input_bytes": 27600000,
+      "input_sha256": "9bf2adc1e328f652c87fffae51a9a9ce8079e4fffaa9f5492186e8be78eb018f",
+      "output_bytes": 0,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "exit_status": 1,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 4.3070965,
+          "p95_ms": 4.765876,
+          "samples_ms": [
+            4.273509,
+            4.765876,
+            4.510018,
+            3.923945,
+            3.52671,
+            4.340684
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 6.243612000000001,
+          "p95_ms": 6.408294,
+          "samples_ms": [
+            6.408294,
+            6.241434,
+            6.365854,
+            5.979193,
+            5.402766,
+            6.24579
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 7.419452,
+          "p95_ms": 9.051227,
+          "samples_ms": [
+            7.307452,
+            8.129809,
+            6.972259,
+            7.196463,
+            7.531452,
+            9.051227
+          ]
+        },
+        "bgrep": {
+          "median_ms": 5.3950515,
+          "p95_ms": 5.734407,
+          "samples_ms": [
+            5.734407,
+            5.364217,
+            5.43715,
+            4.944325,
+            4.524279,
+            5.425886
+          ]
+        }
+      }
+    },
+    {
+      "id": "shift-to-dense",
+      "rows": 400000,
+      "matches": 392000,
+      "input_bytes": 27600000,
+      "input_sha256": "00ce75534cd094af345dd66dee2412412803bb815411e5a78de7a5e95c45593f",
+      "output_bytes": 27048000,
+      "output_sha256": "a8edf15a10a2e1546f3d9cb3a64f9b9deabcd8f7664e983b269fd8852771d336",
+      "exit_status": 0,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 10.559562,
+          "p95_ms": 14.410343,
+          "samples_ms": [
+            12.120021,
+            10.693323,
+            14.410343,
+            10.425801,
+            10.255165,
+            10.095197
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 10.567951,
+          "p95_ms": 12.679137,
+          "samples_ms": [
+            11.624686,
+            9.511216,
+            12.01324,
+            12.679137,
+            9.248367,
+            9.448043
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 39.4230865,
+          "p95_ms": 47.776202,
+          "samples_ms": [
+            44.660788,
+            35.92259,
+            39.199572,
+            47.776202,
+            32.721139,
+            39.646601
+          ]
+        },
+        "bgrep": {
+          "median_ms": 16.582669000000003,
+          "p95_ms": 19.68093,
+          "samples_ms": [
+            19.68093,
+            17.7187,
+            16.859237,
+            15.638321,
+            16.306101,
+            12.585579
+          ]
+        }
+      }
+    },
+    {
+      "id": "shift-to-sparse",
+      "rows": 400000,
+      "matches": 8000,
+      "input_bytes": 27600000,
+      "input_sha256": "2531ccd6e51dbd1222b691d3ae91fef2fe05491df3ad3a521a475bfcec498dfe",
+      "output_bytes": 552000,
+      "output_sha256": "08c98f6e9eaa761da6894b2a393bec76a81e2414c09eed860c69a41f656acbf0",
+      "exit_status": 0,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 6.860602500000001,
+          "p95_ms": 8.708988,
+          "samples_ms": [
+            6.591474,
+            8.01588,
+            7.060082,
+            8.708988,
+            6.661123,
+            6.219584
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 8.927015,
+          "p95_ms": 11.200652,
+          "samples_ms": [
+            8.204609,
+            11.200652,
+            9.383231,
+            8.062609,
+            10.24861,
+            8.470799
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 9.041467,
+          "p95_ms": 9.926251,
+          "samples_ms": [
+            8.964377,
+            9.309287,
+            9.926251,
+            9.118557,
+            8.02125,
+            7.772826
+          ]
+        },
+        "bgrep": {
+          "median_ms": 6.826875,
+          "p95_ms": 8.446679,
+          "samples_ms": [
+            8.446679,
+            6.933042,
+            7.565091,
+            6.366755,
+            6.720708,
+            6.260609
+          ]
+        }
+      }
+    },
+    {
+      "id": "variable-length",
+      "rows": 250000,
+      "matches": 35715,
+      "input_bytes": 31503171,
+      "input_sha256": "6d3906895ac23f3c51e1fdf8e4725696796db982320d491f738c4fc52b1706c4",
+      "output_bytes": 4498473,
+      "output_sha256": "d156521c5cfe0e6a17c18ce6d844b1d1df2d6fa798121dc922ff3cc71aee458c",
+      "exit_status": 0,
+      "input_mode": "file",
+      "results": {
+        "mikasa": {
+          "median_ms": 7.7851055,
+          "p95_ms": 8.037458,
+          "samples_ms": [
+            8.037458,
+            7.96939,
+            7.654651,
+            7.137002,
+            7.567133,
+            7.91556
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 7.456035,
+          "p95_ms": 9.597776,
+          "samples_ms": [
+            9.597776,
+            7.031892,
+            7.563408,
+            7.348662,
+            7.148111,
+            7.623291
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 10.4273975,
+          "p95_ms": 10.798783,
+          "samples_ms": [
+            10.408681,
+            10.700746,
+            10.446114,
+            10.081465,
+            10.167595,
+            10.798783
+          ]
+        },
+        "bgrep": {
+          "median_ms": 9.6247225,
+          "p95_ms": 11.74588,
+          "samples_ms": [
+            11.74588,
+            9.714546,
+            9.534899,
+            9.419786,
+            9.862225,
+            9.325716
+          ]
+        }
+      }
+    },
+    {
+      "id": "stdin-mixed",
+      "rows": 400000,
+      "matches": 100000,
+      "input_bytes": 27600000,
+      "input_sha256": "6b54ac86cc22ec277093a4929f5711e3e7d3700daaab8faf3827e7ce569335ec",
+      "output_bytes": 6900000,
+      "output_sha256": "52a04d8379e0c9dfcc25bf11bafdc04860a91ec6faa7f8cbf03fa9ec4971944e",
+      "exit_status": 0,
+      "input_mode": "stdin",
+      "results": {
+        "mikasa": {
+          "median_ms": 7.446035999999999,
+          "p95_ms": 7.90737,
+          "samples_ms": [
+            7.599021,
+            6.744053,
+            7.577121,
+            7.314951,
+            7.90737,
+            7.174901
+          ]
+        },
+        "baseline_mikasa": {
+          "median_ms": 7.290262,
+          "p95_ms": 8.31299,
+          "samples_ms": [
+            8.147049,
+            6.764933,
+            7.143672,
+            8.31299,
+            7.073552,
+            7.436852
+          ]
+        },
+        "ripgrep": {
+          "median_ms": 12.5108485,
+          "p95_ms": 14.01315,
+          "samples_ms": [
+            12.355189,
+            12.315729,
+            14.01315,
+            12.918828,
+            12.666508,
+            11.97255
+          ]
+        },
+        "bgrep": {
+          "median_ms": 8.179337499999999,
+          "p95_ms": 9.207752,
+          "samples_ms": [
+            8.159725,
+            8.025139,
+            9.207752,
+            8.490468,
+            8.19895,
+            7.329472
+          ]
+        }
+      }
+    }
+  ],
+  "environment": {
+    "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+    "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+    "logical_cpus": 16,
+    "ram_bytes": 12427812864,
+    "filesystem": "ext2/ext3",
+    "locale": "C"
+  }
+}
