@@ -912,10 +912,37 @@ impl Drop for WorkDir {
         let _ = fs::remove_dir(&self.0);
     }
 }
-#[derive(Clone, Copy)]
+#[derive(Clone, Debug, PartialEq)]
 enum SignalMessage {
     Ready,
     Reply { seq: i64, status: i64, value: i32 },
+    StringReply { seq: i64, status: i64, value: String },
+}
+fn encode_hex(bytes: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    let mut out = String::with_capacity(bytes.len() * 2);
+    for &b in bytes {
+        out.push(HEX[(b >> 4) as usize] as char);
+        out.push(HEX[(b & 0x0f) as usize] as char);
+    }
+    out
+}
+fn decode_hex_utf8(hex: &str) -> Option<String> {
+    if hex.len() % 2 != 0 || hex.len() > 8192 {
+        return None;
+    }
+    let bytes = hex.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len() / 2);
+    let nib = |b: u8| match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    };
+    for pair in bytes.chunks_exact(2) {
+        out.push((nib(pair[0])? << 4) | nib(pair[1])?);
+    }
+    String::from_utf8(out).ok()
 }
 fn signal_message(line: &str) -> Option<SignalMessage> {
     let line = line.trim_end_matches(['\r', '\n']);
@@ -930,6 +957,17 @@ fn signal_message(line: &str) -> Option<SignalMessage> {
             "none"
         };
         return (backend == expected && expected != "none").then_some(SignalMessage::Ready);
+    }
+    if let Some(rest) = line.strip_prefix("__MIKASA_SIGNAL_SREPLY__:1:") {
+        let mut parts = rest.splitn(3, ':');
+        let seq = parts.next()?.parse::<i64>().ok()?;
+        let status = parts.next()?.parse::<i64>().ok()?;
+        let hex = parts.next()?;
+        if seq <= 0 || !matches!(status, -3..=0) || (status != 0 && !hex.is_empty()) {
+            return None;
+        }
+        let value = decode_hex_utf8(hex)?;
+        return Some(SignalMessage::StringReply { seq, status, value });
     }
     let mut parts = line.strip_prefix("__MIKASA_SIGNAL_REPLY__:1:")?.split(':');
     let seq = parts.next()?.parse::<i64>().ok()?;
@@ -1013,6 +1051,57 @@ impl Renderer {
             IO
         }
     }
+    fn request_string_signal(&mut self, id: i64, value: Option<&str>) -> Result<String, i64> {
+        let Some(pipe) = self.signals.as_mut() else {
+            return Err(STATE);
+        };
+        let Some(seq) = pipe.next.checked_add(1) else {
+            return Err(LIMIT);
+        };
+        pipe.next = seq;
+        let line = if let Some(value) = value {
+            format!("SETS {seq} {id} {}\n", encode_hex(value.as_bytes()))
+        } else {
+            format!("GETS {seq} {id}\n")
+        };
+        let reply = if pipe
+            .stdin
+            .write_all(line.as_bytes())
+            .and_then(|_| pipe.stdin.flush())
+            .is_ok()
+        {
+            pipe.replies.recv_timeout(Duration::from_secs(3))
+        } else {
+            Err(mpsc::RecvTimeoutError::Disconnected)
+        };
+        match reply {
+            Ok(SignalMessage::StringReply {
+                seq: actual,
+                status,
+                value: ref actual_value,
+            }) if actual == seq => {
+                if status != 0 {
+                    return Err(status);
+                }
+                if let Some(wanted) = value {
+                    if actual_value == wanted {
+                        return Ok(actual_value.clone());
+                    }
+                } else {
+                    return Ok(actual_value.clone());
+                }
+            }
+            _ => {}
+        }
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        self.signals = None;
+        if matches!(reply, Err(mpsc::RecvTimeoutError::Timeout)) {
+            Err(TIMEOUT)
+        } else {
+            Err(IO)
+        }
+    }
 }
 impl Drop for Renderer {
     fn drop(&mut self) {
@@ -1039,6 +1128,7 @@ struct Tree {
     ids: BTreeSet<String>,
     event_ids: BTreeSet<i64>,
     signal_ids: BTreeMap<i64, (i64, i64)>,
+    string_signal_ids: BTreeSet<i64>,
     last_event: i64,
     count: usize,
     depth: usize,
@@ -1112,7 +1202,7 @@ fn signal_binary() -> Option<PathBuf> {
     })
 }
 fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
-    let bridge = !tree.signal_ids.is_empty();
+    let bridge = !tree.signal_ids.is_empty() || !tree.string_signal_ids.is_empty();
     if bridge && shot {
         return Err(std::io::Error::other(
             "signal bridge does not support capture",
@@ -1286,6 +1376,7 @@ impl UiState {
                 ids: BTreeSet::new(),
                 event_ids: BTreeSet::new(),
                 signal_ids: BTreeMap::new(),
+                string_signal_ids: BTreeSet::new(),
                 last_event: 0,
                 count: 0,
                 depth: 0,
@@ -1731,6 +1822,7 @@ impl UiState {
                 json!({"width":a,"height":b,"background":c,"radius":d}),
                 false,
             ),
+            24 => return self.declare_string_signal(id, a, label),
             _ => return INVALID,
         };
         self.element(id, kind, label, &props.to_string(), container)
@@ -1802,6 +1894,76 @@ impl UiState {
             return STATE;
         };
         renderer.request_signal(id, value)
+    }
+    fn declare_string_signal(&mut self, window: i64, id: i64, initial: &str) -> i64 {
+        let Some(tree) = self.windows.get_mut(&window) else {
+            return HANDLE;
+        };
+        if tree.renderer.is_some() {
+            return STATE;
+        }
+        if tree.count > 254
+            || tree.signal_ids.len() + tree.string_signal_ids.len() >= 256
+            || initial.len() > 4096
+        {
+            return LIMIT;
+        }
+        if !(1..=256).contains(&id)
+            || tree.signal_ids.contains_key(&id)
+            || tree.string_signal_ids.contains(&id)
+        {
+            return INVALID;
+        }
+        let name = format!("mika_bridge_{id}");
+        if tree.root == "Stack(orientation: vertical, gap: 12, padding: 16)" {
+            tree.root = "VStack(width: Window.width, height: Window.height, alignment: stretch, spacing: 12, padding: 16)".into();
+        }
+        let escaped = serde_json::to_string(initial).unwrap_or_else(|_| "\"\"".into());
+        let _ = writeln!(tree.declarations, " mut {name} = signal({escaped})");
+        let _ = writeln!(tree.body, " Text(\"${{{name}}}\")");
+        tree.count += 1;
+        tree.string_signal_ids.insert(id);
+        0
+    }
+    pub(crate) fn signal_get_string(&mut self, window: i64, id: i64, out: &mut [u8]) -> i64 {
+        let Some(tree) = self.windows.get_mut(&window) else {
+            return HANDLE;
+        };
+        if !tree.string_signal_ids.contains(&id) {
+            return HANDLE;
+        }
+        let Some(renderer) = tree.renderer.as_mut() else {
+            return STATE;
+        };
+        match renderer.request_string_signal(id, None) {
+            Ok(value) => {
+                let bytes = value.as_bytes();
+                if bytes.len() > out.len() {
+                    return LIMIT;
+                }
+                out[..bytes.len()].copy_from_slice(bytes);
+                bytes.len() as i64
+            }
+            Err(code) => code,
+        }
+    }
+    pub(crate) fn signal_set_string(&mut self, window: i64, id: i64, value: &str) -> i64 {
+        if value.len() > 4096 {
+            return LIMIT;
+        }
+        let Some(tree) = self.windows.get_mut(&window) else {
+            return HANDLE;
+        };
+        if !tree.string_signal_ids.contains(&id) {
+            return HANDLE;
+        }
+        let Some(renderer) = tree.renderer.as_mut() else {
+            return STATE;
+        };
+        match renderer.request_string_signal(id, Some(value)) {
+            Ok(_) => 0,
+            Err(code) => code,
+        }
     }
     pub(crate) fn poll_event(&mut self, id: i64, timeout: i64) -> i64 {
         if !(0..=MAX_WAIT).contains(&timeout) {

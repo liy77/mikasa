@@ -28,7 +28,7 @@ fn main() {
     }
     writeln!(out, "__MIKASA_SIGNAL_READY__:1:{backend}").unwrap();
     out.flush().unwrap();
-    let mut state = BTreeMap::from([(1, 4), (2, i32::MIN)]);
+    let mut state = BTreeMap::from([(1, 4), (2, i32::MIN), (3, 0)]);
     for line in io::stdin().lock().lines() {
         let line = line.unwrap();
         let args: Vec<_> = line.split_ascii_whitespace().collect();

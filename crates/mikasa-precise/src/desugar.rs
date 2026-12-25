@@ -435,6 +435,16 @@ impl<'a> Translator<'a> {
         if self.only_attrs(stmt) {
             return false;
         }
+        // The import list and its `from` clause can each start on a new line.
+        if self.head_keyword(stmt).as_deref() == Some("import")
+            && (self.is_group(next, "{")
+                || self.is_tok(next, "from")
+                || stmt
+                    .last()
+                    .is_some_and(|n| self.is_tok(n, "from") || self.is_tok(n, "@")))
+        {
+            return false;
+        }
         let last = self.tok(stmt[stmt.len() - 1].last());
         let glob = last.text == "*" && stmt.len() >= 2 && self.is_tok(&stmt[stmt.len() - 2], "::");
         if matches!(stmt[stmt.len() - 1], Node::Tok(_))
@@ -681,7 +691,18 @@ impl<'a> Translator<'a> {
                     self.ensure_semi(stmt);
                 }
             }
-            Some("import") => self.named_library_import(stmt),
+            Some("import") => {
+                let Some(k) = stmt.iter().position(|n| self.is_tok(n, "import")) else {
+                    return;
+                };
+                let end =
+                    stmt.len() - usize::from(stmt.last().is_some_and(|n| self.is_tok(n, ";")));
+                if end == k + 5 && self.is_tok(&stmt[k + 3], "@") {
+                    self.named_library_import(stmt);
+                } else {
+                    self.import(stmt);
+                }
+            }
             Some("use") | Some("type") | Some("extern_crate") => self.ensure_semi(stmt),
             Some("const") | Some("static") => {
                 if let Some(eq) = stmt.iter().position(|n| self.is_tok(n, "=")) {
@@ -706,6 +727,88 @@ impl<'a> Translator<'a> {
                     }
                 }
             }
+        }
+    }
+
+    /// `import { names } from @library` becomes a Rust use tree.
+    fn import(&mut self, stmt: &[Node]) {
+        let Some(k) = stmt.iter().position(|n| self.is_tok(n, "import")) else {
+            return;
+        };
+        let fail = |this: &mut Self, message: &str| {
+            this.errors.push(Error {
+                message: message.into(),
+                line: this.tok(stmt[k].first()).line,
+            });
+        };
+        let end = if stmt.last().is_some_and(|n| self.is_tok(n, ";")) {
+            stmt.len() - 1
+        } else {
+            stmt.len()
+        };
+        if k + 3 >= end || !self.is_group(&stmt[k + 1], "{") || !self.is_tok(&stmt[k + 2], "from") {
+            fail(self, "expected `import { ... } from library`");
+            return;
+        }
+        let group = &stmt[k + 1];
+        let group_start = self.tok(group.first()).start;
+        let group_end = self.tok(group.last()).end;
+        if syn::parse_str::<syn::ItemUse>(&format!("use {};", &self.src[group_start..group_end]))
+            .is_err()
+        {
+            fail(self, "invalid import list");
+            return;
+        }
+        let path = &stmt[k + 3..end];
+        let (at_library, path) = if path.first().is_some_and(|n| self.is_tok(n, "@")) {
+            (true, &path[1..])
+        } else {
+            (false, path)
+        };
+        if path.is_empty()
+            || path.iter().enumerate().any(|(i, n)| {
+                if i % 2 == 0 {
+                    !matches!(n, Node::Tok(t) if self.tokens[*t].kind == Kind::Ident)
+                } else {
+                    !self.is_tok(n, "::") && !self.is_tok(n, ".")
+                }
+            })
+            || path.len() % 2 == 0
+        {
+            fail(self, "invalid import library path");
+            return;
+        }
+        let root = self.text(&path[0]);
+        let base = if at_library || (path.len() == 1 && library(root).is_some()) {
+            match library(root) {
+                Some(base) => base.to_string(),
+                None => {
+                    fail(self, &format!("unknown library `@{root}`"));
+                    return;
+                }
+            }
+        } else {
+            root.to_string()
+        };
+        let mut rust_path = base;
+        for n in path.iter().skip(2).step_by(2) {
+            rust_path.push_str("::");
+            rust_path.push_str(self.text(n));
+        }
+        let import_tok = self.tok(stmt[k].first());
+        self.edits.push((
+            import_tok.start,
+            import_tok.end - import_tok.start,
+            format!("use {rust_path}::"),
+        ));
+        // Delete only tokens, leaving intervening comments and whitespace intact.
+        for node in &stmt[k + 2..end] {
+            let token = self.tok(node.first());
+            self.edits
+                .push((token.start, token.end - token.start, String::new()));
+        }
+        if end == stmt.len() {
+            self.insert(group_end, ";");
         }
     }
 
@@ -813,7 +916,27 @@ impl<'a> Translator<'a> {
         let first_text = self.text(first).to_string();
         let first_kind = self.tok(first.first()).kind;
         let mut binding = false;
-        if first_text == "let" {
+        if first_text == "auto"
+            && stmt
+                .get(k + 1)
+                .is_some_and(|n| matches!(n, Node::Tok(i) if self.tokens[*i].kind == Kind::Ident))
+        {
+            let name = if stmt.get(k + 1).is_some_and(|n| self.is_tok(n, "mut")) {
+                k + 2
+            } else {
+                k + 1
+            };
+            if stmt
+                .get(name)
+                .is_some_and(|n| matches!(n, Node::Tok(i) if self.tokens[*i].kind == Kind::Ident))
+                && stmt.get(name + 1).is_some_and(|n| self.is_tok(n, "="))
+            {
+                let token = self.tok(first.first());
+                self.edits
+                    .push((token.start, token.end - token.start, "let".into()));
+                binding = true;
+            }
+        } else if first_text == "let" {
             binding = true;
         } else if first_text == "mut"
             && stmt

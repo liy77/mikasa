@@ -378,6 +378,64 @@ test('compact grep shows selected static CRT, both complete winning rounds, and 
  assert.match(withHistory,/Binário: 3,05 MiB/);
 });
 
+test('generated dashboard and grep guide expose only current grep by default; old profiles are closed references',async t=>{
+ const {mkdtemp,mkdir,writeFile,readFile,rm}=await import('node:fs/promises');
+ const {tmpdir}=await import('node:os');
+ const {join,dirname}=await import('node:path');
+ const {fileURLToPath}=await import('node:url');
+ const {renderCliBenchmarkPages}=await import('./cli-benchmarks.mjs');
+ const stage=await mkdtemp(join(tmpdir(),'mikasa-grep-visibility-'));
+ t.after(()=>rm(stage,{recursive:true,force:true}));
+ const doc='<nav class="docs-toc"><a href="#reproduce">Reproduce</a></nav><h2 id="checked">Checked</h2><h2 id="jit">JIT</h2><div id="cli-tools"><!-- Native CLI benchmark receipt --></div><h2 id="reproduce">Reproduce</h2><nav class="docs-pager"></nav>';
+ for(const [name,html] of [
+  ['index.html','<div id="cli-bench-mount"></div>'],
+  ['docs/benchmarks/index.html',doc],
+  ['docs/pt-br/benchmarks/index.html',doc],
+  ['docs/lib-grep/index.html','<nav class="docs-pager"></nav>'],
+  ['docs/pt-br/lib-grep/index.html','<nav class="docs-pager"></nav>'],
+ ]){
+  const path=join(stage,name);await mkdir(dirname(path),{recursive:true});await writeFile(path,html);
+ }
+ await renderCliBenchmarkPages(fileURLToPath(new URL('.',import.meta.url)),stage);
+ // Model initial HTML visibility, including nested disclosures. A closed
+ // parent hides all of its descendants, even an independently open child.
+ const visible=html=>{
+  let out='',at=0;const stack=[];
+  const shown=()=>!stack.includes(false);
+  for(const match of html.matchAll(/<details\b[^>]*>|<\/details>/gi)){
+   if(shown())out+=html.slice(at,match.index);
+   if(match[0].startsWith('</'))stack.pop();
+   else stack.push(/\sopen(?:\s|=|>)/i.test(match[0]));
+   at=match.index+match[0].length;
+  }
+  if(shown())out+=html.slice(at);
+  return out;
+ };
+ for(const name of ['docs/benchmarks/index.html','docs/pt-br/benchmarks/index.html','docs/lib-grep/index.html','docs/pt-br/lib-grep/index.html']){
+  const html=await readFile(join(stage,name),'utf8'),active=visible(html);
+  assert.match(active,/id="compact-grep"/,name);
+  assert.match(active,/13\/13[^<]+13\/13/,name);
+  assert.doesNotMatch(active,/id="standalone-grep"|id="frontend-sdk-benchmarks"|id="grep-verification"|data-benchmark-workload="literal-search"|id="compact-grep-legacy(?:-static)?"/,name);
+  assert.doesNotMatch(active,/Mikasa anterior|Mikasa · anterior/,name);
+  assert.match(html,/<details id="historical-grep-profiles" class="cli-bench-method" data-grep-history>/,name);
+  assert.match(html,/id="standalone-grep"/,name);
+  assert.match(html,/grep-standalone-6c\.json/,name);
+  assert.match(html,/id="frontend-sdk-benchmarks"/,name);
+  assert.match(html,/data-benchmark-workload="literal-search"/,name);
+  assert.doesNotMatch(active,/href="#standalone-grep"|href="#frontend-sdk-benchmarks"|href="#grep-verification"/,name);
+  const compact=active.match(/<section id="compact-grep"[\s\S]*?<\/section>/)?.[0]??'';
+  for(const size of name.includes('pt-br')?['3,96 MiB','4,25 MiB','5,19 MiB']:['3.96 MiB','4.25 MiB','5.19 MiB'])assert.ok(compact.includes(size),name+' '+size);
+  assert.doesNotMatch(compact,/not recorded|não registrado/,name);
+ }
+ const home=await readFile(join(stage,'index.html'),'utf8');
+ assert.match(home,/data-current-grep-summary/);
+ assert.match(home,/13\/13[^<]+13\/13/);
+ for(const size of ['3.96 MiB','4.25 MiB','5.19 MiB'])assert.ok(home.includes(size),size);
+ assert.doesNotMatch(home,/data-benchmark-workload="literal-search"|Grep in the standalone executable|grep-verification|frontend-sdk-benchmarks/);
+ assert.match(home,/data-benchmark-workload="json-project"/);
+ assert.match(home,/data-benchmark-workload="awk-fields"/);
+});
+
 test('paired diagnostic validates exact profiles and never ranks the SDK against ordinary Mikasa',async()=>{
  const {readFile}=await import('node:fs/promises');
  const {validatePairedGrepDiagnostics,renderPairedGrepDiagnostics}=await import('./cli-benchmarks.mjs');

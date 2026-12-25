@@ -334,6 +334,14 @@ class Window {
         return __uikit_easy(self.handle,14,"",signal,minimum,maximum,value)
     }
     int signalInt(signal: int, initial: int) { return __uikit_easy(self.handle,15,"",signal,initial,0,0) }
+    int signalBool(signal: int, initial: bool) {
+        mut value = 0
+        if initial { value = 1 }
+        return __uikit_easy(self.handle,15,"",signal,value,0,0)
+    }
+    int signalString(signal: int, initial: &str) {
+        return __uikit_easy(self.handle,24,initial,signal,0,0,0)
+    }
     int pollEvent(timeout: int) { return native_service(1231,self.handle,timeout,0,0) }
     int eventValue() { return native_service(1232,self.handle,0,0,0) }
     int droppedEvents() { return native_service(1233,self.handle,0,0,0) }
@@ -375,4 +383,26 @@ class SignalBridge {
         return SignalRead { code: -1, number: 0 }
     }
     int set_i32(value: int) { return native_service(1236,self.windowHandle,self.signal,value,0) }
+    bool get_bool() {
+        r = self.get_i32()
+        return r.ok() && r.value() != 0
+    }
+    int set_bool(value: bool) {
+        mut v = 0
+        if value { v = 1 }
+        return self.set_i32(v)
+    }
+    int get_string_into(out: Buffer) {
+        cap = out.len()
+        if cap <= 0 { return -3 }
+        return native_service(1237,self.windowHandle,self.signal,__mika_buffer_base(out,cap),cap)
+    }
+    int set_string(value: &str) {
+        n = value.byte_len()
+        if n > 4096 { return -3 }
+        buf = Buffer::from(value)
+        result = native_service(1238,self.windowHandle,self.signal,__mika_buffer_base(buf,n),n)
+        buf.free()
+        return result
+    }
 }

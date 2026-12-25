@@ -46,6 +46,50 @@ fn items_keep_rust_syntax() {
 }
 
 #[test]
+fn imports_libraries_and_rust_paths() {
+    same(
+        "import { AtomicUsize, Ordering as Order } from @atomic\npub import { Arc, Mutex } from @sync\nimport { HashMap } from collections\nimport { Duration } from std::time\nimport { Sender } from @sync::mpsc;\n",
+        "use ::std::sync::atomic::{AtomicUsize, Ordering as Order}; pub use ::std::sync::{Arc, Mutex}; use std::collections::{HashMap}; use std::time::{Duration}; use std::sync::mpsc::{Sender};",
+    );
+    same(
+        "import\n{\n AtomicUsize, // preserved\n Ordering,\n}\nfrom\n@atomic\nfunc void f() {\n import { Arc } from @sync\n auto value = Arc::new(1)\n}\n",
+        "use ::std::sync::atomic::{AtomicUsize, Ordering,}; fn f() { use ::std::sync::{Arc}; let value = Arc::new(1); }",
+    );
+    let output =
+        to_rust("import { A /* list */ } /* before from */ from /* source */ @sync // end\n")
+            .unwrap();
+    for comment in ["/* list */", "/* before from */", "/* source */", "// end"] {
+        assert!(output.contains(comment), "{output}");
+    }
+    syn::parse_file(&output).unwrap();
+}
+
+#[test]
+fn imports_report_invalid_syntax() {
+    for source in [
+        "import { A } from @unknown\n",
+        "import { A } from @\n",
+        "import { A B } from @sync\n",
+        "import { A } from std::\n",
+        "import { A }\n",
+    ] {
+        assert!(to_rust(source).is_err(), "accepted {source}");
+    }
+}
+
+#[test]
+fn explicit_auto_bindings_shadow_and_terminate() {
+    same(
+        "func i32 f() {\n auto n = 1\n auto n = n + 1\n auto mut m = n\n m = 4\n auto result = { auto inner = m\n inner }\n result\n}\n",
+        "fn f() -> i32 { let n = 1; let n = n + 1; let mut m = n; m = 4; let result = { let inner = m; inner }; result }",
+    );
+    same(
+        "func i32 f(auto: i32) { auto }\n",
+        "fn f(auto: i32) -> i32 { auto }",
+    );
+}
+
+#[test]
 fn rust_round_trips() {
     let rust = r#"
 //! Module docs.

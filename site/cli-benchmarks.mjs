@@ -332,7 +332,7 @@ export function renderCompactGrep(compact,pt=false,library=false,historical=fals
  const history=Array.isArray(compact.history)?compact.history:compact.history?[compact.history]:[];
  return section+(!historical?history.map(old=>'<details class="cli-bench-method"><summary>'+(compactIdentity(old.provenance).staticCrt?(pt?'CRT estática: somente referência histórica':'Static CRT: historical reference only'):(pt?'Frontend dinâmico: somente referência histórica':'Dynamic frontend: historical reference only'))+'</summary>'+renderCompactGrep(old,pt,false,true)+'</details>').join(''):'');
 }
-const historicalGrep=(inner,pt)=>inner?'<details class="cli-bench-method"><summary>'+(pt?'Histórico: outros perfis e rodadas de grep':'History: other grep profiles and rounds')+'</summary>'+inner+'</details>':'';
+const historicalGrep=(inner,pt)=>inner?'<details id="historical-grep-profiles" class="cli-bench-method" data-grep-history><summary>'+(pt?'Histórico de grep: outros executáveis e rodadas (somente referência)':'Grep history: other executables and rounds (reference only)')+'</summary>'+inner+'</details>':'';
 
 export function renderStandaloneGrep(receipt,pt=false){
  if(!receipt)return '';
@@ -341,9 +341,8 @@ export function renderStandaloneGrep(receipt,pt=false){
  for(const w of receipt.workloads){if(!hash.test(w.input_sha256)||!hash.test(w.output_sha256)||w.exit_status!==(w.matches===0?1:0))throw Error('Invalid standalone grep fixture');for(const tool of grepTools)checkedTiming(w.results?.[tool],receipt.methodology.samples);}
  const wins=receipt.workloads.filter(w=>w.results.mikasa.median_ms<w.results.bgrep.median_ms).length;
  const rows=receipt.workloads.map(w=>({label:variantTitles[w.id]?.[pt?1:0]??w.id,meta:formatBytes(w.input_bytes,pt)+'',results:w.results}));
- return '<section id="standalone-grep" class="cli-bench-content"><h2>'+(pt?'Grep no executável convencional':'Grep in the standalone executable')+'</h2><p>'+(pt?'Mesmo conjunto de 13 cargas, incluindo inicialização. Medianas: Mikasa lidera Blood em ':'Same 13 workloads including process startup. Median results: Mikasa leads Blood in ')+wins+'/13'+(pt?'. Os resultados variam por máquina e rodada.':'. Results vary by host and run.')+'</p>'+renderGrepTable(rows,pt,pt?'Mikasa convencional · 40 amostras':'Standalone Mikasa · 40 samples','standalone')+'<p class="cli-bench-note"><a href="'+grepVerificationSource+'grep-standalone-6c.json">'+(pt?'Dados completos':'Full receipt')+'</a></p></section>';
+ return '<section id="standalone-grep" class="cli-bench-content"><h2>'+(pt?'Grep no executável convencional (histórico)':'Grep in the standalone executable (historical)')+'</h2><p>'+(pt?'Mesmo conjunto de 13 cargas, incluindo inicialização. Medianas: Mikasa lidera Blood em ':'Same 13 workloads including process startup. Median results: Mikasa leads Blood in ')+wins+'/13'+(pt?'. Os resultados variam por máquina e rodada.':'. Results vary by host and run.')+'</p>'+renderGrepTable(rows,pt,pt?'Mikasa convencional · 40 amostras':'Standalone Mikasa · 40 samples','standalone')+'<p class="cli-bench-note"><a href="'+grepVerificationSource+'grep-standalone-6c.json">'+(pt?'Dados completos':'Full receipt')+'</a></p></section>';
 }
-
 
 const pairedGrepProvenance='grep-paired-49662dc-provenance.json',latestPairedGrepProvenance='grep-paired-73a72e6-provenance.json';
 export function validatePairedGrepDiagnostics(provenance,manifest,runs){
@@ -394,6 +393,8 @@ export function renderPairedGrepDiagnostics(paired,pt=false){
  const ab=paired.supplements,extra=ab?'<details class="cli-bench-method"><summary>'+(pt?'Diagnóstico de inicialização e comparação interna':'Startup and internal A/B diagnosis')+'</summary><p>'+esc((pt?'No A/B com compilação externa, o candidato melhorou ':'During external compilation, candidate improved ')+ab.improvements+'/13 '+(pt?'medianas contra a versão de base. Em 100 amostras do arquivo vazio, a base levou ':'medians against the upstream baseline. In 100 empty-file samples, baseline took ')+duration(ab.loader.results.ordinary_upstream.median_ms,pt)+(pt?', o candidato ':', candidate ')+duration(ab.loader.results.ordinary_candidate.median_ms,pt)+(pt?' e o SDK ':', and the SDK ')+duration(ab.loader.results.sdk_candidate.median_ms,pt)+(pt?'. O resultado não demonstra melhora universal; nenhuma versão histórica entra no ranking.':'. This does not prove universal improvement; historical versions are not competitors.'))+'</p><p><a href="'+grepVerificationSource+esc(provenance.upstream_ab.file)+'">'+(pt?'A/B completo':'Full A/B')+'</a> · <a href="'+grepVerificationSource+esc(provenance.entry_analysis.diagnostic_file)+'">'+(pt?'Diagnóstico do loader':'Loader diagnostic')+'</a>.</p></details>':'';
  return '<section id="'+(paired.current?'paired-grep-current':'paired-grep-experiment')+'" class="cli-bench-content" data-paired-grep="'+(paired.current?'current':'diagnostic')+'"><h2>'+(paired.current?(pt?'Grep convencional e SDK completo: medição pareada':'Standalone grep and complete SDK: paired measurement'):(pt?'Diagnóstico pareado: convencional e SDK':'Paired diagnostic: standalone and SDK'))+'</h2><p>'+esc(summary)+'</p><p>'+esc(contention(selected))+'</p><details class="cli-bench-method" open><summary>'+(pt?'Rodada selecionada · perfis separados':'Selected round · separate profiles')+'</summary>'+main(selected)+'</details>'+repeats+extra+'<p class="cli-bench-note"><a href="'+grepVerificationSource+esc(selected.file)+'">'+(pt?'Recibo selecionado':'Selected raw receipt')+'</a> · <a href="'+grepVerificationSource+(paired.filename??pairedGrepProvenance)+'">'+(pt?'Proveniência, hashes e experimentos':'Provenance, hashes and experiments')+'</a>.</p></section>';
 }
+
+const pairedFullDisclosure=(paired,pt)=>paired?'<details id="paired-full-profiles" class="cli-bench-method" data-full-grep-profiles><summary>'+(pt?'Executável convencional e SDK completo: medições separadas':'Standalone executable and full SDK: separate measurements')+'</summary>'+renderPairedGrepDiagnostics(paired,pt)+'</details>':'';
 
 // Keep the measured opt-in SDK separate from the legacy one-file executable.
 // The same installed package was timed for every direct tool and delegated
@@ -544,9 +545,9 @@ async function loadProfileExperiments(dir){
  if(ids.size!==13||variants.workloads.length!==13||![...originalVariantIds,...additionalVariantIds].every(id=>ids.has(id))||variants.tools?.mikasa?.binary_sha256!==build.binary_sha256?.thin_lto_experiment||variants.tools?.baseline_mikasa?.binary_sha256!==build.binary_sha256?.default_hybrid||primary.workloads.some(w=>w.results.find(r=>r.tool==='mikasa')?.binary_sha256!==build.binary_sha256?.thin_lto_experiment||w.baseline_mikasa?.binary_sha256!==build.binary_sha256?.default_hybrid)||jsonRepeat.workloads.some(w=>w.results.find(r=>r.tool==='mikasa')?.binary_sha256!==build.binary_sha256?.default_hybrid||w.baseline_mikasa?.binary_sha256!==build.binary_sha256?.before))throw Error('Experimental binary identity or fixture mismatch');
  return {build,primary,variants,jsonRepeat};
 }
-export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=false,verification=null,sdk=null,scout=null,compact=null,paired=null,pairedLatest=null){
+export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=false,verification=null,sdk=null,scout=null,compact=null,standalone=null,paired=null,pairedLatest=null){
  const route=cliLibraryRoutes[guide.key];let inner,state='measured';
- if(route){inner=renderCliBenchmarks(data,{pt,library:route.name,workloadIds:route.ids});if(guide.key==='lib-grep'&&verification)inner+=renderGrepVerification(verification,pt);if(guide.key==='lib-grep'&&sdk)inner+=scout?renderSdkScoutBenchmark(scout,pt,true)+'<details class="cli-bench-method"><summary>'+(pt?'Histórico: primeira versão do SDK':'History: first SDK version')+'</summary>'+renderSdkBenchmark(sdk,pt,true,true)+'</details>':renderSdkBenchmark(sdk,pt,true);if(guide.key==='lib-grep'&&compact)inner=renderCompactGrep(compact,pt,true)+historicalGrep(inner.replace('id="library-benchmark"','id="historical-cli-grep"'),pt);if(guide.key==='lib-grep'&&pairedLatest)inner+=renderPairedGrepDiagnostics(pairedLatest,pt);if(guide.key==='lib-grep'&&paired)inner+=renderPairedGrepDiagnostics(paired,pt);}
+ if(route){inner=renderCliBenchmarks(data,{pt,library:route.name,workloadIds:route.ids});if(guide.key==='lib-grep'&&verification)inner+=renderGrepVerification(verification,pt);if(guide.key==='lib-grep'&&sdk)inner+=scout?renderSdkScoutBenchmark(scout,pt,true)+'<details class="cli-bench-method"><summary>'+(pt?'Histórico: primeira versão do SDK':'History: first SDK version')+'</summary>'+renderSdkBenchmark(sdk,pt,true,true)+'</details>':renderSdkBenchmark(sdk,pt,true);if(guide.key==='lib-grep'&&compact)inner=renderCompactGrep(compact,pt,true)+pairedFullDisclosure(pairedLatest,pt)+historicalGrep(inner.replace('id="library-benchmark"','id="historical-cli-grep"')+renderStandaloneGrep(standalone,pt)+renderPairedGrepDiagnostics(paired,pt),pt);else if(guide.key==='lib-grep')inner+=pairedFullDisclosure(pairedLatest,pt)+renderPairedGrepDiagnostics(paired,pt);}
  else if(guide.key==='native-buffer'&&buffer)inner=renderBufferBenchmark(buffer,pt).replace('id="buffer-kernel"','id="library-benchmark"');
  else if(recorded?.libraries?.[guide.key])inner=renderRecordedLibraryBenchmark(recorded,guide.key,pt);
  else{
@@ -558,13 +559,13 @@ export function renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt=fals
  }
  return '<section class="library-benchmark-section'+(state==='unmeasured'?' library-benchmark-pending':'')+'" data-library-benchmark="'+esc(guide.key)+'" data-benchmark-state="'+state+'"><span class="library-benchmark-kicker">'+(state==='measured'?(pt?'Medição publicada':'Published measurement'):(pt?'Medição pendente':'Measurement pending'))+'</span>'+inner+(state==='measured'?reproductionLink(pt):'')+'</section>';
 }
-export async function renderLibraryBenchmarkPages(source,stage,data,buffer,verification=null,sdk=null,scout=null,compact=null,paired=null,pairedLatest=null){
+export async function renderLibraryBenchmarkPages(source,stage,data,buffer,verification=null,sdk=null,scout=null,compact=null,standalone=null,paired=null,pairedLatest=null){
  let recorded;try{recorded=JSON.parse(await readFile(join(source,'..','docs','benchmarks','library-recorded.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  for(const guide of allLibraries){for(const pt of [false,true]){
   const p=join(stage,'docs',...(pt?['pt-br']:[]),guide.key,'index.html');let html;try{html=await readFile(p,'utf8');}catch(e){if(e.code==='ENOENT')continue;throw e;}
   const pager=/<nav\b[^>]*class="docs-pager"/;
   if(!pager.test(html))throw Error('Library benchmark insertion point missing: '+guide.key);
-  const section=renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt,verification,sdk,scout,compact,paired,pairedLatest);
+  const section=renderLibraryBenchmarkSection(guide,data,buffer,recorded,pt,verification,sdk,scout,compact,standalone,paired,pairedLatest);
   html=html.replace(pager,match=>section+match);
   await writeFile(p,html);
  }}
@@ -597,6 +598,25 @@ export function attachKnownBinarySizes(receipt,index){
   }
   attach(w.baseline_mikasa);
  }
+}
+// The current compact profile supersedes every old grep view, without
+// changing the independently measured JSON/awk cards. Older executable
+// profiles remain accessible inside a closed disclosure, never as a second
+// active ranking or a page-outline item next to the current result.
+export function renderCliBenchmarkDashboard(data,{pt=false,home=false,baseline=null,compact=null,verification=null,sdk=null,scout=null,standalone=null,buffer=null,paired=null,pairedLatest=null}={}){
+ const sdkSection=home&&sdk?'<p class="cli-bench-note"><a href="./docs/benchmarks/#frontend-sdk-benchmarks">Lightweight CLI SDK: measured optional deployment</a>.</p>':home?'':scout?renderSdkScoutBenchmark(scout,pt)+'<details class="cli-bench-method"><summary>'+(pt?'Histórico: primeira versão do SDK':'History: first SDK version')+'</summary>'+renderSdkBenchmark(sdk,pt,false,true)+'</details>':renderSdkBenchmark(sdk,pt);
+ const oldVerification=verification?(home?'<p class="cli-bench-note grep-confirmation-note">'+esc(grepVerificationSummary(verification,pt))+' <a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#grep-verification">'+(pt?'Ver todas as rodadas':'See all rounds')+'</a>.</p>':renderGrepVerification(verification,pt)):'';
+ let content;
+ if(compact){
+  const current=validateCompactGrep(compact.provenance,compact.rounds),tools=current.rounds[0].tools;
+  const currentHome='<section id="compact-grep" class="cli-bench-content" data-current-grep-summary><h2>'+(pt?'Grep compacto — medição atual':'Compact grep — current measurement')+'</h2><p>'+esc(pt?'Menor mediana que Blood e ripgrep em '+compactWins(current.rounds[0])+'/13 e '+compactWins(current.rounds[1])+'/13 nas duas rodadas verificadas.':'Lower median than Blood and ripgrep in '+compactWins(current.rounds[0])+'/13 and '+compactWins(current.rounds[1])+'/13 in the verified rounds.')+'</p><p>'+compactTools.map(tool=>esc((tool==='mikasa'?'Mikasa':tool==='bgrep'?'Blood':'ripgrep')+' · '+binarySize(tools[tool].binary_size_bytes,pt))).join(' · ')+'</p><p><a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#compact-grep">'+(pt?'Ver as 13 cargas atuais e dados completos':'See all 13 current workloads and full results')+'</a></p></section>';
+  const nonGrep=renderCliBenchmarks(data,{pt,home,baseline,workloadIds:data.workloads.filter(w=>w.id!=='literal-search').map(w=>w.id)});
+  const historical=home?'':historicalGrep(renderCliBenchmarks(data,{pt,library:'@grep',workloadIds:['literal-search']}).replace('id="library-benchmark"','id="historical-cli-grep"')+oldVerification+sdkSection+renderStandaloneGrep(standalone,pt)+renderPairedGrepDiagnostics(paired,pt),pt);
+  content=(home?currentHome:renderCompactGrep(compact,pt))+nonGrep+(!home?pairedFullDisclosure(pairedLatest,pt):pairedLatest?'<p class="cli-bench-note"><a href="./docs/benchmarks/#paired-full-profiles">Complete standalone and SDK measurements</a></p>':'')+historical;
+ }else{
+  content=renderCliBenchmarks(data,{pt,home,baseline})+oldVerification+sdkSection+(!home?renderStandaloneGrep(standalone,pt)+pairedFullDisclosure(pairedLatest,pt)+renderPairedGrepDiagnostics(paired,pt):'');
+ }
+ return content+(buffer?renderBufferBenchmark(buffer,pt):'')+(home?reproductionLink(pt):'');
 }
 export async function renderCliBenchmarkPages(source,stage){
  let data;
@@ -637,11 +657,8 @@ export async function renderCliBenchmarkPages(source,stage){
   const p=join(stage,name);let html=await readFile(p,'utf8');
   const marker=home?/<div\b[^>]*id="cli-bench-mount"[^>]*>\s*<\/div>/:/<div id="cli-tools"><!-- Native CLI benchmark receipt --><\/div>/;
   if(!marker.test(html))throw Error('Missing benchmark mount '+name);
-  let grepSection=verification?(home?'<p class="cli-bench-note grep-confirmation-note">'+esc(grepVerificationSummary(verification,pt))+' <a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#grep-verification">'+(pt?'Ver todas as rodadas':'See all rounds')+'</a>.</p>':renderGrepVerification(verification,pt)):'';
-  if(compact)grepSection=home?'<p class="cli-bench-note"><a href="/mikasa/docs/'+(pt?'pt-br/':'')+'lib-grep/#compact-grep">'+(pt?'Grep compacto: veja as 13 cargas e tamanhos reais':'Compact grep: see all 13 workloads and actual binary sizes')+'</a></p>':renderCompactGrep(compact,pt)+historicalGrep(grepSection,pt);
   const allSections=home?'':renderAllLibraryBenchmarks(recorded,pt)+renderProfileExperiments(experiments,pt)+renderHistoricalToolchain(historical,pt)+renderBenchmarkArchive(archive,pt);
-  const sdkSection=home&&sdk?'<p class="cli-bench-note"><a href="./docs/benchmarks/#frontend-sdk-benchmarks">Lightweight CLI SDK: measured optional deployment</a>.</p>':home?'':scout?renderSdkScoutBenchmark(scout,pt)+'<details class="cli-bench-method"><summary>'+(pt?'Histórico: primeira versão do SDK':'History: first SDK version')+'</summary>'+renderSdkBenchmark(sdk,pt,false,true)+'</details>':renderSdkBenchmark(sdk,pt);
-  html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+grepSection+(!home?renderPairedGrepDiagnostics(pairedLatest,pt):'')+sdkSection+(!home?renderStandaloneGrep(standalone,pt)+renderPairedGrepDiagnostics(paired,pt):'')+(buffer?renderBufferBenchmark(buffer,pt):'')+(home?reproductionLink(pt):''));
+  html=html.replace(marker,renderCliBenchmarkDashboard(data,{pt,home,baseline,compact,verification,sdk,scout,standalone,buffer,paired,pairedLatest}));
   // The article outline/navigation must link to the actual results.
   if(home&&compiler){
    html=html.replace(/<figure class="benchmark-figure"[\s\S]*?<\/figure>/,renderCompilerHome(compiler));
@@ -655,7 +672,7 @@ export async function renderCliBenchmarkPages(source,stage){
    }
    html=decorateNativeBenchmarks(html,pt);
    if(allSections){if(!/<h2 id="reproduce">/.test(html))throw Error('Missing benchmark history mount '+name);html=html.replace(/<h2 id="reproduce">/,allSections+'<h2 id="reproduce">');}
-   const toc=[['cli-tools',pt?'Ferramentas CLI':'CLI tools'],...(compact?[['compact-grep',pt?'Grep compacto':'Compact grep']]:[]),...(verification?[['grep-verification',pt?'Variações de grep':'Grep workloads']]:[]),...(sdk?[['frontend-sdk-benchmarks',pt?'SDK CLI leve':'Lightweight CLI SDK']]:[]),...(standalone?[['standalone-grep',pt?'Grep convencional':'Standalone grep']]:[]),...(pairedLatest?[['paired-grep-current',pt?'Convencional e SDK completo':'Standalone and complete SDK']]:[]),...(paired?[['paired-grep-experiment',pt?'Diagnóstico pareado':'Paired diagnostic']]:[]),...(buffer?[['buffer-kernel','Buffer']]:[]),...(recorded?[['library-benchmarks',pt?'Bibliotecas':'Libraries']]:[]),...(experiments?[['profile-experiments',pt?'Retestes e experimentos':'Repeats and experiments']]:[]),...(historical?[['historical-toolchain',pt?'Desempenho interno':'Internal performance']]:[]),...(archive.length?[['benchmark-archive',pt?'Arquivo':'Archive']]:[])];
+   const toc=[['cli-tools',pt?'Ferramentas CLI':'CLI tools'],...(compact?[['compact-grep',pt?'Grep compacto':'Compact grep']]:[]),...(pairedLatest?[['paired-full-profiles',pt?'Convencional e SDK completo':'Standalone and complete SDK']]:[]),...(compact?[['historical-grep-profiles',pt?'Histórico de grep':'Grep history']]:[...(verification?[['grep-verification',pt?'Variações de grep':'Grep workloads']]:[]),...(sdk?[['frontend-sdk-benchmarks',pt?'SDK CLI leve':'Lightweight CLI SDK']]:[]),...(standalone?[['standalone-grep',pt?'Grep convencional':'Standalone grep']]:[])]),...(buffer?[['buffer-kernel','Buffer']]:[]),...(recorded?[['library-benchmarks',pt?'Bibliotecas':'Libraries']]:[]),...(experiments?[['profile-experiments',pt?'Retestes e experimentos':'Repeats and experiments']]:[]),...(historical?[['historical-toolchain',pt?'Desempenho interno':'Internal performance']]:[]),...(archive.length?[['benchmark-archive',pt?'Arquivo':'Archive']]:[])];
    const headings=entries=>entries.map(([id,label])=>'<a href="#'+id+'">'+esc(label)+'</a> ').join('');
    const top=toc.filter(([id])=>['cli-tools','compact-grep','grep-verification','frontend-sdk-benchmarks','buffer-kernel'].includes(id)),extra=toc.filter(([id])=>!top.some(t=>t[0]===id));
    html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1'+headings(top));
@@ -665,5 +682,5 @@ export async function renderCliBenchmarkPages(source,stage){
   if(!home)html=html.replace(/<nav\b[^>]*class="docs-pager"/,match=>reproductionLink(pt)+match);
   await writeFile(p,html);
  }
- await renderLibraryBenchmarkPages(source,stage,data,buffer,verification,sdk,scout,compact,paired,pairedLatest);
+ await renderLibraryBenchmarkPages(source,stage,data,buffer,verification,sdk,scout,compact,standalone,paired,pairedLatest);
 }
