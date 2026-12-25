@@ -135,6 +135,10 @@ fn build(module: &str) -> Library {
     {
         let description = if module == "native_container" {
             "Managed native container adapter"
+        } else if module == "native_c" {
+            "Managed native C scalar FFI"
+        } else if module == "native_js" {
+            "Managed native JavaScript adapter"
         } else if builtin_imports::is_service(module) {
             "Astra shared service"
         } else {
