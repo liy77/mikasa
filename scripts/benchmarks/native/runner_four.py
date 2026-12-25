@@ -155,6 +155,13 @@ def main():
         _, result = run(command)
         checked(result, f'{label} version')
         versions[label] = {'version': result.stdout.decode(errors='replace').strip(), 'sha256': sha(path), 'command': path}
+        if label == 'rust':
+            # rustup's launcher and the compiler are distinct executables.
+            _, sysroot = run([path, '--print', 'sysroot'])
+            checked(sysroot, 'rust sysroot')
+            actual = Path(sysroot.stdout.decode().strip()) / 'bin' / 'rustc'
+            versions[label]['compiler_sha256'] = sha(actual)
+            versions[label]['compiler_path'] = str(actual)
     cpus = sorted(os.sched_getaffinity(0))
     receipt = {'platform': platform.platform(), 'cpu': next((x.partition(':')[2].strip() for x in Path('/proc/cpuinfo').read_text().splitlines() if x.startswith('model name')), 'unknown'), 'affinity': cpus, 'warmup': args.warmup, 'samples': args.samples, 'versions': versions,
                'commands': {'mikasa': 'build SOURCE --backend native --target linux-x86_64 -o OUT', 'rust': '--edition=2021 -C opt-level=3 -C overflow-checks=yes -C panic=abort SOURCE -o OUT', 'c': '-std=c23 -O3 SOURCE -o OUT', 'blood': 'BLOOD_OBJ_CACHE=0 blood build --release --opt 3 --lto off -o OUT (warm project store)'}, 'cases': {}}
