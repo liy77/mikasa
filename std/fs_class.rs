@@ -10,10 +10,18 @@ pub struct FileInfo {
 }
 #[allow(non_snake_case)]
 impl FileInfo {
-    pub fn valid(&self) -> bool { self.code == 0 }
-    pub fn isFile(&self) -> bool { self.valid() && self.kind == 1 }
-    pub fn isDirectory(&self) -> bool { self.valid() && self.kind == 2 }
-    pub fn isSymlink(&self) -> bool { self.valid() && self.kind == 3 }
+    pub fn valid(&self) -> bool {
+        self.code == 0
+    }
+    pub fn isFile(&self) -> bool {
+        self.valid() && self.kind == 1
+    }
+    pub fn isDirectory(&self) -> bool {
+        self.valid() && self.kind == 2
+    }
+    pub fn isSymlink(&self) -> bool {
+        self.valid() && self.kind == 3
+    }
 }
 fn fs_status(e: io::Error) -> i64 {
     match e.kind() {
@@ -24,46 +32,123 @@ fn fs_status(e: io::Error) -> i64 {
         _ => -5,
     }
 }
-fn fs_path_valid(p: &str) -> bool { !p.is_empty() && p.len() <= 32768 && !p.contains('\0') }
-fn fs_unit(result: io::Result<()>) -> i64 { result.map(|_|0).unwrap_or_else(fs_status) }
+fn fs_path_valid(p: &str) -> bool {
+    !p.is_empty() && p.len() <= 32768 && !p.contains('\0')
+}
+fn fs_unit(result: io::Result<()>) -> i64 {
+    result.map(|_| 0).unwrap_or_else(fs_status)
+}
 #[allow(non_snake_case)]
 impl Fs {
     pub fn stat(path: &str) -> FileInfo {
-        let err = |code| FileInfo {code,kind:0,size:0,modifiedNs:0};
-        if !fs_path_valid(path) {return err(-1)}
-        let m=match fs::symlink_metadata(path) {Ok(m)=>m,Err(e)=>return err(fs_status(e))};
-        let kind=if m.is_file(){1}else if m.is_dir(){2}else if m.file_type().is_symlink(){3}else{0};
-        let size=match i64::try_from(m.len()){Ok(x)=>x,Err(_)=>return err(-9)};
-        let modified=match m.modified() {
-            Ok(t)=>match t.duration_since(std::time::UNIX_EPOCH) {
-                Ok(d)=>match i64::try_from(d.as_nanos()){Ok(x)=>x,Err(_)=>return err(-9)},
-                Err(e)=>match i64::try_from(e.duration().as_nanos()){Ok(x)=>-x,Err(_)=>return err(-9)},
-            },
-            Err(_)=>i64::MIN,
+        let err = |code| FileInfo {
+            code,
+            kind: 0,
+            size: 0,
+            modifiedNs: 0,
         };
-        FileInfo{code:0,kind,size,modifiedNs:modified}
+        if !fs_path_valid(path) {
+            return err(-1);
+        }
+        let m = match fs::symlink_metadata(path) {
+            Ok(m) => m,
+            Err(e) => return err(fs_status(e)),
+        };
+        let kind = if m.is_file() {
+            1
+        } else if m.is_dir() {
+            2
+        } else if m.file_type().is_symlink() {
+            3
+        } else {
+            0
+        };
+        let size = match i64::try_from(m.len()) {
+            Ok(x) => x,
+            Err(_) => return err(-9),
+        };
+        let modified = match m.modified() {
+            Ok(t) => match t.duration_since(std::time::UNIX_EPOCH) {
+                Ok(d) => match i64::try_from(d.as_nanos()) {
+                    Ok(x) => x,
+                    Err(_) => return err(-9),
+                },
+                Err(e) => match i64::try_from(e.duration().as_nanos()) {
+                    Ok(x) => -x,
+                    Err(_) => return err(-9),
+                },
+            },
+            Err(_) => i64::MIN,
+        };
+        FileInfo {
+            code: 0,
+            kind,
+            size,
+            modifiedNs: modified,
+        }
     }
-    pub fn exists(path:&str)->bool {Self::stat(path).valid()}
-    pub fn mkdir(path:&str,recursive:bool)->i64 {
-        if !fs_path_valid(path){return -1}
-        fs_unit(if recursive{fs::create_dir_all(path)}else{fs::create_dir(path)})
+    pub fn exists(path: &str) -> bool {
+        Self::stat(path).valid()
     }
-    pub fn removeDir(path:&str)->i64 {if !fs_path_valid(path){-1}else{fs_unit(fs::remove_dir(path))}}
-    pub fn removeFile(path:&str)->i64 {if !fs_path_valid(path){-1}else{fs_unit(fs::remove_file(path))}}
-    pub fn rename(source:&str,target:&str)->i64 {
-        if !fs_path_valid(source)||!fs_path_valid(target){return -1}
-        fs_unit(fs::rename(source,target))
+    pub fn mkdir(path: &str, recursive: bool) -> i64 {
+        if !fs_path_valid(path) {
+            return -1;
+        }
+        fs_unit(if recursive {
+            fs::create_dir_all(path)
+        } else {
+            fs::create_dir(path)
+        })
     }
-    pub fn copy(source:&str,target:&str)->i64 {
-        if !fs_path_valid(source)||!fs_path_valid(target){return -1}
-        match copy_exclusive(source,target){Ok(n)=>i64::try_from(n).unwrap_or(-9),Err(e)=>fs_status(e)}
+    pub fn removeDir(path: &str) -> i64 {
+        if !fs_path_valid(path) {
+            -1
+        } else {
+            fs_unit(fs::remove_dir(path))
+        }
     }
-    fn write_text(path:&str,text:&str,append:bool)->i64 {
-        if text.len()>262144{return -9}
-        if !fs_path_valid(path){return -1}
-        let result=OpenOptions::new().create(true).write(true).append(append).truncate(!append).open(path).and_then(|mut file|file.write_all(text.as_bytes()));
-        result.map(|_|text.len() as i64).unwrap_or_else(fs_status)
+    pub fn removeFile(path: &str) -> i64 {
+        if !fs_path_valid(path) {
+            -1
+        } else {
+            fs_unit(fs::remove_file(path))
+        }
     }
-    pub fn writeText(path:&str,text:&str)->i64 {Self::write_text(path,text,false)}
-    pub fn appendText(path:&str,text:&str)->i64 {Self::write_text(path,text,true)}
+    pub fn rename(source: &str, target: &str) -> i64 {
+        if !fs_path_valid(source) || !fs_path_valid(target) {
+            return -1;
+        }
+        fs_unit(fs::rename(source, target))
+    }
+    pub fn copy(source: &str, target: &str) -> i64 {
+        if !fs_path_valid(source) || !fs_path_valid(target) {
+            return -1;
+        }
+        match copy_exclusive(source, target) {
+            Ok(n) => i64::try_from(n).unwrap_or(-9),
+            Err(e) => fs_status(e),
+        }
+    }
+    fn write_text(path: &str, text: &str, append: bool) -> i64 {
+        if text.len() > 262144 {
+            return -9;
+        }
+        if !fs_path_valid(path) {
+            return -1;
+        }
+        let result = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(append)
+            .truncate(!append)
+            .open(path)
+            .and_then(|mut file| file.write_all(text.as_bytes()));
+        result.map(|_| text.len() as i64).unwrap_or_else(fs_status)
+    }
+    pub fn writeText(path: &str, text: &str) -> i64 {
+        Self::write_text(path, text, false)
+    }
+    pub fn appendText(path: &str, text: &str) -> i64 {
+        Self::write_text(path, text, true)
+    }
 }
