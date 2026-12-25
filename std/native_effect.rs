@@ -119,9 +119,19 @@ pub struct Deadline {
 #[allow(non_snake_case)]
 impl Deadline {
     pub fn after(ms: i64) -> Self {
+        if (0..=60000).contains(&ms) {
+            Self::from_clock(effect_now(), ms)
+        } else {
+            Self { expires: -1 }
+        }
+    }
+    // The native host supplies Instant elapsed milliseconds; the browser
+    // laboratory supplies performance.now(). Both use this same checked
+    // arithmetic, without a separate deadline implementation.
+    pub(crate) fn from_clock(now: i64, ms: i64) -> Self {
         Self {
-            expires: if (0..=60000).contains(&ms) {
-                effect_now() + ms
+            expires: if (0..=60000).contains(&ms) && now >= 0 {
+                now.checked_add(ms).unwrap_or(-1)
             } else {
                 -1
             },
@@ -130,15 +140,25 @@ impl Deadline {
     pub fn valid(&self) -> bool {
         self.expires >= 0
     }
+    pub(crate) fn remaining_at(&self, now: i64) -> i64 {
+        if self.valid() && now >= 0 {
+            self.expires.saturating_sub(now).max(0)
+        } else {
+            -1
+        }
+    }
+    pub(crate) fn expired_at(&self, now: i64) -> bool {
+        self.valid() && self.remaining_at(now) == 0
+    }
     pub fn remainingMs(&self) -> i64 {
         if self.valid() {
-            (self.expires - effect_now()).max(0)
+            self.remaining_at(effect_now())
         } else {
             -1
         }
     }
     pub fn expired(&self) -> bool {
-        self.valid() && self.remainingMs() == 0
+        self.valid() && self.expired_at(effect_now())
     }
 }
 
@@ -162,5 +182,9 @@ mod tests {
         assert!(!RetryPolicy::exponential(0, 0, 1).valid());
         assert!(Deadline::after(0).expired());
         assert!(!Deadline::after(-1).valid());
+        let deadline = Deadline::from_clock(100, 250);
+        assert_eq!(deadline.remaining_at(225), 125);
+        assert!(deadline.expired_at(350));
+        assert!(!Deadline::from_clock(i64::MAX, 1).valid());
     }
 }

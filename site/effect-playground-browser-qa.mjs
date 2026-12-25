@@ -1,0 +1,87 @@
+// Optional real browser integration check: node site/effect-playground-browser-qa.mjs BUILT_SITE
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import http from 'node:http';
+import {spawn} from 'node:child_process';
+
+if(!process.argv[2])throw Error('Usage: node site/effect-playground-browser-qa.mjs BUILT_SITE');
+const root=path.resolve(process.argv[2]);
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml','.woff2':'font/woff2','.png':'image/png','.webp':'image/webp'};
+const server=http.createServer(async(req,res)=>{
+ try{
+  const url=new URL(req.url,'http://localhost');
+  if(!url.pathname.startsWith('/mikasa/'))throw Error('outside project');
+  let file=path.resolve(root,decodeURIComponent(url.pathname.slice(8)));
+  if(file!==root&&!file.startsWith(root+path.sep))throw Error('outside root');
+  if((await fs.stat(file)).isDirectory())file=path.join(file,'index.html');
+  res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'});
+  res.end(await fs.readFile(file));
+ }catch{res.writeHead(404);res.end();}
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const base='http://127.0.0.1:'+server.address().port+'/mikasa/docs/';
+const profile=await fs.mkdtemp(path.join(os.tmpdir(),'mikasa-effect-qa-'));
+const executable=process.env.MIKASA_BROWSER_BIN||(process.platform==='win32'?'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe':'chromium');
+const browser=spawn(executable,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],{stdio:'ignore',windowsHide:true});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const eventually=async(fn,label)=>{for(let i=0;i<180;i++){try{const value=await fn();if(value)return value;}catch{}await sleep(50);}throw Error('timeout '+label);};
+let socket;
+try {
+ const port=await eventually(async()=>Number((await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]),'devtools');
+ const page=(await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');
+ socket=new WebSocket(page.webSocketDebuggerUrl);
+ await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});});
+ let id=0;const pending=new Map();const exceptions=[];
+ socket.addEventListener('message',event=>{const x=JSON.parse(event.data);if(x.method==='Runtime.exceptionThrown')exceptions.push(x.params.exceptionDetails.text);if(pending.has(x.id)){const [resolve,reject]=pending.get(x.id);pending.delete(x.id);x.error?reject(x.error):resolve(x.result);}});
+ const call=(method,params={})=>new Promise((resolve,reject)=>{const i=++id;pending.set(i,[resolve,reject]);socket.send(JSON.stringify({id:i,method,params}));});
+ const js=async expression=>{const out=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(out.exceptionDetails)throw Error(out.exceptionDetails.exception?.description||out.exceptionDetails.text);return out.result.value;};
+ const select=key=>js('document.querySelector("[data-effect-tab='+key+']").click()');
+ const change=(key,value)=>js('(()=>{const e=document.querySelector("[data-effect-field='+key+']");e.value='+JSON.stringify(String(value))+';e.dispatchEvent(new Event("change",{bubbles:true}));})()');
+ const outcome=()=>js('Array.from(document.querySelectorAll(".effect-values dd")).map(n=>Number(n.textContent))');
+ const run=()=>js('document.querySelector("[data-effect-run]").click()');
+ await call('Runtime.enable');await call('Page.enable');
+ for(const locale of ['en','pt-br']){
+  for(const width of [1440,390,320]){
+   await call('Emulation.setDeviceMetricsOverride',{width,height:width>800?950:820,deviceScaleFactor:1,mobile:width<800});
+   await call('Page.navigate',{url:base+(locale==='pt-br'?'pt-br/':'')+'native-effect/'});
+   await eventually(()=>js('Boolean(document.querySelector("[data-effect-run]:not([disabled])") && document.querySelector(".effect-values"))'),'WASM '+locale+' '+width);
+   assert.deepEqual(await outcome(),[0,42,0]);
+   await change('mode',1);assert.deepEqual(await outcome(),[7,0,0]);
+   await select('cleanup');assert.deepEqual(await outcome(),[7,0,-5]);
+   await change('cleanup',0);assert.deepEqual(await outcome(),[7,0,-6]);
+   await change('cleanupAgain',0);assert.deepEqual(await outcome(),[0,42,0]);
+   await select('retry');
+   const rows=await js('Array.from(document.querySelectorAll(".effect-retry-table tbody tr")).map(row=>row.lastElementChild.textContent)');
+   assert.deepEqual(rows,['100 ms','200 ms','250 ms','250 ms','—']);
+   await change('attempts',0);
+   assert.equal(await js('document.querySelectorAll(".effect-retry-table tbody tr").length'),1);
+   await select('deadline');await change('duration',120);await run();
+   await eventually(()=>js('document.querySelector(".effect-deadline strong")?.textContent==="0 ms"'),'deadline elapsed');
+   assert.match(await js('document.querySelector(".effect-deadline").textContent'),/expired: true/);
+   await change('duration',-1);await run();
+   assert.match(await js('document.querySelector(".effect-deadline").textContent'),/valid: false/);
+   await select('outcome');
+   const layout=await js('(()=>{const root=document.querySelector("[data-effect-playground]"),r=root.getBoundingClientRect();return {page:document.documentElement.scrollWidth,width:innerWidth,left:r.left,right:r.right,lab:root.scrollWidth,client:root.clientWidth,selected:document.querySelector("[data-effect-tab=outcome]").getAttribute("aria-selected")};})()');
+   assert.ok(layout.page<=layout.width+1,JSON.stringify(layout));
+   assert.ok(layout.left>=-1&&layout.right<=layout.width+1,JSON.stringify(layout));
+   assert.ok(layout.lab<=layout.client+1,JSON.stringify(layout));
+   assert.equal(layout.selected,'true');
+   await js('document.querySelector("[data-effect-tab=outcome]").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));');
+   assert.equal(await js('document.querySelector("[data-effect-tab=cleanup]").getAttribute("aria-selected")'),'true');
+   await select('outcome');
+   if(process.env.MIKASA_EFFECT_QA_SCREENSHOTS){
+    const out=process.env.MIKASA_EFFECT_QA_SCREENSHOTS;await fs.mkdir(out,{recursive:true});
+    await js('document.querySelector("[data-effect-playground]").scrollIntoView({block:"start"})');
+    await sleep(100);
+    const img=await call('Page.captureScreenshot',{format:'png'});
+    await fs.writeFile(path.join(out,'effect-'+locale+'-'+width+'.png'),Buffer.from(img.data,'base64'));
+   }
+   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, keyboard and layout OK');
+  }
+ }
+ assert.deepEqual(exceptions.filter(x=>x.includes('effect-playground')),[]);
+}finally{
+ if(socket)socket.close();browser.kill();server.close();await sleep(100);try{await fs.rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:100});}catch{}
+}

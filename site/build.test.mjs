@@ -18,6 +18,7 @@ async function fixture(t) {
   await cp(new URL('./library-comparisons.mjs', import.meta.url), join(dir, 'library-comparisons.mjs'));
   await cp(new URL('./cli-benchmarks.mjs', import.meta.url), join(dir, 'cli-benchmarks.mjs'));
   await cp(new URL('./image-playground.mjs', import.meta.url), join(dir, 'image-playground.mjs'));
+  await cp(new URL('./effect-playground.mjs', import.meta.url), join(dir, 'effect-playground.mjs'));
   await writeFile(join(dir, 'assets', 'site.css'), 'main { display: block; }');
   await writeFile(join(dir, 'index.html'), '<link href="assets/site.css"><a href="docs/#start">Docs</a>');
   await writeFile(join(dir, '404.html'), '<a href="/mikasa/">Home</a>');

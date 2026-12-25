@@ -1,0 +1,69 @@
+import {access,copyFile,readFile,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+
+const icons={
+ outcome:'<path d="M4 12h5l3-7 4 14 3-7h1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+ cleanup:'<path d="M12 3 4 7v5c0 5 3 8 8 10 5-2 8-5 8-10V7l-8-4Z M8.5 12l2.5 2.5 5-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>',
+ retry:'<path d="M20 8a8 8 0 1 0 .2 8M20 3v5h-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>',
+ deadline:'<circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7v5l3 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+ play:'<path d="m9 5 11 7-11 7V5Z" fill="currentColor"/>',
+ copy:'<rect x="8" y="8" width="11" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.6"/>',
+};
+const icon=name=>'<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">'+icons[name]+'</svg>';
+
+export async function renderEffectPlayground(stage) {
+  let prepared=false;
+  for (const pt of [false,true]) {
+    const path=join(stage,'docs',...(pt?['pt-br']:[]),'native-effect','index.html');
+    const t=(en,br)=>pt?br:en;
+    let html;
+    try{html=await readFile(path,'utf8')}catch(error){if(error.code==='ENOENT')continue;throw error;}
+    if(!prepared){
+      await access(join(stage,'assets','effect-playground.wasm'));
+      await copyFile(new URL('./highlight.mjs',import.meta.url),join(stage,'assets','effect-playground-highlight.js'));
+      prepared=true;
+    }
+    const tabs=[
+      ['outcome',t('Outcomes','Resultados')],
+      ['cleanup',t('Cleanup','Liberação')],
+      ['retry',t('Retry policy','Retentativas')],
+      ['deadline',t('Deadline','Prazo')],
+    ];
+    const markup=`<section class="effect-playground" id="effect-playground" data-effect-playground data-language="${pt?'pt':'en'}" aria-labelledby="effect-playground-title">
+  <header class="effect-playground-header">
+    <div><p class="effect-kicker">${t('LEARN BY RUNNING','APRENDA EXECUTANDO')}</p><h2 id="effect-playground-title">${t('Effect lab','Laboratório Effect')}</h2></div>
+    <span class="effect-engine-badge"><span aria-hidden="true"></span> WebAssembly</span>
+  </header>
+  <p class="effect-intro">${t('Explore actual @effect outcomes, policies and deadlines. Adjust a value, run the example, and inspect the result alongside the corresponding Mikasa code.','Explore resultados, políticas e prazos reais de @effect. Ajuste um valor, execute o exemplo e confira o resultado junto do código Mikasa correspondente.')}</p>
+  <div class="effect-frame">
+    <div class="effect-tabs" role="tablist" aria-label="${t('Effect examples','Exemplos de Effect')}">
+      ${tabs.map(([key,label],i)=>`<button type="button" role="tab" id="effect-tab-${key}" aria-controls="effect-panel" aria-selected="${i===0}" tabindex="${i===0?'0':'-1'}" data-effect-tab="${key}">${icon(key)}<span>${label}</span></button>`).join('')}
+    </div>
+    <div id="effect-panel" role="tabpanel" aria-labelledby="effect-tab-outcome" class="effect-panel">
+      <div class="effect-controls">
+        <p class="effect-description" data-effect-description></p>
+        <div class="effect-fields" data-effect-fields></div>
+        <div class="effect-actions">
+          <button type="button" data-effect-run disabled>${icon('play')}<span>${t('Run example','Executar exemplo')}</span></button>
+          <button type="button" data-effect-reset disabled>${t('Reset','Restaurar')}</button>
+        </div>
+        <p class="effect-note" data-effect-note></p>
+      </div>
+      <div class="effect-results">
+        <div class="effect-code-header"><strong>${t('Mikasa example','Exemplo em Mikasa')}</strong><button type="button" data-effect-copy disabled>${icon('copy')}<span>${t('Copy','Copiar')}</span></button></div>
+        <pre class="effect-code"><code data-lang="mikasa" data-effect-code>import { Effect } from @effect</code></pre>
+        <div class="effect-output-header"><strong>${t('Result','Resultado')}</strong><span class="effect-run-status" role="status" aria-live="polite" data-effect-status>${t('Loading engine…','Carregando motor…')}</span></div>
+        <div class="effect-output" data-effect-output aria-live="off"></div>
+      </div>
+    </div>
+  </div>
+  <p class="bench-note">${t('Runs locally through the shared Effect implementation compiled to WebAssembly. The editor generates examples; it is not a general compiler, task scheduler or cancellation runtime.','Executa localmente com a implementação compartilhada de Effect compilada para WebAssembly. O editor gera exemplos; não é um compilador geral, escalonador de tarefas ou runtime de cancelamento.')}</p>
+  <noscript><p>${t('JavaScript is required for the interactive lab. The complete examples below remain readable.','O laboratório interativo exige JavaScript. Os exemplos completos abaixo continuam disponíveis.')}</p></noscript>
+</section>`;
+    const heading=/<h1\b[^>]*>[\s\S]*?<\/h1>/;
+    if(!heading.test(html))throw Error('Effect guide heading missing '+path);
+    html=html.replace(heading,header=>header+markup);
+    html=html.replace('</head>','<link rel="stylesheet" href="/mikasa/assets/effect-playground.css"><script type="module" src="/mikasa/assets/effect-playground.js"></script>\n</head>');
+    await writeFile(path,html);
+  }
+}
