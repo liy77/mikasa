@@ -5,7 +5,7 @@
 Meça inicialização, compilação, escrita em disco e execução separadamente.
 Tempo de execução ELF, tempo do núcleo de codegen sobre uma AST existente e
 tempo de `astra check --native` não são a mesma coisa. No caminho Rust,
-`mikasa build` sem build explícito do Cargo mede a geração do projeto; a
+`mikasa build --backend rust` sem build explícito do Cargo mede a geração do projeto; a
 primeira compilação das dependências Rust continua tendo custo próprio.
 
 ## Astra: resolução de imports da biblioteca empacotada

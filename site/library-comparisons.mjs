@@ -113,6 +113,30 @@ async fn echo(peer: SocketAddr, ca: Vec<u8>) -> Result<bool, Box<dyn Error>> {
   'examples/native/easy_quic_class_loopback.mika');
 
 export const libraryComparisons = new Map([
+  ['native-js',pair(
+    'Run trusted JavaScript with separate JSON input','Executar JavaScript confiável com dados JSON separados',
+    String.raw`import { JavaScript } from @js
+func main() {
+    js = JavaScript::withExecutable("/usr/bin/node")
+    result = js.evalJson("({total: input.price * input.quantity})",
+        "{\"price\":15,\"quantity\":3}",5000)
+    println(result.stdoutText())
+    result.close()
+    js.close()
+}`,
+    `use std::{io::Write, process::{Command, Stdio}};
+fn main() -> std::io::Result<()> {
+    let mut child = Command::new("/usr/bin/node")
+        .args(["-e", "const input=JSON.parse(require('node:fs').readFileSync(0,'utf8')); console.log(JSON.stringify({total:input.price*input.quantity}));"])
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
+    child.stdin.take().unwrap().write_all(
+        br#"{"price":15,"quantity":3}"#)?;
+    let result=child.wait_with_output()?;
+    print!("{}",String::from_utf8_lossy(&result.stdout));
+    Ok(())
+}`,
+    'Both execute Node.js with JSON data supplied independently over stdin; the Rust sample omits the Mikasa wrapper’s output bound and timeout.','Ambos executam Node.js com dados JSON separados pela entrada padrão; o exemplo Rust não inclui os limites de saída e tempo do wrapper Mikasa.','Rust std; installed Node.js',null)],
+
   ['container',pair(
     'Read the installed container-engine client version','Consultar a versão do cliente de containers',
     `import { ContainerEngine } from @container

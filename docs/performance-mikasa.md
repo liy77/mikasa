@@ -1,6 +1,6 @@
 # Measuring Mikasa performance
 
-Measure startup, compilation, file writes, and execution separately. ELF execution time, code generation on an existing AST, and the full `astra check --native` command are not the same measurement. On the Rust path, `mikasa build` without an explicit Cargo build measures project generation; compiling Rust dependencies for the first time has a separate cost.
+Measure startup, compilation, file writes, and execution separately. ELF execution time, code generation on an existing AST, and the full `astra check --native` command are not the same measurement. On the Rust path, `mikasa build --backend rust` without an explicit Cargo build measures project generation; compiling Rust dependencies for the first time has a separate cost.
 
 ## Astra: resolving bundled library imports
 

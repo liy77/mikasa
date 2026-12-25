@@ -24,6 +24,7 @@ const legacy=(module,en,pt,group,options={})=>{
 const example=(path,details)=>({example:path,...details});
 const demo=(body,name)=>({demo:body,example:name});
 export const nativeLibraryGuides=[
+ native("native-js","native-js.md","JavaScript integration (@js)","Integração JavaScript (@js)","system","native_js",{gateway:false}),
  native('native-fs-classes','native-fs-classes.md','Filesystem classes (@fs)','Classes de filesystem (@fs)','system','fs_classes',{gateway:false}),
  native('quic','native_services_quic.md','QUIC (@quic)','QUIC (@quic)','network','native_quic'),
  native('native-quic-classes','native-quic-classes.md','QUIC endpoint and stream classes','Classes de endpoints e streams QUIC','network','native_quic_classes',{gateway:false}),

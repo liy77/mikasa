@@ -4,7 +4,7 @@ Mikasa is the language; `mikasa` is its native-first toolchain and `astra`
 provides the VM and a native AOT backend for a supported subset. JIT is an
 optional feature. Use `.mika` for language source and `.ast` for VM artifacts. Keep legacy `.crs` and `.loy` compatibility where
 supported; new examples use current names. MocidaUI uses `.mui` or a `.mika`
-document that declares `view` or `App()`.
+document that declares `view` or `App()`, or programmatic `@uikit` with its native host.
 
 ## Start with the relevant code
 
@@ -29,7 +29,7 @@ or [PT-BR guide](docs/pt-br/agent-workflow.md) for focused examples.
   and backward readers compatible. A backend that cannot enforce a check
   must reject the unsupported program rather than silently skip the check.
 - Use explicit files and the intended backend in smoke tests. `mikasa check`
-  checks without rendering or running the program. ordinary `mikasa run` selects native AOT; choose `--backend vm` or `--backend rust` explicitly. No silent fallback.
+  checks without rendering or running the program. Ordinary `mikasa run` selects native AOT; choose `--backend vm` or `--backend rust` explicitly. No silent fallback.
   Native AOT, optional JIT, owned artifacts, and MocidaUI hosts are separate
   modes. Do not treat a build, syntax check, or renderer as runtime proof
   for another mode.

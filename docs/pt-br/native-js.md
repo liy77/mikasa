@@ -1,5 +1,7 @@
 # Integração com JavaScript
 
+[English](../en/native-js.md)
+
 Importe a integração com Node.js usando `@js`. O mesmo código Mikasa funciona na
 VM Astra, VM verificada, AOT de código nativo com serviços e transpiler Rust.
 O JavaScript roda no Node.js real, instalado separadamente; não se trata de uma

@@ -1,5 +1,7 @@
 # JavaScript integration
 
+[Português (Brasil)](../pt-br/native-js.md)
+
 Import the Node.js integration with `@js`. The same Mikasa source works with the
 Astra VM, checked VM, service-backed native machine code and Rust transpilation.
 JavaScript executes in the real, separately installed Node.js runtime; this is
