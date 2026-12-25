@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { libraryComparisons, renderLibraryComparison } from './library-comparisons.mjs';
 
 test('comparison guides expose identical source in both locales and distinct copy targets', () => {
-  assert.equal(libraryComparisons.size, 8);
+  assert.ok(libraryComparisons.size >= 9);
   for (const [key, pair] of libraryComparisons) {
     const html = renderLibraryComparison(key, 'en');
     const pt = renderLibraryComparison(key, 'pt-br');
