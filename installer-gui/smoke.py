@@ -64,7 +64,9 @@ def smoke(package: Path):
         # Keep Windows runtime's required system directories, not arbitrary
         # PATH entries from a developer machine.
         if os.name == "nt":
-            env["PATH"] += os.pathsep + str(Path(env["SystemRoot"]) / "System32")
+            # Windows os.environ normalizes keys to uppercase; its plain
+            # dict copy does not perform case-insensitive lookups.
+            env["PATH"] += os.pathsep + str(Path(os.environ["SystemRoot"]) / "System32")
         sdk = subprocess.run(
             [str(frontend), "run", "--services", str(program)], cwd=root,
             env=env, capture_output=True, timeout=60,
