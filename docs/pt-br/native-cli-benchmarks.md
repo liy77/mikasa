@@ -164,3 +164,22 @@ o compilador completo.
 - [Recibo completo pareado](../benchmarks/grep-paired-73a72e6-first.json)
 - [Proveniência e hashes](../benchmarks/grep-paired-73a72e6-provenance.json)
 - [Diagnóstico anterior de inicialização, A/B e RELR (experimentos)](../benchmarks/grep-paired-49662dc-provenance.json)
+
+### Experimento static-PIE: executável completo sem SDK
+
+A mesma revisão foi vinculada com CRT estática (PIE preservado). Comparando
+os executáveis convencionais na mesma rodada, melhorou as medianas em
+13/13 cargas, mas venceu Blood e ripgrep em 6/13. Em um diagnóstico separado
+de 100 amostras do arquivo vazio, reduziu a mediana de 2,632 para 2,046 ms
+(22,3% menos tempo; Blood: 1,670 ms). Emissão e execução ELF/PE, FFI C
+e TCP localhost foram verificados. Não é o padrão: compatibilidade geral
+com NSS e bibliotecas dinâmicas não foi estabelecida.
+
+Para reproduzir o perfil experimental em Linux GNU, na revisão medida:
+
+```sh
+cargo rustc --locked --release --target x86_64-unknown-linux-gnu -p mikasa --bin mikasa -- -C target-feature=+crt-static
+```
+
+- [Recibo formal (compilação concorrente)](../benchmarks/grep-paired-73a72e6-static-contended.json)
+- [Diagnóstico de inicialização](../benchmarks/grep-startup-73a72e6-static-diagnostic.json)

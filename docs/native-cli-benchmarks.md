@@ -197,3 +197,22 @@ the full compiler.
 - [Full paired receipt](benchmarks/grep-paired-73a72e6-first.json)
 - [Provenance and hashes](benchmarks/grep-paired-73a72e6-provenance.json)
 - [Earlier startup, A/B and RELR diagnostics (experiments)](benchmarks/grep-paired-49662dc-provenance.json)
+
+### Static-PIE experiment: full executable without SDK
+
+The same revision was linked with static CRT (PIE retained). In the matched
+round the full executable improved median time in 13/13 workloads over
+dynamic standalone, but led both Blood and ripgrep in 6/13. A separate
+100-sample empty-file diagnostic reduced median time from 2.632 to 2.046 ms
+(22.3% less time; Blood: 1.670 ms). ELF/PE emission and execution, C FFI, and
+localhost TCP were verified. It is not the default: general NSS and dynamic
+library compatibility are not established.
+
+To reproduce the experimental profile on GNU Linux at the measured revision:
+
+```sh
+cargo rustc --locked --release --target x86_64-unknown-linux-gnu -p mikasa --bin mikasa -- -C target-feature=+crt-static
+```
+
+- [Formal receipt (concurrent compilation)](benchmarks/grep-paired-73a72e6-static-contended.json)
+- [Startup diagnostic](benchmarks/grep-startup-73a72e6-static-diagnostic.json)
