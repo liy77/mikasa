@@ -28,8 +28,8 @@ pub(crate) fn invoke(
         831 => {
             let data = range(bank, a, 48)?;
             let mut words = [0i64; 6];
-            for (part, word) in data.chunks_exact(8).zip(words.iter_mut()) {
-                *word = i64::from_le_bytes(part.try_into().unwrap());
+            for (part, word) in data.as_chunks::<8>().0.iter().zip(words.iter_mut()) {
+                *word = i64::from_le_bytes(*part);
             }
             state.widget(
                 id,

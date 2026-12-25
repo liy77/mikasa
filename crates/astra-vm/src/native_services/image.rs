@@ -31,8 +31,8 @@ fn words(bank: &[u8], offset: i64, count: i64) -> Result<[i64; 4], i64> {
     }
     let bytes = &bank[range(bank, offset, count)?];
     let mut out = [0; 4];
-    for (v, b) in out.iter_mut().zip(bytes.chunks_exact(8)) {
-        *v = i64::from_le_bytes(b.try_into().unwrap());
+    for (v, b) in out.iter_mut().zip(bytes.as_chunks::<8>().0) {
+        *v = i64::from_le_bytes(*b);
     }
     Ok(out)
 }
