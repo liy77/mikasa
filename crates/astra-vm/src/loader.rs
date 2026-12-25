@@ -976,6 +976,18 @@ const SERVICE_MODULES: &[SourceModule] = &[
         exports: &[],
     },
     SourceModule {
+        name: "native_schema",
+        label: "bundled std/native_schema.mika",
+        source: include_str!("../../../std/native_schema.mika"),
+        exports: &["Schema", "SchemaResult"],
+    },
+    SourceModule {
+        name: "native_effect",
+        label: "bundled std/native_effect.mika",
+        source: include_str!("../../../std/native_effect.mika"),
+        exports: &["Effect", "EffectResult", "RetryPolicy", "Deadline"],
+    },
+    SourceModule {
         name: "native_uikit",
         label: "bundled std/native_uikit.mika",
         source: include_str!("../../../std/native_uikit.mika"),
@@ -2351,6 +2363,9 @@ fn collect(
                     merge_buffer_object(out, visited)?;
                     merge_source_library(library, kind, out, visited)?;
                     continue;
+                }
+                if library.name == "native_schema" {
+                    merge_buffer_object(out, visited)?;
                 }
                 if library.name == "native_container" {
                     let io = &EASY_SERVICES

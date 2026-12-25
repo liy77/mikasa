@@ -1,0 +1,87 @@
+func int __mika_schema_wrapped(prefix: &str, body: &str) {
+    n = body.byte_len()
+    lead = prefix.byte_len()
+    if n > 32768-lead-1 { return -9 }
+    size = lead+n+1
+    text = Buffer::alloc(size)
+    _p = text.write(prefix,0)
+    _b = text.write(body,lead)
+    text.set(size-1,125)
+    at = __mika_buffer_base(text,size)
+    id = native_service(1140,at,size,0,0)
+    text.free()
+    return id
+}
+func str __mika_schema_result_text(handle: int, field: int) {
+    if handle <= 0 { return "" }
+    n = native_service(1143,handle,field,0,0)
+    if n <= 0 { return "" }
+    output = Buffer::alloc(n)
+    at = __mika_buffer_base(output,n)
+    written = native_service(1144,handle,field,at,n)
+    if written != n { output.free(); return "" }
+    text = output.toString()
+    output.free()
+    return text
+}
+class SchemaResult {
+    handle: int
+    bool ok() { return native_service(1142,self.handle,0,0,0) == 1 }
+    bool valid() { return native_service(1142,self.handle,0,0,0) >= 0 }
+    str data() { return __mika_schema_result_text(self.handle,0) }
+    str path() { return __mika_schema_result_text(self.handle,1) }
+    str message() {
+        if self.handle <= 0 { return "schema result unavailable" }
+        if !self.valid() { return "" }
+        return __mika_schema_result_text(self.handle,2)
+    }
+    int close() { return native_service(1145,self.handle,0,0,0) }
+}
+class Schema {
+    handle: int
+    static Schema fromSpec(spec: &str) {
+        n = spec.byte_len()
+        if n > 32768 { return Schema { handle: -9 } }
+        text = Buffer::from(spec)
+        at = __mika_buffer_base(text,n)
+        handle = native_service(1140,at,n,0,0)
+        text.free()
+        return Schema { handle: handle }
+    }
+    static Schema string() { return Schema::fromSpec("{\"type\":\"string\"}") }
+    static Schema number() { return Schema::fromSpec("{\"type\":\"number\"}") }
+    static Schema boolean() { return Schema::fromSpec("{\"type\":\"boolean\"}") }
+    static Schema integer() { return Schema::fromSpec("{\"type\":\"integer\"}") }
+    static Schema object(fields: &str) {
+        prefix = "{\"type\":\"object\",\"fields\":"
+        return Schema { handle: __mika_schema_wrapped(&prefix,fields) }
+    }
+    static Schema array(items: &str) {
+        prefix = "{\"type\":\"array\",\"items\":"
+        return Schema { handle: __mika_schema_wrapped(&prefix,items) }
+    }
+    bool valid() { return native_service(1146,self.handle,0,0,0) == 1 }
+    SchemaResult safeParse(input: &str) {
+        n = input.byte_len()
+        // Let the core report normal size errors without allocating arbitrary input.
+        if n > 32768 {
+            oversized = Buffer::alloc(32769)
+            base = __mika_buffer_base(oversized,32769)
+            id = native_service(1141,self.handle,base,32769,0)
+            oversized.free()
+            return SchemaResult { handle: id }
+        }
+        text = Buffer::from(input)
+        at = __mika_buffer_base(text,n)
+        id = native_service(1141,self.handle,at,n,0)
+        text.free()
+        return SchemaResult { handle: id }
+    }
+    str parse(input: &str) {
+        result = self.safeParse(input)
+        data = result.data()
+        _closed = result.close()
+        return data
+    }
+    int close() { return native_service(1145,self.handle,0,0,0) }
+}

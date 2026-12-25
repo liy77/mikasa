@@ -77,6 +77,10 @@ pub fn documentation(name: &str) -> String {
         "Terminal TTY/size detection, ANSI colors and cursor controls; safe plain output for pipes. VM, owned VM, JIT, hosted AOT and Rust."
     } else if canonical == "native_uikit" {
         "Programmatic MocidaUI Window using the installed native mui-dev renderer. VM, owned VM, JIT, hosted AOT and Rust; requires the separate Mocida host. No user-authored MUI file."
+    } else if canonical == "native_schema" {
+        "Bounded JSON schema validation, defaults, constraints and JSON Pointer error paths. Shared Astra hosted and Rust implementation."
+    } else if canonical == "native_effect" {
+        "Explicit synchronous outcomes, retry policies and monotonic deadlines. No implicit callback execution or task cancellation."
     } else if canonical == "native_container" {
         "ContainerEngine executes an explicitly selected Docker/Podman CLI and returns captured process results. VM, owned VM, JIT, service-backed AOT and Rust; the external container engine remains required."
     } else if canonical == "native_c" {
@@ -949,6 +953,21 @@ mod tests {
             .unwrap()
             .symbols
             .contains_key("portable_path_sep"));
+    }
+
+    #[test]
+    fn schema_and_effect_class_methods_and_aliases() {
+        let schema = get("@schema").unwrap();
+        assert!(std::ptr::eq(schema, get("@zod").unwrap()));
+        assert!(schema.classes["Schema"].methods["object"].is_static);
+        for method in ["parse", "safeParse", "close"] {
+            assert!(!schema.classes["Schema"].methods[method].is_static);
+        }
+        assert!(schema.missing_export("Schmea").unwrap().contains("Schema"));
+        let effect = get("@effect").unwrap();
+        assert!(effect.classes["Effect"].methods["succeed"].is_static);
+        assert!(!effect.classes["RetryPolicy"].methods["delayMs"].is_static);
+        assert!(effect.classes["Deadline"].methods["after"].is_static);
     }
 
     #[test]

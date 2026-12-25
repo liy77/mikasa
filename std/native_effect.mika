@@ -1,0 +1,71 @@
+class EffectResult {
+    status: int
+    value: int
+    cleanupStatus: int
+    bool ok() { return self.status == 0 && self.cleanupStatus == 0 }
+    EffectResult andThen(next: EffectResult) {
+        if !self.ok() { return self }
+        return next
+    }
+    EffectResult recover(fallback: EffectResult) {
+        if self.ok() || self.cleanupStatus != 0 { return self }
+        return fallback
+    }
+    EffectResult withCleanup(status: int) {
+        if self.cleanupStatus != 0 { return self }
+        return EffectResult { status: self.status, value: self.value, cleanupStatus: status }
+    }
+}
+class Effect {
+    marker: int
+    static EffectResult succeed(value: int) {
+        return EffectResult { status: 0, value: value, cleanupStatus: 0 }
+    }
+    static EffectResult fail(status: int) {
+        if status == 0 { return EffectResult { status: -1, value: 0, cleanupStatus: 0 } }
+        return EffectResult { status: status, value: 0, cleanupStatus: 0 }
+    }
+    static EffectResult fromStatus(status: int, value: int) {
+        if status != 0 { return Effect::fail(status) }
+        return Effect::succeed(value)
+    }
+}
+class RetryPolicy {
+    attempts: int
+    initial: int
+    maximum: int
+    static RetryPolicy exponential(attempts: int, initial_ms: int, max_ms: int) {
+        if attempts < 1 || attempts > 64 || initial_ms < 0 || max_ms < initial_ms || max_ms > 60000 {
+            return RetryPolicy { attempts: 0, initial: 0, maximum: 0 }
+        }
+        return RetryPolicy { attempts: attempts, initial: initial_ms, maximum: max_ms }
+    }
+    bool valid() { return self.attempts > 0 }
+    bool shouldRetry(attempt: int, result: EffectResult) {
+        return self.valid() && attempt >= 1 && attempt < self.attempts && !result.ok() && result.cleanupStatus == 0
+    }
+    int delayMs(attempt: int) {
+        if !self.valid() || attempt < 1 || attempt >= self.attempts { return -1 }
+        mut delay = self.initial
+        for i in 1..attempt {
+            delay *= 2
+            if delay > self.maximum { delay = self.maximum }
+        }
+        return delay
+    }
+}
+class Deadline {
+    expires: int
+    static Deadline after(ms: int) {
+        if ms < 0 || ms > 60000 { return Deadline { expires: -1 } }
+        return Deadline { expires: native_service(1147,0,0,0,0)+ms }
+    }
+    bool valid() { return self.expires >= 0 }
+    int remainingMs() {
+        if !self.valid() { return -1 }
+        remaining = self.expires-native_service(1147,0,0,0,0)
+        if remaining < 0 { return 0 }
+        return remaining
+    }
+    bool expired() { return self.valid() && self.remainingMs() == 0 }
+}

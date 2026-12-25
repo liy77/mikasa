@@ -21,6 +21,10 @@ mod net;
 mod process;
 mod pubsub;
 mod quic;
+mod schema;
+#[path = "../../../../std/native_effect.rs"]
+#[allow(dead_code)]
+mod effect;
 mod system;
 mod system_advanced;
 mod tasks;
@@ -34,6 +38,7 @@ pub(crate) const BANK_SIZE: usize = 1 << 20;
 #[derive(Default)]
 pub(crate) struct ServiceState {
     buffers: buffer::Buffers,
+    schema: schema::SchemaState,
     c: c_ffi::CState,
     formats: formats::FormatsState,
     events: events::Events,
@@ -103,6 +108,8 @@ impl ServiceState {
             1060..=1070 => self.js.invoke(op, args, bank),
             1080..=1099 => process::process(&mut self.process, op, args, bank),
             1100..=1109 => process::terminal(op, args, bank),
+            1140..=1146 => self.schema.invoke(op, args, bank),
+            1147 => Ok(effect::effect_now()),
             _ => Err("native services: unknown operation".into()),
         }
     }

@@ -47,6 +47,8 @@ export const nativeLibraryGuides=[
  native('native-cpu','native-cpu.md','CPU information and affinity (@cpu)','Informações e afinidade de CPU (@cpu)','system','native_cpu'),
  native('native-c-ffi','native-c-ffi.md','C scalar FFI (@c)','FFI escalar C (@c)','system','native_c',{gateway:false}),
  native('native-gpu','native_services_gpu.md','GPU devices and compute (@gpu)','Dispositivos GPU e computação (@gpu)','system','native_gpu'),
+ native('native-schema','native-schema.md','JSON schema validation (@schema / @zod)','Validação de schemas JSON (@schema / @zod)','data','native_schema',{gateway:false}),
+ native('native-effect','native-effect.md','Explicit effects (@effect)','Efeitos explícitos (@effect)','language','native_effect',{gateway:false}),
  native('native-image','native-image.md','Image manipulation (@image)','Manipulação de imagens (@image)','data','native_image'),
  native('native-process','native-process.md','Commands and child processes (@process / @command)','Comandos e processos filhos (@process / @command)','system','native_process',{gateway:false}),
  native('native-terminal','native-terminal.md','Terminal and ANSI controls (@terminal)','Terminal e controles ANSI (@terminal)','system','native_terminal',{gateway:false}),

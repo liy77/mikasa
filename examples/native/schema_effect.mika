@@ -1,0 +1,37 @@
+import { Schema, SchemaResult } from @schema
+import { Effect, EffectResult, RetryPolicy, Deadline } from @effect
+
+func main() {
+    player = Schema::object("{\"name\":{\"type\":\"string\",\"minLength\":2},\"score\":{\"type\":\"integer\",\"min\":0,\"default\":0},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"optional\":true}}")
+    println(player.valid())
+    valid = player.safeParse("{\"name\":\"Ana\",\"extra\":true}")
+    println(valid.ok())
+    println(valid.data() == "{\"name\":\"Ana\",\"score\":0}")
+    bad = player.safeParse("{\"name\":\"A\"}")
+    println(!bad.ok() && bad.path() == "/name")
+    invalid_json = player.safeParse("{\"name\":\"Ana\",}")
+    println(!invalid_json.ok() && invalid_json.path() == "")
+    println(valid.close() == 0 && bad.close() == 0 && invalid_json.close() == 0)
+    parsed = player.parse("{\"name\":\"Ana\"}")
+    println(parsed == "{\"name\":\"Ana\",\"score\":0}")
+    array = Schema::array("{\"type\":\"boolean\"}")
+    invalid = array.safeParse("[true,1]")
+    println(!invalid.ok() && invalid.path() == "/1")
+    println(invalid.close() == 0 && array.close() == 0 && player.close() == 0)
+
+    failed = Effect::fail(7)
+    succeeded = Effect::succeed(42)
+    println(!failed.ok() && succeeded.ok())
+    chained = failed.andThen(succeeded)
+    println(!chained.ok())
+    recovered = failed.recover(succeeded)
+    println(recovered.ok())
+    released = succeeded.withCleanup(-1)
+    println(!released.ok())
+    policy = RetryPolicy::exponential(4,10,25)
+    println(policy.shouldRetry(1,failed) && !policy.shouldRetry(4,failed))
+    println(policy.delayMs(3) == 25)
+    println(!policy.shouldRetry(1,released))
+    deadline = Deadline::after(0)
+    println(deadline.valid() && deadline.expired())
+}

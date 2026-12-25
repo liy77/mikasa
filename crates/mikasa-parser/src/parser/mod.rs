@@ -5797,6 +5797,8 @@ impl Parser {
                 | "native_process"
                 | "native_terminal"
                 | "native_container"
+                | "native_schema"
+                | "native_effect"
                 | "native_c"
                 | "native_js"
         ) || portable_std::module(name).is_some()
@@ -5817,6 +5819,8 @@ impl Parser {
             }
             "sync" => Some(("", SYNC_NATIVE)),
             "native_tasks" => Some(("", include_str!("../../../../std/native_tasks.rs"))),
+            "native_schema" => Some(("", include_str!("../../../../std/native_schema.rs"))),
+            "native_effect" => Some(("", include_str!("../../../../std/native_effect.rs"))),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),
             "native_uikit" => Some(("", include_str!("../../../../std/native_uikit.rs"))),
             "native_process" => Some((
@@ -5990,6 +5994,7 @@ impl Parser {
             "zlib_bytes" => &["miniz_oxide@=0.8.9", "zlib-rs@=0.6.10"],
             "native_tasks" => &["tokio@1+rt-multi-thread+time+sync"],
             "native_js" => &["serde_json@1"],
+            "native_schema" => &["serde@1", "serde_json@1"],
             "native_image" => &["image@!=0.25.10+jpeg+png+bmp+gif+webp"],
             "native_c" => &["libloading@=0.8.9"],
             "native_terminal" => &["anstream@1", "terminal_size@=0.4.4"],
