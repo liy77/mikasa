@@ -4,7 +4,7 @@ import {readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {renderEffectPlayground} from './effect-playground.mjs';
-import {readOutcome,readPurePlan,readPurePair,readRetry,readDeadline,exampleCode} from './assets/effect-playground.js';
+import {readOutcome,readPurePlan,readPurePair,readRetry,readDeadline,runBrowserPlan,exampleCode} from './assets/effect-playground.js';
 
 const bytes=await readFile(new URL('./assets/effect-playground.wasm',import.meta.url));
 const {instance,module}=await WebAssembly.instantiate(bytes);
@@ -57,6 +57,20 @@ test('real lazy scalar plan and ordered pure pair; failure stops plan execution'
  assert.deepEqual(readPurePair(e,state),{status:0,defect:0,cleanupStatus:0,first:23,second:42,count:2,ok:true});
  assert.deepEqual(readPurePair(e,{...state,operation2:3,right2:0}),{status:-2,defect:0,cleanupStatus:0,first:23,second:0,count:1,ok:false});
  assert.deepEqual(readPurePair(e,{...state,operation:3,right:0}),{status:-2,defect:0,cleanupStatus:0,first:0,second:0,count:0,ok:false});
+});
+test('live browser host timers and Promise settlement produce real shared WASM outcomes',async()=>{
+ const state={mode:16,duration:25,timeout:100,status:0,value:42};
+ const slept=await runBrowserPlan(e,state);assert.deepEqual(slept.result,result(0,0));assert.ok(slept.elapsedMs>=25);
+ const timed=await runBrowserPlan(e,{...state,mode:21,duration:250,timeout:15});assert.deepEqual(timed.result,result(-8,0));assert.ok(timed.elapsedMs>=15);
+ assert.deepEqual((await runBrowserPlan(e,{...state,duration:-1})).result,result(-3,0));
+ assert.deepEqual((await runBrowserPlan(e,{...state,mode:21,timeout:-1})).result,result(-3,0));
+ assert.deepEqual((await runBrowserPlan(e,{...state,mode:17,timeout:0})).result,result(0,42));
+ assert.deepEqual((await runBrowserPlan(e,{...state,mode:17,status:-7})).result,result(-7,0,0,-7));
+ assert.deepEqual((await runBrowserPlan(e,{...state,mode:30,status:-7})).result,result(-7,0));
+ assert.deepEqual((await runBrowserPlan(e,{...state,mode:30,timeout:60001})).result,result(-3,0));
+ const controller=new AbortController(),pending=runBrowserPlan(e,{...state,duration:400},controller.signal);
+ setTimeout(()=>controller.abort(),10);await assert.rejects(pending,{name:'AbortError'});
+ const already=new AbortController();already.abort();await assert.rejects(runBrowserPlan(e,state,already.signal),{name:'AbortError'});
 });
 test('actual bounded retry policy and no fake scheduling',()=>{
  const state={attempts:5,initial:100,maximum:250,status:7,cleanup:0};
@@ -114,6 +128,7 @@ test('both locales expose the accessible lab and local assets',async()=>{
    assert.match(html,/effect-playground\.css/);
    assert.match(html,/data-effect-output/);
    assert.match(html,/data-effect-sound/);
+   assert.match(html,/data-effect-cancel/);
    assert.match(html,/WebAssembly/);
   }
   assert.ok((await readFile(join(dir,'assets','effect-playground-highlight.js'))).length>1000);

@@ -123,3 +123,11 @@
 .effect-output{order:1}.effect-code-header{order:2;margin-top:1rem}.effect-code{order:3}
 .effect-fields label{align-content:end}
 .effect-engine-badge[data-engine=native]>span{background:#c58b42}
+
+.effect-actions button[hidden]{display:none}
+.effect-engine-badge[data-engine=browser]>span{background:#6d9cf3}
+.effect-browser-pending{display:grid;gap:.65rem;font:.8rem/1.4 var(--sans)}
+.effect-browser-pending strong{font:700 .8rem/1.4 var(--sans);color:var(--ink)}
+.effect-browser-elapsed{display:flex;justify-content:space-between;align-items:center;gap:.55rem;color:var(--muted)}
+.effect-browser-elapsed [data-effect-elapsed]{color:var(--ink);font:700 1rem/1.3 var(--mono);font-variant-numeric:tabular-nums}
+.effect-browser-pending progress{inline-size:100%;block-size:.7rem;accent-color:var(--accent-strong)}

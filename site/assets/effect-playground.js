@@ -17,14 +17,15 @@ const operationGroups={
   compose:['Compose & recover','Composição e recuperação'],
   transform:['Transform & inspect','Transformar e inspecionar'],
   pure:['Pure execution · WASM','Execução pura · WASM'],
+  browser:['Browser host · live timers','Host do navegador · relógios reais'],
   native:['Native runtime · examples','Runtime nativo · exemplos'],
 };
 const outcomeChoices=[
   [0,'Effect::fromStatus','create'],[5,'Effect::fail','create'],[6,'Effect::succeed','create'],[7,'Effect::die','create'],
   [1,'andThen','compose'],[2,'recover','compose'],[8,'flatMap','compose'],[9,'tap','compose'],[10,'catchAll','compose'],[28,'orElse','compose'],
   [11,'asValue','transform'],[12,'mapAdd','transform'],[13,'mapMultiply','transform'],[27,'map','transform'],[19,'isFailure','transform'],[20,'isDefect','transform'],
-  [14,'Effect::sync','pure'],[29,'Effect::trySync','pure'],[24,'Effect::succeedPlan','pure'],[25,'Effect::failPlan','pure'],[26,'Effect::diePlan','pure'],[15,'Effect::allPure','pure'],
-  [16,'Effect::sleep','native'],[17,'Effect::promise','native'],[30,'Effect::tryPromise','native'],[18,'Effect::all','native'],[31,'Effect::all2','native'],[21,'plan.timeout','native'],[22,'plan.retry','native'],[23,'plan.ensuring','native'],
+  [14,'Effect::sync','pure'],[29,'Effect::trySync','pure'],[24,'Effect::succeedPlan','pure'],[25,'Effect::failPlan','pure'],[26,'Effect::diePlan','pure'],[15,'Effect::allPure','pure'],[18,'Effect::all','pure'],[31,'Effect::all2','pure'],
+  [16,'Effect::sleep','browser'],[17,'Effect::promise','browser'],[30,'Effect::tryPromise','browser'],[21,'plan.timeout','browser'],[22,'plan.retry','native'],[23,'plan.ensuring','native'],
 ];
 const operationNotes={
   6:['Create a successful value without executing a delayed computation.','Crie um valor de sucesso sem executar uma computação adiada.'],
@@ -37,15 +38,16 @@ const operationNotes={
   14:['Build a deferred, bounded integer calculation and run it through the shared WASM engine.','Crie um cálculo inteiro adiado e limitado e execute-o com o motor WASM compartilhado.'],
   29:['Run a checked calculation; divide by zero to inspect a recoverable failure.','Execute um cálculo verificado; divida por zero para observar uma falha recuperável.'],
   15:['Execute two pure plans in order. A failed first plan prevents running the second; count reports completed values.','Execute dois planos puros em ordem. Uma falha no primeiro impede o segundo; count indica os valores concluídos.'],
-  16:['The native runtime waits on a real host timer; copy this program and execute it locally.','O runtime nativo espera um relógio real do host; copie o programa e execute localmente.'],
-  17:['A native Promise rejection becomes a defect. Enter a negative reject code to explore this distinction locally.','Uma rejeição de Promise nativa torna-se um defeito. Digite um código de rejeição negativo para explorar essa diferença localmente.'],
-  30:['A native Promise rejection becomes an ordinary failure, unlike promise.','Uma rejeição de Promise nativa torna-se uma falha ordinária, diferente de promise.'],
-  18:['Collect an actual EffectList (up to 64 plans), run in order and close the list and batch handles.','Reúna um EffectList real (até 64 planos), execute em ordem e feche os handles da lista e do lote.'],
-  31:['Run a pair of native plans in order; the pure equivalent allPure runs here in WASM.','Execute um par de planos nativos em ordem; o equivalente puro allPure executa aqui em WASM.'],
-  21:['Apply a real native execution timeout. This is different from merely inspecting a deadline.','Aplique um limite real de execução nativa. É diferente de apenas inspecionar um prazo.'],
+  16:['Wait on an actual browser timer. The copyable native program uses a host timer instead.','Espere um temporizador real do navegador. O programa nativo copiável utiliza o relógio do host.'],
+  17:['Settle a real Web Promise. Enter a negative rejection code to see the shared Effect defect.','Resolva uma Promise real da Web. Digite um código de rejeição negativo para ver o defeito compartilhado de Effect.'],
+  30:['Reject a real Web Promise as an ordinary failure, unlike promise.','Rejeite uma Promise real da Web como uma falha ordinária, diferente de promise.'],
+  18:['Run the two entered pure plans in WASM, stopping at the first failure. The native code builds and closes an EffectList (up to 64 plans).','Execute os dois planos puros informados em WASM, interrompendo na primeira falha. O código nativo cria e fecha um EffectList (até 64 planos).'],
+  31:['Run the two pure plans in order through the shared allPure implementation. The native code uses all2.','Execute os dois planos puros em ordem com a implementação compartilhada allPure. O código nativo utiliza all2.'],
+  21:['Race the real browser timer against a second real timeout. This is different from inspecting a deadline.','Dispute o temporizador real do navegador com um segundo limite de tempo real. É diferente de apenas inspecionar um prazo.'],
   22:['Retry a native plan with the bounded policy. This example executes attempts rather than only listing delays.','Repita um plano nativo com a política limitada. Este exemplo executa tentativas em vez de apenas listar atrasos.'],
   23:['Execute a cleanup plan after the original plan; its error remains separate.','Execute um plano de liberação após o plano original; seu erro permanece separado.'],
 };
+const browserAsync=new Set(outcomeChoices.filter(choice=>choice[2]==='browser').map(choice=>choice[0]));
 const nativeOnly=new Set(outcomeChoices.filter(choice=>choice[2]==='native').map(choice=>choice[0]));
 const binaryChoices=[[0,['Add (+)','Somar (+)']],[1,['Subtract (−)','Subtrair (−)']],[2,['Multiply (×)','Multiplicar (×)']],[3,['Divide (÷)','Dividir (÷)']],[4,['Inclusive sum (Σ)','Soma inclusiva (Σ)']]];
 const sourceChoices=[[0,['Status','Status']],[1,['Defect / die','Defeito / die']]];
@@ -128,6 +130,67 @@ export function readPurePair(engine,state){
   const [status,defect,cleanupStatus,first,second,count,ok]=[0,1,2,3,4,5,6].map(field=>numeric(engine.pair(...args,field)));
   return {status,defect,cleanupStatus,first,second,count,ok:ok===1};
 }
+// The browser owns only the scheduling boundary. All terminal outcome
+// construction below calls the same compiled Effect constructors as native.
+const boundedMs=ms=>Number.isInteger(ms)&&ms>=0&&ms<=60000;
+const abortError=()=>new DOMException('Browser example cancelled','AbortError');
+function checkedDelay(ms,signal){
+  return new Promise((resolve,reject)=>{
+    if(signal.aborted){reject(abortError());return;}
+    const target=performance.now()+ms;
+    let timer=null;
+    const cleanup=()=>{if(timer!==null)clearTimeout(timer);signal.removeEventListener('abort',cancel);};
+    const cancel=()=>{cleanup();reject(abortError());};
+    const wake=()=>{
+      const remaining=target-performance.now();
+      if(remaining>0){timer=setTimeout(wake,Math.ceil(remaining));return;}
+      cleanup();resolve();
+    };
+    signal.addEventListener('abort',cancel,{once:true});
+    timer=setTimeout(wake,ms);
+  });
+}
+async function raceBrowserTimeout(work,timeout,signal){
+  const local=new AbortController();
+  const cancel=()=>local.abort();
+  if(signal.aborted)local.abort();else signal.addEventListener('abort',cancel,{once:true});
+  try{
+    if(local.signal.aborted)throw abortError();
+    return await Promise.race([
+      work(local.signal),
+      checkedDelay(timeout,local.signal).then(()=>({kind:'failure',code:-8})),
+    ]);
+  }finally{
+    signal.removeEventListener('abort',cancel);local.abort();
+  }
+}
+function fromBrowserEvent(engine,event){
+  const mode=event.kind==='success'?6:event.kind==='defect'?7:5;
+  return readOutcome(engine,{mode,status:event.code??0,value:event.value??0,nextStatus:0,nextValue:0});
+}
+export async function runBrowserPlan(engine,state,signal=new AbortController().signal){
+  const start=performance.now(),mode=state.mode;
+  if(signal.aborted)throw abortError();
+  let event;
+  if(mode===16||mode===21){
+    const duration=state.duration,timeout=mode===21?state.timeout:60000;
+    if(!boundedMs(duration)||!boundedMs(timeout))event={kind:'failure',code:-3};
+    else event=await raceBrowserTimeout(
+      local=>checkedDelay(duration,local).then(()=>({kind:'success',value:0})),timeout,signal);
+  }else if(mode===17||mode===30){
+    if(!boundedMs(state.timeout))event={kind:'failure',code:-3};
+    else{
+      // The native example settles its Promise before waiting. This real
+      // Web Promise settles on a microtask and is then raced with the timeout.
+      event=await raceBrowserTimeout(()=>new Promise((resolve,reject)=>{
+        queueMicrotask(()=>state.status<0?reject(state.status):resolve(state.value));
+      }).then(value=>({kind:'success',value}),code=>({kind:mode===17?'defect':'failure',code})),state.timeout,signal);
+    }
+  }else throw Error('Unsupported browser scheduling operation');
+  if(signal.aborted)throw abortError();
+  return {result:fromBrowserEvent(engine,event),elapsedMs:Math.floor(performance.now()-start)};
+}
+
 export function readRetry(engine,state){
   const args=[state.attempts,state.initial,state.maximum,state.status,state.cleanup,state.sourceKind??0].map(bi);
   const valid=engine.retry(...args,1n,0)===1n;
@@ -303,9 +366,10 @@ export async function mount(root){
   const pt=root.dataset.language==='pt',t=(en,br)=>pt?br:en;
   const find=sel=>root.querySelector(sel);
   const panel=find('#effect-panel'),options=find('[data-effect-fields]'),description=find('[data-effect-description]'),note=find('[data-effect-note]'),code=find('[data-effect-code]'),output=find('[data-effect-output]'),status=find('[data-effect-status]'),run=find('[data-effect-run]'),reset=find('[data-effect-reset]'),copy=find('[data-effect-copy]'),tabs=[...root.querySelectorAll('[data-effect-tab]')];
-  let engine,highlight,tab='outcome',states=cloneDefaults(),timer=null,codeText='',start=0,deadlineView=null;
+  let engine,highlight,tab='outcome',states=cloneDefaults(),timer=null,codeText='',start=0,deadlineView=null,browserRun=null,browserClock=null;
+  const cancel=find('[data-effect-cancel]');
   const sound=find('[data-effect-sound]');
-  let muted=false,playing=null,deadlineGesture=null;
+  let muted=false,playing=null,playingKind=null,queuedCue=null,deadlineGesture=null;
   try{muted=localStorage.getItem('mikasa-effect-muted')==='1';}catch{}
   function soundLabel(){
     sound.setAttribute('aria-pressed',String(!muted));
@@ -316,17 +380,18 @@ export async function mount(root){
   // peaks safely below full-scale and play only one cue at a time.
   const volumes={click:.72,run:.74,success:.78,failure:.78};
   function cancelAudio(){
+    queuedCue=null;playingKind=null;
     if(playing){const clip=playing;playing=null;clip.pause();}
   }
   function playCue(kind,after=null){
     if(muted)return;
     cancelAudio();
     const clip=new Audio(versionedAsset('./effect-'+kind+'.wav').href);
-    clip.volume=volumes[kind];playing=clip;
+    clip.volume=volumes[kind];playing=clip;playingKind=kind;queuedCue=after;
     const finish=()=>{
       if(playing!==clip)return; // An intervening action or mute cancels queued cues.
-      playing=null;
-      if(after&&!muted)playCue(after);
+      const next=queuedCue;playing=null;playingKind=null;queuedCue=null;
+      if(next&&!muted)playCue(next);
     };
     clip.addEventListener('ended',finish,{once:true});
     clip.addEventListener('error',finish,{once:true});
@@ -335,6 +400,11 @@ export async function mount(root){
   function feedback(kind,event,after=null){
     if(!event?.isTrusted||muted)return; // No mount or synthetic event autoplay.
     playCue(kind,after);
+  }
+  function terminalCue(kind,event){
+    if(!event?.isTrusted||muted)return;
+    if(playing&&playingKind==='run'){queuedCue=kind;return;}
+    feedback(kind,event);
   }
   function resultCue(kind,event,explicitRun){
     // The actual WASM result is displayed immediately. Only the short
@@ -346,7 +416,11 @@ export async function mount(root){
     muted=!muted;soundLabel();try{localStorage.setItem('mikasa-effect-muted',muted?'1':'0');}catch{}
     if(muted){cancelAudio();deadlineGesture=null;}else feedback('click',event);
   });
-  const stop=()=>{if(timer!==null){window.clearInterval(timer);timer=null;}deadlineGesture=null;};
+  const stop=()=>{if(timer!==null){window.clearInterval(timer);timer=null;}deadlineGesture=null;
+    if(browserClock!==null){clearInterval(browserClock);browserClock=null;}
+    if(browserRun){browserRun.abort();browserRun=null;cancelAudio();}
+    cancel.hidden=true;cancel.disabled=true;
+  };
   const setStatus=(en,br,state='idle')=>{
     // Don't continuously replace a polite live region on every clock tick.
     const text=t(en,br);if(status.textContent!==text)status.textContent=text;
@@ -370,13 +444,15 @@ export async function mount(root){
     if(highlight)code.innerHTML=highlight(codeText,'mikasa');else code.textContent=codeText;
   }
   function updateOperationControls(){
-    const host=tab==='outcome'&&nativeOnly.has(states.outcome.mode);
-    const badge=find('.effect-engine-badge');badge.dataset.engine=host?'native':'wasm';badge.lastChild.textContent=host?' '+t('Native example','Exemplo nativo'):' WebAssembly';
+    const host=tab==='outcome'&&nativeOnly.has(states.outcome.mode),web=tab==='outcome'&&browserAsync.has(states.outcome.mode);
+    const badge=find('.effect-engine-badge');badge.dataset.engine=host?'native':web?'browser':'wasm';badge.lastChild.textContent=host?' '+t('Native example','Exemplo nativo'):web?' '+t('Browser host + WASM','Host do navegador + WASM'):' WebAssembly';
     run.disabled=!engine||host;
-    find('[data-effect-run] span').textContent=host?t('Run locally','Executar localmente'):tab==='deadline'?t('Start deadline','Iniciar prazo'):t('Run example','Executar exemplo');
+    find('[data-effect-run] span').textContent=host?t('Run locally','Executar localmente'):web?t('Run in browser','Executar no navegador'):tab==='deadline'?t('Start deadline','Iniciar prazo'):t('Run example','Executar exemplo');
     if(host){
       description.textContent=t('This example requires the native Mikasa runtime. Copy the complete program and run it locally.','Este exemplo exige o runtime nativo do Mikasa. Copie o programa completo e execute localmente.');
       note.textContent=t('Host tasks, timers and resource handles are not mocked by this WebAssembly lab.','Tarefas, relógios e handles do host não são simulados neste laboratório WebAssembly.');
+    }else if(web){
+      note.textContent=t('Live Web timers and Promise settlement run in the browser, with terminal values constructed by WASM. The native program uses host workers or the native Task registry.','Temporizadores e Promises reais da Web executam no navegador, com valores finais construídos pelo WASM. O programa nativo usa workers do host ou o registro nativo de Task.');
     }else if(tab==='outcome'){
       description.textContent=t('Choose a constructor, composition, transformation or deferred pure plan. Every browser result comes from the shared Effect implementation.','Escolha um construtor, composição, transformação ou plano puro adiado. Cada resultado do navegador vem da implementação compartilhada de Effect.');
       note.textContent=t('Outcome methods consume already evaluated values; runPure executes a bounded scalar plan. Host-only examples are labeled separately.','Métodos de resultado recebem valores já avaliados; runPure executa um plano escalar limitado. Exemplos exclusivos do host são identificados separadamente.');
@@ -454,6 +530,7 @@ export async function mount(root){
     const badge=create('strong',{class:'effect-result-badge','data-ok':String(result.ok)},result.ok?t('Success','Sucesso'):result.defect!==0?t('Defect','Defeito'):t('Failure','Falha'));
     const dl=create('dl',{class:'effect-values'});
     const keys=['status','value','cleanupStatus','defect'];if('count' in result)keys.splice(1,1,'first','second','count');
+    if('elapsedMs' in result)keys.push('elapsedMs');
     if(tab==='outcome'&&[19,20].includes(states.outcome.mode))keys.push(states.outcome.mode===19?'isFailure':'isDefect');
     for(const key of keys){
       const entry=create('div');entry.append(create('dt',{},key),create('dd',{},String(result[key])));dl.append(stagger(entry,dl.children.length+1));
@@ -510,16 +587,57 @@ export async function mount(root){
     if(!result.valid){
       resultCue('failure',deadlineGesture,firstFrame);stop();setStatus('Invalid deadline','Prazo inválido','failure');
     }else if(result.expired){
-      resultCue('success',deadlineGesture,firstFrame);stop();setStatus('Deadline expired','Prazo expirado','success');
+      if(firstFrame)resultCue('success',deadlineGesture,true);else terminalCue('success',deadlineGesture);stop();setStatus('Deadline expired','Prazo expirado','success');
     }else{
       if(firstFrame)feedback('run',deadlineGesture);
       setStatus('Clock running','Relógio ativo','running');
     }
     return result.valid&&!result.expired;
   }
+  function readyBrowser(){
+    const node=create('div',{class:'effect-native-example'});
+    node.append(create('strong',{},t('Ready for live browser execution','Pronto para execução real no navegador')),create('p',{},t('Press Run in browser. The code shown remains the native Mikasa equivalent.','Pressione Executar no navegador. O código exibido continua sendo o equivalente nativo em Mikasa.')));
+    present(node,'idle');setStatus('Ready','Pronto');
+  }
+  async function startBrowser(event){
+    const controller=new AbortController(),state={...states.outcome};browserRun=controller;
+    const start=performance.now();
+    const wrapper=create('div',{class:'effect-browser-pending'});
+    const title=create('strong',{},t('Running in browser','Executando no navegador'));
+    const elapsed=create('span',{'data-effect-elapsed':''},'0 ms');
+    const line=create('div',{class:'effect-browser-elapsed'});
+    line.append(create('span',{},t('Elapsed time','Tempo decorrido')),elapsed);
+    const progress=create('progress',{'aria-label':t('Browser execution','Execução no navegador')});
+    const limit=state.mode===16?state.duration:state.mode===21?Math.min(state.duration,state.timeout):0;
+    if(boundedMs(limit)&&limit>0){progress.max=limit;progress.value=0;}
+    wrapper.append(title,line,progress);
+    present(wrapper,'deadline');setStatus('Browser running','Navegador executando','running');
+    cancel.hidden=false;cancel.disabled=false;
+    feedback('run',event);
+    browserClock=setInterval(()=>{
+      const ms=Math.floor(performance.now()-start);elapsed.textContent=ms+' ms';
+      if(progress.hasAttribute('value'))progress.value=Math.min(ms,limit);
+    },50);
+    try{
+      const data=await runBrowserPlan(engine,state,controller.signal);
+      if(browserRun!==controller)return;
+      browserRun=null;stop();
+      const result={...data.result,elapsedMs:data.elapsedMs};
+      present(outcomePanel(result),result.ok?'success':'failure');
+      setStatus(result.ok?'Browser + WASM · Success':'Browser + WASM · Failure',result.ok?'Navegador + WASM · Sucesso':'Navegador + WASM · Falha',result.ok?'success':'failure');
+      terminalCue(result.ok?'success':'failure',event);
+    }catch(error){
+      if(browserRun!==controller||error.name==='AbortError')return;
+      browserRun=null;stop();
+      present(create('p',{class:'effect-error'},t('Browser execution unavailable.','Execução no navegador indisponível.')),'failure');setStatus('Error','Erro','failure');terminalCue('failure',event);console.error(error);
+    }
+  }
   function evaluate(event=null,explicitRun=false){
     if(!engine)return;
     stop();refreshCode();
+    if(tab==='outcome'&&browserAsync.has(states.outcome.mode)){
+      if(explicitRun)void startBrowser(event);else{readyBrowser();if(event?.isTrusted)feedback('click',event);}return;
+    }
     if(tab==='outcome'&&nativeOnly.has(states.outcome.mode)){
       const panel=create('div',{class:'effect-native-example'});panel.append(create('strong',{},t('Native runtime required','Runtime nativo necessário')),create('p',{},t('Save the generated code as main.mika and run it with the native host services enabled. No browser output is fabricated.','Salve o código gerado como main.mika e execute com os serviços nativos habilitados. Nenhum resultado do navegador é inventado.')),create('code',{},'mikasa run --services main.mika'));
       present(panel,'idle');setStatus('Host example','Exemplo nativo');if(event?.isTrusted)feedback('click',event);return;
@@ -536,7 +654,7 @@ export async function mount(root){
         resultCue(data.valid?'success':'failure',event,explicitRun);
       }else{
         const mode=states[tab].mode;
-        const result=tab==='outcome'&&[14,29].includes(mode)?readPurePlan(engine,states.outcome):tab==='outcome'&&mode===15?readPurePair(engine,states.outcome):readOutcome(engine,states[tab],tab==='cleanup');
+        const result=tab==='outcome'&&[14,29].includes(mode)?readPurePlan(engine,states.outcome):tab==='outcome'&&[15,18,31].includes(mode)?readPurePair(engine,states.outcome):readOutcome(engine,states[tab],tab==='cleanup');
         present(outcomePanel(result),result.ok?'success':'failure');
         setStatus(result.ok?'WASM · Success':'WASM · Failure',result.ok?'WASM · Sucesso':'WASM · Falha',result.ok?'success':'failure');
         resultCue(result.ok?'success':'failure',event,explicitRun);
@@ -578,6 +696,9 @@ export async function mount(root){
       control.value=String(states[tab][control.dataset.effectField]);
     }
     hideUnused();evaluate(event,true);
+  });
+  cancel.addEventListener('click',event=>{if(!browserRun)return;stop();
+    present(create('p',{},t('Browser example cancelled. No terminal Effect result was produced.','Exemplo do navegador cancelado. Nenhum resultado final de Effect foi produzido.')),'idle');setStatus('Cancelled','Cancelado');feedback('click',event);run.focus();
   });
   reset.addEventListener('click',event=>{feedback('click',event);states[tab]={...initial[tab]};select(tab);});
   copy.addEventListener('click',async event=>{

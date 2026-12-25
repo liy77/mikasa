@@ -5,7 +5,7 @@ JavaScript reimplementation of EffectResult, EffectPlan, EffectPair, RetryPolicy
 The tiny WASM adapter exposes their scalar operations to the browser; clock
 readings are supplied by performance.now() to the same clock arithmetic
 that native calls use with Instant. The UI generates Mikasa examples rather
-than compiling arbitrary user code. Pure scalar plans (including sync/trySync and allPure) run in WASM; deferred error/defect constructors use the same core. Native-only task, sleep, collection, timeout, retry and cleanup-plan examples supply copyable programs and explicitly show the native run command; they do not fabricate browser results.
+than compiling arbitrary user code. Pure scalar plans (including sync/trySync and allPure) run in WASM; deferred error/defect constructors use the same core. Sleep and timeout run actual Web timers; promise and tryPromise settle real browser Promises. Browser settlement is mapped to the same WASM Effect constructors. The two pure input plans in all/all2 execute through allPure; native EffectList storage and native OS/Tokio workers are not emulated. Native-only retry and cleanup-plan examples supply copyable programs and the native run command, without fabricated results.
 
 Rebuild from repository root:
 

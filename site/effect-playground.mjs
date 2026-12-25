@@ -45,6 +45,7 @@ export async function renderEffectPlayground(stage) {
         <div class="effect-fields" data-effect-fields></div>
         <div class="effect-actions">
           <button type="button" data-effect-run disabled>${icon('play')}<span>${t('Run example','Executar exemplo')}</span></button>
+          <button type="button" data-effect-cancel hidden disabled><span>${t('Cancel','Cancelar')}</span></button>
           <button type="button" data-effect-reset disabled>${t('Reset','Restaurar')}</button>
         </div>
         <p class="effect-note" data-effect-note></p>
@@ -57,7 +58,7 @@ export async function renderEffectPlayground(stage) {
       </div>
     </div>
   </div>
-  <p class="bench-note">${t('Pure examples run locally through the shared Effect implementation compiled to WebAssembly. Host-only examples provide complete native code and are explicitly labeled; the lab is not a general compiler.','Exemplos puros executam localmente com a implementação compartilhada de Effect compilada para WebAssembly. Exemplos do host fornecem código nativo completo e são identificados separadamente; o laboratório não é um compilador geral.')}</p>
+  <p class="bench-note">${t('Pure examples run through the shared WebAssembly Effect implementation. Live browser timers and Promises produce real host events and use the same WASM terminal constructors. Native-only examples are explicitly labeled; OS task workers are not emulated.','Exemplos puros executam com a implementação compartilhada de Effect em WebAssembly. Temporizadores e Promises reais do navegador produzem eventos do host e utilizam os mesmos construtores finais WASM. Exemplos exclusivos do nativo são identificados; workers do SO não são emulados.')}</p>
   <noscript><p>${t('JavaScript is required for the interactive lab. The complete examples below remain readable.','O laboratório interativo exige JavaScript. Os exemplos completos abaixo continuam disponíveis.')}</p></noscript>
 </section>`;
     const heading=/<h1\b[^>]*>[\s\S]*?<\/h1>/;

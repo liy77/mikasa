@@ -65,7 +65,7 @@ try {
    await press('Enter');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'true');
    assert.ok(await js('document.querySelectorAll(".effect-picker-option > svg").length')>=30);
-   assert.equal(await js('document.querySelectorAll(".effect-picker-group").length'),5);
+   assert.equal(await js('document.querySelectorAll(".effect-picker-group").length'),6);
    assert.ok(await js('document.querySelector(".effect-picker-list").scrollHeight>document.querySelector(".effect-picker-list").clientHeight'));
    assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));
    for(const name of ['Effect::die','Effect::succeed','Effect::promise','Effect::sleep','Effect::sync','Effect::all','Effect::allPure','Effect::tryPromise','map','flatMap','orElse']){
@@ -112,14 +112,48 @@ try {
    await change('operation',0);await change('right',2);
    await change('mode',15);assert.deepEqual(await outcome(),[0,23,42,2,0,0]);
    assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Effect::allPure/);
-   // Actual pointer select the bottom native group; no browser results faked.
+   // The actual browser executes live host timers/Promises; UI remains
+   // responsive and no synthetic or precomputed result is displayed.
    await click('.effect-picker-button');await click('.effect-picker-option[data-operation="16"]');
+   assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),false);
+   assert.equal(await js('document.querySelector(".effect-engine-badge").dataset.engine'),'browser');
+   assert.equal(await js('document.querySelectorAll(".effect-values").length'),0);
+   assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Effect::sleep/);
+   await change('duration',600);await run();
+   assert.equal(await js('document.querySelector("[data-effect-cancel]").hidden'),false);
+   await js('window.livePending=document.querySelector(".effect-browser-pending");window.liveElapsed=livePending.querySelector("[data-effect-elapsed]")');
+   await sleep(120);
+   assert.ok(await js('window.livePending===document.querySelector(".effect-browser-pending")&&window.liveElapsed===livePending.querySelector("[data-effect-elapsed]")&&parseInt(liveElapsed.textContent)>0'));
+   await eventually(()=>js('Boolean(document.querySelector(".effect-values"))'),'real sleep result');
+   let browserResult=await outcome();assert.deepEqual(browserResult.slice(0,4),[0,0,0,0]);assert.ok(browserResult[4]>=600);
+   assert.equal(await js('document.querySelector("[data-effect-cancel]").hidden'),true);
+   await change('duration',350);await hearRun('success');browserResult=await outcome();assert.ok(browserResult[4]>=350);
+   await change('duration',500);await run();await click('[data-effect-cancel]');
+   assert.equal(await js('document.querySelector("[data-effect-cancel]").hidden'),true);
+   assert.equal(await js('document.querySelectorAll(".effect-values").length'),0);
+   await sleep(600);assert.equal(await js('document.querySelectorAll(".effect-values").length'),0);
+   await change('mode',21);await change('duration',300);await change('timeout',20);await run();
+   await eventually(()=>js('Boolean(document.querySelector(".effect-values"))'),'real timeout result');
+   browserResult=await outcome();assert.deepEqual(browserResult.slice(0,4),[-8,0,0,0]);assert.ok(browserResult[4]>=20&&browserResult[4]<300);
+   await change('mode',17);await change('status',-7);await change('timeout',1000);await run();
+   await eventually(()=>js('Boolean(document.querySelector(".effect-values"))'),'real rejected promise');
+   assert.deepEqual((await outcome()).slice(0,4),[-7,0,0,-7]);
+   assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Promise::pending/);
+   await change('mode',30);await run();await eventually(()=>js('Boolean(document.querySelector(".effect-values"))'),'real recoverable rejection');
+   assert.deepEqual((await outcome()).slice(0,4),[-7,0,0,0]);
+   await change('status',0);await change('timeout',0);await run();
+   await eventually(()=>js('Boolean(document.querySelector(".effect-values"))'),'real resolved promise');
+   assert.deepEqual((await outcome()).slice(0,4),[0,10,0,0]);
+   await change('mode',18);assert.deepEqual(await outcome(),[0,23,42,2,0,0]);
+   assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Effect::all\(list\)/);
+   await change('mode',31);await change('operation2',3);await change('right2',0);
+   assert.deepEqual(await outcome(),[-2,23,0,1,0,0]);await change('operation2',2);await change('right2',7);
+   // Native-only execution remains clearly distinguished, not mocked.
+   await change('mode',22);
    assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),true);
    assert.equal(await js('document.querySelectorAll(".effect-values").length'),0);
    assert.match(await js('document.querySelector("[data-effect-output]").textContent'),/mikasa run --services main.mika/);
-   assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Effect::sleep/);
-   await change('mode',17);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Promise::pending/);
-   await change('mode',18);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Effect::all\(list\)/);
+   await change('status',7);
    await change('mode',1);assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),false);assert.deepEqual(await outcome(),[7,0,0,0]);
    await select('cleanup');assert.deepEqual(await outcome(),[7,0,-5,0]);
    await click('.effect-picker-button');assert.equal(await js('document.querySelectorAll(".effect-picker-option > svg").length'),2);
