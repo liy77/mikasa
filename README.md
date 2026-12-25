@@ -1,39 +1,37 @@
-# Mikasa
+<div align="center">
+  <a href="https://liy77.github.io/mikasa/">
+    <img src="./assets/mikasa-bird.svg" width="128" height="128" alt="Mikasa — a white dove with a red scarf" />
+  </a>
+  <h1>Mikasa</h1>
+  <p><strong>Rust-inspired syntax. Native code by default.</strong></p>
+  <p>A programming language, native compiler, VM and developer toolbox.<br />
+  Write in Mikasa, choose your execution backend, and build with the libraries you need.</p>
 
-<img src="./assets/mikasa.png" width="112" alt="Mikasa logo" />
+  <p>
+    <a href="https://github.com/liy77/mikasa/actions/workflows/ci.yml"><img src="https://github.com/liy77/mikasa/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status" /></a>
+    <a href="https://github.com/liy77/mikasa/actions/workflows/build.yml"><img src="https://github.com/liy77/mikasa/actions/workflows/build.yml/badge.svg?branch=main" alt="Build and Release status" /></a>
+    <a href="https://github.com/liy77/mikasa/actions/workflows/pages.yml"><img src="https://github.com/liy77/mikasa/actions/workflows/pages.yml/badge.svg?branch=main" alt="Documentation deployment status" /></a>
+  </p>
+  <p><a href="https://liy77.github.io/mikasa/docs/">Documentation</a> · <a href="./INSTALL.md">Install</a> · <a href="./examples/">Examples</a> · <a href="https://liy77.github.io/mikasa/docs/benchmarks/">Benchmarks</a> · <a href="https://liy77.github.io/mikasa/docs/pt-br/">Português (Brasil)</a></p>
+</div>
 
-Mikasa is a programming language with concise, Rust-inspired syntax. Use
-**`mikasa`** to compile and run native machine code by default, choose VM or Rust explicitly, and use built-in command-line utilities. Astra powers the compiler and VM.
+---
 
-[Language guide](https://liy77.github.io/mikasa/docs/language/) · [Guia em português](https://liy77.github.io/mikasa/docs/pt-br/) · [Benchmarks](#benchmarks) · [Agent skills](./skills/)
+Mikasa is designed for concise native programs, automation and systems-oriented development. Its compiler, **Astra**, can emit Linux ELF and Windows PE machine code directly, interpret Mikasa, or use an optional JIT. The Rust backend generates a Cargo project for applications that need Rust's wider ecosystem.
 
-Repository documentation: [English](./docs/en/) · [Português (Brasil)](./docs/pt-br/).
-
-[Contracts, invariants and verification](https://liy77.github.io/mikasa/docs/contracts/) · [Contratos e verificação (PT-BR)](https://liy77.github.io/mikasa/docs/pt-br/contracts/).
-
-References: [Mikasa and Astra commands](./docs/en/cli-reference.md) ·
-[Individual library catalogue](https://liy77.github.io/mikasa/docs/library-index/) · [Standard-library functions](./docs/en/stdlib-reference.md) ·
-[Comandos em PT-BR](./docs/pt-br/cli-reference.md) ·
-[Catálogo de bibliotecas em PT-BR](https://liy77.github.io/mikasa/docs/pt-br/library-index/) · [Funções em PT-BR](./docs/pt-br/stdlib-reference.md).
-
-**Native concurrency:** direct x86-64 AOT supports real OS threads and
-scalar sync imports, scoped Mutex/RwLock guards, typed immutable Arc
-values and up to 64 OS workers with on-demand stacks. The generic Rust
-backend remains distinct.
-[Guide](./docs/en/concurrency.md) / [PT-BR](./docs/pt-br/concurrency.md) /
-[Native example](./examples/native/sync.mika).
-
-**Shared native services:** one checked runtime for TCP/UDP, TLS, MQTT, QUIC, HTTP(S), binary I/O, crypto, codecs and system APIs across VM, Cranelift JIT and brokered AOT machine code. [Guide](./docs/en/native-services.md) / [PT-BR](./docs/pt-br/native-services.md).
+The toolchain is under active development. A supported program can run on multiple backends, but their language and library coverage is not identical. Unsupported native code reports an error rather than silently switching to Rust or the VM.
 
 ## Install
 
-Start with [INSTALL.md](./INSTALL.md), or open the website in
-[English](https://liy77.github.io/mikasa/docs/install/) or
-[Português](https://liy77.github.io/mikasa/docs/pt-br/install/).
-Choose the curl installer or copy the setup request for your coding agent.
-The curl installer builds the current source with Git and Rust/Cargo; an
-installed Astra can interpret supported Mikasa or compile its native
-subset without invoking Rust or Cargo.
+With Git, curl, Rust/Cargo and your platform's build tools installed, download the SDK installer:
+
+```bash
+curl -fLSs --proto '=https' https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh -o install-mikasa.sh
+# Review the downloaded script before running it.
+bash install-mikasa.sh
+```
+
+The installer builds the current source and installs `mikasa` and `astra` in your user bin directory (normally `$HOME/.local/bin`). On Windows, use Git Bash with the MSVC Rust toolchain and build tools. See the [complete installation guide](./INSTALL.md) for prerequisites, the optional language server, and manual installation.
 
 ## Quickstart
 
@@ -43,9 +41,9 @@ cd hello-mikasa
 mikasa init
 ```
 
-Replace the generated `main.mika` with:
+Replace `main.mika` with:
 
-```mika
+```mikasa
 #[needs()]
 func int answer() {
     return comptime(6 * 7)
@@ -58,293 +56,202 @@ func main() {
 ```
 
 ```sh
-mikasa run main.mika                      # Native AOT (default, Linux/Windows x86-64)
-mikasa run --backend vm main.mika         # Interpreter
-mikasa run --backend rust main.mika       # Rust/Cargo
-mikasa build --backend vm main.mika -o hello.ast
-mikasa run hello.ast                      # Replay the VM artifact
+mikasa check
+mikasa run
 ```
 
-Each run prints `42`. Unsupported native targets and features fail rather than silently switching backends.
+Output: `42`. The first attribute permits no tracked effects; the second permits text I/O. They are checked contracts, not an operating-system sandbox.
 
-To build and run a standalone executable on Linux x86-64:
+| I want to… | Command |
+| :--- | :--- |
+| Run native machine code (default) | `mikasa run` |
+| Build an executable | `mikasa build` |
+| Run native with trusted host services | `mikasa run --services main.mika` |
+| Interpret source | `mikasa run --backend vm main.mika` |
+| Compile using Rust and Cargo | `mikasa run --backend rust main.mika` |
+| Run with optional JIT support | `mikasa run --backend jit main.mika` |
+| Generate a VM artifact | `mikasa build --backend vm main.mika -o hello.ast` |
+| Check the native subset | `mikasa check --backend native main.mika` |
+
+Native AOT emits standalone executables for supported source. Cross-compile by choosing the explicit target:
 
 ```sh
 mikasa build main.mika --target linux-x86_64 -o hello
-./hello
-```
-
-On Windows x86-64, use PowerShell:
-
-```powershell
 mikasa build main.mika --target windows-x86_64 -o hello.exe
-.\hello.exe
 ```
 
-To cross-compile, select the target and run the output on a matching
-system. Choose a fresh output path: native builds do not overwrite
-existing files.
-
-For reproducible native builds, use [`astra lock`](./docs/astra-native-lock.md)
-to record the exact active sources, then build with `--locked`.
-
-## Built-in CLI utilities
-
-Use Mikasa as a native command-line toolbox for JSON, text and filesystem queries. See [CLI utilities](https://liy77.github.io/mikasa/docs/native-cli/) and [measured results](https://liy77.github.io/mikasa/docs/benchmarks/#cli-tools).
-
-## Project defaults
-
-Keep the entry point, output directory and target in an optional `mikasa.toml`
-instead of repeating flags. See the [project CLI and configuration guide](./docs/project-cli.md).
-
-## Choose a backend
-
-| Path | What it does | Use it for |
-| --- | --- | --- |
-| **Rust transpiler** (`--backend rust`) | Generates a Rust project. For command-line programs, `mikasa build --backend rust main.mika` normally emits that project under `dist/rust`; `mikasa run --backend rust` with Cargo builds and runs it. | Broad language coverage, Rust/Cargo library integration, and Rust toolchain checks. |
-| **Astra VM** (`astra run`) | Interprets Mikasa directly. `astra build` without `--native` packages the selected program as an `.ast`, which still requires Astra to run. | Quick editing and scripting, VM utilities, deterministic tests, and supported Rust/Wasm bridges. |
-| **Astra native AOT (default)** (`mikasa build`) | Writes an x86-64 Linux ELF or Windows PE executable directly. It uses no Rust/Cargo subprocess, system linker, or embedded VM. | Standalone executables for the supported subset. |
-| **Astra JIT** (`astra jit` or `mikasa jit`, with the optional `jit` feature) | Compiles verified Mikasa to machine code in process using WebAssembly and Wasmtime/Cranelift. | Explicit JIT execution of the supported subset; repeat runs can reuse the compiled module. |
-
-The native backend handles checked `int` arithmetic, booleans, UTF-8
-string literals, direct calls, common control flow, and text output. On
-Linux x86-64 it also provides bounded byte-stream operations for programs
-like the freestanding [literal grep](./examples/native/grep.mika). It
-rejects unsupported programs rather than falling back to Rust. It is not
-a full Rust borrow checker or a replacement for
-the transpiler's library coverage. Direct AOT supports documented floating-point operations and native collections. Managed network and data services require an explicit broker; arbitrary Rust/Cargo/Wasm imports are not available. The Astra tool itself is implemented in Rust.
-
-See [JIT installation and use](./docs/astra-jit.md),
-[what each backend checks](./docs/astra-safety.md), and the reproducible
-[Mikasa, Rust and C benchmark](./docs/astra-rust-c-benchmark.md).
-
-Use `.mika` for source and `.ast` for portable VM artifacts. Older
-`.crs` source and `.loy` artifacts are still accepted where supported.
-The [advanced language guide](https://liy77.github.io/mikasa/docs/advanced/)
-shows scope cleanup with `defer`, checked ownership, `Drop` and `Result`,
-and which backends implement them.
-
-## Testing and verification tools
-
-- [Automatic borrows and slice lifetimes](./docs/en/astra-lifetimes.md):
-  the checked VM, AOT and JIT can infer the supported shared and exclusive
-  loans. A returned slice can borrow from one shared vector or select between
-  two compatible shared inputs; the compiler keeps their owners live until
-  the last use. This is not general reference-return inference.
-- [Native integer refinements](./docs/en/blood-inspiracao.md): a compound
-  condition can establish an immutable interval for a branch. Runtime
-  comparisons still execute.
-- [Deterministic native property tests](./docs/en/astra-dev-tools.md):
-  `astra property` checks one or two bounded integer inputs, reports the
-  smallest counterexample in the tested ordering, and supports replay
-  with `--case`.
-- [Proof files and named goals](./docs/en/mikasa-proof.md):
-  `mikasa proof` checks bounded dependent proof terms. An open hole is not
-  a proof. `mikasa verify --format goals` reports a separate set of scoped
-  source obligations; a proof file does not discharge them yet.
-- [Compact output for agents](./docs/en/agent-workflow.md) and
-  [borrow diagnostics](./docs/en/borrow-explain.md): use `--format compact`
-  on `mikasa inspect` or `mikasa verify`. For a supported conflict,
-  `mikasa fix --explain FILE.mika` shows its source, the access that
-  conflicts, and a reachable use of the borrow when identifiable. It
-  never applies edits.
-
-## Benchmarks
-
-Astra compiled all seven workloads fastest in this Linux x86-64 suite.
-At runtime, it had the lowest median on five of six workloads against Rust
-and C23 with comparable checks. The dependent vector traversal was a tie
-within measured variation. These results describe this suite, not all
-programs or platforms.
-
-**Runtime, checked builds.** Median wall-clock time in milliseconds for the
-entire executable, including startup. The last two columns show how much time
-Mikasa saved: `(baseline − Mikasa) / baseline × 100`, using unrounded medians.
-Negative means Mikasa took longer.
-
-| Workload | Mikasa AOT (ms) | Rust (ms) | C23 (ms) | Less time vs. Rust | Less time vs. C23 |
-| :--- | ---: | ---: | ---: | ---: | ---: |
-| Recurrence | **35.30** | 38.50 | 38.53 | 8.3% | 8.4% |
-| Addition / subtraction | **5.34** | 8.99 | 8.57 | 40.6% | 37.7% |
-| Branches | **67.31** | 81.32 | 81.43 | 17.2% | 17.3% |
-| Function calls | **60.90** | 83.60 | 77.27 | 27.2% | 21.2% |
-| Signed remainder | **32.74** | 41.80 | 41.50 | 21.7% | 21.1% |
-| Dependent vector traversal | 15.97 | 15.92 | 16.21 | −0.3% | 1.5% |
-
-**Compile time.** For the 512-function case, Astra produced the executable
-in **4.18 ms**, versus 70.55 ms for Rust (**94.1% less time**) and 57.44 ms
-for C23 (**92.7% less time**). This measures the installed compilers, not
-the time to build the compilers themselves.
-
-**Against ordinary C.** In a separate run on bounded inputs, checked Astra
-took **34.25 ms** on signed remainder versus **41.05 ms** for C built with
-`-O3` and no explicit checks (**16.6% less time**). Time savings ranged from
-**8.6% to 38.3%** across the five clear wins. The vector case was effectively
-tied (15.67 vs. 15.87 ms; a 1.3% gap).
-
-**JIT.** On recurrence, guest execution fell from **46.90 to 21.71 ms**
-across 20 paired trials (**53.6% median paired reduction**). In a separate
-run, a fresh JIT process including compilation took **25.12 ms**, versus
-**36.60 ms** for the already compiled AOT executable (**31.4% less time**).
-These are recurrence results, not averages across workloads.
-
-<details>
-<summary>Reproduce on Linux</summary>
-
-On the measured machine (AMD EPYC 9V45, rustc 1.100.1, GCC 14.2.0), the
-runs were pinned to logical CPU 2. Choose an available core on your machine.
-The checked three-way suite verifies output and expected arithmetic failures.
-Run the first two commands with a release Astra binary; the last two
-need release binaries built with the `jit` feature. See the report for
-exact revisions and sample counts.
-
-```sh
-taskset -c 2 bash scripts/bench_astra_rust_c.sh ./target/release/astra
-taskset -c 2 bash scripts/bench_astra_rust_c.sh --compare-bounded ./target/release/astra
-taskset -c 2 bash scripts/bench_astra_revisions.sh --jit /path/to/jit-before /path/to/jit-after
-taskset -c 2 bash scripts/bench_astra_jit.sh /path/to/jit-after
-```
-
-</details>
-
-[Benchmark dashboard](https://liy77.github.io/mikasa/docs/benchmarks/) ·
-[Full report and methodology](./docs/astra-benchmark-speed-follow.md) ·
-[Raw timings](./docs/benchmarks/)
+Run the result on its matching platform. Select a fresh output path; native builds do not overwrite existing files. [Full CLI reference](./docs/en/cli-reference.md) · [Project configuration](./docs/en/project-cli.md)
 
 ## Language and tools
 
-- **Classes in Rust output.** [Classes](./docs/en/classes.md) group fields,
-  constructors, and methods, including inline methods on classes with plain
-  type parameters. Use the Rust transpiler with Cargo; this is not an Astra
-  native feature.
+Use the reserved `@` namespace to select built-in libraries. Imports can give individual exports different local names:
 
-- **Program syntax.** Use functions, local variables, interpolation,
-  pattern matching, and optional chaining. When you only need to repeat a
-  block, write [`repeat 3 { println("Oi") }`](./examples/mikasa/repeat.mika)
-  instead of naming a loop index. Put a space after `repeat` and open the
-  block on the same line; `repeat(n)` still calls a function. Backend support
-  varies; see the [examples](./examples/mikasa) for runnable programs.
-- **Conditional modules.** [`#[config(...)]`](./docs/astra-config.md)
-  selects the import or top-level declaration that follows it. An
-  inactive import is skipped before library lookup. In an `.ast`, these
-  choices are made at build time.
-- **Capability contracts.** [`#[needs(...)]`](./docs/blood-inspiracao.md)
-  checks what an annotated function may use, including reachable calls.
-  In the quickstart, `answer` allows no tracked effects and `main`
-  allows text output. This is a static check, not a sandbox.
-- **Compile-time expressions.** [`comptime(expr)`](./docs/astra-dev-tools.md#expressões-computadas-no-build)
-  folds a bounded pure expression over `i64`, booleans, or plain UTF-8
-  strings. It cannot call user functions or perform I/O. It works in the
-  transpiler, VM, and native path.
-- **Generics and ownership.** [Generic functions](./docs/mikasa-generics.md)
-  support explicit type arguments across the transpiler, VM, AOT and JIT.
-  [Dynamic vectors](./docs/astra-collections.md) support checked ownership
-  transfer through functions, local borrows and scope cleanup in the
-  checked VM, JIT and the x86-64 AOT backends (Linux ELF and Windows PE).
-  The checked VM accepts [portable source packages](./docs/astra-owned-artifact.md)
-  and rechecks them on replay. The transpiler emits Rust vectors and uses
-  Rust's ownership checks. This is not full Rust ownership parity.
-- **Resources and references.** The checked paths cover bounded nested
-  vectors, [named input lifetimes](./docs/astra-lifetimes.md), and
-  [deterministic `Drop`](./docs/astra-resource-drop.md) for supported local
-  scalar-field structs. Each guide describes the checked subset.
-- **Parsing and data.** The [scene header example](./examples/mikasa/scene-header.mika)
-  combines [nested structs and scalar payload enums](./docs/astra-named-adt.md),
-  [zero-copy read-only slices with dynamic bounds](./docs/astra-slices.md),
-  [`Result` with compound `?` expressions](./docs/astra-result.md), and
-  [bounded maps and UTF‑8 helpers](./docs/portable-utf8-map.md). Its input is an
-  embedded scene buffer, not an OS file; the same example is exercised in
-  the checked VM, AOT, JIT, and generated Rust.
-- **Standard library.** The [`std/` sources](./std) include the `mika`
-  module. Astra VM also provides
-  [`grep`, `awk`, `fd`, `du`, and `jq`](./docs/astra-utilities.md) modules.
-  Astra also has compiled host commands `astra jq`, `astra fd`, and
-  `astra du`, separate from the VM. They implement documented subsets.
-- **Embedded data and binary formats.** [`kv`](./docs/mikasa-kv.md) is a
-  persistent key/value database shared by the VM and generated Rust.
-  [CSV](./docs/astra-csv.md), [zlib](./docs/astra-native-zlib.md), and
-  [binary Base64](./docs/mikasa-native-base64.md) are written in Mikasa and
-  compile into standalone Linux x86-64 executables. The separate
-  [`zlib_bytes`](./docs/astra-portable-zlib.md) module exposes an in-memory
-  codec in the VM and generated Rust. The guides specify
-  their APIs, limits, and reproducible tests.
-- **C and C++ interop.** [`mikasa c-lib`](./docs/mikasa-c-interop.md)
-  builds a static library and header for explicit scalar exports. It
-  uses rustc at build time and does not require Cargo or the VM to run
-  the linked C program.
-- **Rust interop.** The transpiler links supported Rust modules and Cargo
-  dependencies. The VM uses WebAssembly for the supported Rust bridge;
-  [explicit Cargo-package imports](./docs/astra-cargo-bridge.md) have a
-  separate ABI and build requirements. An `.ast` with embedded Wasm
-  can run without the original Rust files or Rust toolchain.
-- **Editing and UI.** `mikasa-lsp` provides editor diagnostics, completion,
-  and code navigation. See the [VS Code extension](./editors/vscode) and
-  [MocidaUI guide](./docs/mui.md) for declarative `.mui` documents or
-  `.mika` files with a UI definition.
+```mikasa
+import { min as smaller, max } from @cmp
 
-### Checks and tests
-
-```sh
-mikasa check main.mika         # Source diagnostics
-astra check main.mika --native # Check the native subset without writing a binary
-astra watch main.mika          # Recheck the native subset on source changes
-astra watch main.mika --once   # Check once and exit
+func main() {
+    println(smaller(7, 2))
+    println(max(7, 2))
+}
 ```
 
-In an interactive terminal, the CLIs highlight status and show source
-excerpts for diagnostics when available. Redirected output remains plain;
-set `NO_COLOR` or `TERM=dumb` to turn off color on a terminal. Program output
-and data commands such as `astra jq` are separate from CLI diagnostics.
+Output: `2`, then `7`. No Cargo dependency is needed for this portable comparison library.
 
-[`astra test`](./docs/astra-dev-tools.md#arquivos-e-relógio-de-teste)
-runs in the VM with a deterministic clock and virtual files. From the
-repository root, try:
+| Language feature | What to explore |
+| :--- | :--- |
+| Expressive syntax | Functions, interpolation, pattern matching, `repeat`, guard and defer in the [language guide](https://liy77.github.io/mikasa/docs/language/) |
+| Classes and interfaces | [Constructors, methods, implements, extends and override](./docs/en/classes.md) with checked value-class dispatch |
+| Ownership and lifetimes | [Checked ownership](./docs/en/astra-ownership.md), [named lifetimes and slices](./docs/en/astra-lifetimes.md), supported resource cleanup and [Drop](./docs/en/astra-resource-drop.md) |
+| Generics and metaprogramming | [Generic functions](./docs/en/mikasa-generics.md), [compile-time metadata, constants and macros](./docs/en/metaprogramming.md), [repr](./docs/en/repr.md) and [reflection](./docs/en/native_reflect.md) |
+| Concurrency | [Native threads and synchronization](./docs/en/concurrency.md), [async/await, tasks and promises](./docs/en/native_services_tasks.md) |
+| Correctness tools | [Contracts](./docs/en/contracts.md), [verification](./docs/en/mikasa-verify.md), [proofs](./docs/en/mikasa-proof.md), and [borrow diagnostics](./docs/en/borrow-explain.md) |
 
-```sh
-astra test examples/mikasa/dev-tools/services.mika --time-ms 1700000000000 --file input.txt=examples/mikasa/dev-tools/input.txt
+## Built-in libraries
+
+Explore the [individual library catalogue](https://liy77.github.io/mikasa/docs/library-index/) for public signatures, runnable examples, backend support and limits. Some APIs use the shared native service runtime and require an explicit `--services` run; support for one class is not a claim of full library parity.
+
+| Area | Libraries and interfaces |
+| :--- | :--- |
+| Core and computation | `@std`, `@cmp`, `@num`, `@math`, `@collections`, `@slice`, `@reflect` |
+| System and I/O | `@fs`, `@io`, `@time`, `@process`, `@system`, `@cpu`, `@gpu` |
+| Networking and messaging | `@tcp`, `@udp`, `@tls`, `@http`, `@ws`, `@quic`, `@mqtt`, `@pubsub`, `@events` |
+| Data and storage | `@buffer`, `@json`, `@xml`, `@kson`, `@toml`, `@kv`, `@zip`, `@zlib_fast`, `@crypto` |
+| Outcomes and validation | [`@effect`](./docs/en/native-effect.md), `@schema` / `@zod`, `@sync`, `@atomic`, `@async` |
+| Applications and interop | `@image`, `@pdf`, `@uikit`, `@c`, `@js`, `@container`, `@ai`, `@browser` |
+
+### From outcomes to recovery
+
+```mikasa
+import { Effect } from @effect
+
+func main() {
+    failed = Effect::fail(7)
+    recovered = failed.recover(Effect::succeed(42))
+    println(recovered.value)
+}
 ```
 
-See [the performance notes](./docs/performance-mikasa.md) for reproducible
-benchmarks of parsing, native code generation, LSP edits, and Wasm calls.
-They measure separate stages, not a single end-to-end speed claim.
+Run with `mikasa run --services main.mika`. Output: `42`. The current [Effect API](./docs/en/native-effect.md) is a small, synchronous, explicit result-and-policy library; it does not implement TypeScript Effect's generic lazy runtime.
 
-## Function contracts
+### Real network messaging
 
-Use `requires`, `ensures`, `ghost` and `old(parameter)` for runtime contracts in Mikasa and the Astra VM. See [the contract guide](./docs/contracts.md) for syntax, examples and limits.
+```mikasa
+import { Publisher, Subscriber } from @pubsub
 
-## Repository map
+func main() {
+    publisher = Publisher::bind("127.0.0.1:0")
+    subscriber = Subscriber::connect(publisher.address(), 2000)
+    if subscriber.subscribe("news/", 2000) == 0 {
+        if publisher.publish("news/local", "hello") == 1 {
+            println(subscriber.nextText(2000))
+        }
+    }
+    subscriber.close()
+    publisher.close();
+}
+```
 
-See the [architecture guide](./docs/architecture.md) for subsystem boundaries.
+Run with `mikasa run --services main.mika`. Output: `hello`. This uses real loopback TCP sockets and a confirmed subscription; `nextText` manages its temporary message buffers. For status-bearing results, binary data and timeout handling, see [PubSub](./docs/en/native_services_pubsub.md) and [Events](./docs/en/native-events.md).
 
-| Path | Role |
-| --- | --- |
-| `src/main.rs`, `src/transpiler/` | `mikasa` CLI and transpilation pipeline |
-| `crates/mikasa-syntax/` | Lexer, AST, and shared language checks |
-| `crates/mikasa-parser/` | Parser and code emission for the Rust transpiler |
-| `crates/astra-vm/` | `astra` CLI, interpreter, native backend, and Wasm bridge |
-| `crates/mikasa-lsp/`, `editors/` | Language server and editor integrations |
-| `crates/mui-*/`, `astra-gui/`, `installer-gui/` | MocidaUI tooling and GUI frontends |
-| `std/`, `examples/`, `docs/` | Bundled libraries, runnable samples, and guides |
+### Applications and interfaces
 
-## Agent skills
+<div align="center">
+  <a href="https://liy77.github.io/mikasa/docs/native-uikit/">
+    <img src="./site/assets/uikit-dashboard.png" width="520" alt="Mikasa UIKit dashboard rendered by Mocida's native UI controls: checkboxes, inputs, slider, tabs and scrollable content" />
+  </a>
+  <p><em>The programmatic UIKit example, rendered with Mocida.</em></p>
+</div>
 
-From a checkout, run the installer with Node.js 20 or later:
+Build declarative `.mui` views with [MocidaUI](./docs/en/mui.md) or use [`@uikit` classes](./docs/en/native-uikit.md) from ordinary Mikasa source (the native renderer must be installed). Work with real pixels using [`@image`](./docs/en/native-image.md), or explore the interactive [image](https://liy77.github.io/mikasa/docs/native-image/) and [Effect](https://liy77.github.io/mikasa/docs/native-effect/) guides.
+
+Interop is explicit: [trusted C scalar FFI](./docs/en/native-c-ffi.md) loads real libraries with a declared ABI, [`@js`](./docs/en/native-js.md) executes trusted local JavaScript/TypeScript through installed runtimes, and the Rust backend supports [Cargo integration](./docs/en/astra-cargo-bridge.md). These host integrations are not sandboxes.
+
+## Built-in CLI utilities
+
+Mikasa also includes compiled command-line tools. Compose them with ordinary shell pipes, without launching a separate jq, ripgrep or AWK executable.
+
+```sh
+mikasa jq -r '.name' users.jsonl
+mikasa grep -F 'WARN' application.log
+mikasa awk -F ',' '{print $2}' users.csv
+mikasa fd -i --max-depth 2 log ./data
+mikasa du ./data
+```
+
+The utilities implement documented subsets, not full drop-in replacements. [CLI guide](./docs/en/native-cli.md) · [Reproducible measurements](./docs/en/native-cli-benchmarks.md)
+
+## Choose a backend
+
+There are three primary execution paths; Astra also offers optional JIT.
+
+| Backend | Execution model | When to use it |
+| :--- | :--- | :--- |
+| **Native AOT · default** | Direct Linux ELF / Windows PE x86-64 emission, without invoking Rust/Cargo or an embedded VM for the supported native subset | Standalone executables and low-overhead native programs |
+| **Astra VM** | Interprets source or serialized `.ast` artifacts; checked ownership is an explicit mode | Scripting, portable VM artifacts and deterministic tests |
+| **Rust** | Emits Rust source and a Cargo project | Rust ecosystem integration, supported features and Rust's ownership/toolchain checks |
+| **Astra JIT · optional** | Verified in-process compilation through Wasmtime/Cranelift | Explicit JIT runs of the supported subset |
+
+Native host integrations use real AOT machine code plus a broker; those programs are not freestanding. VM artifacts still require the Astra runtime. Rust output needs its toolchain for compilation. The SDK itself is implemented in Rust. See [backend safety](./docs/en/astra-safety.md), [shared native services](./docs/en/native-services.md) and [JIT](./docs/en/astra-jit.md).
+
+## Benchmarks
+
+Performance is measured by workload, backend, input and revision. The historical checked Linux x86-64 suite (Astra revision `798b673`, AMD EPYC 9V45, Rust 1.100.1, GCC 14.2.0) reported the following process-level runtime medians, including startup, with comparable checks:
+
+| Workload | Mikasa native AOT | Rust | C23 |
+| :--- | ---: | ---: | ---: |
+| Recurrence | **35.30 ms** | 38.50 ms | 38.53 ms |
+| Addition / subtraction | **5.34 ms** | 8.99 ms | 8.57 ms |
+| Function calls | **60.90 ms** | 83.60 ms | 77.27 ms |
+| Dependent vector traversal | 15.97 ms | 15.92 ms | 16.21 ms |
+
+In the same historical suite, compiling the 512-function case took **4.18 ms** in Astra, **70.55 ms** in Rust and **57.44 ms** in C23. Build time excludes building the compilers themselves. These are selected results, not a universal ranking; the vector case is effectively a tie within measurement variation.
+
+[Native compiler report and methodology](./docs/astra-benchmark-speed-follow.md) · [Latest CLI comparisons against jq, ripgrep, GNU awk and Blood utilities](https://liy77.github.io/mikasa/docs/benchmarks/#cli-tools) · [Raw receipts](./docs/benchmarks/)
+
+## Project defaults
+
+Use `mikasa config init` to generate an optional `mikasa.toml` with project and backend defaults. It does not replace `properties.kson`, which carries the Rust backend's project and dependency configuration. Use [`mikasa doctor`](./docs/en/cli-reference.md#mikasa-doctor) to inspect your environment and [native source locks](./docs/en/astra-native-lock.md) for reproducible builds. [Configuration guide](./docs/en/project-cli.md)
+
+## Editors, testing and agents
+
+- **Editor tooling:** [Mikasa LSP](./crates/mikasa-lsp/) and the [VS Code extension](./editors/vscode) provide language diagnostics, completion and navigation.
+- **Checks:** `mikasa check`, `mikasa inspect --help`, `mikasa verify --help`, `mikasa proof --help`, and [Astra's development tools](./docs/en/astra-dev-tools.md).
+- **AI coding agents:** install the [official Mikasa skills](./skills/README.md) with Node.js 20 or later, then follow the [agent workflow](./docs/en/agent-workflow.md) to verify the intended backend and actual output.
 
 ```sh
 node scripts/install-skills.mjs --agent codex
 ```
 
-Choose another agent, list the available skills, or install them for your user
-account using the options in the [skills guide](./skills/README.md).
+For more useful examples, see the [language guide](https://liy77.github.io/mikasa/docs/language/) and [repository examples](./examples/). Full documentation is available in [English](./docs/en/) and [Português (Brasil)](./docs/pt-br/).
+
+## Repository map
+
+| Location | Responsibility |
+| :--- | :--- |
+| [`src/`](./src/) | Mikasa CLI, project orchestration and Rust transpilation |
+| [`crates/mikasa-syntax/`](./crates/mikasa-syntax/) | Shared syntax, compile-time expressions and language checks |
+| [`crates/mikasa-parser/`](./crates/mikasa-parser/) | Rust source lowering |
+| [`crates/astra-vm/`](./crates/astra-vm/) | VM, native emitter, JIT and service runtime |
+| [`crates/mikasa-lsp/`](./crates/mikasa-lsp/) · [`editors/`](./editors/) | Language server and editor integrations |
+| [`std/`](./std/) · [`examples/`](./examples/) · [`docs/`](./docs/) | Libraries, runnable fixtures and guides |
+| [`crates/mui-syntax/`](./crates/mui-syntax/) · [`crates/mui-codegen/`](./crates/mui-codegen/) · [`site/`](./site/) | MocidaUI tooling and documentation website |
+
+[Architecture and subsystem boundaries](./docs/en/architecture.md)
 
 ## Contributing
 
-The project is credited to Liy and the Mikasa Authors. Pull requests are
-welcome; open an issue first for larger changes. From a checkout with
-submodules initialized, run the workspace tests:
+The project is maintained by Liy and the Mikasa Authors. Open an issue for larger changes, then send a focused pull request with examples and tests for the intended backends.
 
 ```sh
+git clone --recurse-submodules https://github.com/liy77/mikasa.git
+cd mikasa
 cargo test --locked --workspace --no-fail-fast
 ```
 
-For unfinished work, see the [roadmap](./docs/TODO.md).
+Use the [roadmap](./docs/TODO.md) and [changelog](./CHANGELOG.md) to follow ongoing work.
+
+**Licensing:** This revision does not contain a repository-wide license declaration. Obtain permission before redistributing project code; third-party dependencies and assets retain their own terms (see the [site notices](./site/assets/third-party-notices.txt) for bundled artwork and media).
+
+<div align="center">
+  <sub>Mikasa · Astra · MocidaUI</sub>
+</div>
