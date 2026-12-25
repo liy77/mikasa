@@ -1110,8 +1110,7 @@ impl Tokenizer {
                     }
                     if self.seen_import
                         && (self.value(true).as_deref() == Some("import")
-                            || (self.source_ranges.is_some()
-                                && self.last_significant().is_some_and(|t| t.value == "import")))
+                            || self.last_significant().is_some_and(|t| t.value == "import"))
                     {
                         self.import_specifier_list = true;
                     }
@@ -1506,7 +1505,9 @@ impl Tokenizer {
                 self.pending_repeat = Some((self.tokens.len(), self.ends.len()));
             }
 
-            if BOOL.contains(&value.as_str()) {
+            if self.import_specifier_list && value == "as" {
+                kind = TokenKind::ModuleVar;
+            } else if BOOL.contains(&value.as_str()) {
                 kind = TokenKind::Keyword;
             } else if MIKASA_KEYWORDS.contains(&value.as_str())
                 // `from` is contextual: it is only the import keyword while an

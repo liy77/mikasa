@@ -20,9 +20,30 @@ pub struct ImportRef {
     pub module: String,
     pub module_span: Span,
     pub names: Vec<(String, Span)>,
+    pub aliases: Vec<(Span, String, Span)>,
     pub named: bool,
     pub glob: bool,
     pub list_span: Option<Span>,
+}
+
+impl ImportRef {
+    pub fn local_bindings(&self) -> impl Iterator<Item = (&str, &str, Span)> + '_ {
+        self.names.iter().map(|(name, span)| {
+            if let Some((_, alias, local_span)) = self
+                .aliases
+                .iter()
+                .find(|(export_span, _, _)| export_span == span)
+            {
+                (name.as_str(), alias.as_str(), *local_span)
+            } else {
+                (name.as_str(), name.as_str(), *span)
+            }
+        })
+    }
+    pub fn export_for_local(&self, local: &str) -> Option<&str> {
+        self.local_bindings()
+            .find_map(|(export, binding, _)| (binding == local).then_some(export))
+    }
 }
 
 /// What an import's module resolves to.
@@ -85,7 +106,9 @@ pub fn parse_imports(text: &str) -> Vec<ImportRef> {
         }
         let start = i;
         i += 1;
-        let mut names = Vec::new();
+        let mut names: Vec<(String, Span)> = Vec::new();
+        let mut aliases = Vec::new();
+        let mut pending_alias = false;
         let mut list_start = None;
         let mut list_span = None;
         let mut glob = tokens[start].0.kind == K::ImportAll;
@@ -106,10 +129,17 @@ pub fn parse_imports(text: &str) -> Vec<ImportRef> {
                     }
                 }
                 K::ModuleVar | K::Identifier | K::ModulePath if token.value != "import" => {
-                    names.push((
-                        token.value.clone(),
-                        Span::new(span.start as u32, span.end as u32),
-                    ));
+                    let token_span = Span::new(span.start as u32, span.end as u32);
+                    if list_start.is_some() && token.value == "as" {
+                        pending_alias = true;
+                    } else if pending_alias {
+                        if let Some((_, export_span)) = names.last() {
+                            aliases.push((*export_span, token.value.clone(), token_span));
+                        }
+                        pending_alias = false;
+                    } else {
+                        names.push((token.value.clone(), token_span));
+                    }
                 }
                 _ if token.value == "*" => glob = true,
                 _ => {}
@@ -149,6 +179,7 @@ pub fn parse_imports(text: &str) -> Vec<ImportRef> {
             module: module.to_owned(),
             module_span: Span::new(first as u32, (first + module.len()) as u32),
             names,
+            aliases,
             named: list_span.is_some(),
             glob,
             list_span,
@@ -392,5 +423,25 @@ fn multiline_reserved_import_names_and_spans_use_source_tokens() {
     );
     for (name, span) in &import.names {
         assert_eq!(name, &text[span.start as usize..span.end as usize]);
+    }
+}
+#[test]
+fn named_import_alias_spans_and_catalog_lookup() {
+    let text = "import {\n min as smaller, max, min as another\n} from @cmp\n";
+    let imports = parse_imports(text);
+    let imp = &imports[0];
+    assert_eq!(
+        imp.names
+            .iter()
+            .map(|(name, _)| name.as_str())
+            .collect::<Vec<_>>(),
+        ["min", "max", "min"]
+    );
+    assert_eq!(imp.export_for_local("smaller"), Some("min"));
+    assert_eq!(imp.export_for_local("another"), Some("min"));
+    assert_eq!(imp.export_for_local("max"), Some("max"));
+    assert_eq!(imp.export_for_local("min"), None);
+    for (_, local, span) in imp.local_bindings() {
+        assert_eq!(&text[span.start as usize..span.end as usize], local);
     }
 }

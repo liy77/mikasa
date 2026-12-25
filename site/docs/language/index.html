@@ -89,7 +89,15 @@
       <p class="eyebrow">Language</p>
       <h1 id="language">Mikasa language guide</h1>
       <p class="lead">Programs use <code>.mika</code> source files. Mikasa borrows ideas from Rust, but its syntax and backend coverage are its own.</p>
-      <nav class="docs-toc" aria-label="On this page"><a href="#functions">Functions</a> <a href="#compare">Mikasa and Rust</a> <a href="#bindings">Bindings and types</a> <a href="#collections">Collections</a> <a href="#records">Records and enums</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
+      <nav class="docs-toc" aria-label="On this page"><a href="#aliases">Import aliases</a> <a href="#functions">Functions</a> <a href="#compare">Mikasa and Rust</a> <a href="#bindings">Bindings and types</a> <a href="#collections">Collections</a> <a href="#records">Records and enums</a> <a href="#config">Conditional source</a> <a href="#needs">Capabilities</a> <a href="#comptime">Compile time</a></nav>
+      <h2 id="aliases">Named import aliases</h2>
+      <p>Give an imported function or class a local name with <code>as</code>. Aliases can share an import list with ordinary names.</p>
+      <pre><code data-lang="mikasa">import { min as smaller, max } from @cmp
+func main() {
+    println(smaller(4, 7))
+    println(max(4, 7))
+}</code></pre>
+      <p>The local name is <code>smaller</code>; the export is still <code>min</code>. Local bindings shadow aliases normally. Astra resolves the aliases before flattening source modules: if two different modules export the same canonical name, aliases cannot disambiguate those exports on Astra yet. That collision is diagnosed rather than executing the wrong declaration.</p>
       <h2 id="functions">Functions, bindings, and ranges</h2>
       <pre><code data-lang="mikasa">func int sum_to(n: int) {
     mut total = 0

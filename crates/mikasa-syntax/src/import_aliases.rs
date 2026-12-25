@@ -1,0 +1,785 @@
+//! Named aliases are proper source bindings. Astra's existing loader merges
+//! modules into a flat execution namespace; resolve each file's aliases before
+//! merging, never substitute arbitrary text, member names, or string literals.
+use crate::{
+    ast::Span,
+    expr::{Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, Type},
+    program::{ClassMember, ImportKind, Item, Param, Program, ProgramError},
+    tokenizer::{kind::TokenKind, tokenizer::Tokenizer},
+};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub fn declaration_name(item: &Item) -> Option<(&str, Span)> {
+    match item {
+        Item::Function { name, span, .. }
+        | Item::GenericFunction { name, span, .. }
+        | Item::TypeAlias { name, span, .. }
+        | Item::Struct { name, span, .. }
+        | Item::Class { name, span, .. }
+        | Item::Enum { name, span, .. }
+        | Item::Trait { name, span, .. } => Some((name, *span)),
+        Item::InvariantStruct(spec) => Some((&spec.name, spec.span)),
+        _ => None,
+    }
+}
+fn error(span: Span, message: impl Into<String>) -> ProgramError {
+    ProgramError {
+        span,
+        message: message.into(),
+    }
+}
+
+pub fn validate(program: &mut Program) {
+    let names: BTreeSet<_> = program
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Import {
+                kind: ImportKind::AliasedItems(names),
+                ..
+            } => Some(
+                names
+                    .iter()
+                    .filter(|b| b.alias.is_some())
+                    .map(|b| b.local()),
+            ),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    if names.is_empty() {
+        return;
+    }
+    let mut seen = BTreeSet::new();
+    for item in &program.items {
+        if let Some((name, span)) = declaration_name(item) {
+            if names.contains(name) {
+                program.errors.push(error(
+                    span,
+                    format!("named import alias {name:?} conflicts with a declaration"),
+                ));
+            }
+        }
+        if let Item::Stmt(Stmt::Let { name, span, .. }) = item {
+            if names.contains(name.as_str()) {
+                program.errors.push(error(
+                    *span,
+                    format!("named import alias {name:?} conflicts with a global binding"),
+                ));
+            }
+        }
+        if let Item::Import {
+            kind, path, span, ..
+        } = item
+        {
+            if let ImportKind::AliasedItems(bindings) = kind {
+                if let Some(lib) =
+                    crate::builtin_catalog::get(path).filter(|lib| lib.closed_exports)
+                {
+                    for binding in bindings {
+                        if let Some(message) = lib.missing_export(&binding.name) {
+                            program
+                                .errors
+                                .push(error(*span, format!("{message} in {path:?}")));
+                        }
+                    }
+                }
+            }
+            let locals: Vec<&str> = match kind {
+                ImportKind::Alias(a) => vec![a],
+                ImportKind::Items(names) => names.iter().map(String::as_str).collect(),
+                ImportKind::AliasedItems(names) => names.iter().map(|b| b.local()).collect(),
+                _ => vec![],
+            };
+            for local in locals {
+                if names.contains(local) && !seen.insert(local) {
+                    program.errors.push(error(
+                        *span,
+                        format!("duplicate named import alias {local:?}"),
+                    ));
+                }
+                if names.contains(local) && reserved_binding(local) {
+                    program.errors.push(error(
+                        *span,
+                        format!("named import alias {local:?} is a reserved language binding"),
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn reserved_binding(name: &str) -> bool {
+    matches!(
+        name,
+        "main"
+            | "println"
+            | "print"
+            | "eprintln"
+            | "eprint"
+            | "dbg"
+            | "panic"
+            | "unreachable"
+            | "Some"
+            | "None"
+            | "Ok"
+            | "Err"
+            | "vec"
+            | "format"
+            | "assert"
+            | "assert_eq"
+            | "assert_ne"
+            | "int"
+            | "float"
+            | "bool"
+            | "str"
+            | "string"
+            | "void"
+            | "i32"
+            | "i64"
+            | "f32"
+            | "f64"
+            | "usize"
+            | "Vec"
+            | "Option"
+            | "Result"
+            | "String"
+    ) || name.starts_with("native_")
+        || name.starts_with("__mika")
+}
+
+pub fn lower_flat(program: &mut Program) {
+    if !program.errors.is_empty() {
+        return;
+    }
+    let mut aliases = BTreeMap::<String, String>::new();
+    let mut targets = BTreeSet::<String>::new();
+    let mut counts = BTreeMap::<String, (String, Span)>::new();
+    let mut errors = Vec::new();
+    for item in &program.items {
+        if let Item::Import {
+            kind: ImportKind::AliasedItems(bindings),
+            ..
+        } = item
+        {
+            for b in bindings.iter().filter(|b| b.alias.is_some()) {
+                let local = b.local();
+                targets.insert(b.name.clone());
+                if local != b.name {
+                    aliases.insert(local.to_owned(), b.name.to_owned());
+                }
+            }
+        }
+    }
+    if targets.is_empty() {
+        return;
+    }
+    for item in &program.items {
+        if let Some((name, span)) = declaration_name(item) {
+            if targets.contains(name) {
+                errors.push(error(span,format!("aliased import of {name:?} conflicts with a declaration in Astra's flat namespace")));
+            }
+        }
+        if let Item::Stmt(Stmt::Let { name, span, .. }) = item {
+            if targets.contains(name.as_str()) {
+                errors.push(error(*span, format!("aliased import of {name:?} conflicts with a global binding in Astra's flat namespace")));
+            }
+        }
+        if let Item::Import { kind, path, span } = item {
+            let sources: Vec<&str> = match kind {
+                ImportKind::Items(names) => names.iter().map(String::as_str).collect(),
+                ImportKind::AliasedItems(names) => names.iter().map(|b| b.name.as_str()).collect(),
+                _ => vec![],
+            };
+            for source in sources {
+                if !targets.contains(source) {
+                    continue;
+                }
+                if let Some((prior, _)) = counts.get(source) {
+                    if prior != path {
+                        errors.push(error(*span,format!("Astra cannot flatten aliased export {source:?} from both {prior:?} and {path:?}")));
+                    }
+                } else {
+                    counts.insert(source.to_owned(), (path.clone(), *span));
+                }
+            }
+        }
+    }
+    if !errors.is_empty() {
+        program.errors.extend(errors);
+        return;
+    }
+    let mut seen = BTreeSet::new();
+    program.items.retain_mut(|item| {
+        if let Item::Import { kind, path, .. } = item {
+            if let ImportKind::AliasedItems(bindings) = kind {
+                *kind = ImportKind::Items(bindings.iter().map(|b| b.name.clone()).collect());
+            }
+            if let ImportKind::Items(names) = kind {
+                let had = !names.is_empty();
+                names.retain(|name| {
+                    !targets.contains(name) || seen.insert((path.clone(), name.clone()))
+                });
+                return !had || !names.is_empty();
+            }
+        }
+        true
+    });
+    if aliases.is_empty() {
+        return;
+    }
+    let mut walker = Walker {
+        aliases: &aliases,
+        errors: Vec::new(),
+    };
+    let mut global_scope = BTreeSet::new();
+    for item in &mut program.items {
+        walker.item(item, &mut global_scope);
+    }
+    program.errors.extend(walker.errors);
+}
+
+type Scope = BTreeSet<String>;
+struct Walker<'a> {
+    aliases: &'a BTreeMap<String, String>,
+    errors: Vec<ProgramError>,
+}
+impl Walker<'_> {
+    fn rename(&mut self, name: &mut String, scope: &Scope, span: Span) {
+        if scope.contains(name) {
+            return;
+        }
+        if let Some(actual) = self.aliases.get(name) {
+            if scope.contains(actual) {
+                self.errors.push(error(span,format!("alias {name:?} resolves to {actual:?}, shadowed by a local binding in Astra; rename that binding")));
+            } else {
+                *name = actual.clone();
+            }
+        }
+    }
+    fn type_name(&self, name: &mut String) {
+        // Type names may include references or qualified spellings. Replace
+        // only whole identifiers in a type position, not value/member tokens.
+        let mut out = String::new();
+        let mut start = None;
+        for (i, c) in name
+            .char_indices()
+            .chain(std::iter::once((name.len(), ' ')))
+        {
+            if c == '_' || c.is_alphanumeric() {
+                start.get_or_insert(i);
+            } else {
+                if let Some(s) = start.take() {
+                    let word = &name[s..i];
+                    let prefix = name[..s].trim_end();
+                    let suffix = name[i..].trim_start();
+                    if prefix.ends_with("::")
+                        || prefix.ends_with('\'')
+                        || (suffix.starts_with(':') && !suffix.starts_with("::"))
+                    {
+                        out.push_str(word);
+                    } else {
+                        out.push_str(self.aliases.get(word).map_or(word, String::as_str));
+                    }
+                }
+                if i < name.len() {
+                    out.push(c);
+                }
+            }
+        }
+        *name = out;
+    }
+    fn ty(&self, ty: &mut Type) {
+        match ty {
+            Type::Named(name, args) => {
+                self.type_name(name);
+                for a in args {
+                    self.ty(a);
+                }
+            }
+            Type::Option(inner) | Type::Vec(inner) => self.ty(inner),
+            Type::Fn(args, result) => {
+                for a in args {
+                    self.ty(a);
+                }
+                self.ty(result);
+            }
+            _ => {}
+        }
+    }
+    fn optional_ty(&self, ty: &mut Option<Type>) {
+        if let Some(ty) = ty {
+            self.ty(ty);
+        }
+    }
+    fn params(&self, params: &mut [Param], scope: &mut Scope) {
+        for p in params {
+            self.optional_ty(&mut p.ty);
+            scope.insert(p.name.clone());
+        }
+    }
+    fn generic_shadow(&mut self, raw: &str, span: Span) {
+        let words = raw.trim_matches(['<', '>']).split(',');
+        for word in words {
+            let parameter = word
+                .trim()
+                .split([':', '='])
+                .next()
+                .unwrap_or_default()
+                .trim();
+            if self.aliases.contains_key(parameter) {
+                self.errors.push(error(
+                    span,
+                    format!(
+                        "generic parameter {parameter:?} shadows a named import alias in Astra"
+                    ),
+                ));
+            }
+        }
+    }
+    fn item(&mut self, item: &mut Item, globals: &mut Scope) {
+        match item {
+            Item::Function {
+                params,
+                return_type,
+                body,
+                ..
+            } => {
+                let mut scope = globals.clone();
+                self.params(params, &mut scope);
+                self.optional_ty(return_type);
+                self.block(body, &mut scope);
+            }
+            Item::GenericFunction {
+                type_params,
+                params,
+                return_type,
+                body,
+                span,
+                ..
+            } => {
+                self.generic_shadow(type_params, *span);
+                let mut scope = globals.clone();
+                self.params(params, &mut scope);
+                self.optional_ty(return_type);
+                self.block(body, &mut scope);
+            }
+            Item::Struct {
+                generics,
+                fields,
+                span,
+                ..
+            } => {
+                if let Some(generics) = generics {
+                    self.generic_shadow(generics, *span);
+                }
+                for f in fields {
+                    self.optional_ty(&mut f.ty);
+                }
+            }
+            Item::TypeAlias {
+                type_params,
+                value,
+                span,
+                ..
+            } => {
+                if let Some(g) = type_params {
+                    self.generic_shadow(g, *span);
+                }
+                self.ty(value);
+            }
+            Item::Class { members, .. } => {
+                for member in members {
+                    match member {
+                        ClassMember::Field(f) => self.optional_ty(&mut f.ty),
+                        ClassMember::Constructor { params, body, .. } => {
+                            let mut scope = globals.clone();
+                            scope.insert("self".into());
+                            self.params(params, &mut scope);
+                            self.block(body, &mut scope);
+                        }
+                        ClassMember::Method {
+                            params,
+                            return_type,
+                            body,
+                            ..
+                        } => {
+                            let mut scope = globals.clone();
+                            scope.insert("self".into());
+                            self.params(params, &mut scope);
+                            self.optional_ty(return_type);
+                            self.block(body, &mut scope);
+                        }
+                    }
+                }
+            }
+            Item::Impl {
+                trait_name,
+                target,
+                items,
+                ..
+            } => {
+                if let Some(tr) = trait_name {
+                    self.type_name(tr);
+                }
+                self.type_name(target);
+                for child in items {
+                    self.item(child, globals);
+                }
+            }
+            Item::Trait { items, .. } => {
+                for child in items {
+                    self.item(child, globals);
+                }
+            }
+            Item::Enum { variants, .. } => {
+                for variant in variants {
+                    // The variant name is a declaration, not a type use.
+                    if let Some(at) = variant.find(['(', '{']) {
+                        let mut payload = variant[at..].to_owned();
+                        self.type_name(&mut payload);
+                        variant.truncate(at);
+                        variant.push_str(&payload);
+                    }
+                }
+            }
+            Item::InvariantStruct(spec) => {
+                let mut scope = globals.clone();
+                scope.extend(spec.fields.iter().map(|(name, _)| name.clone()));
+                for predicate in &mut spec.predicates {
+                    self.expr(predicate, &scope);
+                }
+            }
+            Item::Test { body, .. } => self.block(body, &mut globals.clone()),
+            Item::Stmt(stmt) => self.stmt(stmt, globals),
+            Item::Import { .. } => {}
+        }
+    }
+    fn pattern(&self, pattern: &mut Pattern, scope: &mut Scope) {
+        match pattern {
+            Pattern::Ident(name) => {
+                scope.insert(name.clone());
+            }
+            Pattern::TupleStruct { name, elems } => {
+                if let Some((head, tail)) = name.split_once("::") {
+                    if let Some(actual) = self.aliases.get(head) {
+                        *name = format!("{actual}::{tail}");
+                    }
+                } else if let Some(actual) = self.aliases.get(name) {
+                    *name = actual.clone();
+                }
+                for p in elems {
+                    self.pattern(p, scope);
+                }
+            }
+            Pattern::Or(elems) => {
+                for p in elems {
+                    self.pattern(p, scope);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn block(&mut self, block: &mut Block, scope: &mut Scope) {
+        for stmt in &mut block.stmts {
+            self.stmt(stmt, scope);
+        }
+        if let Some(tail) = &mut block.tail {
+            self.expr(tail, scope);
+        }
+    }
+    fn branch(&mut self, block: &mut Block, scope: &Scope) {
+        self.block(block, &mut scope.clone());
+    }
+    fn stmt(&mut self, stmt: &mut Stmt, scope: &mut Scope) {
+        match stmt {
+            Stmt::Let {
+                name, ty, value, ..
+            } => {
+                self.optional_ty(ty);
+                if let Some(value) = value {
+                    self.expr(value, scope);
+                }
+                scope.insert(name.clone());
+            }
+            Stmt::Return { value, .. } | Stmt::Yield { value, .. } => {
+                if let Some(value) = value {
+                    self.expr(value, scope);
+                }
+            }
+            Stmt::IncDec { target, .. } => self.expr(target, scope),
+            Stmt::If {
+                cond,
+                let_pattern,
+                then,
+                els,
+                ..
+            } => {
+                self.expr(cond, scope);
+                let mut yes = scope.clone();
+                if let Some(p) = let_pattern {
+                    self.pattern(p, &mut yes);
+                }
+                self.block(then, &mut yes);
+                if let Some(els) = els {
+                    self.stmt(els, &mut scope.clone());
+                }
+            }
+            Stmt::While {
+                cond,
+                let_pattern,
+                body,
+                ..
+            } => {
+                self.expr(cond, scope);
+                let mut inside = scope.clone();
+                if let Some(p) = let_pattern {
+                    self.pattern(p, &mut inside);
+                }
+                self.block(body, &mut inside);
+            }
+            Stmt::Guard {
+                cond,
+                let_pattern,
+                els,
+                ..
+            } => {
+                self.expr(cond, scope);
+                self.branch(els, scope);
+                if let Some(p) = let_pattern {
+                    self.pattern(p, scope);
+                }
+            }
+            Stmt::For {
+                pattern,
+                iter,
+                body,
+                ..
+            } => {
+                self.expr(iter, scope);
+                let mut inside = scope.clone();
+                self.pattern(pattern, &mut inside);
+                self.block(body, &mut inside);
+            }
+            Stmt::Loop { body, .. }
+            | Stmt::Unsafe { body, .. }
+            | Stmt::Defer { body, .. }
+            | Stmt::BlockStmt(body) => self.branch(body, scope),
+            Stmt::Expr(expr) => self.expr(expr, scope),
+            Stmt::Contracts { clauses, .. } => {
+                for c in clauses {
+                    self.expr(&mut c.expr, scope);
+                    if let crate::contracts::ClauseKind::Ghost(name) = &c.kind {
+                        scope.insert(name.clone());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    fn expr(&mut self, e: &mut Expr, scope: &Scope) {
+        self.optional_ty(&mut e.ty);
+        match &mut e.kind {
+            ExprKind::Ident(name) => self.rename(name, scope, e.span),
+            ExprKind::Path { segments } => {
+                if let Some(first) = segments.first_mut() {
+                    self.rename(first, scope, e.span);
+                }
+            }
+            ExprKind::Literal(Literal::Str(template)) => {
+                for part in &mut template.parts {
+                    if let StrPart::Expr(inner) = part {
+                        self.expr(inner, scope);
+                    }
+                }
+            }
+            ExprKind::Literal(_) => {}
+            ExprKind::Member { base, .. } => self.expr(base, scope),
+            ExprKind::Call {
+                callee,
+                args,
+                turbofish,
+            } => {
+                self.expr(callee, scope);
+                for arg in args {
+                    self.expr(arg, scope);
+                }
+                if let Some(raw) = turbofish {
+                    self.type_name(raw);
+                }
+            }
+            ExprKind::Index { base, index } => {
+                self.expr(base, scope);
+                self.expr(index, scope);
+            }
+            ExprKind::Cast { expr, ty } => {
+                self.expr(expr, scope);
+                self.ty(ty);
+            }
+            ExprKind::Try { expr } | ExprKind::Unary { expr, .. } => self.expr(expr, scope),
+            ExprKind::Binary { lhs, rhs, .. } => {
+                self.expr(lhs, scope);
+                self.expr(rhs, scope);
+            }
+            ExprKind::NullCoalesce { lhs, rhs } => {
+                self.expr(lhs, scope);
+                self.expr(rhs, scope);
+            }
+            ExprKind::Ternary { cond, then, els } => {
+                self.expr(cond, scope);
+                self.expr(then, scope);
+                self.expr(els, scope);
+            }
+            ExprKind::Assign { target, value, .. } => {
+                self.expr(target, scope);
+                self.expr(value, scope);
+            }
+            ExprKind::Range { start, end, .. } => {
+                self.expr(start, scope);
+                self.expr(end, scope);
+            }
+            ExprKind::Array(items) | ExprKind::Tuple(items) => {
+                for item in items {
+                    self.expr(item, scope);
+                }
+            }
+            ExprKind::Closure { params, body } => {
+                let mut inside = scope.clone();
+                inside.extend(params.iter().cloned());
+                self.expr(body, &inside);
+            }
+            ExprKind::StructLit {
+                name,
+                fields,
+                spread,
+            } => {
+                self.type_name(name);
+                for (_, value) in fields {
+                    self.expr(value, scope);
+                }
+                if let Some(spread) = spread {
+                    self.expr(spread, scope);
+                }
+            }
+            ExprKind::If { cond, then, els } => {
+                self.expr(cond, scope);
+                self.expr(then, scope);
+                if let Some(els) = els {
+                    self.expr(els, scope);
+                }
+            }
+            ExprKind::Match { scrutinee, arms } => {
+                self.expr(scrutinee, scope);
+                for arm in arms {
+                    let mut inside = scope.clone();
+                    self.pattern(&mut arm.pattern, &mut inside);
+                    if let Some(guard) = &mut arm.guard {
+                        self.expr(guard, &inside);
+                    }
+                    self.expr(&mut arm.body, &inside);
+                }
+            }
+            ExprKind::Block(block) => self.branch(block, scope),
+            ExprKind::Raw(source) => {
+                if Tokenizer::source_tokens(source).any(|(t, _)| {
+                    matches!(t.kind, TokenKind::Identifier | TokenKind::ModuleVar)
+                        && self.aliases.contains_key(&t.value)
+                        && !scope.contains(&t.value)
+                }) {
+                    self.errors.push(error(
+                        e.span,
+                        "cannot resolve a named import alias inside unsupported Astra syntax",
+                    ));
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::program::{parse_diagnostics, parse_program};
+    #[test]
+    fn named_imports_resolve_only_unshadowed_references() {
+        let source = r#"
+import { min as smaller, max, min as again } from @cmp
+func int shadow(smaller: int) { return smaller }
+func int main() {
+    a = smaller(5, 7)
+    b = again(a, 9)
+    return max(b, shadow(3))
+}
+"#;
+        let parsed = parse_diagnostics(source);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert!(
+            matches!(&parsed.items[0], Item::Import {kind: ImportKind::AliasedItems(bindings), ..} if bindings.iter().map(|b| b.local()).collect::<Vec<_>>() == ["smaller", "max", "again"])
+        );
+        let parsed = parse_program(source);
+        assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
+        assert!(
+            matches!(&parsed.items[0], Item::Import {kind: ImportKind::Items(names), ..} if names == &["min", "max"])
+        );
+        let Item::Function { body, .. } = &parsed.items[1] else {
+            panic!("expected function")
+        };
+        assert!(
+            matches!(&body.stmts[0], Stmt::Return { value: Some(Expr {kind: ExprKind::Ident(name), ..}), .. } if name == "smaller")
+        );
+        let Item::Function { body, .. } = &parsed.items[2] else {
+            panic!("expected function")
+        };
+        for stmt in &body.stmts[..2] {
+            assert!(
+                matches!(stmt, Stmt::Let {value:Some(Expr{kind:ExprKind::Call {callee,..},..}),..} if matches!(&callee.kind, ExprKind::Ident(name) if name=="min"))
+            );
+        }
+    }
+    #[test]
+    fn field_names_and_string_literals_not_alias_references() {
+        let src = r#"
+import { min as value } from @cmp
+struct Boxed { value: int }
+func int read(boxed: Boxed) {
+    println("value")
+    return boxed.value
+}
+"#;
+        let p = parse_program(src);
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let Item::Function { body, .. } = &p.items[2] else {
+            panic!("expected function")
+        };
+        assert!(
+            matches!(&body.stmts[1], Stmt::Return { value: Some(Expr {kind: ExprKind::Member {field,..}, ..}), .. } if field == "value")
+        );
+    }
+    #[test]
+    fn refuses_ambiguous_and_misspelled_exports() {
+        for (src, expected) in [
+            ("import { min as x, max as x } from @cmp\n", "duplicate"),
+            ("import { min as } from @cmp\n", "identifier after as"),
+            (
+                "import { min as x } from @cmp\nfunc int x() { return 1 }",
+                "conflicts",
+            ),
+            (
+                "import { min as x } from @cmp\nimport { min as y } from other\n",
+                "flatten",
+            ),
+            ("import { minn as x } from @cmp\n", "minn"),
+            (
+                "import { min as x } from @cmp\nfunc int f(min: int) { return x(1, 2) }",
+                "shadowed",
+            ),
+        ] {
+            let p = parse_program(src);
+            assert!(
+                p.errors.iter().any(|e| e.message.contains(expected)),
+                "{src}: {:?}",
+                p.errors
+            );
+        }
+    }
+}

@@ -166,7 +166,17 @@ fn source_diagnostics(doc: &Document, dir: Option<&Path>) -> Vec<Diagnostic> {
     // Lightweight unused / undefined locals (analyze.rs).
     let macro_expansion = mikasa_syntax::macros::expand_source(&without_needs).ok();
     let prog = mikasa_syntax::program::parse_diagnostics(&without_needs);
-    if without_needs.contains("macro") {
+    if without_needs.contains("macro")
+        || prog.items.iter().any(|item| {
+            matches!(
+                item,
+                mikasa_syntax::program::Item::Import {
+                    kind: mikasa_syntax::program::ImportKind::AliasedItems(_),
+                    ..
+                }
+            )
+        })
+    {
         for error in &prog.errors {
             let range = doc.span_to_range(error.span);
             if !diagnostics
@@ -579,7 +589,12 @@ impl LanguageServer for Backend {
                 }
             }
             if let Some((module, symbol)) = imported_symbol(&doc, &word, dir.as_deref()) {
-                return Ok(Some(markdown_hover(symbol_markdown(module, symbol), None)));
+                let mut description = symbol_markdown(module, symbol);
+                if word != symbol.name {
+                    description =
+                        format!("**{word}** (alias of **{}**)\n\n{description}", symbol.name);
+                }
+                return Ok(Some(markdown_hover(description, None)));
             }
             for imp in doc.imports() {
                 if imp.module == word {
@@ -596,7 +611,9 @@ impl LanguageServer for Backend {
                         range: Some(doc.span_to_range(imp.module_span)),
                     }));
                 }
-                if let Some((name, span)) = imp.names.iter().find(|(n, _)| n == &word) {
+                if let Some((export, name, span)) =
+                    imp.local_bindings().find(|(_, local, _)| *local == word)
+                {
                     let res = imports::resolve(&imp.module, dir.as_deref());
                     let status = if res.is_found() {
                         ""
@@ -612,7 +629,7 @@ impl LanguageServer for Backend {
                                 res.describe(&imp.module)
                             ),
                         }),
-                        range: Some(doc.span_to_range(*span)),
+                        range: Some(doc.span_to_range(span)),
                     }));
                 }
             }
@@ -871,15 +888,43 @@ impl LanguageServer for Backend {
         // cstd helpers — full signature in detail, snippet for tab-stops.
         let dir = imports::dir_of_uri(&uri);
         for imp in doc.imports() {
-            if !known_library_import(imp, dir.as_deref()) || (!imp.named && !imp.glob) {
+            if !known_library_import(imp, dir.as_deref()) {
+                if imp.named && imports::resolve(&imp.module, dir.as_deref()).is_found() {
+                    for (export, local, _) in imp
+                        .local_bindings()
+                        .filter(|(export, local, _)| export != local)
+                    {
+                        if !items.iter().any(|item| item.label == local) {
+                            items.push(CompletionItem {
+                                label: local.to_owned(),
+                                kind: Some(CompletionItemKind::REFERENCE),
+                                detail: Some(format!("alias of {export} from {}", imp.module)),
+                                ..Default::default()
+                            });
+                        }
+                    }
+                }
+                continue;
+            }
+            if !imp.named && !imp.glob {
                 continue;
             }
             if let Some(lib) = builtin_catalog::get(&imp.module) {
-                for symbol in lib.symbols.values().filter(|symbol| {
-                    imp.glob || imp.names.iter().any(|(name, _)| name == &symbol.name)
-                }) {
-                    if !items.iter().any(|item| item.label == symbol.name) {
-                        items.push(symbol_completion(&imp.module, symbol, true));
+                let bindings: Vec<(&str, &str)> = if imp.glob {
+                    lib.symbols
+                        .keys()
+                        .map(|name| (name.as_str(), name.as_str()))
+                        .collect()
+                } else {
+                    imp.local_bindings()
+                        .map(|(export, local, _)| (export, local))
+                        .collect()
+                };
+                for (export, local) in bindings {
+                    if let Some(symbol) = lib.symbols.get(export) {
+                        if !items.iter().any(|item| item.label == local) {
+                            items.push(aliased_symbol_completion(&imp.module, symbol, local));
+                        }
                     }
                 }
             }
@@ -1079,13 +1124,20 @@ fn imported_symbol<'a>(
     dir: Option<&Path>,
 ) -> Option<(&'a str, &'static builtin_catalog::Symbol)> {
     for imp in doc.imports() {
-        if !known_library_import(imp, dir)
-            || !(imp.glob || imp.named && imp.names.iter().any(|(n, _)| n == name))
-        {
+        if !known_library_import(imp, dir) {
             continue;
         }
+        let Some(export) = (if imp.glob {
+            Some(name)
+        } else if imp.named {
+            imp.export_for_local(name)
+        } else {
+            None
+        }) else {
+            continue;
+        };
         if let Some(symbol) =
-            builtin_catalog::get(&imp.module).and_then(|lib| lib.symbols.get(name))
+            builtin_catalog::get(&imp.module).and_then(|lib| lib.symbols.get(export))
         {
             return Some((&imp.module, symbol));
         }
@@ -1134,6 +1186,23 @@ fn symbol_completion(module: &str, symbol: &builtin_catalog::Symbol, call: bool)
         insert_text,
         ..Default::default()
     }
+}
+
+fn aliased_symbol_completion(
+    module: &str,
+    symbol: &builtin_catalog::Symbol,
+    local: &str,
+) -> CompletionItem {
+    let mut item = symbol_completion(module, symbol, true);
+    if local != symbol.name {
+        item.label = local.to_owned();
+        item.insert_text = symbol
+            .params
+            .as_ref()
+            .map(|params| snippet_for_call(local, params));
+        item.detail = Some(format!("{local} (alias of {})", symbol.signature));
+    }
+    item
 }
 
 fn import_completions(doc: &Document, pos: Position) -> Option<Vec<CompletionItem>> {
@@ -1499,12 +1568,21 @@ fn imported_managed_class<'a>(
         return None;
     }
     for imp in doc.imports() {
-        if !imp.module.starts_with('@')
-            || !(imp.glob || imp.named && imp.names.iter().any(|(name, _)| name == ty))
-        {
+        if !imp.module.starts_with('@') {
             continue;
         }
-        if let Some(class) = builtin_catalog::get(&imp.module).and_then(|lib| lib.classes.get(ty)) {
+        let Some(export) = (if imp.glob {
+            Some(ty)
+        } else if imp.named {
+            imp.export_for_local(ty)
+        } else {
+            None
+        }) else {
+            continue;
+        };
+        if let Some(class) =
+            builtin_catalog::get(&imp.module).and_then(|lib| lib.classes.get(export))
+        {
             return Some((&imp.module, class));
         }
     }
@@ -1541,9 +1619,8 @@ fn related_managed_class<'a>(
             continue;
         };
         let mut pending = imp
-            .names
-            .iter()
-            .filter_map(|(name, _)| imported_managed_class(doc, name).map(|_| name.as_str()))
+            .local_bindings()
+            .filter_map(|(export, local, _)| imported_managed_class(doc, local).map(|_| export))
             .collect::<Vec<_>>();
         let mut seen = std::collections::BTreeSet::new();
         while let Some(name) = pending.pop() {
@@ -2791,6 +2868,26 @@ static CSTD_FNS: Lazy<Vec<CstdFn>> = Lazy::new(|| {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn named_alias_catalog_hover_and_completion() {
+        let docs = DocumentMap::default();
+        let doc = docs.open(
+            Url::parse("file:///alias.mika").unwrap(),
+            "import { min as smaller, max } from @cmp\nfunc main() { smaller(2, 3) }\n".into(),
+            1,
+        );
+        let (module, symbol) = imported_symbol(&doc, "smaller", None).unwrap();
+        assert_eq!(module, "@cmp");
+        assert_eq!(symbol.name, "min");
+        assert!(imported_symbol(&doc, "min", None).is_none());
+        let item = aliased_symbol_completion(module, symbol, "smaller");
+        assert_eq!(item.label, "smaller");
+        assert!(item.insert_text.as_deref().unwrap().starts_with("smaller("));
+        assert!(source_diagnostics(&doc, None)
+            .iter()
+            .all(|d| d.severity != Some(DiagnosticSeverity::ERROR)));
+    }
 
     #[test]
     fn semantic_tokens_use_utf16_and_mark_calls() {

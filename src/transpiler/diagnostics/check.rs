@@ -269,9 +269,16 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
                     .split_whitespace()
                     .any(|word| word.starts_with('@'));
                 if explicit {
-                    if let (program::ImportKind::Items(names), Some(lib)) =
-                        (kind, mikasa_syntax::builtin_catalog::get(mod_path))
-                    {
+                    let names: Vec<&str> = match kind {
+                        program::ImportKind::Items(names) => {
+                            names.iter().map(String::as_str).collect()
+                        }
+                        program::ImportKind::AliasedItems(bindings) => {
+                            bindings.iter().map(|b| b.name.as_str()).collect()
+                        }
+                        _ => vec![],
+                    };
+                    if let Some(lib) = mikasa_syntax::builtin_catalog::get(mod_path) {
                         for name in names {
                             if let Some(message) = lib.missing_export(name) {
                                 let start = declaration.find(name).unwrap_or(0);

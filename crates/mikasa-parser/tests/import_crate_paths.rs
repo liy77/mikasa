@@ -111,3 +111,21 @@ fn reserved_unknown_and_astra_service_do_not_become_external_crates() {
         assert!(rust.contains(message), "{rust}");
     }
 }
+#[test]
+fn named_import_aliases_are_not_casts_and_preserve_original_exports() {
+    let rust = transpile("import { min as smaller, max, min as again } from @cmp\nfunc main() { println(smaller(2, 5)); println(again(1, 3) as i64) }\n");
+    assert!(rust.contains("min as smaller"), "{rust}");
+    assert!(rust.contains("min as again"), "{rust}");
+    assert!(rust.contains("max"), "{rust}");
+    assert!(!rust.contains("compile_error"), "{rust}");
+    assert!(
+        rust.contains("smaller(2, 5)") || rust.contains("smaller(2,5)"),
+        "{rust}"
+    );
+    assert!(rust.contains("as i64"), "{rust}");
+    let invalid = transpile("import { min as smaller, max as smaller } from @cmp\n");
+    assert!(
+        invalid.contains("duplicate named import binding"),
+        "{invalid}"
+    );
+}

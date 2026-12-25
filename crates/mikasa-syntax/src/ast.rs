@@ -987,18 +987,22 @@ impl Builder {
             Some("{")
         ) {
             self.cursor += 1;
+            let mut specs = Vec::new();
             while let Some(t) = self.tokens.get(self.cursor) {
                 if t.value == "}" {
                     self.cursor += 1;
                     break;
                 }
-                if matches!(
-                    t.kind,
-                    TokenKind::Identifier | TokenKind::ModuleVar | TokenKind::ModulePath
-                ) {
-                    items.push(t.value.clone());
-                }
+                specs.push(t.value.clone());
                 self.cursor += 1;
+            }
+            match crate::named_imports::parse(&specs) {
+                Ok(bindings) => items.extend(bindings.iter().map(|b| b.local().to_owned())),
+                Err(message) => self.out.errors.push(SyntaxError {
+                    span: Span::new(start, self.last_consumed_end().unwrap_or(start)),
+                    message,
+                    kind: SyntaxErrorKind::UnexpectedToken,
+                }),
             }
         } else if let Some(t) = self.tokens.get(self.cursor) {
             if t.value == "*" {

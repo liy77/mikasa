@@ -2552,17 +2552,39 @@ impl Parser {
         if self.value() == "}" && self.kind() == TokenKind::BraceEnd && self.seen_import {
             consumed += 1;
         }
-        if self.kind() == TokenKind::ModuleVar {
+        if self.kind() == TokenKind::ModuleVar
+            || (self.value() == "as" && self.seen_import && self.is_import_list)
+        {
             self.current_import_vars.push(self.value());
             consumed += 1;
         }
         // Swallow comma separators inside import lists so they don't leak
         // into the emitted `use` statement (otherwise we get `use ,,,X`).
         if self.kind() == TokenKind::Comma && self.seen_import && self.is_import_list {
+            self.current_import_vars.push(",".into());
             consumed += 1;
         }
         if self.kind() == TokenKind::ModulePath {
             if self.seen_import {
+                let bindings = if self.is_import_list {
+                    match mikasa_syntax::named_imports::parse(&self.current_import_vars) {
+                        Ok(bindings) => bindings,
+                        Err(message) => {
+                            self.result.prepend_value(&format!(
+                                "\n::core::compile_error!({message:?});\n"
+                            ));
+                            Vec::new()
+                        }
+                    }
+                } else {
+                    self.current_import_vars
+                        .iter()
+                        .map(|name| mikasa_syntax::named_imports::NamedBinding {
+                            name: name.clone(),
+                            alias: None,
+                        })
+                        .collect()
+                };
                 let raw = self.value();
                 let canonical = mikasa_syntax::builtin_imports::resolve(&raw);
                 let invalid_builtin = raw.starts_with('@') && canonical.is_none();
@@ -2594,19 +2616,18 @@ impl Parser {
                         self.result.value.truncate(cut);
                         self.result.append("mika", false);
                     }
-                    for var in &self.current_import_vars {
-                        self.result.mark_cstd_used(var);
+                    for binding in &bindings {
+                        self.result.mark_cstd_used(&binding.name);
                     }
                 } else if Self::is_native_std_module(root) {
                     self.result.mark_std_module(root);
                     if root == portable_data::NAME
                         && (module != root
                             || !self.is_import_list
-                            || self.current_import_vars.is_empty()
-                            || self
-                                .current_import_vars
-                                .iter()
-                                .any(|name| !portable_data::EXPORTS.contains(&name.as_str())))
+                            || bindings.is_empty()
+                            || bindings.iter().any(|binding| {
+                                !portable_data::EXPORTS.contains(&binding.name.as_str())
+                            }))
                     {
                         self.result.prepend_value(
                             "\n::core::compile_error!(\"import named public functions from portable_data\");\n",
@@ -2615,11 +2636,10 @@ impl Parser {
                     if let Some(library) = portable_std::module(root) {
                         if module != root
                             || !self.is_import_list
-                            || self.current_import_vars.is_empty()
-                            || self
-                                .current_import_vars
+                            || bindings.is_empty()
+                            || bindings
                                 .iter()
-                                .any(|name| !library.exports.contains(&name.as_str()))
+                                .any(|binding| !library.exports.contains(&binding.name.as_str()))
                         {
                             self.result.prepend_value(&format!(
                                 "\n::core::compile_error!(\"import named public functions from {root}\");\n"
@@ -2643,23 +2663,28 @@ impl Parser {
                     self.result.mark_external_crate(root);
                 }
                 self.append(&module, AppendMode::ForceAppend);
-                if !self.current_import_vars.is_empty() {
+                if !bindings.is_empty() {
                     if self.is_import_list {
                         self.append("::", AppendMode::ForceAppend);
                         self.append("{", AppendMode::ForceAppend);
                         self.append(
-                            &self.current_import_vars.join(", "),
+                            &bindings
+                                .iter()
+                                .map(|binding| binding.rust_spelling())
+                                .collect::<Vec<_>>()
+                                .join(", "),
                             AppendMode::ForceAppend,
                         );
                         self.append("}", AppendMode::ForceAppend);
                         self.is_import_list = false;
                     } else {
-                        let var = self.current_import_vars[0].clone();
+                        let var = bindings[0].name.clone();
                         self.append(" as", AppendMode::ForceAppendWithSpace);
                         self.append(&var, AppendMode::ForceAppend);
                     }
-                    self.current_import_vars.clear();
                 }
+                self.current_import_vars.clear();
+                self.is_import_list = false;
                 // Terminate the `use` at module level. The statement's own
                 // newline terminator goes to `main()` (a harmless empty `;`
                 // rustfmt drops); without this the `use` would fuse with the
@@ -6341,6 +6366,13 @@ impl<K: PartialEq,V: Copy> __MikasaMap<K,V> for Vec<(K,V)> {
                     }
                     TokenKind::InterpolatedString => {
                         self.parse_interpolated_string()
+                            .or(|| self.parse_any())
+                            .consume_var(&mut self.current);
+                    }
+                    TokenKind::Keyword | TokenKind::As
+                        if self.seen_import && self.is_import_list && dispatched_value == "as" =>
+                    {
+                        self.parse_import()
                             .or(|| self.parse_any())
                             .consume_var(&mut self.current);
                     }

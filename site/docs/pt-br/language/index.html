@@ -78,7 +78,13 @@
 <a data-reference-nav href="/mikasa/docs/pt-br/architecture/">Arquitetura</a>
 </nav>
     </aside>
-    <article class="prose"><p class="eyebrow">Documentação</p><h1>Guia da linguagem</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#functions">Funções, variáveis e intervalos</a> <a href="#bindings">Variáveis e tipos</a> <a href="#collections">Filtre e some valores de um vetor</a> <a href="#config">Selecione declarações com #[config]</a> <a href="#needs">Limite os efeitos com #[needs]</a> <a href="#comptime">Calcule constantes com comptime</a></nav><h2 id="functions">Funções, variáveis e intervalos</h2><p>Em arquivos .mika, escreva <code>func tipo_de_retorno nome(parâmetros)</code> para declarar uma função com retorno. Use <code>mut</code> para permitir a alteração de uma variável. O intervalo 1..n exclui o limite superior; 1..=n inclui esse limite. O exemplo imprime Total: 10.</p><pre><code data-lang="mikasa">func int sum_to(n: int) {
+    <article class="prose"><p class="eyebrow">Documentação</p><h1>Guia da linguagem</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#aliases">Aliases de importação</a> <a href="#functions">Funções, variáveis e intervalos</a> <a href="#bindings">Variáveis e tipos</a> <a href="#collections">Filtre e some valores de um vetor</a> <a href="#config">Selecione declarações com #[config]</a> <a href="#needs">Limite os efeitos com #[needs]</a> <a href="#comptime">Calcule constantes com comptime</a></nav><h2 id="aliases">Aliases de importação</h2><p>Use <code>as</code> para importar uma função ou classe com outro nome local. Misture aliases com importações comuns.</p>
+<pre><code data-lang="mikasa">import { min as menor, max } from @cmp
+func main() {
+    println(menor(4, 7))
+    println(max(4, 7))
+}</code></pre><p>O nome local é <code>menor</code>; a exportação continua sendo <code>min</code>. Variáveis locais podem sombrear aliases. O Astra resolve aliases antes de reunir módulos em um namespace plano: duas exportações canônicas iguais em módulos diferentes ainda não podem ser distinguidas com aliases no Astra. O conflito é diagnosticado em vez de executar a declaração errada.</p>
+<h2 id="functions">Funções, variáveis e intervalos</h2><p>Em arquivos .mika, escreva <code>func tipo_de_retorno nome(parâmetros)</code> para declarar uma função com retorno. Use <code>mut</code> para permitir a alteração de uma variável. O intervalo 1..n exclui o limite superior; 1..=n inclui esse limite. O exemplo imprime Total: 10.</p><pre><code data-lang="mikasa">func int sum_to(n: int) {
     mut total = 0
     for i in 1..n {
         total += i

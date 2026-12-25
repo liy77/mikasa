@@ -29,6 +29,11 @@ struct Visited<'target> {
     root: Option<&'target Path>,
     files: HashSet<PathBuf>,
     generic_exports: HashMap<PathBuf, Vec<String>>,
+    local_exports: HashMap<PathBuf, HashSet<String>>,
+    local_type_exports: HashMap<PathBuf, HashSet<String>>,
+    alias_targets: HashSet<String>,
+    builtin_alias_targets: HashSet<String>,
+    user_declarations: HashMap<String, u32>,
     root_generics: Vec<String>,
     bundled: HashMap<&'static str, BundledModule>,
     bundled_sources: Vec<&'static str>,
@@ -54,6 +59,11 @@ impl<'target> Visited<'target> {
             root: Some(root),
             files: HashSet::new(),
             generic_exports: HashMap::new(),
+            local_exports: HashMap::new(),
+            local_type_exports: HashMap::new(),
+            alias_targets: HashSet::new(),
+            builtin_alias_targets: HashSet::new(),
+            user_declarations: HashMap::new(),
             root_generics: Vec::new(),
             bundled: HashMap::new(),
             bundled_sources: Vec::new(),
@@ -137,7 +147,12 @@ impl<'target> Visited<'target> {
         (canonical, is_new)
     }
 
-    fn parse_user_source(&mut self, source: &str, path: &Path) -> Result<Program, String> {
+    fn parse_user_source(
+        &mut self,
+        source: &str,
+        path: &Path,
+        record_user: bool,
+    ) -> Result<Program, String> {
         let expansion = mikasa_syntax::macros::expand_source(source)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let selected = filter_source(&expansion.source, self.target)
@@ -151,16 +166,60 @@ impl<'target> Visited<'target> {
                 .extend(std::iter::repeat_n(path.to_path_buf(), declarations.len()));
             self.declarations.extend(declarations);
         }
+        // Alias targets are retained separately from the execution AST, which
+        // has already resolved them into the existing flat namespace.
+        if record_user
+            && source.contains("import")
+            && source.contains("as")
+            && mikasa_syntax::tokenizer::tokenizer::Tokenizer::source_tokens(&source).any(
+                |(token, _)| {
+                    token.kind == mikasa_syntax::tokenizer::kind::TokenKind::ModuleVar
+                        && token.value == "as"
+                },
+            )
+        {
+            for item in mikasa_syntax::program::parse_diagnostics(&source).items {
+                if let Item::Import {
+                    kind: ImportKind::AliasedItems(bindings),
+                    path,
+                    ..
+                } = item
+                {
+                    for binding in bindings.into_iter().filter(|b| b.alias.is_some()) {
+                        if mikasa_syntax::builtin_catalog::get(&path).is_some() {
+                            self.builtin_alias_targets.insert(binding.name.clone());
+                        }
+                        self.alias_targets.insert(binding.name);
+                    }
+                }
+            }
+        }
         let mapping = (lowered.len() == selected.len()).then_some(&expansion);
-        parse_checked_mapped(
+        let program = parse_checked_mapped(
             &source,
             path.display(),
             self.target.backend == "native",
             mapping,
-        )
+        )?;
+        if record_user {
+            for (name, _) in program
+                .items
+                .iter()
+                .filter_map(mikasa_syntax::import_aliases::declaration_name)
+            {
+                *self.user_declarations.entry(name.to_owned()).or_default() += 1;
+            }
+        }
+        Ok(program)
     }
 
     fn check_capabilities(&self, program: &Program, root: &Path) -> Result<(), String> {
+        for name in &self.alias_targets {
+            let count = self.user_declarations.get(name).copied().unwrap_or(0);
+            if count > 1 || (count > 0 && self.builtin_alias_targets.contains(name)) {
+                return Err(format!("aliased export {name:?} collides with another declaration in Astra's flat namespace"));
+            }
+        }
         if self.bundled_sources.contains(&portable_data::NAME) {
             // Astra merges source modules into a flat function namespace.
             // Reject a colliding declaration rather than let declaration order
@@ -541,7 +600,7 @@ func str __mika_buffer_decode(start: int, size: int) {
 "#
     };
     let label = Path::new("bundled std/Buffer UTF-8 adapter");
-    let program = visited.parse_user_source(source, label)?;
+    let program = visited.parse_user_source(source, label, false)?;
     visited
         .imported_sources
         .push((label.to_path_buf(), program.source));
@@ -1687,7 +1746,7 @@ fn merge_source_library(
     if !visited.bundled_sources.contains(&library.name) {
         let path = Path::new(library.label);
         let source = configured(library.source, library.label, visited.target)?;
-        let program = visited.parse_user_source(&source, path)?;
+        let program = visited.parse_user_source(&source, path, false)?;
         visited
             .imported_sources
             .push((path.to_path_buf(), program.source));
@@ -1882,7 +1941,7 @@ pub fn resolve_guarded_source(path: &Path) -> Result<RunInput, String> {
         return Ok(RunInput::MocidaUi);
     }
     let mut visited = Visited::new(path, target);
-    let mut program = visited.parse_user_source(&source, path)?;
+    let mut program = visited.parse_user_source(&source, path, true)?;
     // Check imports before consulting the filesystem or invoking any bridge.
     for item in &program.items {
         if let Item::Import {
@@ -2106,7 +2165,7 @@ fn collect_configured(
     src: &str,
     visited: &mut Visited<'_>,
 ) -> Result<Resolved, String> {
-    let Program { items, source, .. } = visited.parse_user_source(src, path)?;
+    let Program { items, source, .. } = visited.parse_user_source(src, path, true)?;
     visited.root_generics = generic_exports(&items);
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged: Vec<Item> = Vec::new();
@@ -2151,7 +2210,7 @@ pub fn resolve_source(src: &str, path: &Path) -> Result<LoadOutcome, String> {
     let target = ConfigTarget::host("vm");
     let src = configured(src, path.display(), target)?;
     let mut visited = Visited::new(path, target);
-    let Program { items, source, .. } = visited.parse_user_source(&src, path)?;
+    let Program { items, source, .. } = visited.parse_user_source(&src, path, true)?;
     visited.root_generics = generic_exports(&items);
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged: Vec<Item> = Vec::new();
@@ -2619,6 +2678,42 @@ fn collect(
                 if let Some(rs) = outcome {
                     return Ok(Some(rs));
                 }
+                if let Item::Import {
+                    kind: ImportKind::Items(names),
+                    ..
+                } = &item
+                {
+                    if let Some(canonical) = visited.canonical(&crs) {
+                        if let Some(exports) = visited.local_exports.get(&canonical) {
+                            for name in names
+                                .iter()
+                                .filter(|name| visited.alias_targets.contains(*name))
+                            {
+                                if !exports.contains(name) {
+                                    return Err(format!(
+                                        "{} does not export aliased name {name:?}",
+                                        crs.display()
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+                if visited.target.backend == "native" {
+                    // The class/record declaration has been read from this exact
+                    // project-local source. Its canonical name will disappear when
+                    // native type/method lowering runs. Only remove those confirmed
+                    // imports; native IR still validates unresolved function imports.
+                    if let Some(canonical) = visited.canonical(&crs) {
+                        if let Some(types) = visited.local_type_exports.get(&canonical) {
+                            if let Item::Import { kind: ImportKind::Items(names), .. } = &mut item {
+                                let old_len = names.len();
+                                names.retain(|name| !types.contains(name) || !visited.alias_targets.contains(name));
+                                if old_len != 0 && names.is_empty() { continue; }
+                            }
+                        }
+                    }
+                }
                 if !generic_exports.is_empty() {
                     if let Item::Import {
                         kind: ImportKind::Items(names),
@@ -2687,12 +2782,25 @@ fn collect_file(
     }
     let source = source_utf8(path, visited.read_file(path)?)?;
     let src = configured(&source, path.display(), visited.target)?;
-    let prog = visited.parse_user_source(&src, path)?;
+    let prog = visited.parse_user_source(&src, path, true)?;
     visited
         .imported_sources
         .push((path.to_path_buf(), prog.source));
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let exports = generic_exports(&prog.items);
+    visited.local_type_exports.insert(canonical.clone(), prog.items.iter().filter_map(|item| match item {
+        Item::Class { name, .. } | Item::Struct { name, .. } | Item::Enum { name, .. } | Item::Trait { name, .. } => Some(name.clone()),
+        Item::InvariantStruct(spec) => Some(spec.name.clone()),
+        _ => None,
+    }).collect());
+    visited.local_exports.insert(
+        canonical.clone(),
+        prog.items
+            .iter()
+            .filter_map(mikasa_syntax::import_aliases::declaration_name)
+            .map(|(name, _)| name.to_owned())
+            .collect(),
+    );
     if !exports.is_empty() {
         visited.generic_exports.insert(canonical, exports.clone());
     }
@@ -2726,6 +2834,7 @@ fn merge_cstd(
 ) -> Result<(), String> {
     let wanted: Option<&[String]> = match kind {
         ImportKind::Items(names) => Some(names),
+        ImportKind::AliasedItems(_) => return Err("unresolved named import aliases".into()),
         ImportKind::Glob | ImportKind::Alias(_) | ImportKind::File => None, // None = take all eligible
     };
     if visited.cstd.is_none() {

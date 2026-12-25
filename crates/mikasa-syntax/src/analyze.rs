@@ -117,6 +117,9 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
                         globals.insert(i.clone());
                     }
                 }
+                ImportKind::AliasedItems(bindings) => {
+                    globals.extend(bindings.iter().map(|b| b.local().to_owned()));
+                }
                 ImportKind::Alias(a) => {
                     globals.insert(a.clone());
                 }

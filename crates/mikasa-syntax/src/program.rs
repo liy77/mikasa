@@ -91,6 +91,10 @@ pub enum ImportKind {
     /// `import("file.mika")` — include that source file (dynamic file import).
     /// The path is stored on [`Item::Import::path`].
     File,
+    /// Named imports with explicit local aliases. Appended for compatibility
+    /// with previously serialized import discriminants. Flat backends lower
+    /// these before resolving, checking, or serializing imports.
+    AliasedItems(Vec<crate::named_imports::NamedBinding>),
 }
 
 /// A top-level item.
@@ -224,6 +228,7 @@ fn parse_program_mode(source: &str, native_async: bool) -> Program {
                 false,
                 native_async,
             );
+            crate::import_aliases::lower_flat(&mut program);
             for error in &mut program.errors {
                 error.span = expansion
                     .original_span(inheritance.original_span(links.original_span(error.span)));
@@ -315,7 +320,9 @@ pub fn parse_tokenized(source: &str, tokens: Vec<Token>) -> Program {
 /// Effect checking uses exactly the same grammar, but byte-accurate source
 /// ranges to validate agreement between the annotation and the AST node.
 pub(crate) fn parse_effect_tokens(source: &str, tokens: Vec<Token>) -> Program {
-    parse_tokens(source, tokens, true, false)
+    let mut program = parse_tokens(source, tokens, true, false);
+    crate::import_aliases::lower_flat(&mut program);
+    program
 }
 
 fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async: bool) -> Program {
@@ -344,11 +351,13 @@ fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async
     if let Some(error) = crate::repr::diagnostic(source) {
         p.errors.push(error);
     }
-    Program {
+    let mut program = Program {
         items,
         errors: p.errors,
         source: source.to_string(),
-    }
+    };
+    crate::import_aliases::validate(&mut program);
+    program
 }
 
 struct ItemParser {
@@ -588,19 +597,32 @@ impl ItemParser {
         if self.eat("{") {
             // Inside an import list the tokenizer tags names as `ModuleVar`,
             // not `Identifier` — collect any token that isn't a delimiter.
-            let mut names = Vec::new();
+            let mut parts = Vec::new();
             while let Some(v) = self.peek_val() {
                 if v == "}" {
                     break;
                 }
-                if v == "," {
-                    self.bump();
-                    continue;
+                let token = self.bump().unwrap();
+                if token.kind != TokenKind::Newline {
+                    parts.push(token.value);
                 }
-                names.push(self.bump().unwrap().value);
             }
-            self.eat("}");
-            kind = ImportKind::Items(names);
+            if !self.eat("}") {
+                self.err("expected closing brace in named import");
+            }
+            kind = match crate::named_imports::parse(&parts) {
+                Ok(bindings) if bindings.iter().any(|b| b.alias.is_some()) => {
+                    ImportKind::AliasedItems(bindings)
+                }
+                Ok(bindings) => ImportKind::Items(bindings.into_iter().map(|b| b.name).collect()),
+                Err(message) => {
+                    self.errors.push(ProgramError {
+                        span: Span::merge(start, self.prev_end_span()),
+                        message,
+                    });
+                    ImportKind::Items(Vec::new())
+                }
+            };
         } else if self.peek_val() == Some("*") {
             self.bump();
             kind = ImportKind::Glob;
