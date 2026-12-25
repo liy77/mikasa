@@ -425,6 +425,94 @@ impl Schema {
     pub fn array(items: &str) -> Self {
         Self::fromSpec(&format!(r#"{{"type":"array","items":{items}}}"#))
     }
+    pub fn record() -> Self {
+        Self::object("{}")
+    }
+    fn empty() -> Self {
+        Self {
+            spec: RefCell::new(None),
+        }
+    }
+    fn checked(spec: Value) -> Option<Value> {
+        let encoded = serde_json::to_vec(&spec).ok()?;
+        if encoded.len() > MAX_INPUT {
+            return None;
+        }
+        check_spec(&spec, "", 0, &mut Budget { nodes: 0, bytes: 0 }).ok()?;
+        Some(spec)
+    }
+    fn change(&self, f: impl FnOnce(&mut Map<String, Value>) -> bool) -> i64 {
+        let mut slot = self.spec.borrow_mut();
+        let Some(mut candidate) = slot.as_ref().cloned() else {
+            return -7;
+        };
+        if !candidate.as_object_mut().is_some_and(f) {
+            return -3;
+        }
+        let Some(candidate) = Self::checked(candidate) else {
+            return -3;
+        };
+        *slot = Some(candidate);
+        0
+    }
+    pub fn arrayOf(child: Schema) -> Self {
+        let Some(child) = child.spec.borrow().as_ref().cloned() else {
+            return Self::empty();
+        };
+        let spec = serde_json::json!({"type":"array","items":child});
+        Self {
+            spec: RefCell::new(Self::checked(spec)),
+        }
+    }
+    pub fn field(&self, name: &str, child: Schema) -> i64 {
+        if name.len() > MAX_INPUT {
+            return -9;
+        }
+        let Some(child) = child.spec.borrow().as_ref().cloned() else {
+            return -7;
+        };
+        self.change(|m| {
+            if let Some(fields) = m.get_mut("fields").and_then(Value::as_object_mut) {
+                fields.insert(name.to_owned(), child);
+                true
+            } else {
+                false
+            }
+        })
+    }
+    fn set_value(&self, key: &str, value: Value) -> i64 {
+        self.change(|m| {
+            m.insert(key.to_owned(), value);
+            true
+        })
+    }
+    pub fn minLength(&self, value: i64) -> i64 {
+        self.set_value("minLength", Value::from(value))
+    }
+    pub fn maxLength(&self, value: i64) -> i64 {
+        self.set_value("maxLength", Value::from(value))
+    }
+    pub fn min(&self, value: i64) -> i64 {
+        self.set_value("min", Value::from(value))
+    }
+    pub fn max(&self, value: i64) -> i64 {
+        self.set_value("max", Value::from(value))
+    }
+    pub fn optional(&self) -> i64 {
+        self.set_value("optional", Value::Bool(true))
+    }
+    pub fn defaultJson(&self, json: &str) -> i64 {
+        match parse_document(json) {
+            Ok(v) => self.set_value("default", v),
+            Err(_) => -3,
+        }
+    }
+    pub fn unknown(&self, policy: &str) -> i64 {
+        if !matches!(policy, "strip" | "reject" | "keep") {
+            return -3;
+        }
+        self.set_value("unknown", Value::from(policy))
+    }
     pub fn valid(&self) -> bool {
         self.spec.borrow().is_some()
     }
@@ -502,6 +590,27 @@ mod tests {
         assert_eq!(s.safeParse(r#"{"a/~":1}"#).path(), "/a~1~0");
         assert_eq!(s.safeParse(r#"{"a/~":true,"bad":1}"#).path(), "/bad");
         assert!(!s.safeParse(r#"{"a/~":true,"a/~":false}"#).ok());
+    }
+    #[test]
+    fn checked_mutating_builder_consumes_children_and_rolls_back() {
+        let name = Schema::string();
+        assert_eq!(name.minLength(2), 0);
+        assert_eq!(name.maxLength(5), 0);
+        assert_eq!(name.minLength(6), -3);
+        assert_eq!(name.defaultJson(r#""ok""#), 0);
+        assert_eq!(name.defaultJson(r#""x""#), -3);
+        let array = Schema::arrayOf(Schema::boolean());
+        assert_eq!(array.optional(), 0);
+        let record = Schema::record();
+        assert_eq!(record.field("name", name), 0);
+        assert_eq!(record.field("flags", array), 0);
+        assert_eq!(record.unknown("reject"), 0);
+        assert_eq!(record.unknown("unknown"), -3);
+        assert_eq!(record.parse("{}"), r#"{"name":"ok"}"#);
+        assert_eq!(record.parse(r#"{"unexpected":true}"#), "");
+        assert_eq!(record.safeParse(r#"{"flags":[0]}"#).path(), "/flags/0");
+        assert_eq!(record.min(0), -3);
+        assert!(record.valid());
     }
     #[test]
     fn invalid_schema_limits_and_lifecycle() {

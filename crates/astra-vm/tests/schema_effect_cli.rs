@@ -26,7 +26,7 @@ fn native_schema_and_effect_api() {
         );
         assert_eq!(
             String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
-            "true\n".repeat(17),
+            "true\n".repeat(27),
             "{args:?}"
         );
     }

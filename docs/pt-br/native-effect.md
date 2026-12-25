@@ -19,7 +19,7 @@ func main() {
 
 ## API
 
-- `Effect::succeed(value)`, `Effect::fail(status)`, `Effect::fromStatus(status,value)` criam `EffectResult`. Sucesso tem status zero; falha solicitada com status zero vira -1.
+- `Effect::succeed(value)`, `Effect::fail(status)`, `Effect::fromStatus(status,value)` criam `EffectResult`. Sucesso tem status zero; falha solicitada com status zero vira -1. Os campos inteiros do resultado são status, value e cleanupStatus.
 - `EffectResult.ok()` verifica operação e limpeza. `andThen(next)` conserva a falha anterior; `recover(fallback)` recupera a operação, mas nunca esconde falha de limpeza. Combinam resultados já avaliados, não callbacks.
 - `withCleanup(status)` registra o primeiro status de limpeza não zero sem substituir o status original. Chame close/release explicitamente no sucesso e na falha. Não há finalização automática de escopo ou exceções.
 - `RetryPolicy::exponential(attempts,initial_ms,max_ms)` valida limites (1–64 tentativas, atraso 0–60000 ms). `shouldRetry(attempt,result)` indica falha antes da última tentativa, exceto falhas de limpeza. `delayMs(attempt)` retorna o backoff exponencial limitado ou -1 para tentativa inválida/esgotada. O chamador repete a operação, decide quais erros permitem repetição e dorme se necessário; repetir uma operação não idempotente pode causar efeitos duplicados.

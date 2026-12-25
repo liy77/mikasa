@@ -33,6 +33,29 @@ A saída é o JSON normalizado `{"name":"Ana","score":0}`. API nativa de valida�
 
 `SchemaResult.ok()` indica validação bem-sucedida; `valid()` indica resultado aberto. `data()`, `path()`, `message()` retornam strings. Em falha os dados ficam vazios; no sucesso o caminho e mensagem ficam vazios. O caminho usa JSON Pointer (RFC 6901), cuja raiz é vazia e `/a~1b/0` indica índice 0 da chave `a/b`. Feche cada resultado e schema; o runtime nativo suporta 64 handles vivos e retorna objeto inválido ao esgotar.
 
+## Builder com classes, sem montar JSON
+
+As mutações retornam 0 no sucesso ou -3 se a alteração for incompatível; o schema anterior é preservado. O status -7 indica schema fechado. Os métodos de limite numérico aceitam inteiros; use descritor para decimais. `field(name,child)` e `arrayOf(child)` **consomem** o schema filho (inclusive em falha), de modo que não deve mais ser usado. O schema pai contém uma cópia do descritor. `unknown(policy)` configura a política do objeto.
+
+```mikasa
+import { Schema } from @schema
+
+func main() {
+    name = Schema::string()
+    score = Schema::integer()
+    player = Schema::record()
+    name_status = name.minLength(2)
+    score_status = score.min(0)
+    default_status = score.defaultJson("0")
+    first = player.field("name",name)
+    second = player.field("score",score)
+    if name_status == 0 && score_status == 0 && default_status == 0 && first == 0 && second == 0 {
+        println(player.parse("{\"name\":\"Ana\"}"))
+    }
+    player.close()
+}
+```
+
 ## Palavras-chave do descritor
 
 `type` é obrigatório: `string`, `number`, `integer`, `boolean`, `null`, `array`, `object`. Strings e arrays aceitam `minLength`/`maxLength` (escalares Unicode ou quantidade de elementos). Números aceitam `min`/`max` inclusivos. Inteiros exigem representação JSON inteira, não decimal/expoente. Limites inteiros são comparados exatamente; decimais usam binary64 finito e rejeitam comparações mistas sem precisão segura. Objetos exigem `fields` e aceitam `unknown`: `strip` (padrão), `keep`, `reject`. Arrays exigem `items`. Propriedades aceitam `optional`: true (omissão, não null) ou `default` (valor padrão validado quando ausente). Palavras-chave desconhecidas, limites invertidos e defaults inválidos falham na compilação.

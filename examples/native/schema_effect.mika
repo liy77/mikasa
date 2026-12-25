@@ -1,5 +1,5 @@
-import { Schema, SchemaResult } from @schema
-import { Effect, EffectResult, RetryPolicy, Deadline } from @effect
+import { Schema } from @schema
+import { Effect, RetryPolicy, Deadline } from @effect
 
 func main() {
     player = Schema::object("{\"name\":{\"type\":\"string\",\"minLength\":2},\"score\":{\"type\":\"integer\",\"min\":0,\"default\":0},\"tags\":{\"type\":\"array\",\"items\":{\"type\":\"string\"},\"optional\":true}}")
@@ -18,6 +18,22 @@ func main() {
     invalid = array.safeParse("[true,1]")
     println(!invalid.ok() && invalid.path() == "/1")
     println(invalid.close() == 0 && array.close() == 0 && player.close() == 0)
+
+    name = Schema::string()
+    println(name.minLength(2) == 0 && name.maxLength(20) == 0)
+    println(name.minLength(21) == -3)
+    points = Schema::integer()
+    println(points.min(0) == 0 && points.defaultJson("0") == 0)
+    flags = Schema::boolean()
+    list = Schema::arrayOf(flags)
+    println(list.optional() == 0 && list.maxLength(4) == 0)
+    record = Schema::record()
+    println(record.field("name",name) == 0 && record.field("points",points) == 0 && record.field("flags",list) == 0)
+    println(record.unknown("reject") == 0 && record.unknown("wrong") == -3)
+    println(record.valid())
+    println(record.parse("{\"name\":\"Ana\"}") == "{\"name\":\"Ana\",\"points\":0}")
+    println(record.parse("{\"name\":\"A\"}") == "")
+    println(record.parse("{\"name\":\"Ana\",\"extra\":1}") == "" && record.close() == 0)
 
     failed = Effect::fail(7)
     succeeded = Effect::succeed(42)

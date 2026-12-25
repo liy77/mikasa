@@ -60,17 +60,47 @@ class Schema {
         prefix = "{\"type\":\"array\",\"items\":"
         return Schema { handle: __mika_schema_wrapped(&prefix,items) }
     }
+    static Schema record() { return Schema::object("{}") }
+    static Schema arrayOf(child: Schema) { return Schema { handle: native_service(1150,child.handle,0,0,0) } }
+    int field(name: &str, child: Schema) {
+        n = name.byte_len()
+        if n > 32768 {
+            if self.handle != child.handle { _released = child.close() }
+            return -9
+        }
+        data = Buffer::from(name)
+        at = __mika_buffer_base(data,n)
+        status = native_service(1149,self.handle,child.handle,at,n)
+        data.free()
+        return status
+    }
+    int minLength(value: int) { return native_service(1148,self.handle,0,value,0) }
+    int maxLength(value: int) { return native_service(1148,self.handle,1,value,0) }
+    int min(value: int) { return native_service(1148,self.handle,2,value,0) }
+    int max(value: int) { return native_service(1148,self.handle,3,value,0) }
+    int optional() { return native_service(1148,self.handle,4,0,0) }
+    int defaultJson(json_text: &str) {
+        n = json_text.byte_len()
+        if n > 32768 { return -3 }
+        data = Buffer::from(json_text)
+        at = __mika_buffer_base(data,n)
+        status = native_service(1151,self.handle,at,n,0)
+        data.free()
+        return status
+    }
+    int unknown(policy: &str) {
+        n = policy.byte_len()
+        if n > 8 { return -3 }
+        data = Buffer::from(policy)
+        at = __mika_buffer_base(data,n)
+        status = native_service(1151,self.handle,at,n,1)
+        data.free()
+        return status
+    }
     bool valid() { return native_service(1146,self.handle,0,0,0) == 1 }
     SchemaResult safeParse(input: &str) {
         n = input.byte_len()
-        // Let the core report normal size errors without allocating arbitrary input.
-        if n > 32768 {
-            oversized = Buffer::alloc(32769)
-            base = __mika_buffer_base(oversized,32769)
-            id = native_service(1141,self.handle,base,32769,0)
-            oversized.free()
-            return SchemaResult { handle: id }
-        }
+        if n > 32768 { return SchemaResult { handle: native_service(1152,self.handle,0,0,0) } }
         text = Buffer::from(input)
         at = __mika_buffer_base(text,n)
         id = native_service(1141,self.handle,at,n,0)

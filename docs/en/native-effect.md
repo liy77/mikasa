@@ -19,7 +19,7 @@ func main() {
 
 ## API
 
-- `Effect::succeed(value)`, `Effect::fail(status)`, `Effect::fromStatus(status,value)` construct `EffectResult`. Success is status zero; a failure requested with zero becomes -1.
+- `Effect::succeed(value)`, `Effect::fail(status)`, `Effect::fromStatus(status,value)` construct `EffectResult`. Success is status zero; a failure requested with zero becomes -1. The result exposes status, value and cleanupStatus integer fields.
 - `EffectResult.ok()` checks operation and cleanup statuses. `andThen(next)` keeps a prior failure; `recover(fallback)` replaces a failed operation but never hides an existing cleanup failure. These combine already evaluated outcomes, not callbacks.
 - `withCleanup(status)` records the first nonzero explicit cleanup result without replacing the original operation status. Call close/release yourself on success and failure paths. This is not automatic scope or exception unwinding.
 - `RetryPolicy::exponential(attempts,initial_ms,max_ms)` validates limits (1–64 attempts, delays 0–60000 ms). `shouldRetry(attempt,result)` is true on failed attempts before the last attempt, except cleanup failures. `delayMs(attempt)` returns bounded exponential backoff or -1 for invalid/retry-exhausted attempts. Caller retries the operation, decides which errors are retryable and sleeps if appropriate; retries are not automatic or necessarily safe for non-idempotent operations.
