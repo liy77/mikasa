@@ -101,4 +101,3 @@ A result can be read in multiple chunks. Combine the bytes before decoding text 
 **Important:** container operations may outlive the client timeout because the engine runs independently. This library is not a security sandbox; trusted code selects the engine and arguments, and normal engine permissions apply. Do not supply untrusted engine options. Only explicitly chosen commands run. The current API is finite/noninteractive (stdin closed, no TTY or attach streaming).
 
 [Shared process and I/O service](native_services_io.md)
-

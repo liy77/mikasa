@@ -101,4 +101,3 @@ Leia o resultado em vários blocos. Reúna os bytes antes de decodificar texto s
 **Importante:** operações iniciadas no daemon podem continuar após o timeout do cliente, pois o motor é independente. A biblioteca não é um sandbox; código confiável escolhe motor e argumentos, e as permissões normais do motor se aplicam. Não forneça opções não confiáveis ao motor. Somente comandos escolhidos explicitamente são executados. A API atual é finita e não interativa (stdin fechado, sem TTY ou streaming attach).
 
 [Serviço de processo e I/O](native_services_io.md)
-

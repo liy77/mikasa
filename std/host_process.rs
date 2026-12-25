@@ -43,6 +43,7 @@ mod __mikasa_host_process {
                     std::process::id(),
                     TEMP_ID.fetch_add(1, Ordering::Relaxed)
                 ));
+                #[cfg_attr(not(unix), allow(unused_mut))]
                 let mut builder = fs::DirBuilder::new();
                 #[cfg(unix)]
                 {
