@@ -222,6 +222,7 @@ const PIPE_BLOCK: usize = 512 * 1024;
 const PIPE_MEDIUM_BLOCK: usize = 256 * 1024;
 const PIPE_LARGE_FILE: u64 = 64 * 1024 * 1024;
 const PIPE_WORKERS: usize = 4;
+const PIPE_ADAPTIVE_FILE: u64 = 16 * 1024 * 1024;
 
 struct GrepWork {
     input: Vec<u8>,
@@ -240,6 +241,18 @@ impl GrepWork {
             length: 0,
             output,
         })
+    }
+
+    fn resize_input(&mut self, block: usize) {
+        if block > self.input.len()
+            && self
+                .input
+                .try_reserve_exact(block - self.input.len())
+                .is_err()
+        {
+            return;
+        }
+        self.input.resize(block, 0);
     }
 
     fn scan(&mut self, finder: &memmem::Finder<'_>) {
@@ -285,6 +298,11 @@ fn read_grep_chunk(
     pending: &mut Vec<u8>,
     mut work: GrepWork,
 ) -> io::Result<GrepNext> {
+    // Adaptive workers may have different-sized input slots. If the pending
+    // record cannot fit, preserve its exact bytes and use the ordinary scanner.
+    if pending.len() >= work.input.len() {
+        return Ok(GrepNext::LongRecord(std::mem::take(pending)));
+    }
     let mut count = pending.len();
     work.input[..count].copy_from_slice(pending);
     pending.clear();
@@ -357,31 +375,40 @@ fn pipelined_literal_file(
     if !metadata.is_file() || metadata.len() < PIPE_MIN_FILE {
         return None;
     }
-    let threads = std::thread::available_parallelism()
+    let max_threads = std::thread::available_parallelism()
         .ok()?
         .get()
         .saturating_sub(1)
         .min(PIPE_WORKERS);
-    if threads < 2 {
+    if max_threads < 2 {
         return None;
     }
-    // Allocate every fixed slot before reading; inability to allocate or
-    // spawn a worker leaves the original handle untouched for fallback.
+    // Allocate and spawn the initial slots before reading; failure leaves
+    // the original handle untouched for fallback.
     // Smaller chunks reduce coordination latency and keep medium-file
     // workers cache-local; larger chunks amortize I/O on long streams.
-    let block = if metadata.len() < PIPE_LARGE_FILE {
+    let usual_block = if metadata.len() < PIPE_LARGE_FILE {
         PIPE_MEDIUM_BLOCK
     } else {
         PIPE_BLOCK
     };
+    // For larger files, start two workers and grow to the usual width as soon
+    // as an actual chunk produces dense output. Lower-output scans tend to
+    // be I/O-bound and benefit from fewer, larger reusable slots. This is a
+    // scheduling decision only: every byte follows the original scanner.
+    let adaptive = max_threads >= 3 && metadata.len() >= PIPE_ADAPTIVE_FILE;
+    let threads = if adaptive { 2 } else { max_threads };
+    let mut block = usual_block;
     let buffers = (0..threads)
         .map(|_| GrepWork::new(block))
         .collect::<Option<Vec<_>>>()?;
     let mut pending = Vec::new();
-    pending.try_reserve_exact(block).ok()?;
+    pending
+        .try_reserve_exact(if adaptive { PIPE_BLOCK } else { usual_block })
+        .ok()?;
     std::thread::scope(|scope| {
-        let mut workers = Vec::with_capacity(threads);
-        for _ in 0..threads {
+        let mut workers = Vec::with_capacity(max_threads);
+        let spawn_worker = || {
             let (send, recv) = std::sync::mpsc::sync_channel::<GrepWork>(1);
             let (done, result) = std::sync::mpsc::sync_channel(1);
             std::thread::Builder::new()
@@ -394,12 +421,15 @@ fn pipelined_literal_file(
                     }
                 })
                 .ok()?;
-            workers.push((send, result));
+            Some((send, result))
+        };
+        for _ in 0..threads {
+            workers.push(spawn_worker()?);
         }
         Some((|| -> io::Result<bool> {
             out.flush()?;
             let out = out.get_mut();
-            let mut active = std::collections::VecDeque::with_capacity(threads);
+            let mut active = std::collections::VecDeque::with_capacity(max_threads);
             let mut stop = None;
             for (index, work) in buffers.into_iter().enumerate() {
                 stop = queue_grep_chunk(file, &mut pending, work, &workers, &mut active, index);
@@ -408,8 +438,9 @@ fn pipelined_literal_file(
                 }
             }
             let mut selected = false;
+            let mut widened = !adaptive;
             while let Some(index) = active.pop_front() {
-                let work = workers[index]
+                let mut work = workers[index]
                     .1
                     .recv()
                     .map_err(|_| io::Error::other("grep worker stopped"))?;
@@ -418,7 +449,42 @@ fn pipelined_literal_file(
                     out.write_all(&work.output)?;
                 }
                 if stop.is_none() {
+                    let widen = !widened && work.output.len() >= work.length / 2;
+                    if widen {
+                        widened = true;
+                        block = usual_block;
+                    } else if !widened {
+                        block = PIPE_BLOCK;
+                    }
+                    // Keep sufficient space for a partial record left by a
+                    // larger slot. A failed resize simply retains its buffer.
+                    if adaptive {
+                        work.resize_input(block.max(pending.len().saturating_add(1)));
+                    }
                     stop = queue_grep_chunk(file, &mut pending, work, &workers, &mut active, index);
+                    if widen {
+                        // Extra workers are optional; resource limits leave
+                        // the existing pipeline running, without replaying
+                        // any bytes or changing the order of queued records.
+                        while stop.is_none() && workers.len() < max_threads {
+                            let Some(work) =
+                                GrepWork::new(block.max(pending.len().saturating_add(1)))
+                            else {
+                                break;
+                            };
+                            let Some(worker) = spawn_worker() else { break };
+                            let index = workers.len();
+                            workers.push(worker);
+                            stop = queue_grep_chunk(
+                                file,
+                                &mut pending,
+                                work,
+                                &workers,
+                                &mut active,
+                                index,
+                            );
+                        }
+                    }
                 }
             }
             match stop {
@@ -961,6 +1027,58 @@ mod tests {
             .unwrap());
             assert_eq!(actual.into_inner().unwrap(), expected, "long={long}");
             bytes.truncate(bytes.len() - b"final\xffWARN\r".len());
+        }
+    }
+    #[test]
+    fn adaptive_pipeline_preserves_density_changes_and_empty_output() {
+        if std::thread::available_parallelism().map_or(1, usize::from) < 4 {
+            return;
+        }
+        let path =
+            std::env::temp_dir().join(format!("mikasa-grep-adaptive-test-{}", std::process::id()));
+        struct Scratch(PathBuf);
+        impl Drop for Scratch {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(&self.0);
+            }
+        }
+        let fixture = Scratch(path);
+        let finder = memmem::Finder::new("WARN");
+        // First low-output chunks select the narrower pipeline. Later dense
+        // chunks widen it; include binary, CRLF and a long record across slots.
+        let miss = b"no match in this row\r\n";
+        let dense = b"\xffWARN WARN payload\r\n";
+        let mut bytes = miss.repeat(PIPE_BLOCK * 3 / miss.len());
+        bytes.extend(dense.repeat(PIPE_ADAPTIVE_FILE as usize / dense.len()));
+        bytes.extend(std::iter::repeat_n(b'x', PIPE_BLOCK + 73));
+        bytes.extend_from_slice(b"WARN\nfinalWARN\r");
+        for (data, should_select) in [
+            (bytes, true),
+            (
+                miss.repeat(PIPE_ADAPTIVE_FILE as usize / miss.len() + 1),
+                false,
+            ),
+        ] {
+            fs::write(&fixture.0, &data).unwrap();
+            let mut expected = Vec::new();
+            each_literal_match(
+                &mut BufReader::with_capacity(BLOCK_SIZE, data.as_slice()),
+                &finder,
+                |line, _| {
+                    expected.extend_from_slice(line);
+                    expected.push(b'\n');
+                    Ok(true)
+                },
+            )
+            .unwrap();
+            let mut actual = BufWriter::new(Vec::new());
+            assert_eq!(
+                pipelined_literal_file(&mut File::open(&fixture.0).unwrap(), &finder, &mut actual)
+                    .expect("adaptive file pipeline available")
+                    .unwrap(),
+                should_select
+            );
+            assert_eq!(actual.into_inner().unwrap(), expected);
         }
     }
     #[test]

@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "source_baseline": "5a68618c4ab2498f6bc1459c539918a957d9db5a",
+  "source_candidate": "0c9fb6b517e3486fe4acc4275132d48887dd2966",
+  "source_submodule_lson": "cbf2bdd9c1f6d61db37a8021daba28d67b1177e3",
+  "source_baseline_archive_sha256": "50c253100eea018f2ca0db9af17a1eca1fb56e9e281ec5efe0a0d2eaf2c2fc47",
+  "source_lson_archive_sha256": "fb8c003c5df573103540c46c95aca2b9349b0e399e9002093b3a34fe80bb5edd",
+  "candidate_text_rs_sha256": "113954743eb3d4bfc4ade7ab624f614cacc5715c625d97c40996cfcef4f77ca0",
+  "build_command": "cargo build --locked --release --bin mikasa -j 6",
+  "build_flags": "default features; RUSTFLAGS unset; both builds used the same isolated Linux source path and target. Baseline source recreated with git archive and exact pinned lson; candidate differs only in tracked text.rs from source_candidate. Exported source lacks Git metadata, hence binary --version reports unknown commit.",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "binary_sha256": {
+    "baseline": "51b3dfac24e121a13658afe3dd2b093bbacbe628539bb849744cc98546519bf6",
+    "candidate": "7129ed5012da83e77049b509bfcf974cbeed37b9eaae40bafe28121b22b93cc5"
+  },
+  "receipts": {
+    "cli-tools.json": "f1462c365d66001515ee7431974282ffbaec2f3fd5e8ab56bbc1f67bf0613365",
+    "grep-adaptive-confirmation.json": "17ab12470857cfb5876ec8735273504ac4607d17fdcc08f6212317bfb2aab461",
+    "grep-adaptive-variants.json": "1629245ad01a827a948f68b96379890c864b2ab03191d41d2549068b0b81ec50"
+  },
+  "benchmark_harness_revision": "eee8c3b3954b1ab6c3e4a59325148c3489e45b0b",
+  "supplemental_harness_revision": "27610a65a89d4f79c40b8feb1b339e6fb99e5043",
+  "interpretation": "Both matched regular literal workloads show improvement versus baseline; competitor medians on the standard fixture alternate narrowly, so there is no stable general win against Blood. Supplemental cases retain all outcomes."
+}

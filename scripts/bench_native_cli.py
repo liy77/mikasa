@@ -128,6 +128,9 @@ def options():
     parser = argparse.ArgumentParser(description=__doc__)
     for tool, default in TOOL_BINARIES.items():
         parser.add_argument("--" + tool, default=default, help=f"path/name of {TOOL_LABELS[tool]} executable")
+    parser.add_argument("--baseline-mikasa", help="optional prior Mikasa executable measured in the same randomized rounds")
+    parser.add_argument("--baseline-revision", help="source commit of the prior binary (required with --baseline-mikasa)")
+    parser.add_argument("--mikasa-grep-adaptive", action="store_true", help="record online worker-width adaptation in candidate metadata")
     parser.add_argument("--mikasa-label", default="Mikasa", help="label for a historical binary (e.g. Astra baseline)")
     parser.add_argument("--revision", default=None, help="source commit of measured Mikasa binary (default: current repository HEAD)")
     parser.add_argument("--rows", type=int, default=400000)
@@ -147,6 +150,10 @@ def options():
     args = parser.parse_args()
     if not (4 <= args.rows <= 2_000_000 and 1 <= args.samples <= 1000 and 0 <= args.warmup <= 100 and 0 < args.timeout <= 3600):
         parser.error("require 4..2000000 rows, 1..1000 samples, 0..100 warmups, and timeout 0..3600 seconds")
+    if bool(args.baseline_mikasa) != bool(args.baseline_revision):
+        parser.error("--baseline-mikasa and --baseline-revision must be supplied together")
+    if args.mikasa_grep_adaptive and args.mikasa_grep_available_parallelism is None:
+        parser.error("--mikasa-grep-adaptive requires --mikasa-grep-available-parallelism")
     if args.mikasa_jq_available_parallelism is not None and args.mikasa_jq_available_parallelism < 1:
         parser.error("--mikasa-jq-available-parallelism must be positive")
     if args.mikasa_grep_available_parallelism is not None and args.mikasa_grep_available_parallelism < 1:
@@ -162,11 +169,16 @@ def main():
     tool_paths = {tool: str(Path(path).resolve()) if path else None for tool, path in tool_paths.items()}
     if not tool_paths["mikasa"]:
         raise SystemExit("Mikasa executable not found; pass --mikasa /path/to/release/mikasa")
+    if args.baseline_mikasa:
+        baseline = shutil.which(args.baseline_mikasa)
+        if not baseline:
+            raise SystemExit("Baseline Mikasa executable not found")
+        tool_paths["baseline_mikasa"] = str(Path(baseline).resolve())
     # Disable user CLI config/color and locale differences, but preserve dynamic linker setup.
     env = dict(os.environ)
     env.pop("RIPGREP_CONFIG_PATH", None)
     env.update(LC_ALL="C", NO_COLOR="1", CLICOLOR="0", TERM="dumb")
-    labels = {**TOOL_LABELS, "mikasa": args.mikasa_label}
+    labels = {**TOOL_LABELS, "mikasa": args.mikasa_label, "baseline_mikasa": "Mikasa baseline"}
     tools = {}
     for tool, path in tool_paths.items():
         if path is None:
@@ -183,6 +195,9 @@ def main():
               "methodology": {"rows": args.rows, "samples": args.samples, "warmup": args.warmup,
                               "seed": args.seed, "description": "Wall time includes process startup, read, transform and stdout writes to the null device. Warm-cache, randomized interleaved sequential runs. Nearest-rank p95. Byte-identical expected stdout checked before and after each workload."},
               "workloads": []}
+    if args.baseline_mikasa:
+        report["baseline_mikasa_revision"] = args.baseline_revision
+        report["methodology"]["baseline_comparison"] = "Baseline binary uses the same fixture and is randomized within every warmup/measurement round alongside the candidate and rivals."
     if args.mikasa_jq_available_parallelism is not None:
         report["methodology"]["mikasa_jq_parallelism"] = {
             "mode": "default ordered parallel projection of large raw regular files",
@@ -211,6 +226,12 @@ def main():
             "explicit_thread_flag": None,
             "sequential_routes": ["stdin", "small files", "regex", "line numbers", "filename prefixes", "invert", "count", "quiet", "empty or CR-containing patterns", "long-record fallback"],
         }
+    if args.mikasa_grep_adaptive:
+        grep = report["methodology"]["mikasa_grep_parallelism"]
+        grep.update(mode="ordered reusable literal-search workers with online output-density adaptation",
+                    adaptive_min_file_bytes=16 * 1024 * 1024, adaptive_min_worker_cap=3,
+                    adaptive_initial_workers=2 if grep["max_workers"] >= 3 else grep["max_workers"],
+                    adaptive_low_output_block_bytes=512 * 1024, adaptive_widen_output_fraction=0.5)
     if args.mikasa_awk_available_parallelism is not None:
         workers = min(4, args.mikasa_awk_available_parallelism - 1)
         report["methodology"]["mikasa_awk_parallelism"] = {
@@ -236,10 +257,15 @@ def main():
                         "expected_output_bytes": expected_size, "expected_output_sha256": expected_sha, "results": []}
             report["workloads"].append(workload)
             active = {}
+            if args.baseline_mikasa:
+                specs = {**specs, "baseline_mikasa": specs["mikasa"]}
             for tool, command in specs.items():
                 argv = command + [infile]
                 result = {"tool": tool, "label": labels[tool], "version": "not installed", "argv": [Path(getattr(args, tool)).name, *argv]}
-                workload["results"].append(result)
+                if tool == "baseline_mikasa":
+                    workload["baseline_mikasa"] = result
+                else:
+                    workload["results"].append(result)
                 executable = tool_paths[tool]
                 if executable is None:
                     result.update(status="skipped", reason="executable not found")
@@ -275,7 +301,8 @@ def main():
         args.output.write_text(output, encoding="utf-8")
     else:
         print(output, end="")
-    return int(any(r["tool"] == "mikasa" and r["status"] != "ok" for w in report["workloads"] for r in w["results"]))
+    return int(any(r["tool"] == "mikasa" and r["status"] != "ok" for w in report["workloads"] for r in w["results"])
+               or any(w.get("baseline_mikasa", {}).get("status", "ok") != "ok" for w in report["workloads"]))
 
 
 if __name__ == "__main__":

@@ -25,6 +25,8 @@ The script generates deterministic UTF-8 JSON Lines, message logs, and comma-del
 
 Each measured run starts a fresh process, reads the same file, performs the same operation and writes stdout to the null device. Input generation and correctness hashing are not timed. The script alternates rivals in seeded, shuffled order, performs warmups, and records every wall-time sample, the median and nearest-rank p95. This is warm-cache process latency, not a cold-disk benchmark. The receipt stores host CPU, logical CPUs, RAM, OS, filesystem, locale, candidate commit, exact argument vectors, versions and executable hashes.
 
+The native fixed-string grep pipeline starts eligible large files (at least 16 MiB, with three or more worker slots available) with two reusable workers. Low-output chunks grow to 512 KiB; an observed chunk emitting at least half its input bytes widens the pipeline to the host cap (up to four), retaining ordered output. Ordinary blocks remain 256 KiB below 64 MiB and 512 KiB above. Record this policy with `--mikasa-grep-available-parallelism N --mikasa-grep-adaptive` (metadata only). For a matched earlier revision, add `--baseline-mikasa /path/to/previous --baseline-revision COMMIT`; its samples share the same randomized rounds and input, with a separate baseline result.
+
 ## Rival versions and official sources
 
 Use the versions recorded in the receipt; a new release is a new measurement, not a drop-in replacement for historical numbers. Stable rival binaries verified for the Dec 24 comparison include:
@@ -45,6 +47,8 @@ The Blood x86-64 Linux archives were verified against the checksums in the offic
 - [bawk 0.1.3 archive](https://anoma.ly/release/bawk/files/49ce3d651b142fc0a16c5d56e4fbb58f33e96eda275df0b1e77d1195aadc63b9/bawk-0.1.3-linux-x64.tar.gz), SHA-256 49ce3d651b142fc0a16c5d56e4fbb58f33e96eda275df0b1e77d1195aadc63b9.
 
 The official Blood project and compiler sources are [anomalyco/blood](https://github.com/anomalyco/blood). These are its actual distributed CLI utilities, not reimplementations of Blood in another language. The receipt also records SHA-256 of every executable used.
+
+The matched adaptive grep release reduced median latency from 9.681 to 8.825 ms in the main 28.8 MB fixture (Blood bgrep: 8.938 ms). The independent 40-sample [confirmation](../benchmarks/grep-adaptive-confirmation.json) gave 9.988 vs 10.901 ms baseline and 9.776 ms Blood; this narrow competitor lead changes between runs, so it is not a stable universal win. The [supplemental density and size results](../benchmarks/grep-adaptive-variants.json) retain victories and losses; [build provenance](../benchmarks/grep-adaptive-build.json) identifies both binaries.
 
 ## Interpret the charts
 
