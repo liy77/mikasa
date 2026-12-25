@@ -24,7 +24,7 @@ try {
   writeFileSync(join(cwd,'properties.kson'), 'name = "text_data_example"\nversion = "0.1.0"\nedition = 2021\n');
   const env = { ...process.env, CARGO_NET_OFFLINE: 'true', NO_COLOR: '1' };
   for (const [kind, exe, args] of [
-    ['Mikasa/Rust', mikasaPath, ['--release', 'run', 'main.mika']],
+    ['Mikasa/Rust', mikasaPath, ['--release', 'run', '--backend', 'rust', 'main.mika']],
     ['Astra VM', astraPath, ['run', 'main.mika']],
   ]) {
     const run = spawnSync(resolve(exe), args, { cwd, env, encoding: 'utf8', timeout: 180_000 });

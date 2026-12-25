@@ -1443,7 +1443,10 @@ async fn compiler_main(matches: clap::ArgMatches) {
             "vm"
         } else if ui
             || matches.subcommand_name().is_none()
-            || target.is_some_and(|target| !native_target_name(target))
+            || option(&matches, sub, "target").is_some_and(|target| !native_target_name(target))
+            || (option(&matches, sub, "target").is_none() && project.rust_target().is_some())
+            || listen.is_some()
+            || sub.is_some_and(|args| flag(args, "bundle") || flag(args, "web"))
             || env::var_os("CFORGE_TARGET").is_some()
         {
             "rust"
@@ -1470,6 +1473,9 @@ async fn compiler_main(matches: clap::ArgMatches) {
                 fail("VM execution does not accept native targets or service flags");
             }
             if run {
+                if explicit_output.is_some() {
+                    fail("VM run does not create output; use mikasa build --backend vm");
+                }
                 if flag(sub, "owned") {
                     std::process::exit(run_owned(&input, args));
                 }
@@ -1490,7 +1496,12 @@ async fn compiler_main(matches: clap::ArgMatches) {
             fail("--owned requires --backend vm");
         }
         if backend == "jit" {
-            if !run || explicit_target.is_some() || !args.is_empty() || flag(sub, "services") {
+            if !run
+                || explicit_target.is_some()
+                || !args.is_empty()
+                || flag(sub, "services")
+                || native_build_flags
+            {
                 fail("JIT supports host run only, without native target or guest arguments");
             }
             #[cfg(feature = "jit")]
@@ -1518,6 +1529,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
                     .get_one::<u64>("timeout-seconds")
                     .copied()
                     .unwrap_or(120);
+                project.enter_root().unwrap_or_else(|error| fail(error));
                 let code =
                     astra_vm::hosted_native_services::run(&input, sub.get_flag("wsl"), timeout)
                         .unwrap_or_else(|error| fail(error));
@@ -1621,6 +1633,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
     let input_dir = (!single).then(|| input_file.clone());
     let embed_bundle = matches.get_flag("bundle") || sub.is_some_and(|m| flag(m, "bundle"));
     let want_web = matches.get_flag("web") || sub.is_some_and(|m| flag(m, "web"));
+    let ui = single && transpiler::ui::is_mui_file_at(&input_file, &output.join("rust"));
 
     if compile && ui {
         let do_web = want_web || target_is_web;

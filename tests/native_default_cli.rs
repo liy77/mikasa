@@ -181,3 +181,40 @@ fn unsupported_host_has_a_clear_error_and_explicit_vm_option() {
     assert!(String::from_utf8_lossy(&result.stderr).contains("no native backend"));
     assert_eq!(ok(f.run(&["run", "--backend", "vm"])), b"42\n");
 }
+
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "windows")
+))]
+#[test]
+fn explicit_services_and_owned_routes() {
+    let f = Fixture::new();
+    f.put(
+        "main.mika",
+        r#"
+import { buffer_write_text, buffer_get } from @buffer
+import { sha256, hex_encode } from @data
+func main() {
+    size = buffer_write_text(0,"abc")
+    n = sha256(0,size,64,32)
+    println(hex_encode(64,n,128,64))
+    println(buffer_get(128))
+}
+"#,
+    );
+    let refused = f.run(&["run"]);
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(
+        String::from_utf8_lossy(&refused.stderr).contains("--services"),
+        "{refused:?}"
+    );
+    assert_eq!(ok(f.run(&["run", "--services"])), b"64\n98\n");
+    f.put("main.mika", "func main() { println(42) }");
+    ok(f.run(&["lock"]));
+    ok(f.run(&["build", "--locked"]));
+    ok(f.run(&["build", "--backend", "vm", "--owned"]));
+    assert_eq!(
+        ok(f.run(&["run", "--backend", "vm", "--owned", "dist/main.ast"])),
+        b"42\n"
+    );
+}
