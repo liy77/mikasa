@@ -205,6 +205,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     'Ambos criam uma janela Mocida nativa com título e botão. Mikasa usa um construtor limitado em stacks e inicia o renderer nativo instalado; Rust acessa diretamente a biblioteca Mocida e posiciona os widgets. É uma comparação de ergonomia, não de layout idêntico ou desempenho.',
     'Mocida SDK / mocida-rs workspace (native renderer)', 'examples/native/uikit_window.mika')],
 
+  ['native-c-ffi',pair(
+    'Call a trusted C export', 'Chame um símbolo C confiável',
+    `import { CLibrary } from @c
+
+func main() {
+    lib = CLibrary::openTrusted(
+        "/absolute/path/to/libmikasa_c_fixture.so")
+    add = lib.bindI32("mika_i32_2",2)
+    println(add.call2(20,22))
+    add.close()
+    lib.close()
+}`,
+    `use libloading::{Library, Symbol};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::fs::canonicalize(
+        "/absolute/path/to/libmikasa_c_fixture.so")?;
+    // SAFETY: trusted DLL/SO, exact declared C ABI.
+    let lib = unsafe { Library::new(path)? };
+    let add: Symbol<unsafe extern "C" fn(i32,i32)->i32> =
+        unsafe { lib.get(b"mika_i32_2")? };
+    println!("{}", unsafe { add(20,22) });
+    Ok(())
+}`,
+    'Both load the same trusted local C library and call its known signed 32-bit two-argument export. Neither can infer or validate C signatures from symbol names. Mikasa keeps a checked handle and wraps the native function pointer internally; Rust exposes the unsafe FFI boundary. The complete fixture contains all sixteen supported homogeneous scalar signatures.',
+    'Ambos carregam a mesma biblioteca C local confiável e chamam sua função inteira de 32 bits com dois argumentos, cuja ABI é conhecida. Nenhum infere ou valida assinaturas C por nomes de símbolos. Mikasa mantém um handle verificado e encapsula o ponteiro nativo; Rust expõe a fronteira FFI unsafe. O teste completo usa as dezesseis assinaturas escalares homogêneas suportadas.',
+    'libloading 0.8.9', 'examples/native/c_ffi.mika')],
   ['native-buffer',pair(
     'Signed little-endian bytes', 'Bytes little-endian com sinal',
     `import { Buffer } from @buffer

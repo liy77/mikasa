@@ -5,6 +5,7 @@ import { libraryComparisons, renderLibraryComparison } from './library-compariso
 test('comparison guides expose identical source in both locales and distinct copy targets', () => {
   assert.ok(libraryComparisons.size >= 9);
   assert.ok(libraryComparisons.has("native-uikit"));
+  assert.ok(libraryComparisons.has('native-c-ffi'));
   for (const [key, pair] of libraryComparisons) {
     const html = renderLibraryComparison(key, 'en');
     const pt = renderLibraryComparison(key, 'pt-br');

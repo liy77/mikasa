@@ -4,6 +4,8 @@ pub mod bytecode;
 pub mod cli_tools;
 mod cpu_platform;
 mod debug_location;
+#[path = "../../../std/native_c_runtime.rs"]
+mod native_c_runtime;
 /// File extensions shared with the rest of the toolchain.
 pub use mikasa_syntax::ext as source_ext;
 pub mod env;

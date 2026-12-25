@@ -43,7 +43,7 @@ uses `build.output_dir` from `mikasa.toml` (or `dist`) with the suffix
 - Strings, pointers, references, collections, generics, and types with
   variable layout are not accepted by the ABI. The library is built from a
   single file of Mikasa functions with no imports. This command does not
-  support calls from Mikasa to C.
+  support calls from Mikasa to C; use the separate [@c library](native-c-ffi.md).
 - Function code is transpiled to Rust and compiled with `rustc`, **without
   Cargo or rustfmt**. The implementation uses `forbid(unsafe_code)`. The only
   generated exception is the attribute that sets the name of each C symbol.

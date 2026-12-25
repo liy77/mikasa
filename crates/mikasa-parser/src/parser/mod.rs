@@ -5795,6 +5795,7 @@ impl Parser {
                 | "native_image"
                 | "native_uikit"
                 | "native_container"
+                | "native_c"
         ) || portable_std::module(name).is_some()
     }
 
@@ -5820,6 +5821,14 @@ impl Parser {
                 concat!(
                     include_str!("../../../../std/host_process.rs"),
                     include_str!("../../../../std/native_container.rs")
+                ),
+            )),
+            "native_c" => Some((
+                "",
+                concat!(
+                    include_str!("../../../../std/native_c_runtime.rs"),
+                    "\n",
+                    include_str!("../../../../std/native_c.rs")
                 ),
             )),
             "text_data" => Some(("", TEXT_DATA_NATIVE)),
@@ -5959,6 +5968,7 @@ impl Parser {
             "zlib_bytes" => &["miniz_oxide@=0.8.9", "zlib-rs@=0.6.10"],
             "native_tasks" => &["tokio@1+rt-multi-thread+time+sync"],
             "native_image" => &["image@!=0.25.10+jpeg+png"],
+            "native_c" => &["libloading@=0.8.9"],
             _ => &[],
         }
     }

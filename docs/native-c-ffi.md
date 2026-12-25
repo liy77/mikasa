@@ -1,0 +1,58 @@
+# Trusted scalar C FFI (@c)
+
+[Português (Brasil)](pt-br/native-c-ffi.md)
+
+The @c library loads a local shared C library through the operating system, binds explicitly declared scalar C signatures, and calls the actual exported native function. Use it for **trusted native code** whose ABI you already know. The library is not a sandbox. The separate [mikasa c-lib](mikasa-c-interop.md) command exports Mikasa functions for a C caller; this guide covers the opposite direction.
+
+## Call a C function
+
+For a C export with signature `int add(int a, int b)` (32-bit C int on the supported targets), use the matching i32 binding and arity:
+
+```mikasa
+import { CLibrary } from @c
+
+func main() {
+    lib = CLibrary::openTrusted("/absolute/path/to/library.so")
+    add = lib.bindI32("add",2)
+    println(add.call2(20,22))
+    add.close()
+    lib.close()
+}
+```
+
+Use the real absolute path to a shared library (`.dll` on Windows, `.so` on Linux or `.dylib` on macOS). Loading may run native initialization code, and C code can perform any operations allowed to the host process. Native functions are **not** isolated, and they can crash, hang or modify the process. Only load libraries you built or otherwise trust and use the exact declared C ABI. An exported symbol does not encode a verifiable C signature; a falsely declared signature can cause undefined behavior.
+
+## API
+
+| Class and method | Purpose |
+| --- | --- |
+| CLibrary::openTrusted(path) | Load an absolute regular-file path; resolve dependencies using the OS. |
+| library.bindI32(symbol, arity) | Bind a C signed 32-bit integer function (returns CI32). |
+| library.bindI64(symbol, arity) | Bind a C signed 64-bit integer function (returns CI64). |
+| library.bindF32(symbol, arity) | Bind a C float function (returns CF32). |
+| library.bindF64(symbol, arity) | Bind a C double function (returns CF64). |
+| function.call0() / call1(a) / call2(a,b) / call3(a,b,c) | Call exactly the bound number of same-lane arguments; result is the same lane. |
+| function.close() | Invalidate that binding, including copies. |
+| library.close() | Invalidate its bindings before unloading its library reference. |
+
+Every argument and return must have the same scalar C lane, and arity is 0–3. The Mikasa CI32 and CI64 classes return Mikasa int; CI32 narrows input with an explicit range check. CF32 and CF64 use Mikasa f32 and f64. This API does not pass raw addresses, C pointers, strings, structs, unsigned values, mixed lanes, C++ mangled names, variadic functions, callbacks, or void returns. Use a small trusted C wrapper with one supported signature to adapt an existing API. Do not guess widths using `long`, which differs across platforms. Prefer fixed-width C integers.
+
+32 live libraries and 256 live bindings per registry; library paths up to 4096 UTF-8 bytes, export names up to 255 ASCII letters/digits/underscores, no ordinal lookup. IDs are monotonic, not pointer values. Closing a library invalidates all still-bound functions even if a copy exists. Invalid path, symbol, arity, range and stale handles stop execution with a diagnostic. Separate libraries are independent. The shared registry caches the typed function pointer at bind time; it never guesses functions or signatures.
+
+## Build and run the fixture
+
+The [C fixture](../examples/native/c_ffi_fixture.c) exports the 16 supported signatures. On Linux:
+
+```sh
+cc -shared -fPIC -O2 examples/native/c_ffi_fixture.c -o /tmp/libmikasa_c_fixture.so
+```
+
+On Windows, build a DLL with a compatible C compiler and MSVC ABI; on macOS, use `cc -dynamiclib`. Replace the placeholder absolute path in the [Mikasa fixture](../examples/native/c_ffi.mika), then execute the same source:
+
+```sh
+mikasa run --services examples/native/c_ffi.mika
+mikasa run --backend vm examples/native/c_ffi.mika
+mikasa run --backend rust examples/native/c_ffi.mika
+```
+
+The native AOT service route runs real checked PE/ELF machine code with a host companion that owns the C library. Use the **host** path and ABI: when a Windows host brokers an ELF guest with WSL, the loaded library is still a Windows DLL. Freestanding AOT cannot load the service. The interpreter, checked ownership mode, optional JIT, and generated Rust share the scalar registry contract. The generated Rust module links libloading 0.8.9; ordinary Astra execution does not invoke Cargo. Never use untrusted C code, regardless of backend, and do not assume a guest deadline stops arbitrary native library code.

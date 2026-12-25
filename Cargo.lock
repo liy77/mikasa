@@ -166,6 +166,7 @@ dependencies = [
  "image",
  "libc",
  "libdeflater",
+ "libloading 0.8.9",
  "lson",
  "memchr",
  "mikasa-syntax",

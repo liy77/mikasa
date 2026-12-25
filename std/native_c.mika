@@ -1,0 +1,87 @@
+// Trusted scalar C ABI calls. Each guest passes a checked temporary byte
+// buffer for a path/export name; host code owns the library/function handles.
+func int __mika_c_text(value: &str) {
+    size = value.byte_len()
+    id = native_service(750,size,0,0,0)
+    offset = native_service(752,id,0,size,0)
+    for i in 0..size { native_byte_set(offset+i,value.byte_at(i)) }
+    return id
+}
+
+func int __mika_c_open(path: &str) {
+    text = __mika_c_text(path)
+    at = native_service(752,text,0,path.byte_len(),0)
+    result = native_service(1040,at,path.byte_len(),0,0)
+    _freed = native_service(753,text,0,0,0)
+    return result
+}
+
+func int __mika_c_bind(library: int, symbol: &str, kind: int, arity: int) {
+    if arity < 0 || arity > 3 {
+        // The host will reject this explicit invalid signature.
+        return native_service(1042,library,0,0,-1)
+    }
+    text = __mika_c_text(symbol)
+    at = native_service(752,text,0,symbol.byte_len(),0)
+    result = native_service(1042,library,at,symbol.byte_len(),kind*4+arity)
+    _freed = native_service(753,text,0,0,0)
+    return result
+}
+
+class CLibrary {
+    handle: int
+    static CLibrary openTrusted(path: &str) {
+        return CLibrary { handle: __mika_c_open(path) }
+    }
+    CI32 bindI32(symbol: &str, arity: int) {
+        return CI32 { handle: __mika_c_bind(self.handle,symbol,0,arity) }
+    }
+    CI64 bindI64(symbol: &str, arity: int) {
+        return CI64 { handle: __mika_c_bind(self.handle,symbol,1,arity) }
+    }
+    CF32 bindF32(symbol: &str, arity: int) {
+        return CF32 { handle: __mika_c_bind(self.handle,symbol,2,arity) }
+    }
+    CF64 bindF64(symbol: &str, arity: int) {
+        return CF64 { handle: __mika_c_bind(self.handle,symbol,3,arity) }
+    }
+    void close() {
+        _status = native_service(1041,self.handle,0,0,0)
+    }
+}
+
+class CI32 {
+    handle: int
+    int call0() { return native_service(1044,self.handle,0,0,0) }
+    int call1(a: int) { return native_service(1045,self.handle,a,0,0) }
+    int call2(a: int, b: int) { return native_service(1046,self.handle,a,b,0) }
+    int call3(a: int, b: int, c: int) { return native_service(1047,self.handle,a,b,c) }
+    void close() { _status = native_service(1043,self.handle,0,0,0) }
+}
+
+class CI64 {
+    handle: int
+    int call0() { return native_service(1048,self.handle,0,0,0) }
+    int call1(a: int) { return native_service(1049,self.handle,a,0,0) }
+    int call2(a: int, b: int) { return native_service(1050,self.handle,a,b,0) }
+    int call3(a: int, b: int, c: int) { return native_service(1051,self.handle,a,b,c) }
+    void close() { _status = native_service(1043,self.handle,0,0,0) }
+}
+
+class CF32 {
+    handle: int
+    f32 call0() { return native_math_from_bits32(native_service(1052,self.handle,0,0,0)) }
+    f32 call1(a: f32) { return native_math_from_bits32(native_service(1053,self.handle,native_math_to_bits32(a),0,0)) }
+    f32 call2(a: f32, b: f32) { return native_math_from_bits32(native_service(1054,self.handle,native_math_to_bits32(a),native_math_to_bits32(b),0)) }
+    f32 call3(a: f32, b: f32, c: f32) { return native_math_from_bits32(native_service(1055,self.handle,native_math_to_bits32(a),native_math_to_bits32(b),native_math_to_bits32(c))) }
+    void close() { _status = native_service(1043,self.handle,0,0,0) }
+}
+
+class CF64 {
+    handle: int
+    f64 call0() { return native_math_from_bits64(native_service(1056,self.handle,0,0,0)) }
+    f64 call1(a: f64) { return native_math_from_bits64(native_service(1057,self.handle,native_math_to_bits64(a),0,0)) }
+    f64 call2(a: f64, b: f64) { return native_math_from_bits64(native_service(1058,self.handle,native_math_to_bits64(a),native_math_to_bits64(b),0)) }
+    f64 call3(a: f64, b: f64, c: f64) { return native_math_from_bits64(native_service(1059,self.handle,native_math_to_bits64(a),native_math_to_bits64(b),native_math_to_bits64(c))) }
+    void close() { _status = native_service(1043,self.handle,0,0,0) }
+}

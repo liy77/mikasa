@@ -9,6 +9,7 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("mika", "mika"),
     ("cstd", "mika"),
     ("buffer", "native_buffer"),
+    ("c", "native_c"),
     ("net", "native_net"),
     ("tcp", "native_net"),
     ("udp", "native_net"),
@@ -177,6 +178,7 @@ pub fn is_service(module: &str) -> bool {
     matches!(
         module,
         "native_buffer"
+            | "native_c"
             | "native_net"
             | "native_container"
             | "native_io"
@@ -209,6 +211,7 @@ mod tests {
     fn reserved_paths_are_canonical_and_spans_remain_source_based() {
         for (name, expected) in [
             ("@std", "mika"),
+            ("@c", "native_c"),
             ("@quic", "native_quic"),
             ("@mqtt", "native_mqtt"),
             ("@pubsub", "native_pubsub"),

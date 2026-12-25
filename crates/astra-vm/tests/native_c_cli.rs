@@ -1,0 +1,80 @@
+#![cfg(all(target_arch = "x86_64", any(target_os = "linux", windows)))]
+
+use std::{env, fs, path::PathBuf, process::Command};
+
+struct Fixture(PathBuf);
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
+    let f = Fixture(env::temp_dir().join(format!("mikasa-c-cli-{}", std::process::id())));
+    fs::create_dir(&f.0).unwrap();
+    let source = f.0.join("fixture.rs");
+    fs::write(&source, include_str!("fixtures/c_ffi_fixture.rs")).unwrap();
+    let library = f.0.join(format!(
+        "{}fixture{}",
+        env::consts::DLL_PREFIX,
+        env::consts::DLL_SUFFIX
+    ));
+    let compiled = Command::new("rustc")
+        .args(["--edition=2021", "--crate-type=cdylib", "-O"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&library)
+        .output()
+        .unwrap();
+    assert!(compiled.status.success(), "{compiled:?}");
+    let path = library.to_str().unwrap().replace('\\', "/");
+    let good = include_str!("../../../examples/native/c_ffi.mika")
+        .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
+    #[allow(unused_mut)]
+    let mut modes = vec![
+        vec!["run"],
+        vec!["run", "--owned"],
+        vec!["native-services", "--timeout-seconds", "15"],
+    ];
+    #[cfg(feature = "jit")]
+    modes.push(vec!["jit"]);
+    let main = f.0.join("main.mika");
+    for mode in modes {
+        fs::write(&main, &good).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .current_dir(&f.0)
+            .args(&mode)
+            .arg(&main)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(16)
+        );
+        // All these failures use a correct declared ABI or an invalid binding;
+        // intentionally calling a symbol with a falsely declared C signature
+        // would itself violate the trusted C API contract and is never tested.
+        for body in [
+            "f=lib.bindI32(\"nonexistent_export\",1)\n println(1)",
+            "f=lib.bindI32(\"mika_i32_1\",4)\n println(1)",
+            "f=lib.bindI32(\"mika_i32_1\",1)\n println(f.call2(1,2))",
+            "f=lib.bindI32(\"mika_i32_1\",1)\n println(f.call1(2147483648))",
+            "f=lib.bindI64(\"mika_i64_1\",1)\n f.close()\n println(f.call1(1))",
+            "f=lib.bindI64(\"mika_i64_1\",1)\n lib.close()\n println(f.call1(1))",
+        ] {
+            fs::write(&main, format!("import {{ CLibrary, CI32, CI64 }} from @c\nfunc main() {{\n lib=CLibrary::openTrusted({path:?})\n {body}\n}}\n")).unwrap();
+            let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+                .current_dir(&f.0)
+                .args(&mode)
+                .arg(&main)
+                .output()
+                .unwrap();
+            assert!(
+                !out.status.success(),
+                "{mode:?}: invalid operation succeeded: {body}"
+            );
+        }
+    }
+}

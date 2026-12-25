@@ -75,6 +75,8 @@ pub fn documentation(name: &str) -> String {
         "Programmatic MocidaUI Window using the installed native mui-dev renderer. VM, owned VM, JIT, hosted AOT and Rust; requires the separate Mocida host. No user-authored MUI file."
     } else if canonical == "native_container" {
         "ContainerEngine executes an explicitly selected Docker/Podman CLI and returns captured process results. VM, owned VM, JIT, service-backed AOT and Rust; the external container engine remains required."
+    } else if canonical == "native_c" {
+        "Trusted, explicitly declared scalar C ABI library loading. VM, owned VM, optional JIT, service-backed AOT, and the generated Rust backend. Not a sandbox; never load untrusted libraries or guess a signature."
     } else if canonical == "native_tasks" {
         "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
     } else if builtin_imports::is_service(canonical) {
@@ -732,6 +734,23 @@ mod tests {
         assert!(documentation("@container").contains("Rust"));
     }
 
+    #[test]
+    fn c_scalar_ffi_classes_have_typed_method_metadata() {
+        let lib = get("@c").unwrap();
+        let methods = &lib.classes["CLibrary"].methods;
+        assert!(methods["openTrusted"].is_static);
+        for method in ["bindI32", "bindI64", "bindF32", "bindF64"] {
+            assert!(methods.contains_key(method));
+        }
+        for class in ["CI32", "CI64", "CF32", "CF64"] {
+            let methods = &lib.classes[class].methods;
+            for method in ["call0", "call1", "call2", "call3", "close"] {
+                assert!(methods.contains_key(method), "{class}.{method}");
+            }
+        }
+        assert!(lib.missing_export("CLibray").unwrap().contains("CLibrary"));
+        assert!(documentation("@c").contains("Not a sandbox"));
+    }
     #[test]
     fn every_reserved_alias_has_metadata_and_service_exports_match_loader() {
         use std::collections::BTreeSet;

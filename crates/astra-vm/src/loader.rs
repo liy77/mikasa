@@ -930,6 +930,12 @@ const SERVICE_MODULES: &[SourceModule] = &[
         exports: &["ContainerEngine", "ContainerCommand", "ContainerResult"],
     },
     SourceModule {
+        name: "native_c",
+        label: "bundled std/native_c.mika",
+        source: include_str!("../../../std/native_c.mika"),
+        exports: &["CLibrary", "CI32", "CI64", "CF32", "CF64"],
+    },
+    SourceModule {
         name: "native_cpu",
         label: "bundled std/native_cpu.mika",
         source: include_str!("../../../std/native_cpu.mika"),

@@ -44,6 +44,7 @@ export const nativeLibraryGuides=[
  native('container','native-container.md','Docker / Podman containers (@container)','Contêineres Docker / Podman (@container)','system','native_container',{gateway:false}),
  native('native-system','native_services_system.md','System and clocks (@system)','Sistema e relógios (@system)','system','native_system'),
  native('native-cpu','native-cpu.md','CPU information and affinity (@cpu)','Informações e afinidade de CPU (@cpu)','system','native_cpu'),
+ native('native-c-ffi','native-c-ffi.md','C scalar FFI (@c)','FFI escalar C (@c)','system','native_c',{gateway:false}),
  native('native-gpu','native_services_gpu.md','GPU devices and compute (@gpu)','Dispositivos GPU e computação (@gpu)','system','native_gpu'),
  native('native-image','native-image.md','Image manipulation (@image)','Manipulação de imagens (@image)','data','native_image'),
  native('native-uikit','native-uikit.md','Mocida programmatic UI (@uikit)','Interface programática Mocida (@uikit)','system','native_uikit',{gateway:false}),

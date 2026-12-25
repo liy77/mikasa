@@ -35,6 +35,7 @@ zeroize = "=1.9.0"
 miniz_oxide = "=0.8.9"
 zlib-rs = "=0.6.10"
 libdeflater = "=1.27.1"
+libloading = "=0.8.9"
 ureq = "2"
 url = "2"
 # Guarded HTTP needs cancellable async timeouts, including TLS handshake.

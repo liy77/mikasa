@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod buffer;
+mod c_ffi;
 mod compression;
 mod cpu;
 mod data;
@@ -29,6 +30,7 @@ pub(crate) const BANK_SIZE: usize = 1 << 20;
 #[derive(Default)]
 pub(crate) struct ServiceState {
     buffers: buffer::Buffers,
+    c: c_ffi::CState,
     formats: formats::FormatsState,
     events: events::Events,
     cpu: cpu::CpuState,
@@ -91,6 +93,7 @@ impl ServiceState {
             940..=959 => self.cpu.invoke(op, args, bank),
             960..=989 => self.tasks.invoke(op, args, bank),
             1000..=1019 => self.images.invoke(op, args, bank),
+            1040..=1059 => self.c.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }
     }

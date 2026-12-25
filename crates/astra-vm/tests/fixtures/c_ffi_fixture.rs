@@ -1,0 +1,65 @@
+// Equivalent C ABI fixture for the Rust-toolchain-only CI environment.
+#[no_mangle]
+pub extern "C" fn mika_i32_0() -> i32 {
+    42
+}
+#[no_mangle]
+pub extern "C" fn mika_i32_1(a: i32) -> i32 {
+    a
+}
+#[no_mangle]
+pub extern "C" fn mika_i32_2(a: i32, b: i32) -> i32 {
+    a + b
+}
+#[no_mangle]
+pub extern "C" fn mika_i32_3(a: i32, b: i32, c: i32) -> i32 {
+    a + b + c
+}
+#[no_mangle]
+pub extern "C" fn mika_i64_0() -> i64 {
+    42
+}
+#[no_mangle]
+pub extern "C" fn mika_i64_1(a: i64) -> i64 {
+    a
+}
+#[no_mangle]
+pub extern "C" fn mika_i64_2(a: i64, b: i64) -> i64 {
+    a + b
+}
+#[no_mangle]
+pub extern "C" fn mika_i64_3(a: i64, b: i64, c: i64) -> i64 {
+    a + b + c
+}
+#[no_mangle]
+pub extern "C" fn mika_f32_0() -> f32 {
+    42.0
+}
+#[no_mangle]
+pub extern "C" fn mika_f32_1(a: f32) -> f32 {
+    a
+}
+#[no_mangle]
+pub extern "C" fn mika_f32_2(a: f32, b: f32) -> f32 {
+    a + b
+}
+#[no_mangle]
+pub extern "C" fn mika_f32_3(a: f32, b: f32, c: f32) -> f32 {
+    a + b + c
+}
+#[no_mangle]
+pub extern "C" fn mika_f64_0() -> f64 {
+    42.0
+}
+#[no_mangle]
+pub extern "C" fn mika_f64_1(a: f64) -> f64 {
+    a
+}
+#[no_mangle]
+pub extern "C" fn mika_f64_2(a: f64, b: f64) -> f64 {
+    a + b
+}
+#[no_mangle]
+pub extern "C" fn mika_f64_3(a: f64, b: f64, c: f64) -> f64 {
+    a + b + c
+}

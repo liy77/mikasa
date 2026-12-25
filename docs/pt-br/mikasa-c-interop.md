@@ -44,7 +44,7 @@ Use `-o DIR` para escolher a pasta de saída. Sem ele, a saída usa
 - Strings, ponteiros, referências, coleções, genéricos e tipos com
   layout variável não são aceitos pela ABI. A biblioteca é feita a
   partir de um arquivo de funções Mikasa sem imports. Não há chamadas
-  de Mikasa para C nesse comando.
+  de Mikasa para C nesse comando; para carregar e chamar bibliotecas C, consulte [@c](native-c-ffi.md).
 - O código das funções é transpilado para Rust e compilado com
   `rustc`, **sem Cargo nem rustfmt**. A implementação é compilada com
   `forbid(unsafe_code)`. A única exceção gerada é o atributo que
