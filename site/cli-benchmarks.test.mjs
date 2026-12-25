@@ -83,6 +83,18 @@ test('historical documented throughput ranks larger and capacity ranks smaller; 
  const bytesCard=data.libraries['lib-native-base64'].cards.find(card=>card.id==='base64-binary-size-blood');
  assert.deepEqual(bytesCard.results.map(r=>r.value),['mikasa','blood_encode','blood_decode'].map(k=>bloodReceipt.executables[k].bytes));
  assert.match(base,/base64-blood-repeat-2026-12-25\.json/);
+ // Latest measurements are visible first; older measurements remain auditable but collapsed.
+ for(const pt of [false,true]){
+  const html=renderRecordedLibraryBenchmark(data,'lib-native-base64',pt);
+  const [current,history]=html.split('<details class="cli-bench-method" data-benchmark-history>');
+  assert.ok(history);
+  const workloads=part=>Array.from(part.matchAll(/data-benchmark-workload="([^"]+)"/g),m=>m[1]);
+  assert.deepEqual(workloads(current),['encode-gnu-pairs','decode-gnu-pairs','encode-blood','decode-blood','base64-binary-size-blood']);
+  assert.deepEqual(workloads(history),['encode','decode','encode-paired','decode-paired','encode-gnu-inline','decode-gnu-inline']);
+  assert.doesNotMatch(current,pt?/50,24 ms|64,29 ms/:/50\.24 ms|64\.29 ms/);
+  assert.match(history,pt?/Histórico de versões anteriores/:/Previous-version history/);
+ }
+
  const fs=renderRecordedLibraryBenchmark(data,'lib-fs',false);
  assert.match(fs,/Bounded read · 101 operations/);assert.match(fs,/Blood/);
  assert.match(fs,/C validates ASCII only/);assert.match(fs,/fs-read-native-2026-12-25\.json/);
