@@ -1,0 +1,14 @@
+namespace bench
+pub fn main() needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    for i in 0u64..10u64 {
+        let fd = std.sys.Fs.open("staged.tmp", std.sys.OpenHow.CreateNew)?
+        {
+            errdefer std.sys.Fs.close_quiet(move fd)
+            std.sys.Fs.write_all(fd, std.bytes.of_str("Mikasa filesystem benchmark: atomic file replacement.\n"))?
+            std.sys.Fs.sync(fd, std.os.SyncMode.Stable)?
+        }
+        std.sys.Fs.close(move fd)?
+        std.sys.Fs.rename("staged.tmp", "output.txt")?
+    }
+    std.sys.Stdio.write_out("ok\n")?
+}

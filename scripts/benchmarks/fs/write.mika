@@ -1,0 +1,10 @@
+import { write_text_atomic } from @fs
+func main() {
+    for i in 0..10 {
+        match write_text_atomic("output.txt", "Mikasa filesystem benchmark: atomic file replacement.\n") {
+            Ok(_) => {},
+            Err(code) => { println(code) return },
+        }
+    }
+    println("ok")
+}
