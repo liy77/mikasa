@@ -1,0 +1,58 @@
+# Reproducing the native CLI benchmarks
+
+[Português (Brasil)](../pt-br/native-cli-benchmarks.md)
+
+The machine-readable measurement receipt is [benchmarks/cli-tools.json](../benchmarks/cli-tools.json). The [published charts](https://liy77.github.io/mikasa/docs/benchmarks/#cli-tools) use its verified results directly. These are end-to-end measurements of four small, precisely defined CLI operations, not rankings of every feature of every tool or language.
+
+## Build and run
+
+Build Mikasa in release mode on the benchmark host, not in debug mode. Provide actual rival binaries; do not time wrappers that initiate downloads or builds on each invocation. All executables and data should be on comparable local filesystems. On WSL, for example, use the Linux filesystem rather than the mounted Windows volume. Stop concurrent builds before timing.
+
+```sh
+cargo build --locked --release --bin mikasa
+python3 scripts/bench_native_cli.py \
+    --mikasa target/release/mikasa \
+    --revision "$(git rev-parse HEAD)" \
+    --jq /path/to/jq --bjq /path/to/bjq \
+    --ripgrep /path/to/rg --bgrep /path/to/bgrep \
+    --gawk /usr/bin/gawk --bawk /path/to/bawk \
+    --workspace /path/to/local/benchmark-workspace \
+    --rows 400000 --samples 20 --warmup 3 \
+    --output docs/benchmarks/cli-tools.json
+```
+
+The script generates deterministic UTF-8 JSON Lines, message logs, and comma-delimited fields, including escaped JSON, non-ASCII strings and empty fields. It independently generates the exact expected bytes for the four workloads. Each competitor must exit successfully and match expected byte length and SHA-256 both before and after timing. Missing rivals remain skipped; incompatible or incorrect results remain errors and get no timing.
+
+Each measured run starts a fresh process, reads the same file, performs the same operation and writes stdout to the null device. Input generation and correctness hashing are not timed. The script alternates rivals in seeded, shuffled order, performs warmups, and records every wall-time sample, the median and nearest-rank p95. This is warm-cache process latency, not a cold-disk benchmark. The receipt stores host CPU, logical CPUs, RAM, OS, filesystem, locale, candidate commit, exact argument vectors, versions and executable hashes.
+
+## Rival versions and official sources
+
+Use the versions recorded in the receipt; a new release is a new measurement, not a drop-in replacement for historical numbers. Stable rival binaries verified for the Dec 24 comparison include:
+
+| Utility | Version | Official source |
+| --- | --- | --- |
+| jq | 1.8.2 | [jqlang release](https://github.com/jqlang/jq/releases/tag/jq-1.8.2) |
+| ripgrep | 15.1.0 | [BurntSushi release](https://github.com/BurntSushi/ripgrep/releases/tag/15.1.0) |
+| GNU awk | 5.3.2 | [GNU gawk](https://www.gnu.org/software/gawk/) / the benchmark host's Ubuntu package |
+| Blood bjq | 0.1.2 | [anomalyco tap formula](https://github.com/anomalyco/homebrew-tap/blob/master/bjq.rb) |
+| Blood bgrep | 0.1.9 | [anomalyco tap formula](https://github.com/anomalyco/homebrew-tap/blob/master/bgrep.rb) |
+| Blood bawk | 0.1.3 | [anomalyco tap formula](https://github.com/anomalyco/homebrew-tap/blob/master/bawk.rb) |
+
+The Blood x86-64 Linux archives were verified against the checksums in the official distribution formula:
+
+- [bjq 0.1.2 archive](https://anoma.ly/release/bjq/files/8757312032b4f1be78102a0773683cab7369937d70bacd451622c1c1d7fa939e/bjq-0.1.2-linux-x64.tar.gz), SHA-256 8757312032b4f1be78102a0773683cab7369937d70bacd451622c1c1d7fa939e.
+- [bgrep 0.1.9 archive](https://anoma.ly/release/bgrep/files/329abdc0d96467cb97d56cbfdc4f8c64dff051c97ae284deccbf1e81ac6d37fb/bgrep-0.1.9-linux-x64.tar.gz), SHA-256 329abdc0d96467cb97d56cbfdc4f8c64dff051c97ae284deccbf1e81ac6d37fb.
+- [bawk 0.1.3 archive](https://anoma.ly/release/bawk/files/49ce3d651b142fc0a16c5d56e4fbb58f33e96eda275df0b1e77d1195aadc63b9/bawk-0.1.3-linux-x64.tar.gz), SHA-256 49ce3d651b142fc0a16c5d56e4fbb58f33e96eda275df0b1e77d1195aadc63b9.
+
+The official Blood project and compiler sources are [anomalyco/blood](https://github.com/anomalyco/blood). These are its actual distributed CLI utilities, not reimplementations of Blood in another language. The receipt also records SHA-256 of every executable used.
+
+## Interpret the charts
+
+Lower elapsed time is better for the exact operation measured. jq, bjq, ripgrep, bgrep, GNU awk and bawk support features outside the Mikasa CLI subset; these are not included in the tests. A win or loss on one deterministic input cannot prove a universal language or tool speed ranking.
+
+To independently test the harness's fixture construction, output verification and percentile calculation:
+
+```sh
+cd scripts
+python3 -B -m unittest test_bench_native_cli -v
+```

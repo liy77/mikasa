@@ -12,7 +12,7 @@ Para uma função C cuja assinatura é `int add(int a, int b)` (int C de 32 bits
 import { CLibrary } from @c
 
 func main() {
-    lib = CLibrary::openTrusted("/caminho/absoluto/biblioteca.so")
+    lib = CLibrary::openTrusted("/absolute/path/to/library.so")
     add = lib.bindI32("add",2)
     println(add.call2(20,22))
     add.close()
