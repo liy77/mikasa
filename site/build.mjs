@@ -12,6 +12,7 @@ import { renderImagePlayground } from './image-playground.mjs';
 import { renderEffectPlayground } from './effect-playground.mjs';
 import { renderUIKitPlayground } from './uikit-playground.mjs';
 import { renderSocialPreviews, englishAliases } from './social-preview.mjs';
+import { renderRecordedExamples } from './doc-examples.mjs';
 
 const source = dirname(fileURLToPath(import.meta.url));
 const project = 'https://liy77.github.io/mikasa/';
@@ -232,6 +233,7 @@ try {
   await renderImagePlayground(stage);
   await renderEffectPlayground(stage);
   await renderUIKitPlayground(stage);
+  if (hasViews) await renderRecordedExamples(source,stage);
   await highlightDocs(stage);
   await renderWebBrand(stage);
   if (hasViews) {
