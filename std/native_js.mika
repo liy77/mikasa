@@ -1,0 +1,281 @@
+// Explicit Node.js integration. Process arguments are encoded as independent
+// NUL-separated UTF-8 fields for the existing checked Process service. Neither
+// a command shell nor a generated command-line string handles the JS source.
+func bool __mika_js_has_nul(value: &str) {
+    for i in 0..value.byte_len() {
+        if value.byte_at(i) == 0 { return true }
+    }
+    return false
+}
+
+func bool __mika_js_absolute(path: &str) {
+    n = path.byte_len()
+    if n < 1 || n > 4096 || __mika_js_has_nul(path) { return false }
+    // Check the service HOST's platform, even when the guest is an ELF under
+    // Windows/WSL. Do not accept Windows root-relative or drive-relative paths.
+    platform = Buffer::alloc(16)
+    at = __mika_buffer_base(platform,16)
+    size = native_service(711,at,16,0,0)
+    if size < 1 { platform.free() return false }
+    platform.truncate(size)
+    windows = platform.toString() == "windows"
+    platform.free()
+    if !windows { return path.byte_at(0) == 47 }
+    if n < 3 { return false }
+    first = path.byte_at(0)
+    return ((first >= 65 && first <= 90) || (first >= 97 && first <= 122)) &&
+        path.byte_at(1) == 58 &&
+        (path.byte_at(2) == 47 || path.byte_at(2) == 92)
+}
+
+func int __mika_js_invalid(handle: int) {
+    if handle < 0 { return handle }
+    return -7
+}
+
+func int __mika_js_run(executable: &str, script: &str, argument: &str, input: Buffer, timeout_ms: int, mode: int) {
+    // mode: 0 = eval; 1 = eval + argument; 2 = file + argument; 3 = JSON expression.
+    if timeout_ms < 1 || timeout_ms > 60000 { return -1 }
+    if script.byte_len() > 32768 || argument.byte_len() > 32768 || input.length() > 65536 { return -9 }
+    if !__mika_js_absolute(executable) || __mika_js_has_nul(script) || __mika_js_has_nul(argument) { return -1 }
+    if mode == 2 && script.byte_len() == 0 { return -1 }
+    exec_n = executable.byte_len()
+    prefix = "const input=JSON.parse(require('node:fs').readFileSync(0,'utf8'));const result=("
+    suffix = ");process.stdout.write(JSON.stringify(result));"
+    mut source_n = script.byte_len()
+    if mode == 3 { source_n += prefix.byte_len()+suffix.byte_len() }
+    arg_n = argument.byte_len()
+    mut size = exec_n + source_n + 8
+    if mode == 1 { size = size + arg_n + 4 }
+    if mode == 2 { size = exec_n + source_n + arg_n + 5 }
+    if size > 65536 { return -9 }
+    manifest = Buffer::alloc(size)
+    _write_exec = manifest.write(executable,0)
+    manifest.set(exec_n,0)
+    if mode == 2 {
+        _flag = manifest.write("--",exec_n+1)
+        manifest.set(exec_n+3,0)
+        _file = manifest.write(script,exec_n+4)
+        manifest.set(exec_n+4+source_n,0)
+        _arg = manifest.write(argument,exec_n+5+source_n)
+    } else {
+        _flag = manifest.write("--eval",exec_n+1)
+        manifest.set(exec_n+7,0)
+        if mode == 3 {
+            _prefix = manifest.write(prefix,exec_n+8)
+            start = exec_n+8+prefix.byte_len()
+            _script = manifest.write(script,start)
+            _suffix = manifest.write(suffix,start+script.byte_len())
+        } else {
+            _script = manifest.write(script,exec_n+8)
+        }
+        if mode == 1 {
+            tail = exec_n+8+source_n
+            manifest.set(tail,0)
+            _end_flags = manifest.write("--",tail+1)
+            manifest.set(tail+3,0)
+            _arg = manifest.write(argument,tail+4)
+        }
+    }
+    result = __mika_process_run_input(manifest,input,timeout_ms)
+    manifest.free()
+    return result
+}
+
+func Result<Vec<int>,str> __mika_js_read(handle: int, stream: int, offset: int, maximum: int) {
+    if handle <= 0 || offset < 0 || maximum < 0 || maximum > 32768 { return Err("js: invalid output range") }
+    process = Process { handle: handle }
+    mut len = process.stdoutLen()
+    if stream == 1 { len = process.stderrLen() }
+    if len < 0 || offset > len { return Err("js: invalid result or output offset") }
+    mut count = maximum
+    if count > len-offset { count = len-offset }
+    out = Buffer::alloc(count)
+    mut copied = 0
+    if stream == 0 { copied = process.stdout(out,offset) }
+    else { copied = process.stderr(out,offset) }
+    if copied < 0 || copied != count { out.free(); return Err("js: output read failed") }
+    value = out.toBytes()
+    out.free()
+    return Ok(value)
+}
+
+// Strict UTF-8 validation is independent of backend-specific host text_data
+// imports, including checked ownership. Decode only after validating the bytes.
+func bool __mika_js_valid_utf8(bytes: &Vec<int>) {
+    mut i = 0
+    n = bytes.len()
+    while i < n {
+        a = bytes[i]
+        if a <= 127 { i += 1 }
+        else {
+            mut width = 0
+            mut low = 128
+            mut high = 191
+            if a >= 194 && a <= 223 { width = 2 }
+            if a >= 224 && a <= 239 {
+                width = 3
+                if a == 224 { low = 160 }
+                if a == 237 { high = 159 }
+            }
+            if a >= 240 && a <= 244 {
+                width = 4
+                if a == 240 { low = 144 }
+                if a == 244 { high = 143 }
+            }
+            if width == 0 || i+width > n { return false }
+            b = bytes[i+1]
+            if b < low || b > high { return false }
+            for j in 2..width {
+                c = bytes[i+j]
+                if c < 128 || c > 191 { return false }
+            }
+            i += width
+        }
+    }
+    return true
+}
+
+func int __mika_js_text_status(handle: int, stream: int, n: int) {
+    if n < 0 { return n }
+    if n > 32768 { return -9 }
+    bytes = __mika_js_read(handle,stream,0,n).unwrap()
+    if !__mika_js_valid_utf8(&bytes) { return -10 }
+    return 0
+}
+
+func str __mika_js_read_text(handle: int, stream: int, n: int) {
+    if n < 0 || n > 32768 { return "" }
+    bytes = __mika_js_read(handle,stream,0,n).unwrap()
+    if !__mika_js_valid_utf8(&bytes) { return "" }
+    out = Buffer::fromBytes(bytes)
+    value = out.toString()
+    out.free()
+    return value
+}
+
+class JsResult {
+    handle: int
+
+    bool valid() {
+        if self.handle <= 0 { return false }
+        return native_service(222,self.handle,0,0,0) >= 0
+    }
+
+    int status() {
+        if self.handle <= 0 { return __mika_js_invalid(self.handle) }
+        return native_service(216,self.handle,0,0,0)
+    }
+
+    int stdoutLen() {
+        if self.handle <= 0 { return __mika_js_invalid(self.handle) }
+        return native_service(222,self.handle,0,0,0)
+    }
+
+    int stderrLen() {
+        if self.handle <= 0 { return __mika_js_invalid(self.handle) }
+        return native_service(222,self.handle,1,0,0)
+    }
+
+    Result<Vec<int>,str> stdoutBytes(offset: int, maximum: int) {
+        return __mika_js_read(self.handle,0,offset,maximum)
+    }
+
+    Result<Vec<int>,str> stderrBytes(offset: int, maximum: int) {
+        return __mika_js_read(self.handle,1,offset,maximum)
+    }
+
+    int stdoutTextStatus() {
+        return __mika_js_text_status(self.handle,0,self.stdoutLen())
+    }
+
+    int stderrTextStatus() {
+        return __mika_js_text_status(self.handle,1,self.stderrLen())
+    }
+
+    str stdoutText() {
+        return __mika_js_read_text(self.handle,0,self.stdoutLen())
+    }
+
+    str stderrText() {
+        return __mika_js_read_text(self.handle,1,self.stderrLen())
+    }
+
+    int close() {
+        if self.handle <= 0 { return __mika_js_invalid(self.handle) }
+        return native_service(205,self.handle,0,0,0)
+    }
+}
+
+class JavaScript {
+    handle: int
+
+    static JavaScript withExecutable(executable: &str) {
+        if !__mika_js_absolute(executable) { return JavaScript { handle: -1 } }
+        path = Buffer::from(executable)
+        return JavaScript { handle: path.handle }
+    }
+
+    bool valid() {
+        if self.handle <= 0 { return false }
+        return native_service(755,self.handle,0,0,0) == 1
+    }
+
+    JsResult eval(script: &str, timeout_ms: int) {
+        if !self.valid() { return JsResult { handle: __mika_js_invalid(self.handle) } }
+        executable = Buffer { handle: self.handle }
+        input = Buffer::alloc(0)
+        handle = __mika_js_run(executable.toString(),script,"",input,timeout_ms,0)
+        input.free()
+        return JsResult { handle: handle }
+    }
+
+    JsResult evalWithArg(script: &str, argument: &str, timeout_ms: int) {
+        if !self.valid() { return JsResult { handle: __mika_js_invalid(self.handle) } }
+        executable = Buffer { handle: self.handle }
+        input = Buffer::alloc(0)
+        handle = __mika_js_run(executable.toString(),script,argument,input,timeout_ms,1)
+        input.free()
+        return JsResult { handle: handle }
+    }
+
+    JsResult runFile(script_path: &str, argument: &str, timeout_ms: int) {
+        if !self.valid() { return JsResult { handle: __mika_js_invalid(self.handle) } }
+        executable = Buffer { handle: self.handle }
+        input = Buffer::alloc(0)
+        handle = __mika_js_run(executable.toString(),script_path,argument,input,timeout_ms,2)
+        input.free()
+        return JsResult { handle: handle }
+    }
+
+    JsResult evalJson(expression: &str, input_json: &str, timeout_ms: int) {
+        if !self.valid() { return JsResult { handle: __mika_js_invalid(self.handle) } }
+        if expression.byte_len() > 32000 || input_json.byte_len() > 65536 { return JsResult { handle: -9 } }
+        // Only explicit trusted code is inserted into the JS expression.
+        // Data is always passed separately via stdin, never as JS source.
+        executable = Buffer { handle: self.handle }
+        input = Buffer::from(input_json)
+        handle = __mika_js_run(executable.toString(),expression,"",input,timeout_ms,3)
+        input.free()
+        return JsResult { handle: handle }
+    }
+
+    JsResult evalBytes(script: &str, bytes: Vec<int>, timeout_ms: int) {
+        if !self.valid() { return JsResult { handle: __mika_js_invalid(self.handle) } }
+        if bytes.len() > 65536 { return JsResult { handle: -9 } }
+        for i in 0..bytes.len() {
+            if bytes[i] < 0 || bytes[i] > 255 { return JsResult { handle: -1 } }
+        }
+        executable = Buffer { handle: self.handle }
+        input = Buffer::fromBytes(bytes)
+        handle = __mika_js_run(executable.toString(),script,"",input,timeout_ms,0)
+        input.free()
+        return JsResult { handle: handle }
+    }
+
+    int close() {
+        if !self.valid() { return __mika_js_invalid(self.handle) }
+        return native_service(753,self.handle,0,0,0)
+    }
+}
+

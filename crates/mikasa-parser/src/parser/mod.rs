@@ -5796,6 +5796,7 @@ impl Parser {
                 | "native_uikit"
                 | "native_container"
                 | "native_c"
+                | "native_js"
         ) || portable_std::module(name).is_some()
     }
 
@@ -5829,6 +5830,14 @@ impl Parser {
                     include_str!("../../../../std/native_c_runtime.rs"),
                     "\n",
                     include_str!("../../../../std/native_c.rs")
+                ),
+            )),
+            "native_js" => Some((
+                "",
+                concat!(
+                    include_str!("../../../../std/host_process.rs"),
+                    "\n",
+                    include_str!("../../../../std/native_js.rs")
                 ),
             )),
             "text_data" => Some(("", TEXT_DATA_NATIVE)),
