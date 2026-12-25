@@ -64,8 +64,8 @@ fn highly_repetitive(input: &[u8]) -> bool {
     for start in [0, (input.len() - WINDOW) / 2, input.len() - WINDOW] {
         let mut slots = [None; 1024];
         let mut novel = 0;
-        for chunk in input[start..start + WINDOW].chunks_exact(4) {
-            let word = u32::from_le_bytes(chunk.try_into().unwrap());
+        for chunk in input[start..start + WINDOW].as_chunks::<4>().0 {
+            let word = u32::from_le_bytes(*chunk);
             let mut slot = (word.wrapping_mul(0x9e3779b1) >> 22) as usize;
             loop {
                 match slots[slot] {
