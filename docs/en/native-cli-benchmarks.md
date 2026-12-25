@@ -48,6 +48,8 @@ The Blood x86-64 Linux archives were verified against the checksums in the offic
 
 The official Blood project and compiler sources are [anomalyco/blood](https://github.com/anomalyco/blood). These are its actual distributed CLI utilities, not reimplementations of Blood in another language. The receipt also records SHA-256 of every executable used.
 
+The matched adaptive grep release reduced median latency from 9.681 to 8.825 ms in the main 28.8 MB fixture (Blood bgrep: 8.938 ms). The independent 40-sample [confirmation](../benchmarks/grep-adaptive-confirmation.json) gave 9.988 vs 10.901 ms baseline and 9.776 ms Blood; this narrow competitor lead changes between runs, so it is not a stable universal win. The [supplemental density and size results](../benchmarks/grep-adaptive-variants.json) retain victories and losses; [build provenance](../benchmarks/grep-adaptive-build.json) identifies both binaries.
+
 ## Interpret the charts
 
 Lower elapsed time is better for the exact operation measured. jq, bjq, ripgrep, bgrep, GNU awk and bawk support features outside the Mikasa CLI subset; these are not included in the tests. A win or loss on one deterministic input cannot prove a universal language or tool speed ranking.

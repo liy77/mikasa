@@ -23,6 +23,8 @@ python3 scripts/bench_native_cli.py \
     --output docs/benchmarks/cli-tools.json
 ```
 
+No teste principal pareado de 28,8 MB, o grep adaptativo reduziu a mediana de 9,681 para 8,825 ms (Blood bgrep: 8,938 ms). A [confirmação independente de 40 amostras](../benchmarks/grep-adaptive-confirmation.json) deu 9,988 ms contra 10,901 ms da versão anterior e 9,776 ms do Blood; essa pequena diferença entre concorrentes oscila entre as rodadas, portanto não demonstra vitória universal. Os [testes adicionais de tamanho e densidade](../benchmarks/grep-adaptive-variants.json) registram ganhos e perdas; a [procedência dos builds](../benchmarks/grep-adaptive-build.json) identifica os dois executáveis.
+
 ```sh
 cd scripts
 python3 -B -m unittest test_bench_native_cli -v
