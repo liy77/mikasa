@@ -7,6 +7,19 @@ use std::process::Command;
 const REPO: &str = "liy77/mikasa";
 
 pub fn run() -> i32 {
+    // The versioned core belongs to a paired SDK. Never update it alone:
+    // that would leave the frontend and compiler at different revisions.
+    if std::env::current_exe()
+        .ok()
+        .and_then(|path| {
+            path.file_stem()
+                .map(|name| name.to_string_lossy().into_owned())
+        })
+        .is_some_and(|name| name == "mikasa-core" || name.starts_with("mikasa-core-"))
+    {
+        eprintln!("mikasa: this paired SDK must be updated as a complete package; reinstall the matching SDK archive or run the source SDK installer");
+        return 2;
+    }
     let current = format!(
         "{} ({} {})",
         env!("CFORGE_VERSION"),

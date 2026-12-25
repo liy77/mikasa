@@ -1079,9 +1079,17 @@ fn doctor() -> i32 {
 }
 
 fn main() -> std::process::ExitCode {
-    let argv: Vec<_> = env::args_os().collect();
-    if let Some(tool) = astra_vm::cli_tools::Tool::simple_direct(&argv) {
-        return tool.run();
+    let mut argv: Vec<_> = env::args_os().collect();
+    // Windows cannot set the child argv[0] through Command; the SDK frontend
+    // passes its original display name once so help/usage stays canonical.
+    if let Some(name) = env::var_os("MIKASA_SDK_ARG0") {
+        env::remove_var("MIKASA_SDK_ARG0");
+        if let Some(first) = argv.first_mut() {
+            *first = name;
+        }
+    }
+    if let Some(status) = astra_vm::cli_tools::Tool::run_direct(&argv) {
+        return status;
     }
     use std::io::IsTerminal;
     let streams_are_terminals = std::io::stdout().is_terminal() && std::io::stderr().is_terminal();
@@ -1091,21 +1099,8 @@ fn main() -> std::process::ExitCode {
     } else {
         clap::ColorChoice::Never
     };
-    // A direct host tool has no compiler options to parse. Build just the
-    // exact same derived Tool subcommands rather than initializing the
-    // compiler's full command tree. Root/global flags preceding the tool
-    // still take the ordinary parser, including legacy invocation forms.
-    let direct_tool = argv
-        .get(1)
-        .and_then(|arg| arg.to_str())
-        .is_some_and(astra_vm::cli_tools::Tool::is_name);
-    let command = if direct_tool {
-        astra_vm::cli_tools::Tool::augment_subcommands(ClapCommand::new("mikasa"))
-    } else {
-        BASE_CMD.clone()
-    };
-    let matches = command.color(color).get_matches_from(argv);
-    // Host-native CLI utilities never start Tokio, invoke Cargo, or load a VM.
+    let matches = BASE_CMD.clone().color(color).get_matches_from(argv);
+    // Global/compiler flags before a host tool still take the canonical parser.
     if let Some(tool) = astra_vm::cli_tools::Tool::selected(&matches) {
         return tool.run();
     }

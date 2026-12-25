@@ -84,8 +84,8 @@ jobs:
             ~/.cargo/git
             target
           key: ubuntu-test-cargo-${{ hashFiles('**/Cargo.lock') }}
-      - run: cargo test -p mikasa-syntax -p mikasa-parser -p astra-vm --verbose
-      - run: cargo clippy -p mikasa -p astra-vm -p mikasa-syntax -- -D warnings
+      - run: cargo test -p mikasa-syntax -p mikasa-parser -p astra-vm -p mikasa-tools -p mikasa-frontend --verbose
+      - run: cargo clippy -p mikasa -p astra-vm -p mikasa-syntax -p mikasa-tools -p mikasa-frontend -- -D warnings
       - run: cargo fmt --check
 
   # Stable v* tags also get a release via `.github/workflows/release.yml`

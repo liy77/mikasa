@@ -299,7 +299,7 @@ enum GrepNext {
 }
 
 fn read_grep_chunk(
-    file: &mut File,
+    file: &mut impl Read,
     pending: &mut Vec<u8>,
     mut work: GrepWork,
 ) -> io::Result<GrepNext> {
@@ -350,7 +350,7 @@ type GrepChannel = (
 );
 
 fn queue_grep_chunk(
-    file: &mut File,
+    file: &mut impl Read,
     pending: &mut Vec<u8>,
     work: GrepWork,
     workers: &[GrepChannel],
@@ -378,7 +378,7 @@ enum PipelineProgress {
 }
 
 fn stream_literal_tail(
-    file: &mut File,
+    file: &mut impl Read,
     prefix: Vec<u8>,
     finder: &memmem::Finder<'_>,
     out: &mut impl Write,
@@ -412,7 +412,43 @@ fn literal_regular_file(
     if !metadata.is_file() {
         return None;
     }
-    let size = metadata.len();
+    literal_stream(file, Some(metadata.len()), finder, out)
+}
+
+// Inspect a clone of the stdin descriptor, but continue reading the original
+// buffered handle so any bytes already held by StdinLock are never discarded.
+// Pipes/terminals retain sequential streaming; redirected regular files can
+// use the same bounded adaptive worker path as explicit file arguments.
+fn stdin_regular_size(stdin: &io::StdinLock<'_>) -> Option<u64> {
+    #[cfg(unix)]
+    let file = {
+        use std::os::fd::AsFd;
+        File::from(stdin.as_fd().try_clone_to_owned().ok()?)
+    };
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::io::AsHandle;
+        File::from(stdin.as_handle().try_clone_to_owned().ok()?)
+    };
+    #[cfg(any(unix, windows))]
+    {
+        let metadata = file.metadata().ok()?;
+        metadata.is_file().then_some(metadata.len())
+    }
+    #[cfg(not(any(unix, windows)))]
+    {
+        let _ = stdin;
+        None
+    }
+}
+
+fn literal_stream(
+    file: &mut impl Read,
+    known_size: Option<u64>,
+    finder: &memmem::Finder<'_>,
+    out: &mut BufWriter<impl Write>,
+) -> Option<io::Result<bool>> {
+    let size = known_size.unwrap_or(RAW_LITERAL_BLOCK as u64);
     let block = (size.saturating_add(1).min(RAW_LITERAL_BLOCK as u64) as usize).max(4096);
     let mut work = GrepWork::new(block)?;
     let mut pending = Vec::new();
@@ -421,7 +457,8 @@ fn literal_regular_file(
         .map_or(1, usize::from)
         .saturating_sub(1)
         .min(PIPE_WORKERS);
-    let mut parallel_allowed = size >= PIPE_MIN_FILE && max_threads >= 2;
+    let mut parallel_allowed =
+        known_size.is_some_and(|size| size >= PIPE_MIN_FILE) && max_threads >= 2;
     let mut sessions = 0;
     let mut selected = false;
     Some(loop {
@@ -482,7 +519,7 @@ fn literal_regular_file(
 }
 
 fn pipelined_literal_file(
-    file: &mut File,
+    file: &mut impl Read,
     finder: &memmem::Finder<'_>,
     out: &mut BufWriter<impl Write>,
     size: u64,
@@ -760,15 +797,26 @@ impl Grep {
         let mut error = false;
         for path in paths {
             let result = walk(&path, self.hidden, &mut |file, size| {
-                let preopened = if !prefixes
+                let simple_output = !prefixes
                     && !self.line_number
                     && !self.invert_match
                     && !self.count
                     && !self.quiet
                     && !self.pattern.is_empty()
-                    && !self.pattern.contains('\r')
-                    && size.is_some()
-                {
+                    && !self.pattern.contains('\r');
+                if simple_output && file == Path::new("-") {
+                    if let Match::Literal(finder) = &matcher {
+                        let mut reader = stdin.lock();
+                        let known_size = stdin_regular_size(&reader);
+                        if let Some(result) =
+                            literal_stream(&mut reader, known_size, finder, &mut out)
+                        {
+                            selected |= result?;
+                            return Ok(true);
+                        }
+                    }
+                }
+                let preopened = if simple_output && size.is_some() {
                     if let Match::Literal(finder) = &matcher {
                         let mut handle = File::open(file)?;
                         if let Some(result) = literal_regular_file(&mut handle, finder, &mut out) {

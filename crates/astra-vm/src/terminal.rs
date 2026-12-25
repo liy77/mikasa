@@ -3,25 +3,11 @@
 
 use std::{
     borrow::Cow,
-    env,
     fmt::Display,
     io::{self, IsTerminal as _, Write as _},
 };
 
-/// Whether this stream may use terminal styles. Never force color into a pipe,
-/// including when CLICOLOR_FORCE is set in the calling shell.
-pub fn stream_styles_allowed(is_terminal: bool) -> bool {
-    policies_allow(
-        is_terminal,
-        env::var_os("NO_COLOR").is_some(),
-        env::var_os("TERM").is_some_and(|term| term == "dumb"),
-        env::var_os("CLICOLOR").is_some_and(|value| value == "0"),
-    )
-}
-
-fn policies_allow(is_terminal: bool, no_color: bool, dumb: bool, disabled: bool) -> bool {
-    is_terminal && !no_color && !dumb && !disabled
-}
+pub use mikasa_tools::stream_styles_allowed;
 
 /// Whether it is safe to print raw ANSI directly. Prefer the renderers below
 /// on Windows: they adapt to the console instead of assuming ANSI support.
@@ -148,15 +134,6 @@ pub fn detail(message: impl Display) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn styling_policy_respects_each_stream_and_color_disablers() {
-        assert!(policies_allow(true, false, false, false));
-        assert!(!policies_allow(false, false, false, false));
-        assert!(!policies_allow(true, true, false, false));
-        assert!(!policies_allow(true, false, true, false));
-        assert!(!policies_allow(true, false, false, true));
-    }
 
     #[test]
     fn renders_plain_and_bounded_color_spans() {
