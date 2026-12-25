@@ -18,14 +18,20 @@ fn main() -> ExitCode {
             Ok(mika) => {
                 println!("ok   {path}");
                 if let Some(dir) = &out_dir {
-                    let name = std::path::Path::new(path).file_stem().unwrap().to_string_lossy();
+                    let name = std::path::Path::new(path)
+                        .file_stem()
+                        .unwrap()
+                        .to_string_lossy();
                     std::fs::write(format!("{dir}/{name}.mika"), mika).expect("write");
                 }
             }
             Err(e) => {
                 failed += 1;
                 if let Some(dir) = &out_dir {
-                    let name = std::path::Path::new(path).file_stem().unwrap().to_string_lossy();
+                    let name = std::path::Path::new(path)
+                        .file_stem()
+                        .unwrap()
+                        .to_string_lossy();
                     if let Ok(mika) = mikasa_precise::from_rust(&src) {
                         if let Ok(back) = mikasa_precise::to_rust(&mika) {
                             std::fs::write(format!("{dir}/{name}.back.rs"), back).expect("write");
@@ -37,5 +43,9 @@ fn main() -> ExitCode {
             }
         }
     }
-    if failed == 0 { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
 }

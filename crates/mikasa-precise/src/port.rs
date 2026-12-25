@@ -26,12 +26,22 @@ pub const RESERVED: &[&str] = &["func", "void"];
 pub fn from_rust(src: &str) -> Result<String, Error> {
     let file = syn::parse_file(src).map_err(|e| {
         let at = e.span().start();
-        Error { message: format!("{}:{}: {e}", at.line, at.column + 1) }
+        Error {
+            message: format!("{}:{}: {e}", at.line, at.column + 1),
+        }
     })?;
-    let tokens = lex(src).map_err(|e| Error { message: format!("line {}: {}", e.line, e.message) })?;
-    if let Some(t) = tokens.iter().find(|t| t.kind == Kind::Ident && RESERVED.contains(&t.text.as_str())) {
+    let tokens = lex(src).map_err(|e| Error {
+        message: format!("line {}: {}", e.line, e.message),
+    })?;
+    if let Some(t) = tokens
+        .iter()
+        .find(|t| t.kind == Kind::Ident && RESERVED.contains(&t.text.as_str()))
+    {
         return Err(Error {
-            message: format!("line {}: `{}` is a Mikasa keyword; rename it before porting", t.line, t.text),
+            message: format!(
+                "line {}: `{}` is a Mikasa keyword; rename it before porting",
+                t.line, t.text
+            ),
         });
     }
     let idents: Vec<(usize, String)> = tokens
@@ -40,7 +50,13 @@ pub fn from_rust(src: &str) -> Result<String, Error> {
         .filter(|(i, t)| t.kind == Kind::Ident && !crate::lexer::is_path_segment(&tokens, *i))
         .map(|(_, t)| (t.start, t.text.clone()))
         .collect();
-    let mut p = Porter { src, lines: line_starts(src), idents, edits: Vec::new(), funcs: Vec::new() };
+    let mut p = Porter {
+        src,
+        lines: line_starts(src),
+        idents,
+        edits: Vec::new(),
+        funcs: Vec::new(),
+    };
     p.visit_file(&file);
     p.inner_docs();
     Ok(p.apply())
@@ -70,7 +86,11 @@ impl<'a> Porter<'a> {
         let start = self.lines[lc.line - 1];
         let line_end = self.lines.get(lc.line).copied().unwrap_or(self.src.len());
         let text = &self.src[start..line_end];
-        start + text.char_indices().nth(lc.column).map_or(text.len(), |(i, _)| i)
+        start
+            + text
+                .char_indices()
+                .nth(lc.column)
+                .map_or(text.len(), |(i, _)| i)
     }
 
     fn start(&self, span: Span) -> usize {
@@ -130,7 +150,11 @@ impl<'a> Porter<'a> {
 
     fn seen(&self, upto: usize) -> HashSet<&str> {
         let from = self.funcs.last().copied().unwrap_or(0);
-        self.idents.iter().filter(|(at, _)| *at >= from && *at < upto).map(|(_, t)| t.as_str()).collect()
+        self.idents
+            .iter()
+            .filter(|(at, _)| *at >= from && *at < upto)
+            .map(|(_, t)| t.as_str())
+            .collect()
     }
 
     /// `//!` and `/*!` become plain comments: Mikasa tooling reads them as stray tokens.
@@ -201,12 +225,17 @@ impl<'a> Porter<'a> {
                 syn::Stmt::Expr(e, semi) => {
                     match semi {
                         Some(s) => {
-                            if !block_like(e) && !(last && !assign_like(e)) {
+                            if !block_like(e) && (!last || assign_like(e)) {
                                 self.semi(s.span);
                             }
                         }
                         None => {
-                            if last && fn_body && !block_like(e) && !matches!(e, syn::Expr::Return(_)) && attrs(e).is_empty() {
+                            if last
+                                && fn_body
+                                && !block_like(e)
+                                && !matches!(e, syn::Expr::Return(_))
+                                && attrs(e).is_empty()
+                            {
                                 if let Some((a, _)) = self.range(e) {
                                     self.insert(a, "return ");
                                 }
@@ -215,17 +244,19 @@ impl<'a> Porter<'a> {
                     }
                     self.visit_expr(e);
                 }
-                syn::Stmt::Macro(m) => {
-                    match &m.semi_token {
-                        Some(s) if !last => self.semi(s.span),
-                        None if last && fn_body && m.attrs.is_empty() && !matches!(m.mac.delimiter, syn::MacroDelimiter::Brace(_)) => {
-                            if let Some((a, _)) = self.range(&m.mac.path) {
-                                self.insert(a, "return ");
-                            }
+                syn::Stmt::Macro(m) => match &m.semi_token {
+                    Some(s) if !last => self.semi(s.span),
+                    None if last
+                        && fn_body
+                        && m.attrs.is_empty()
+                        && !matches!(m.mac.delimiter, syn::MacroDelimiter::Brace(_)) =>
+                    {
+                        if let Some((a, _)) = self.range(&m.mac.path) {
+                            self.insert(a, "return ");
                         }
-                        _ => {}
                     }
-                }
+                    _ => {}
+                },
             }
         }
     }
@@ -294,7 +325,10 @@ pub fn block_like(e: &syn::Expr) -> bool {
 /// Statements whose value is `()` (or `!`), so dropping their semicolon keeps the block's type.
 fn assign_like(e: &syn::Expr) -> bool {
     match e {
-        syn::Expr::Assign(_) | syn::Expr::Return(_) | syn::Expr::Break(_) | syn::Expr::Continue(_) => true,
+        syn::Expr::Assign(_)
+        | syn::Expr::Return(_)
+        | syn::Expr::Break(_)
+        | syn::Expr::Continue(_) => true,
         syn::Expr::Binary(b) => matches!(
             b.op,
             syn::BinOp::AddAssign(_)

@@ -632,9 +632,18 @@ fn run_vm(sub: &str, p: &path::Path, output: Option<&path::Path>, args: Vec<Stri
 }
 
 fn port_rust(args: &clap::ArgMatches) -> i32 {
-    fn collect(path: &path::Path, base: &path::Path, out: &mut Vec<(path::PathBuf, path::PathBuf)>) {
+    fn collect(
+        path: &path::Path,
+        base: &path::Path,
+        out: &mut Vec<(path::PathBuf, path::PathBuf)>,
+    ) {
         if path.is_dir() {
-            let mut entries: Vec<_> = fs::read_dir(path).into_iter().flatten().flatten().map(|e| e.path()).collect();
+            let mut entries: Vec<_> = fs::read_dir(path)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|e| e.path())
+                .collect();
             entries.sort();
             for entry in entries {
                 let name = entry.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -643,14 +652,20 @@ fn port_rust(args: &clap::ArgMatches) -> i32 {
                 }
             }
         } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-            let rel = path.strip_prefix(base).unwrap_or(path.file_name().map(path::Path::new).unwrap_or(path));
+            let rel = path
+                .strip_prefix(base)
+                .unwrap_or(path.file_name().map(path::Path::new).unwrap_or(path));
             out.push((path.to_path_buf(), rel.to_path_buf()));
         }
     }
     let mut files = Vec::new();
     for input in args.get_many::<String>("inputs").into_iter().flatten() {
         let p = path::Path::new(input);
-        let base = if p.is_dir() { p } else { p.parent().unwrap_or(path::Path::new(".")) };
+        let base = if p.is_dir() {
+            p
+        } else {
+            p.parent().unwrap_or(path::Path::new("."))
+        };
         collect(p, base, &mut files);
     }
     let output = args.get_one::<String>("output").map(path::PathBuf::from);

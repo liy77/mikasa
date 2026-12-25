@@ -43,7 +43,8 @@ use std::path::{Path, PathBuf};
 /// The parsed `properties.kson` when the project opts into precise Mikasa.
 pub fn precise_properties(project_dir: &Path) -> Option<Value> {
     let text = std::fs::read_to_string(project_dir.join("properties.kson")).ok()?;
-    let props = crate::transpiler::packages::kson::parse_native_kson(text.trim_start_matches('\u{feff}'))?;
+    let props =
+        crate::transpiler::packages::kson::parse_native_kson(text.trim_start_matches('\u{feff}'))?;
     (props["syntax"].as_str() == Some("precise")).then_some(props)
 }
 
@@ -53,7 +54,11 @@ pub fn is_precise(project_dir: &Path) -> bool {
 
 fn strings(v: &Value) -> Vec<String> {
     v.as_array()
-        .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_string)).collect())
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -63,7 +68,9 @@ fn slash(p: &Path) -> String {
 }
 
 fn collect(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     let mut entries: Vec<_> = entries.flatten().map(|e| e.path()).collect();
     entries.sort();
     for path in entries {
@@ -90,16 +97,23 @@ fn pin_paths(rust: &str, source_dir: &Path, project_dir: &Path, rust_src: &Path)
             .min_by_key(|(at, _)| *at);
         let Some((at, pat)) = next else { break };
         let lit_start = at + pat.len();
-        let Some(len) = rest[lit_start..].find('"') else { break };
+        let Some(len) = rest[lit_start..].find('"') else {
+            break;
+        };
         let rel = &rest[lit_start..lit_start + len];
         out.push_str(&rest[..lit_start]);
         let target = source_dir.join(rel);
         let pinned = if pat.starts_with("#[path") {
             // `#[path = "../host/x.mika"]` names the translated `../host/x.rs`.
             let mika = target.with_extension("mika");
-            let inside = mika.canonicalize().is_ok_and(|m| m.starts_with(project_dir));
+            let inside = mika
+                .canonicalize()
+                .is_ok_and(|m| m.starts_with(project_dir));
             if inside {
-                Path::new(rel).with_extension("rs").to_string_lossy().replace('\\', "/")
+                Path::new(rel)
+                    .with_extension("rs")
+                    .to_string_lossy()
+                    .replace('\\', "/")
             } else {
                 slash(&target.canonicalize().unwrap_or(target))
             }
@@ -120,7 +134,9 @@ fn pin_paths(rust: &str, source_dir: &Path, project_dir: &Path, rust_src: &Path)
 
 /// Translates the project into `dist/rust` and writes its manifest and build script.
 pub fn transpile(project_dir: &Path, dist_dir: &Path, props: &Value) -> Result<PathBuf, String> {
-    let project_dir = project_dir.canonicalize().map_err(|e| format!("{}: {e}", project_dir.display()))?;
+    let project_dir = project_dir
+        .canonicalize()
+        .map_err(|e| format!("{}: {e}", project_dir.display()))?;
     let dist_dir = std::path::absolute(dist_dir).map_err(|e| e.to_string())?;
     let rust_dir = dist_dir.join("rust");
     let rust_src = rust_dir.join("src");
@@ -130,7 +146,10 @@ pub fn transpile(project_dir: &Path, dist_dir: &Path, props: &Value) -> Result<P
     if roots.is_empty() {
         roots.push("src".into());
     }
-    let main = props["main"].as_str().unwrap_or("src/main.mika").replace('\\', "/");
+    let main = props["main"]
+        .as_str()
+        .unwrap_or("src/main.mika")
+        .replace('\\', "/");
     if !project_dir.join(&main).is_file() {
         return Err(format!("main source {main} does not exist"));
     }
@@ -150,7 +169,12 @@ pub fn transpile(project_dir: &Path, dist_dir: &Path, props: &Value) -> Result<P
         let src = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
         match mikasa_precise::to_rust(src.trim_start_matches('\u{feff}')) {
             Ok(rust) => {
-                let rust = pin_paths(&rust, file.parent().unwrap_or(&project_dir), &project_dir, &rust_src);
+                let rust = pin_paths(
+                    &rust,
+                    file.parent().unwrap_or(&project_dir),
+                    &project_dir,
+                    &rust_src,
+                );
                 let dest = rust_src.join(rel).with_extension("rs");
                 write_if_changed(&dest, &rust).map_err(|e| format!("{}: {e}", dest.display()))?;
                 written.insert(dest);
@@ -168,14 +192,17 @@ pub fn transpile(project_dir: &Path, dist_dir: &Path, props: &Value) -> Result<P
     if let Some(lock) = props["lockfile"].as_str() {
         let lock = project_dir.join(lock);
         if lock.is_file() && !rust_dir.join("Cargo.lock").is_file() {
-            std::fs::copy(&lock, rust_dir.join("Cargo.lock")).map_err(|e| format!("{}: {e}", lock.display()))?;
+            std::fs::copy(&lock, rust_dir.join("Cargo.lock"))
+                .map_err(|e| format!("{}: {e}", lock.display()))?;
         }
     }
     Ok(rust_dir)
 }
 
 fn remove_stale(dir: &Path, keep: &std::collections::HashSet<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
     for path in entries.flatten().map(|e| e.path()) {
         if path.is_dir() {
             remove_stale(&path, keep);
@@ -190,25 +217,35 @@ fn toml_value(v: &Value) -> String {
         Value::String(s) => toml::Value::String(s.clone()).to_string(),
         Value::Bool(b) => b.to_string(),
         Value::Number(n) => n.to_string(),
-        Value::Array(a) => format!("[{}]", a.iter().map(toml_value).collect::<Vec<_>>().join(", ")),
+        Value::Array(a) => format!(
+            "[{}]",
+            a.iter().map(toml_value).collect::<Vec<_>>().join(", ")
+        ),
         Value::Object(m) => format!(
             "{{ {} }}",
-            m.iter().map(|(k, v)| format!("{k} = {}", toml_value(v))).collect::<Vec<_>>().join(", ")
+            m.iter()
+                .map(|(k, v)| format!("{k} = {}", toml_value(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
         ),
         Value::Null => "\"\"".into(),
     }
 }
 
 fn manifest(project_dir: &Path, rust_dir: &Path, props: &Value, main: &str) -> Result<(), String> {
-    let properties = crate::transpiler::packages::properties::Properties::from_kson_in_dir(props, project_dir);
+    let properties =
+        crate::transpiler::packages::properties::Properties::from_kson_in_dir(props, project_dir);
     let manifest = match tokio::runtime::Handle::try_current() {
         Ok(handle) => tokio::task::block_in_place(|| handle.block_on(properties)),
-        Err(_) => tokio::runtime::Runtime::new().map_err(|e| e.to_string())?.block_on(properties),
+        Err(_) => tokio::runtime::Runtime::new()
+            .map_err(|e| e.to_string())?
+            .block_on(properties),
     };
     let main_rs = Path::new(main).with_extension("rs");
-    let mut toml = manifest
-        .to_toml()
-        .replace("path = \"src/main.rs\"", &format!("path = \"src/{}\"", slash(&main_rs)));
+    let mut toml = manifest.to_toml().replace(
+        "path = \"src/main.rs\"",
+        &format!("path = \"src/{}\"", slash(&main_rs)),
+    );
 
     if let Some(deps) = props["windows_dependencies"].as_object() {
         toml.push_str("\n[target.'cfg(windows)'.dependencies]\n");
@@ -261,13 +298,23 @@ fn build_script(project_dir: &Path, rust_dir: &Path, props: &Value) {
 
 /// Compiles the translated project and copies the executable next to `dist/rust`.
 pub fn build(rust_dir: &Path, props: &Value, release: bool) -> Result<PathBuf, String> {
-    let profile = props["profile"].as_str().map(str::to_string).unwrap_or_else(|| {
-        if release { "release".into() } else { "dev".into() }
-    });
+    let profile = props["profile"]
+        .as_str()
+        .map(str::to_string)
+        .unwrap_or_else(|| {
+            if release {
+                "release".into()
+            } else {
+                "dev".into()
+            }
+        });
     // CFORGE_CHECK=1 type-checks every target (tests included) without linking.
     let check = std::env::var("CFORGE_CHECK").as_deref() == Ok("1");
     let mut cmd = std::process::Command::new("cargo");
-    cmd.arg(if check { "check" } else { "build" }).arg("--profile").arg(&profile).current_dir(rust_dir);
+    cmd.arg(if check { "check" } else { "build" })
+        .arg("--profile")
+        .arg(&profile)
+        .current_dir(rust_dir);
     if check {
         cmd.arg("--all-targets");
     }
@@ -285,18 +332,30 @@ pub fn build(rust_dir: &Path, props: &Value, release: bool) -> Result<PathBuf, S
         }
     }
     let online = std::env::var("CFORGE_ONLINE").as_deref() == Ok("1");
-    if std::env::var("CFORGE_OFFLINE").as_deref() == Ok("1") || (props["offline"].as_bool() == Some(true) && !online) {
+    if std::env::var("CFORGE_OFFLINE").as_deref() == Ok("1")
+        || (props["offline"].as_bool() == Some(true) && !online)
+    {
         cmd.arg("--offline");
     }
     let status = cmd.status().map_err(|e| format!("cargo: {e}"))?;
     if !status.success() {
-        return Err(format!("cargo {} failed", if check { "check" } else { "build" }));
+        return Err(format!(
+            "cargo {} failed",
+            if check { "check" } else { "build" }
+        ));
     }
     if check {
         return Ok(rust_dir.to_path_buf());
     }
-    let dir = if profile == "dev" { "debug" } else { profile.as_str() };
-    let name = props["bin_name"].as_str().or(props["name"].as_str()).unwrap_or("app");
+    let dir = if profile == "dev" {
+        "debug"
+    } else {
+        profile.as_str()
+    };
+    let name = props["bin_name"]
+        .as_str()
+        .or(props["name"].as_str())
+        .unwrap_or("app");
     let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let built = rust_dir.join("target").join(dir).join(&exe);
     let dest = rust_dir.parent().unwrap_or(rust_dir).join(&exe);

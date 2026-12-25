@@ -21,7 +21,11 @@ impl std::fmt::Display for Error {
 #[derive(Clone, Debug)]
 enum Node {
     Tok(usize),
-    Group { open: usize, close: usize, children: Vec<Node> },
+    Group {
+        open: usize,
+        close: usize,
+        children: Vec<Node>,
+    },
 }
 
 impl Node {
@@ -40,10 +44,17 @@ impl Node {
 }
 
 pub fn to_rust(src: &str) -> Result<String, Error> {
-    let tokens = lex(src).map_err(|e| Error { message: e.message, line: e.line })?;
+    let tokens = lex(src).map_err(|e| Error {
+        message: e.message,
+        line: e.line,
+    })?;
     let mut pos = 0;
     let nodes = build(&tokens, &mut pos, None)?;
-    let mut t = Translator { src, tokens: &tokens, edits: Vec::new() };
+    let mut t = Translator {
+        src,
+        tokens: &tokens,
+        edits: Vec::new(),
+    };
     t.items(&nodes);
     Ok(t.apply())
 }
@@ -63,16 +74,26 @@ fn build(tokens: &[Token], pos: &mut usize, closer: Option<&str>) -> Result<Vec<
                 *pos += 1;
                 let children = build(tokens, pos, Some(want))?;
                 if *pos >= tokens.len() {
-                    return Err(Error { message: format!("unclosed `{}`", tok.text), line: tok.line });
+                    return Err(Error {
+                        message: format!("unclosed `{}`", tok.text),
+                        line: tok.line,
+                    });
                 }
-                out.push(Node::Group { open, close: *pos, children });
+                out.push(Node::Group {
+                    open,
+                    close: *pos,
+                    children,
+                });
                 *pos += 1;
             }
             Kind::Close => {
                 if closer == Some(tok.text.as_str()) {
                     return Ok(out);
                 }
-                return Err(Error { message: format!("unexpected `{}`", tok.text), line: tok.line });
+                return Err(Error {
+                    message: format!("unexpected `{}`", tok.text),
+                    line: tok.line,
+                });
             }
             _ => {
                 out.push(Node::Tok(*pos));
@@ -81,30 +102,37 @@ fn build(tokens: &[Token], pos: &mut usize, closer: Option<&str>) -> Result<Vec<
         }
     }
     if closer.is_some() {
-        return Err(Error { message: "unexpected end of file".into(), line: tokens.last().map_or(1, |t| t.line) });
+        return Err(Error {
+            message: "unexpected end of file".into(),
+            line: tokens.last().map_or(1, |t| t.line),
+        });
     }
     Ok(out)
 }
 
 /// Tokens that, at the start of a line, continue the statement above.
 const CONTINUE_START: &[&str] = &[
-    ".", "?", "else", "=>", "&&", "||", "as", "+", "-", "/", "%", "==", "!=", "<", ">", "<=", ">=", "..", "..=",
-    "where", "->", "=", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", "<<=", ">>=", "^",
+    ".", "?", "else", "=>", "&&", "||", "as", "+", "-", "/", "%", "==", "!=", "<", ">", "<=", ">=",
+    "..", "..=", "where", "->", "=", "+=", "-=", "*=", "/=", "%=", "^=", "&=", "|=", "<<=", ">>=",
+    "^",
 ];
 
 /// Tokens that, at the end of a line, leave the statement open.
 const CONTINUE_END: &[&str] = &[
-    "+", "-", "*", "/", "%", "&&", "||", "==", "!=", "<", "<=", ">=", "=", "+=", "-=", "*=", "/=", "%=", "^=",
-    "&=", "|=", "<<=", ">>=", "->", "=>", ",", ".", "::", "as", "&", ":", "^", "..", "..=", "!", "#",
+    "+", "-", "*", "/", "%", "&&", "||", "==", "!=", "<", "<=", ">=", "=", "+=", "-=", "*=", "/=",
+    "%=", "^=", "&=", "|=", "<<=", ">>=", "->", "=>", ",", ".", "::", "as", "&", ":", "^", "..",
+    "..=", "!", "#",
 ];
 
 /// Keywords that begin a construct whose block may start on the next line.
 const BLOCK_HEADS: &[&str] = &[
-    "func", "fn", "impl", "trait", "struct", "enum", "union", "mod", "extern", "if", "while", "for", "loop",
-    "match", "unsafe", "else", "async", "pub", "const", "static",
+    "func", "fn", "impl", "trait", "struct", "enum", "union", "mod", "extern", "if", "while",
+    "for", "loop", "match", "unsafe", "else", "async", "pub", "const", "static",
 ];
 
-const ITEM_HEADS: &[&str] = &["func", "struct", "enum", "union", "impl", "trait", "mod", "use", "static", "type"];
+const ITEM_HEADS: &[&str] = &[
+    "func", "struct", "enum", "union", "impl", "trait", "mod", "use", "static", "type",
+];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Pending {
@@ -246,7 +274,10 @@ impl<'a> Translator<'a> {
         }
         let last = self.tok(stmt[stmt.len() - 1].last());
         let glob = last.text == "*" && stmt.len() >= 2 && self.is_tok(&stmt[stmt.len() - 2], "::");
-        if matches!(stmt[stmt.len() - 1], Node::Tok(_)) && CONTINUE_END.contains(&last.text.as_str()) && !glob {
+        if matches!(stmt[stmt.len() - 1], Node::Tok(_))
+            && CONTINUE_END.contains(&last.text.as_str())
+            && !glob
+        {
             return false;
         }
         if matches!(next, Node::Tok(_)) && CONTINUE_START.contains(&first.text.as_str()) {
@@ -261,14 +292,21 @@ impl<'a> Translator<'a> {
             let has_brace = stmt.iter().any(|n| self.is_group(n, "{"));
             let head = self.head_keyword(stmt).unwrap_or_default();
             let last_text = last.text.as_str();
-            let closure = matches!(stmt[stmt.len() - 1], Node::Tok(_)) && matches!(last_text, "|" | "||" | "move");
+            let closure = matches!(stmt[stmt.len() - 1], Node::Tok(_))
+                && matches!(last_text, "|" | "||" | "move");
             if !has_brace && (BLOCK_HEADS.contains(&head.as_str()) || closure) {
                 return false;
             }
             // `} else if a\n    && b\n{` and `x = match long\n    .chain()\n{`: the block belongs to
             // the construct opened after the last block.
-            let tail = stmt.iter().rposition(|n| self.is_group(n, "{")).map_or(0, |p| p + 1);
-            if stmt[tail..].iter().any(|n| matches!(n, Node::Tok(_)) && BLOCK_HEADS.contains(&self.text(n))) {
+            let tail = stmt
+                .iter()
+                .rposition(|n| self.is_group(n, "{"))
+                .map_or(0, |p| p + 1);
+            if stmt[tail..]
+                .iter()
+                .any(|n| matches!(n, Node::Tok(_)) && BLOCK_HEADS.contains(&self.text(n)))
+            {
                 return false;
             }
         }
@@ -321,19 +359,29 @@ impl<'a> Translator<'a> {
                     if k + 1 < stmt.len() && self.is_group(&stmt[k + 1], "{") {
                         return None;
                     }
-                    if k + 1 < stmt.len() && matches!(self.text(&stmt[k + 1]), "func" | "unsafe" | "extern" | "async") {
+                    if k + 1 < stmt.len()
+                        && matches!(
+                            self.text(&stmt[k + 1]),
+                            "func" | "unsafe" | "extern" | "async"
+                        )
+                    {
                         k += 1;
                     } else {
                         return Some("const".into());
                     }
                 }
                 "extern" => {
-                    let n1 = stmt.get(k + 1).map(|n| self.text(n).to_string()).unwrap_or_default();
+                    let n1 = stmt
+                        .get(k + 1)
+                        .map(|n| self.text(n).to_string())
+                        .unwrap_or_default();
                     if n1 == "crate" {
                         return Some("extern_crate".into());
                     }
                     let mut j = k + 1;
-                    if j < stmt.len() && matches!(stmt[j], Node::Tok(i) if self.tokens[i].kind == Kind::Literal) {
+                    if j < stmt.len()
+                        && matches!(stmt[j], Node::Tok(i) if self.tokens[i].kind == Kind::Literal)
+                    {
                         j += 1;
                     }
                     if j < stmt.len() && self.is_group(&stmt[j], "{") {
@@ -358,7 +406,9 @@ impl<'a> Translator<'a> {
         match head.as_deref() {
             Some("func") => self.func(stmt),
             Some("impl") | Some("trait") => {
-                if let Some(Node::Group { children, .. }) = stmt.iter().rev().find(|n| self.is_group(n, "{")) {
+                if let Some(Node::Group { children, .. }) =
+                    stmt.iter().rev().find(|n| self.is_group(n, "{"))
+                {
                     let children = children.clone();
                     self.items(&children);
                 }
@@ -405,7 +455,9 @@ impl<'a> Translator<'a> {
 
     /// `func RET name<G>(params) where ... { body }` -> `fn name<G>(params) -> RET where ... { body }`.
     fn func(&mut self, stmt: &[Node]) {
-        let Some(f) = stmt.iter().position(|n| self.is_tok(n, "func")) else { return };
+        let Some(f) = stmt.iter().position(|n| self.is_tok(n, "func")) else {
+            return;
+        };
         let body = stmt.iter().rposition(|n| self.is_group(n, "{"));
         let limit = stmt
             .iter()
@@ -415,7 +467,9 @@ impl<'a> Translator<'a> {
             .map(|(i, _)| i)
             .or(body)
             .unwrap_or(stmt.len());
-        let Some(params) = (f + 1..limit).rev().find(|&i| self.is_group(&stmt[i], "(")) else { return };
+        let Some(params) = (f + 1..limit).rev().find(|&i| self.is_group(&stmt[i], "(")) else {
+            return;
+        };
         let mut name = params - 1;
         if self.is_tok(&stmt[name], ">") {
             let mut depth = 0i32;
@@ -445,7 +499,11 @@ impl<'a> Translator<'a> {
         } else {
             String::new()
         };
-        self.edits.push((func_tok.start, name_tok.start - func_tok.start, "fn ".into()));
+        self.edits.push((
+            func_tok.start,
+            name_tok.start - func_tok.start,
+            "fn ".into(),
+        ));
         if !ret.is_empty() && ret != "void" {
             let close = self.tok(stmt[params].last()).end;
             self.insert(close, &format!(" -> {ret}"));
@@ -467,7 +525,12 @@ impl<'a> Translator<'a> {
         self.tokens
             .iter()
             .enumerate()
-            .filter(|(i, t)| t.kind == Kind::Ident && t.start >= from && t.start < upto && !crate::lexer::is_path_segment(self.tokens, *i))
+            .filter(|(i, t)| {
+                t.kind == Kind::Ident
+                    && t.start >= from
+                    && t.start < upto
+                    && !crate::lexer::is_path_segment(self.tokens, *i)
+            })
             .map(|(_, t)| t.text.as_str())
             .collect()
     }
@@ -497,12 +560,17 @@ impl<'a> Translator<'a> {
         if first_text == "let" {
             binding = true;
         } else if first_text == "mut"
-            && stmt.get(k + 1).is_some_and(|n| matches!(n, Node::Tok(i) if self.tokens[*i].kind == Kind::Ident))
+            && stmt
+                .get(k + 1)
+                .is_some_and(|n| matches!(n, Node::Tok(i) if self.tokens[*i].kind == Kind::Ident))
         {
             let at = self.tok(first.first()).start;
             self.insert(at, "let ");
             binding = true;
-        } else if first_kind == Kind::Ident && !is_keyword(&first_text) && matches!(first, Node::Tok(_)) {
+        } else if first_kind == Kind::Ident
+            && !is_keyword(&first_text)
+            && matches!(first, Node::Tok(_))
+        {
             let next = stmt.get(k + 1);
             if next.is_some_and(|n| self.is_tok(n, ":")) {
                 let at = self.tok(first.first()).start;
@@ -520,12 +588,9 @@ impl<'a> Translator<'a> {
         let body = stmt[k..].to_vec();
         if binding {
             // Braces before the binding's `=` belong to its pattern.
-            match body.iter().position(|n| self.is_tok(n, "=")) {
-                Some(eq) => {
-                    let rest = body[eq + 1..].to_vec();
-                    self.expr(&rest, func_start);
-                }
-                None => {}
+            if let Some(eq) = body.iter().position(|n| self.is_tok(n, "=")) {
+                let rest = body[eq + 1..].to_vec();
+                self.expr(&rest, func_start);
             }
             self.ensure_semi(stmt);
             return;
@@ -541,7 +606,9 @@ impl<'a> Translator<'a> {
     }
 
     fn block_like(&self, body: &[Node]) -> bool {
-        let Some(first) = body.first() else { return false };
+        let Some(first) = body.first() else {
+            return false;
+        };
         if !body.last().is_some_and(|n| self.is_group(n, "{")) {
             return false;
         }
@@ -555,7 +622,9 @@ impl<'a> Translator<'a> {
         if matches!(t, "unsafe" | "const") && body.len() == 2 {
             return true;
         }
-        if self.tok(first.first()).kind == Kind::Lifetime && body.get(1).is_some_and(|n| self.is_tok(n, ":")) {
+        if self.tok(first.first()).kind == Kind::Lifetime
+            && body.get(1).is_some_and(|n| self.is_tok(n, ":"))
+        {
             return true;
         }
         false
@@ -573,18 +642,22 @@ impl<'a> Translator<'a> {
                     match text.as_str() {
                         "if" | "while" => {
                             let let_mode = nodes.get(i + 1).is_some_and(|n| self.is_tok(n, "let"));
-                            pending = Pending::Cond { let_mode, seen_eq: false };
+                            pending = Pending::Cond {
+                                let_mode,
+                                seen_eq: false,
+                            };
                         }
                         "=" => {
                             if let Pending::Cond { let_mode: true, .. } = pending {
-                                pending = Pending::Cond { let_mode: true, seen_eq: true };
+                                pending = Pending::Cond {
+                                    let_mode: true,
+                                    seen_eq: true,
+                                };
                             }
                         }
-                        "for" => {
-                            // `for<'a>` in a type is not a loop.
-                            if !nodes.get(i + 1).is_some_and(|n| self.is_tok(n, "<")) {
-                                pending = Pending::For { seen_in: false };
-                            }
+                        // `for<'a>` in a type is not a loop.
+                        "for" if !nodes.get(i + 1).is_some_and(|n| self.is_tok(n, "<")) => {
+                            pending = Pending::For { seen_in: false };
                         }
                         "in" => {
                             if let Pending::For { .. } = pending {
@@ -593,15 +666,14 @@ impl<'a> Translator<'a> {
                         }
                         "match" => pending = Pending::Match,
                         // `unsafe extern "C" fn(...)` and `impl Trait` are types, not blocks.
-                        "fn" | "extern" | "impl" | "dyn" => {
-                            if pending == Pending::Block {
-                                pending = Pending::None;
-                            }
+                        "fn" | "extern" | "impl" | "dyn" if pending == Pending::Block => {
+                            pending = Pending::None;
                         }
-                        "loop" | "unsafe" | "else" | "async" | "try" => {
-                            if !(text == "else" && nodes.get(i + 1).is_some_and(|n| self.is_tok(n, "if"))) {
-                                pending = Pending::Block;
-                            }
+                        "loop" | "unsafe" | "else" | "async" | "try"
+                            if !(text == "else"
+                                && nodes.get(i + 1).is_some_and(|n| self.is_tok(n, "if"))) =>
+                        {
+                            pending = Pending::Block;
                         }
                         _ => {}
                     }
@@ -612,7 +684,11 @@ impl<'a> Translator<'a> {
                     if delim != "{" {
                         if delim == "(" || delim == "[" {
                             // Function arguments, tuples, arrays and macro inputs are expressions.
-                            if !(i > 0 && self.is_tok(&nodes[i - 1], "!") && delim == "[" && self.attr_bracket(nodes, i)) {
+                            if !(i > 0
+                                && self.is_tok(&nodes[i - 1], "!")
+                                && delim == "["
+                                && self.attr_bracket(nodes, i))
+                            {
                                 self.expr(&children, func_start);
                             }
                         }
@@ -623,7 +699,10 @@ impl<'a> Translator<'a> {
                     let prev_text = prev.map(|p| self.text(p).to_string()).unwrap_or_default();
                     let prev_kind = prev.map(|p| self.tok(p.last()).kind);
                     let kind = match pending {
-                        Pending::Cond { let_mode: true, seen_eq: false } => "pattern",
+                        Pending::Cond {
+                            let_mode: true,
+                            seen_eq: false,
+                        } => "pattern",
                         Pending::For { seen_in: false } => "pattern",
                         Pending::Cond { .. } | Pending::For { .. } | Pending::Block => "block",
                         Pending::Match => "match",
@@ -633,7 +712,9 @@ impl<'a> Translator<'a> {
                             } else if matches!(prev_text.as_str(), "=>" | "|" | "||" | "move") {
                                 "block"
                             } else if prev.is_some_and(|p| matches!(p, Node::Tok(_)))
-                                && (prev_kind == Some(Kind::Ident) && !is_keyword(&prev_text) || prev_text == ">" || prev_text == "Self")
+                                && (prev_kind == Some(Kind::Ident) && !is_keyword(&prev_text)
+                                    || prev_text == ">"
+                                    || prev_text == "Self")
                             {
                                 if self.closure_return_type(nodes, i) {
                                     "block"
@@ -678,7 +759,9 @@ impl<'a> Translator<'a> {
                 ">" => depth += 1,
                 "<" => depth -= 1,
                 "->" if depth == 0 => {
-                    return (0..j).rev().any(|k| matches!(self.text(&nodes[k]), "|" | "||"));
+                    return (0..j)
+                        .rev()
+                        .any(|k| matches!(self.text(&nodes[k]), "|" | "||"));
                 }
                 "=" | ";" | "=>" => return false,
                 "," if depth == 0 => return false,

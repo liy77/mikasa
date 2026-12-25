@@ -11,22 +11,39 @@ pub struct Mismatch {
 
 /// Ports `rust`, translates the result back and compares both syntax trees.
 pub fn round_trip(rust: &str) -> Result<String, Mismatch> {
-    let mika = crate::from_rust(rust).map_err(|e| Mismatch { message: format!("port: {e}") })?;
-    let back = crate::to_rust(&mika).map_err(|e| Mismatch { message: format!("desugar: {e}") })?;
+    let mika = crate::from_rust(rust).map_err(|e| Mismatch {
+        message: format!("port: {e}"),
+    })?;
+    let back = crate::to_rust(&mika).map_err(|e| Mismatch {
+        message: format!("desugar: {e}"),
+    })?;
     same(rust, &back).map_err(|m| Mismatch { message: m.message })?;
     Ok(mika)
 }
 
 /// Compares two Rust sources up to the spellings Mikasa normalizes.
 pub fn same(original: &str, translated: &str) -> Result<(), Mismatch> {
-    let a = normalized(original).map_err(|e| Mismatch { message: format!("original does not parse: {e}") })?;
+    let a = normalized(original).map_err(|e| Mismatch {
+        message: format!("original does not parse: {e}"),
+    })?;
     let b = normalized(translated).map_err(|e| {
         let at = e.span().start();
-        let line = translated.lines().nth(at.line.saturating_sub(1)).unwrap_or("");
-        Mismatch { message: format!("translation does not parse at {}:{}: {e}\n  | {line}", at.line, at.column + 1) }
+        let line = translated
+            .lines()
+            .nth(at.line.saturating_sub(1))
+            .unwrap_or("");
+        Mismatch {
+            message: format!(
+                "translation does not parse at {}:{}: {e}\n  | {line}",
+                at.line,
+                at.column + 1
+            ),
+        }
     })?;
     if a.len() != b.len() {
-        return Err(Mismatch { message: format!("item count differs: {} vs {}", a.len(), b.len()) });
+        return Err(Mismatch {
+            message: format!("item count differs: {} vs {}", a.len(), b.len()),
+        });
     }
     for (x, y) in a.iter().zip(&b) {
         if x != y {
@@ -56,7 +73,11 @@ fn normalized(src: &str) -> syn::Result<Vec<String>> {
     let mut file = syn::parse_file(src)?;
     file.attrs.retain(|a| !is_doc(a));
     Normalize.visit_file_mut(&mut file);
-    Ok(file.items.iter().map(|i| i.to_token_stream().to_string()).collect())
+    Ok(file
+        .items
+        .iter()
+        .map(|i| i.to_token_stream().to_string())
+        .collect())
 }
 
 fn is_doc(a: &syn::Attribute) -> bool {
@@ -68,7 +89,9 @@ struct Normalize;
 impl Normalize {
     fn body(&mut self, block: &mut syn::Block) {
         let tail = match block.stmts.last_mut() {
-            Some(syn::Stmt::Expr(syn::Expr::Return(r), None)) if r.attrs.is_empty() => r.expr.take(),
+            Some(syn::Stmt::Expr(syn::Expr::Return(r), None)) if r.attrs.is_empty() => {
+                r.expr.take()
+            }
             _ => None,
         };
         if let Some(e) = tail {
@@ -120,7 +143,10 @@ impl VisitMut for Normalize {
 
 fn unit_like(e: &syn::Expr) -> bool {
     match e {
-        syn::Expr::Assign(_) | syn::Expr::Return(_) | syn::Expr::Break(_) | syn::Expr::Continue(_) => true,
+        syn::Expr::Assign(_)
+        | syn::Expr::Return(_)
+        | syn::Expr::Break(_)
+        | syn::Expr::Continue(_) => true,
         syn::Expr::Binary(b) => matches!(
             b.op,
             syn::BinOp::AddAssign(_)

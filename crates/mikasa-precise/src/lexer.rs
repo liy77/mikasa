@@ -39,8 +39,8 @@ pub struct LexError {
 }
 
 const PUNCTS: &[&str] = &[
-    "<<=", ">>=", "...", "..=", "::", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=",
-    "%=", "^=", "&=", "|=", "..",
+    "<<=", ">>=", "...", "..=", "::", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=",
+    "*=", "/=", "%=", "^=", "&=", "|=", "..",
 ];
 
 pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
@@ -110,7 +110,10 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
         if let Some(end) = raw_string_end(bytes, i) {
             i = end;
             kind = Kind::Literal;
-        } else if b == b'"' || (b == b'b' && bytes.get(i + 1) == Some(&b'"')) || (b == b'c' && bytes.get(i + 1) == Some(&b'"')) {
+        } else if b == b'"'
+            || (b == b'b' && bytes.get(i + 1) == Some(&b'"'))
+            || (b == b'c' && bytes.get(i + 1) == Some(&b'"'))
+        {
             if b != b'"' {
                 i += 1;
             }
@@ -126,7 +129,10 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
                 i += 1;
             }
             if i >= bytes.len() {
-                return Err(LexError { message: "unterminated string".into(), line: tok_line });
+                return Err(LexError {
+                    message: "unterminated string".into(),
+                    line: tok_line,
+                });
             }
             i += 1;
             i = suffix_end(bytes, i);
@@ -140,34 +146,43 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
                 }
                 None if b == b'\'' => {
                     i += 1;
-                    while i < bytes.len() && (bytes[i] == b'_' || bytes[i].is_ascii_alphanumeric()) {
+                    while i < bytes.len() && (bytes[i] == b'_' || bytes[i].is_ascii_alphanumeric())
+                    {
                         i += 1;
                     }
                     kind = Kind::Lifetime;
                 }
                 None => {
-                    return Err(LexError { message: "bad byte literal".into(), line: tok_line });
+                    return Err(LexError {
+                        message: "bad byte literal".into(),
+                        line: tok_line,
+                    });
                 }
             }
         } else if b.is_ascii_digit() {
             i += 1;
             while i < bytes.len() {
                 let c = bytes[i];
-                if c.is_ascii_alphanumeric() || c == b'_' {
-                    i += 1;
-                } else if c == b'.'
-                    && bytes.get(i + 1).is_some_and(|d| d.is_ascii_digit())
-                    && !src[start..i].contains('.')
+                if c.is_ascii_alphanumeric()
+                    || c == b'_'
+                    || (c == b'.'
+                        && bytes.get(i + 1).is_some_and(|d| d.is_ascii_digit())
+                        && !src[start..i].contains('.'))
                 {
                     i += 1;
                 } else if c == b'.'
                     && !src[start..i].contains('.')
-                    && !bytes.get(i + 1).is_some_and(|d| *d == b'.' || *d == b'_' || d.is_ascii_alphabetic() || *d >= 0x80)
+                    && !bytes.get(i + 1).is_some_and(|d| {
+                        *d == b'.' || *d == b'_' || d.is_ascii_alphabetic() || *d >= 0x80
+                    })
                 {
                     // `22.` is a float literal.
                     i += 1;
                     break;
-                } else if (c == b'+' || c == b'-') && matches!(bytes[i - 1], b'e' | b'E') && !src[start..i].starts_with("0x") {
+                } else if (c == b'+' || c == b'-')
+                    && matches!(bytes[i - 1], b'e' | b'E')
+                    && !src[start..i].starts_with("0x")
+                {
                     i += 1;
                 } else {
                     break;
@@ -175,10 +190,17 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
             }
             kind = Kind::Literal;
         } else if b == b'_' || b.is_ascii_alphabetic() || b >= 0x80 {
-            if b == b'r' && bytes.get(i + 1) == Some(&b'#') && bytes.get(i + 2).is_some_and(|c| *c == b'_' || c.is_ascii_alphabetic()) {
+            if b == b'r'
+                && bytes.get(i + 1) == Some(&b'#')
+                && bytes
+                    .get(i + 2)
+                    .is_some_and(|c| *c == b'_' || c.is_ascii_alphabetic())
+            {
                 i += 2;
             }
-            while i < bytes.len() && (bytes[i] == b'_' || bytes[i].is_ascii_alphanumeric() || bytes[i] >= 0x80) {
+            while i < bytes.len()
+                && (bytes[i] == b'_' || bytes[i].is_ascii_alphanumeric() || bytes[i] >= 0x80)
+            {
                 i += 1;
             }
             kind = Kind::Ident;
@@ -190,7 +212,10 @@ pub fn lex(src: &str) -> Result<Vec<Token>, LexError> {
             kind = Kind::Close;
         } else {
             let rest = &src[i..];
-            let len = PUNCTS.iter().find(|p| rest.starts_with(**p)).map_or(1, |p| p.len());
+            let len = PUNCTS
+                .iter()
+                .find(|p| rest.starts_with(**p))
+                .map_or(1, |p| p.len());
             i += len;
             kind = Kind::Punct;
         }
@@ -252,7 +277,11 @@ fn char_literal_end(src: &str, q: usize) -> Option<usize> {
     let (_, c) = chars.next()?;
     if c == '\\' {
         let close = rest.find('\'')?;
-        let close = if close == 1 { rest[2..].find('\'')? + 2 } else { close };
+        let close = if close == 1 {
+            rest[2..].find('\'')? + 2
+        } else {
+            close
+        };
         return Some(q + 1 + close + 1);
     }
     let (next_idx, next) = chars.next()?;
@@ -273,9 +302,10 @@ pub fn is_all_caps(text: &str) -> bool {
 }
 
 pub const KEYWORDS: &[&str] = &[
-    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern", "false", "fn",
-    "for", "func", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut", "pub", "ref", "return", "self",
-    "Self", "static", "struct", "super", "trait", "true", "type", "union", "unsafe", "use", "where", "while", "void",
+    "as", "async", "await", "break", "const", "continue", "crate", "dyn", "else", "enum", "extern",
+    "false", "fn", "for", "func", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
+    "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type",
+    "union", "unsafe", "use", "where", "while", "void",
 ];
 
 pub fn is_keyword(text: &str) -> bool {
