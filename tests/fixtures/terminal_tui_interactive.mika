@@ -1,0 +1,14 @@
+import { Terminal, Color, Key } from @terminal
+func main() {
+    term = Terminal::stdout()
+    initial = Color::rgb(10,20,30)
+    selected = term.pickColor(initial,7000)
+    println(selected.code())
+    println(selected.redValue())
+    println(selected.greenValue())
+    println(selected.blueValue())
+    menu = term.menu("one\ntwo\nthree",0,7000)
+    println(menu)
+    key = term.readKey(7000)
+    println(key == Key::up())
+}

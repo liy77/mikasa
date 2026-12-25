@@ -76,7 +76,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_process" {
         "Native Command and Child handles; real host processes and bounded capture. VM, owned VM, JIT, hosted AOT and Rust. No implicit shell."
     } else if canonical == "native_terminal" {
-        "Terminal TTY/size detection, ANSI colors and cursor controls; safe plain output for pipes. VM, owned VM, JIT, hosted AOT and Rust."
+        "Terminal, Color, Style and Key: ANSI palette/RGB foreground and background, text styling, frames/tables/progress, bounded key events, menu and interactive RGB picker with scoped terminal restoration. Plain output for pipes. VM, owned VM, JIT, hosted AOT and Rust."
     } else if canonical == "native_uikit" {
         "Programmatic MocidaUI Window using the installed native mui-dev renderer. VM, owned VM, JIT, hosted AOT and Rust; requires the separate Mocida host. No user-authored MUI file."
     } else if canonical == "native_schema" {
@@ -1143,6 +1143,28 @@ mod tests {
             assert!(!window.methods[method].is_static);
         }
         assert!(lib.missing_export("Windo").unwrap().contains("Window"));
+    }
+
+    #[test]
+    fn terminal_tui_methods_and_colors_are_visible_to_lsp() {
+        let lib = get("@terminal").unwrap();
+        for name in [
+            "paint",
+            "boxText",
+            "table",
+            "progress",
+            "menu",
+            "pickColor",
+            "readKey",
+        ] {
+            assert!(!lib.classes["Terminal"].methods[name].is_static);
+        }
+        for name in ["rgb", "palette", "red", "orange"] {
+            assert!(lib.classes["Color"].methods[name].is_static);
+        }
+        assert!(lib.classes["Style"].methods["of"].is_static);
+        assert!(!lib.classes["Style"].methods["bg"].is_static);
+        assert!(lib.classes["Key"].methods["enter"].is_static);
     }
 
     #[test]

@@ -19,6 +19,79 @@ func int __terminal_style(op: int,stream: int,text: &str,words: Vec<int>) {
     desc.free(); data.free()
     return code
 }
+func int __terminal_widget(op: int,stream: int,text: &str,width: int) {
+    n = text.byte_len()
+    if n > 65536 { return -9 }
+    data = Buffer::from(text)
+    if !data.valid() { return -9 }
+    result = native_service(op,stream,__mika_buffer_base(data,n),n,width)
+    data.free()
+    return result
+}
+class Color {
+    value: int
+    static Color rgb(r: int,g: int,b: int) {
+        if r < 0 || r > 255 || g < 0 || g > 255 || b < 0 || b > 255 { return Color { value: -2 } }
+        return Color { value: 16777216+r*65536+g*256+b }
+    }
+    static Color palette(index: int) {
+        if index < 0 || index > 255 { return Color { value: -2 } }
+        return Color { value: index }
+    }
+    static Color defaultColor() { return Color { value: -1 } }
+    static Color black() { return Color { value: 0 } }
+    static Color red() { return Color { value: 9 } }
+    static Color green() { return Color { value: 10 } }
+    static Color yellow() { return Color { value: 11 } }
+    static Color blue() { return Color { value: 12 } }
+    static Color magenta() { return Color { value: 13 } }
+    static Color cyan() { return Color { value: 14 } }
+    static Color white() { return Color { value: 15 } }
+    static Color gray() { return Color { value: 8 } }
+    static Color orange() { return Color::rgb(255,165,0) }
+    static Color pink() { return Color::rgb(255,105,180) }
+    static Color purple() { return Color::rgb(128,0,128) }
+    bool valid() { return (self.value >= -1 && self.value <= 255) || (self.value >= 16777216 && self.value <= 33554431) }
+    int code() { return self.value }
+    int redValue() { if self.value < 16777216 || self.value > 33554431 { return -1 }; return (self.value-16777216)/65536 }
+    int greenValue() { if self.value < 16777216 || self.value > 33554431 { return -1 }; return ((self.value-16777216)/256)%256 }
+    int blueValue() { if self.value < 16777216 || self.value > 33554431 { return -1 }; return (self.value-16777216)%256 }
+}
+class Style {
+    foreground: int
+    background: int
+    flags: int
+    static Style plain() { return Style { foreground: -1,background: -1,flags: 0 } }
+    static Style of(fg: Color,bg: Color,flags: int) { return Style { foreground: fg.value,background: bg.value,flags: flags } }
+    static Style text(color: Color) { return Style { foreground: color.value,background: -1,flags: 0 } }
+    Style fg(color: Color) { return Style { foreground: color.value,background: self.background,flags: self.flags } }
+    Style bg(color: Color) { return Style { foreground: self.foreground,background: color.value,flags: self.flags } }
+    Style flag(bit: int) {
+        if bit != 1 && bit != 2 && bit != 4 && bit != 8 && bit != 16 && bit != 32 { return Style { foreground: self.foreground,background: self.background,flags: -1 } }
+        if (self.flags/bit)%2 == 0 { return Style { foreground: self.foreground,background: self.background,flags: self.flags+bit } }
+        return Style { foreground: self.foreground,background: self.background,flags: self.flags }
+    }
+    Style bold() { return self.flag(1) }
+    Style dim() { return self.flag(2) }
+    Style italic() { return self.flag(4) }
+    Style underline() { return self.flag(8) }
+    Style reverse() { return self.flag(16) }
+    Style strike() { return self.flag(32) }
+    static Style success() { return Style { foreground: 10,background: -1,flags: 1 } }
+    static Style warning() { return Style { foreground: 11,background: -1,flags: 1 } }
+    static Style error() { return Style { foreground: 9,background: -1,flags: 1 } }
+}
+class Key {
+    unused: int
+    static int up() { return 1114113 }
+    static int down() { return 1114114 }
+    static int left() { return 1114115 }
+    static int right() { return 1114116 }
+    static int enter() { return 1114117 }
+    static int escape() { return 1114118 }
+    static int backspace() { return 1114119 }
+    static int tab() { return 1114120 }
+}
 class Terminal {
     stream: int
     static Terminal stdout() { return Terminal { stream: 1 } }
@@ -41,4 +114,15 @@ class Terminal {
     int cursorTo(row: int,column: int) { return native_service(1107,self.stream,row,column,0) }
     int cursorMove(dx: int,dy: int) { return native_service(1108,self.stream,dx,dy,0) }
     int flush() { return native_service(1109,self.stream,0,0,0) }
+    int paint(text: &str,style: Style) { return __terminal_style(1240,self.stream,text,[style.foreground,style.background,style.flags]) }
+    int boxText(text: &str,width: int) { return __terminal_widget(1241,self.stream,text,width) }
+    int table(rows: &str,width: int) { return __terminal_widget(1242,self.stream,rows,width) }
+    int progress(current: int,total: int,width: int) { return native_service(1243,self.stream,current,total,width) }
+    int readKey(timeoutMs: int) { return native_service(1244,self.stream,timeoutMs,0,0) }
+    int menu(items: &str,selected: int,timeoutMs: int) { return __terminal_style(1245,self.stream,items,[selected,timeoutMs]) }
+    Color pickColor(initial: Color,timeoutMs: int) {
+        value = native_service(1246,self.stream,initial.value,timeoutMs,0)
+        if value == -1 { return Color { value: -2 } }
+        return Color { value: value }
+    }
 }

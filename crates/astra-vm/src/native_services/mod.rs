@@ -114,7 +114,7 @@ impl ServiceState {
             1040..=1059 => self.c.invoke(op, args, bank),
             1060..=1070 => self.js.invoke(op, args, bank),
             1080..=1099 => process::process(&mut self.process, op, args, bank),
-            1100..=1109 => process::terminal(op, args, bank),
+            1100..=1109 | 1240..=1246 => process::terminal(op, args, bank),
             1110..=1117 => self.ai.invoke(op, args, bank),
             1140..=1146 => self.schema.invoke(op, args, bank),
             1147 => Ok(effect::effect_now()),

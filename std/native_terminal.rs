@@ -223,9 +223,573 @@ pub(crate) fn terminal_flush(stream: i64) -> i64 {
     write(stream, b"", false, false)
 }
 
+// One compact, validated wire representation works for both native and Rust.
+// -1 = default, 0..255 = ANSI palette, 0x1000000..0x1ffffff = RGB.
+const RGB: i64 = 1 << 24;
+const TIMEOUT: i64 = -8;
+const UNAVAILABLE: i64 = -7;
+const CANCELLED: i64 = -6;
+
+fn valid_color(value: i64) -> bool {
+    (-1..=255).contains(&value) || (RGB..=RGB + 0xffffff).contains(&value)
+}
+fn rgb_value(r: i64, g: i64, b: i64) -> i64 {
+    if [r, g, b].iter().all(|v| (0..=255).contains(v)) {
+        RGB + r * 65536 + g * 256 + b
+    } else {
+        -2
+    }
+}
+fn styled_bytes(text: &str, fg: i64, bg: i64, flags: i64, enabled: bool) -> Result<String, i64> {
+    if text.len() > 65536 {
+        return Err(LIMIT);
+    }
+    if !valid_color(fg) || !valid_color(bg) {
+        return Err(BAD);
+    }
+    let mut seq = sgr(flags).ok_or(BAD)?;
+    if !enabled {
+        return Ok(clean(text).into_owned());
+    }
+    use std::fmt::Write as _;
+    for (value, kind) in [(fg, 38), (bg, 48)] {
+        if value >= RGB {
+            let rgb = value - RGB;
+            let _ = write!(
+                seq,
+                ";{kind};2;{};{};{}",
+                (rgb >> 16) & 255,
+                (rgb >> 8) & 255,
+                rgb & 255
+            );
+        } else if value >= 0 {
+            let _ = write!(seq, ";{kind};5;{value}");
+        }
+    }
+    seq.push('m');
+    seq.push_str(&clean(text));
+    seq.push_str("\x1b[0m");
+    Ok(seq)
+}
+pub(crate) fn terminal_paint(stream: i64, text: &str, fg: i64, bg: i64, flags: i64) -> i64 {
+    let enabled = colors(stream);
+    match styled_bytes(text, fg, bg, flags, enabled) {
+        Ok(text) => write(stream, text.as_bytes(), enabled, false),
+        Err(code) => code,
+    }
+}
+
+fn fit(text: &str, width: usize) -> String {
+    use unicode_width::UnicodeWidthChar;
+    let mut output = String::new();
+    let mut used = 0;
+    for c in clean(text).chars() {
+        let c = if c == '\n' || c == '\t' { ' ' } else { c };
+        let w = c.width().unwrap_or(0);
+        if used + w > width {
+            break;
+        }
+        output.push(c);
+        used += w;
+    }
+    output.extend(std::iter::repeat_n(' ', width - used));
+    output
+}
+fn frame(text: &str, width: usize) -> Result<String, i64> {
+    if !(4..=240).contains(&width) || text.len() > 65536 {
+        return Err(BAD);
+    }
+    let inner = width - 4;
+    let mut out = format!("┌{}┐\n", "─".repeat(width - 2));
+    for line in text.split('\n') {
+        if out.len() > 65536 {
+            return Err(LIMIT);
+        }
+        out.push_str(&format!("│ {} │\n", fit(line, inner)));
+    }
+    out.push_str(&format!("└{}┘\n", "─".repeat(width - 2)));
+    Ok(out)
+}
+fn table(text: &str, width: usize) -> Result<String, i64> {
+    if !(8..=240).contains(&width) || text.len() > 65536 {
+        return Err(BAD);
+    }
+    let columns = text
+        .lines()
+        .map(|line| line.split('\t').count())
+        .max()
+        .unwrap_or(1);
+    if columns > 12 || width < columns * 4 + 1 {
+        return Err(BAD);
+    }
+    let inner = (width - columns - 1) / columns;
+    let separator = format!("+{}+\n", vec!["-".repeat(inner); columns].join("+"));
+    let mut out = separator.clone();
+    for (row, line) in text.lines().enumerate() {
+        let mut values = line.split('\t');
+        out.push('|');
+        for _ in 0..columns {
+            out.push_str(&fit(values.next().unwrap_or(""), inner));
+            out.push('|');
+        }
+        out.push('\n');
+        if row == 0 {
+            out.push_str(&separator);
+        }
+        if out.len() > 65536 {
+            return Err(LIMIT);
+        }
+    }
+    out.push_str(&separator);
+    Ok(out)
+}
+fn progress(current: i64, total: i64, width: usize) -> Result<String, i64> {
+    if total <= 0 || current < 0 || current > total || !(5..=120).contains(&width) {
+        return Err(BAD);
+    }
+    let n = ((current as i128 * width as i128) / total as i128) as usize;
+    let percent = (current as i128 * 100 / total as i128) as u32;
+    Ok(format!(
+        "[{}{}] {percent}%",
+        "=".repeat(n),
+        "-".repeat(width - n)
+    ))
+}
+pub(crate) fn terminal_widget(stream: i64, kind: i64, text: &str, width: i64, extra: i64) -> i64 {
+    let Ok(width) = usize::try_from(width) else {
+        return BAD;
+    };
+    let result = match kind {
+        0 => frame(text, width),
+        1 => table(text, width),
+        2 => progress(extra, text.parse().unwrap_or(0), width),
+        _ => Err(BAD),
+    };
+    match result {
+        Ok(text) => terminal_write(stream, &text, false),
+        Err(code) => code,
+    }
+}
+pub(crate) fn terminal_progress(stream: i64, current: i64, total: i64, width: i64) -> i64 {
+    let Ok(width) = usize::try_from(width) else {
+        return BAD;
+    };
+    match progress(current, total, width) {
+        Ok(text) => terminal_write(stream, &text, true),
+        Err(code) => code,
+    }
+}
+
+// Scoped lease: never leave raw input mode enabled after timeout, cancellation,
+// ordinary errors, or unwinding. Refuse concurrent leases and non-console input.
+struct RawLease {
+    _guard: std::sync::MutexGuard<'static, ()>,
+    restore: bool,
+}
+impl RawLease {
+    fn acquire(stream: i64) -> Result<Self, i64> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        if !interactive(stream) || !io::stdin().is_terminal() {
+            return Err(UNAVAILABLE);
+        }
+        let guard = LOCK.try_lock().map_err(|_| UNAVAILABLE)?;
+        let restore = !crossterm::terminal::is_raw_mode_enabled().map_err(|_| IO)?;
+        if restore {
+            crossterm::terminal::enable_raw_mode().map_err(|_| IO)?;
+        }
+        Ok(Self {
+            _guard: guard,
+            restore,
+        })
+    }
+}
+impl Drop for RawLease {
+    fn drop(&mut self) {
+        if self.restore {
+            let _ = crossterm::terminal::disable_raw_mode();
+        }
+    }
+}
+struct Screen {
+    stream: i64,
+}
+impl Screen {
+    fn open(stream: i64) -> Result<Self, i64> {
+        let ansi = match stream {
+            1 => {
+                anstream::AutoStream::always(io::stdout().lock()).current_choice()
+                    == anstream::ColorChoice::AlwaysAnsi
+            }
+            2 => {
+                anstream::AutoStream::always(io::stderr().lock()).current_choice()
+                    == anstream::ColorChoice::AlwaysAnsi
+            }
+            _ => false,
+        };
+        if !ansi {
+            return Err(UNAVAILABLE);
+        }
+        let screen = Self { stream };
+        let result = write(stream, b"\x1b[?1049h\x1b[?25l", false, true);
+        if result < 0 {
+            return Err(result);
+        }
+        Ok(screen)
+    }
+}
+impl Drop for Screen {
+    fn drop(&mut self) {
+        let _ = write(self.stream, b"\x1b[0m\x1b[?25h\x1b[?1049l", false, true);
+    }
+}
+const UP: i64 = 0x110001;
+const DOWN: i64 = 0x110002;
+const LEFT: i64 = 0x110003;
+const RIGHT: i64 = 0x110004;
+const ENTER: i64 = 0x110005;
+const ESCAPE: i64 = 0x110006;
+const BACKSPACE: i64 = 0x110007;
+const TAB: i64 = 0x110008;
+fn key_until(deadline: std::time::Instant) -> i64 {
+    use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
+    loop {
+        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+        if remaining.is_zero() {
+            return TIMEOUT;
+        }
+        match event::poll(remaining) {
+            Ok(false) => return TIMEOUT,
+            Err(_) => return IO,
+            Ok(true) => {}
+        }
+        match event::read() {
+            Err(_) => return IO,
+            Ok(Event::Key(key)) if key.kind != KeyEventKind::Release => {
+                if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+                    return CANCELLED;
+                }
+                let code = match key.code {
+                    KeyCode::Up => UP,
+                    KeyCode::Down => DOWN,
+                    KeyCode::Left => LEFT,
+                    KeyCode::Right => RIGHT,
+                    KeyCode::Enter => ENTER,
+                    KeyCode::Esc => ESCAPE,
+                    KeyCode::Backspace => BACKSPACE,
+                    KeyCode::Tab | KeyCode::BackTab => TAB,
+                    KeyCode::Char(c) => i64::from(u32::from(c)),
+                    _ => continue,
+                };
+                return code;
+            }
+            _ => continue,
+        }
+    }
+}
+fn deadline(ms: i64) -> Result<std::time::Instant, i64> {
+    if !(1..=300000).contains(&ms) {
+        return Err(BAD);
+    }
+    Ok(std::time::Instant::now() + std::time::Duration::from_millis(ms as u64))
+}
+pub(crate) fn terminal_key(stream: i64, timeout: i64) -> i64 {
+    let end = match deadline(timeout) {
+        Ok(v) => v,
+        Err(c) => return c,
+    };
+    let _raw = match RawLease::acquire(stream) {
+        Ok(v) => v,
+        Err(c) => return c,
+    };
+    key_until(end)
+}
+pub(crate) fn terminal_menu(stream: i64, items: &str, selected: i64, timeout: i64) -> i64 {
+    let end = match deadline(timeout) {
+        Ok(v) => v,
+        Err(c) => return c,
+    };
+    let rows: Vec<_> = items.lines().collect();
+    if items.len() > 4096
+        || rows.is_empty()
+        || rows.len() > 20
+        || selected < 0
+        || selected as usize >= rows.len()
+    {
+        return BAD;
+    }
+    let _raw = match RawLease::acquire(stream) {
+        Ok(v) => v,
+        Err(c) => return c,
+    };
+    let _screen = match Screen::open(stream) {
+        Ok(v) => v,
+        Err(c) => return c,
+    };
+    let mut selected = selected as usize;
+    loop {
+        if terminal_action(stream, 0) < 0 {
+            return IO;
+        }
+        let mut view = String::from("Choose an item (↑/↓, Enter, Esc)\r\n");
+        for (i, row) in rows.iter().enumerate() {
+            view.push_str(if i == selected { "> " } else { "  " });
+            view.push_str(&fit(row, 60));
+            view.push_str("\r\n");
+        }
+        if write(stream, view.as_bytes(), false, false) < 0 {
+            return IO;
+        }
+        match key_until(end) {
+            UP => selected = (selected + rows.len() - 1) % rows.len(),
+            DOWN => selected = (selected + 1) % rows.len(),
+            ENTER => return selected as i64,
+            ESCAPE => return CANCELLED,
+            n if n < 0 => return n,
+            _ => {}
+        }
+    }
+}
+pub(crate) fn terminal_picker(stream: i64, initial: i64, timeout: i64) -> i64 {
+    let end = match deadline(timeout) {
+        Ok(v) => v,
+        Err(c) => return c,
+    };
+    if !(RGB..=RGB + 0xffffff).contains(&initial) {
+        return BAD;
+    }
+    let _raw = match RawLease::acquire(stream) {
+        Ok(v) => v,
+        Err(c) => return c,
+    };
+    let _screen = match Screen::open(stream) {
+        Ok(v) => v,
+        Err(c) => return c,
+    };
+    let raw = initial - RGB;
+    let mut channels = [(raw >> 16) & 255, (raw >> 8) & 255, raw & 255];
+    let mut active = 0;
+    loop {
+        if terminal_action(stream, 0) < 0 {
+            return IO;
+        }
+        let header=format!("RGB picker — ↑/↓ channel, ←/→ value, Enter, Esc\r\n{} R {:3}\r\n{} G {:3}\r\n{} B {:3}\r\n",if active==0{">"}else{" "},channels[0],if active==1{">"}else{" "},channels[1],if active==2{">"}else{" "},channels[2]);
+        if write(stream, header.as_bytes(), false, false) < 0 {
+            return IO;
+        }
+        let value = rgb_value(channels[0], channels[1], channels[2]);
+        let swatch = format!(
+            " #{:02X}{:02X}{:02X} ",
+            channels[0], channels[1], channels[2]
+        );
+        if terminal_paint(stream, &swatch, -1, value, 1) < 0 {
+            return IO;
+        }
+        match key_until(end) {
+            UP => active = (active + 2) % 3,
+            DOWN | TAB => active = (active + 1) % 3,
+            LEFT => channels[active] = (channels[active] - 1).max(0),
+            RIGHT => channels[active] = (channels[active] + 1).min(255),
+            ENTER => return value,
+            ESCAPE => return CANCELLED,
+            n if n < 0 => return n,
+            _ => {}
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct Terminal {
     pub stream: i64,
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Color {
+    pub value: i64,
+}
+#[allow(non_snake_case)]
+impl Color {
+    pub fn rgb(r: i64, g: i64, b: i64) -> Self {
+        Self {
+            value: rgb_value(r, g, b),
+        }
+    }
+    pub fn palette(index: i64) -> Self {
+        Self {
+            value: if (0..=255).contains(&index) {
+                index
+            } else {
+                -2
+            },
+        }
+    }
+    pub fn defaultColor() -> Self {
+        Self { value: -1 }
+    }
+    pub fn black() -> Self {
+        Self::palette(0)
+    }
+    pub fn red() -> Self {
+        Self::palette(9)
+    }
+    pub fn green() -> Self {
+        Self::palette(10)
+    }
+    pub fn yellow() -> Self {
+        Self::palette(11)
+    }
+    pub fn blue() -> Self {
+        Self::palette(12)
+    }
+    pub fn magenta() -> Self {
+        Self::palette(13)
+    }
+    pub fn cyan() -> Self {
+        Self::palette(14)
+    }
+    pub fn white() -> Self {
+        Self::palette(15)
+    }
+    pub fn gray() -> Self {
+        Self::palette(8)
+    }
+    pub fn orange() -> Self {
+        Self::rgb(255, 165, 0)
+    }
+    pub fn pink() -> Self {
+        Self::rgb(255, 105, 180)
+    }
+    pub fn purple() -> Self {
+        Self::rgb(128, 0, 128)
+    }
+    pub fn valid(&self) -> bool {
+        valid_color(self.value)
+    }
+    pub fn code(&self) -> i64 {
+        self.value
+    }
+    pub fn redValue(&self) -> i64 {
+        if self.value >= RGB && self.value <= RGB + 0xffffff {
+            ((self.value - RGB) >> 16) & 255
+        } else {
+            BAD
+        }
+    }
+    pub fn greenValue(&self) -> i64 {
+        if self.value >= RGB && self.value <= RGB + 0xffffff {
+            ((self.value - RGB) >> 8) & 255
+        } else {
+            BAD
+        }
+    }
+    pub fn blueValue(&self) -> i64 {
+        if self.value >= RGB && self.value <= RGB + 0xffffff {
+            (self.value - RGB) & 255
+        } else {
+            BAD
+        }
+    }
+}
+#[derive(Clone, Copy, Debug)]
+pub struct Style {
+    pub foreground: i64,
+    pub background: i64,
+    pub flags: i64,
+}
+#[allow(non_snake_case)]
+impl Style {
+    pub fn plain() -> Self {
+        Self {
+            foreground: -1,
+            background: -1,
+            flags: 0,
+        }
+    }
+    pub fn of(fg: Color, bg: Color, flags: i64) -> Self {
+        Self {
+            foreground: fg.value,
+            background: bg.value,
+            flags,
+        }
+    }
+    pub fn text(color: Color) -> Self {
+        Self::plain().fg(color)
+    }
+    pub fn fg(&self, color: Color) -> Self {
+        Self {
+            foreground: color.value,
+            ..*self
+        }
+    }
+    pub fn bg(&self, color: Color) -> Self {
+        Self {
+            background: color.value,
+            ..*self
+        }
+    }
+    pub fn flag(&self, bit: i64) -> Self {
+        Self {
+            flags: if [1, 2, 4, 8, 16, 32].contains(&bit) {
+                self.flags | bit
+            } else {
+                -1
+            },
+            ..*self
+        }
+    }
+    pub fn bold(&self) -> Self {
+        self.flag(1)
+    }
+    pub fn dim(&self) -> Self {
+        self.flag(2)
+    }
+    pub fn italic(&self) -> Self {
+        self.flag(4)
+    }
+    pub fn underline(&self) -> Self {
+        self.flag(8)
+    }
+    pub fn reverse(&self) -> Self {
+        self.flag(16)
+    }
+    pub fn strike(&self) -> Self {
+        self.flag(32)
+    }
+    pub fn success() -> Self {
+        Self::plain().fg(Color::green()).bold()
+    }
+    pub fn warning() -> Self {
+        Self::plain().fg(Color::yellow()).bold()
+    }
+    pub fn error() -> Self {
+        Self::plain().fg(Color::red()).bold()
+    }
+}
+pub struct Key;
+#[allow(non_snake_case)]
+impl Key {
+    pub fn up() -> i64 {
+        UP
+    }
+    pub fn down() -> i64 {
+        DOWN
+    }
+    pub fn left() -> i64 {
+        LEFT
+    }
+    pub fn right() -> i64 {
+        RIGHT
+    }
+    pub fn enter() -> i64 {
+        ENTER
+    }
+    pub fn escape() -> i64 {
+        ESCAPE
+    }
+    pub fn backspace() -> i64 {
+        BACKSPACE
+    }
+    pub fn tab() -> i64 {
+        TAB
+    }
 }
 #[allow(non_snake_case)]
 impl Terminal {
@@ -289,6 +853,36 @@ impl Terminal {
     pub fn flush(&self) -> i64 {
         terminal_flush(self.stream)
     }
+    pub fn paint(&self, text: &str, style: Style) -> i64 {
+        terminal_paint(
+            self.stream,
+            text,
+            style.foreground,
+            style.background,
+            style.flags,
+        )
+    }
+    pub fn boxText(&self, text: &str, width: i64) -> i64 {
+        terminal_widget(self.stream, 0, text, width, 0)
+    }
+    pub fn table(&self, rows: &str, width: i64) -> i64 {
+        terminal_widget(self.stream, 1, rows, width, 0)
+    }
+    pub fn progress(&self, current: i64, total: i64, width: i64) -> i64 {
+        terminal_progress(self.stream, current, total, width)
+    }
+    pub fn readKey(&self, timeout_ms: i64) -> i64 {
+        terminal_key(self.stream, timeout_ms)
+    }
+    pub fn menu(&self, items: &str, selected: i64, timeout_ms: i64) -> i64 {
+        terminal_menu(self.stream, items, selected, timeout_ms)
+    }
+    pub fn pickColor(&self, initial: Color, timeout_ms: i64) -> Color {
+        let value = terminal_picker(self.stream, initial.value, timeout_ms);
+        Color {
+            value: if value == BAD { -2 } else { value },
+        }
+    }
 }
 #[cfg(test)]
 mod tests {
@@ -299,5 +893,34 @@ mod tests {
         assert_eq!(sgr(1 | 8).unwrap(), "\x1b[0;1;4");
         assert_eq!(terminal_styled(1, "text", 256, -1, 0), BAD);
         assert_eq!(terminal_cursor_to(1, 0, 5), BAD);
+    }
+    #[test]
+    fn rgb_background_palette_and_widgets_have_exact_bytes() {
+        assert_eq!(
+            styled_bytes("x", rgb_value(1, 2, 3), 17, 9, true).unwrap(),
+            "\x1b[0;1;4;38;2;1;2;3;48;5;17mx\x1b[0m"
+        );
+        assert_eq!(
+            styled_bytes("x", 9, rgb_value(10, 20, 30), 0, true).unwrap(),
+            "\x1b[0;38;5;9;48;2;10;20;30mx\x1b[0m"
+        );
+        assert_eq!(
+            styled_bytes("x\x1b", 9, rgb_value(10, 20, 30), 0, false).unwrap(),
+            "x\\u{1b}"
+        );
+        assert!(!Color::rgb(256, 0, 0).valid());
+        assert!(!Color::palette(-1).valid());
+        assert_eq!(
+            frame("猫\nx", 8).unwrap(),
+            "┌──────┐\n│ 猫   │\n│ x    │\n└──────┘\n"
+        );
+        assert_eq!(
+            table("A\tB\n1\t2", 9).unwrap(),
+            "+---+---+\n|A  |B  |\n+---+---+\n|1  |2  |\n+---+---+\n"
+        );
+        assert_eq!(progress(1, 2, 6).unwrap(), "[===---] 50%");
+        assert_eq!(progress(i64::MAX, i64::MAX, 5).unwrap(), "[=====] 100%");
+        assert!(frame("x", 3).is_err());
+        assert!(progress(-1, 2, 6).is_err());
     }
 }

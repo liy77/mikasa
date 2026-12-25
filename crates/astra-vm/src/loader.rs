@@ -622,7 +622,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             name: "easy_terminal",
             label: "bundled std/native_easy_terminal.mika",
             source: include_str!("../../../std/native_easy_terminal.mika"),
-            exports: &["Terminal"],
+            exports: &["Terminal", "Color", "Style", "Key"],
         },
     ),
     (

@@ -106,6 +106,19 @@ pub(super) fn terminal(op: i64, [a, b, c, d]: [i64; 4], bank: &[u8]) -> Result<i
         1107 => terminal::terminal_cursor_to(a, b, c),
         1108 => terminal::terminal_cursor_move(a, b, c),
         1109 => terminal::terminal_flush(a),
+        1240 => {
+            let [fg, bg, flags] = words::<3>(bank, d)?;
+            terminal::terminal_paint(a, text(bank, b, c)?, fg, bg, flags)
+        }
+        1241 => terminal::terminal_widget(a, 0, text(bank, b, c)?, d, 0),
+        1242 => terminal::terminal_widget(a, 1, text(bank, b, c)?, d, 0),
+        1243 => terminal::terminal_progress(a, b, c, d),
+        1244 => terminal::terminal_key(a, b),
+        1245 => {
+            let [selected, timeout] = words::<2>(bank, d)?;
+            terminal::terminal_menu(a, text(bank, b, c)?, selected, timeout)
+        }
+        1246 => terminal::terminal_picker(a, b, c),
         _ => return Err("unknown terminal operation".into()),
     })
 }

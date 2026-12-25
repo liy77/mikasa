@@ -43,4 +43,78 @@ Execute com `mikasa run --services main.mika`, VM explícita ou backend Rust; o 
 
 Flags: 1 negrito, 2 atenuado, 4 itálico, 8 sublinhado, 16 reverso, 32 riscado; combine por soma. Escritas estilizadas restauram atributos ao final. RGB é aproximado à cor disponível em consoles Windows legados. Operações de cursor/limpeza são no-op em pipes, terminal dumb e consoles sem suporte a cursor ANSI. Pipes nunca recebem sequências de escape; styled/rgb preservam texto seguro. Limite de 64 KiB por escrita. Escrita/controles retornam 0 em sucesso/no-op, -1 inválido, -5 I/O host e -9 limite.
 
-Essa biblioteca oferece controles de saída, não entrada interativa raw-mode, mouse ou desenho de tela. No AOT hospedado, o terminal pertence ao console host do broker (mesmo que o guest PE/ELF use pipes). Não se alega ganho de desempenho universal.
+## Cores, composição e TUI
+
+```mikasa
+import { Terminal, Color, Style } from @terminal
+func main() {
+    term = Terminal::stdout()
+    accent = Color::rgb(77,180,255)
+    background = Color::palette(236)
+    style = Style::of(accent,background,1)
+    term.paint(" Pronto ",style)
+    term.writeLine("")
+    saved = Style::success()
+    term.paint("Salvo!",saved)
+    term.writeLine("")
+    term.boxText("Mikasa\nTerminal nativo",24)
+    term.table("Nome\tStatus\nMikasa\tPronto",28)
+    term.progress(7,10,20)
+}
+```
+
+`Color.rgb(r,g,b)` aceita canais de 0 a 255; `Color.palette(index)`
+aceita a paleta ANSI 0–255, e `Color.defaultColor()` seleciona a cor padrão.
+Cores predefinidas: `black()`, `red()`, `green()`, `yellow()`, `blue()`,
+`magenta()`, `cyan()`, `white()`, `gray()`, `orange()`, `pink()`, `purple()`.
+`valid()`, `code()`, `redValue()`, `greenValue()`, `blueValue()` consultam
+a cor; os canais retornam -1 para cores de paleta/padrão, sem simular RGB.
+`Style.plain()`, `success()`, `warning()` e `error()` são presets.
+`fg(color)`, `bg(color)`, `bold()`, `dim()`, `italic()`, `underline()`,
+`reverse()` e `strike()` retornam um novo estilo; use um novo nome para o resultado. `Style::of(fg,bg,flags)` e `Style::text(color)` simplificam a criação.
+`paint` combina RGB em primeiro plano e fundo, paleta ANSI e estilos.
+
+`boxText(text,width)` cria uma moldura Unicode; `table(rows,width)` usa
+linhas separadas por nova linha e colunas por tabulação (primeira linha é
+cabeçalho). Células longas são truncadas para não ultrapassar a largura,
+considerando caracteres largos. `progress(current,total,width)` desenha a
+barra com porcentagem inteira. Esses widgets ficam legíveis mesmo em pipes.
+
+## Seletor RGB interativo e menus
+
+```mikasa
+import { Terminal, Color, Style, Key } from @terminal
+func main() {
+    term = Terminal::stdout()
+    if term.isTTY() {
+        index = term.menu("Compilar\nTestar\nSair",0,30000)
+        println(index)
+        initial = Color::rgb(90,160,255)
+        selected = term.pickColor(initial,30000)
+        if selected.valid() {
+            base = Style::plain()
+            style = base.bg(selected)
+            term.paint("Cor escolhida",style)
+            term.writeLine("")
+        }
+        key = term.readKey(1000)
+        println(key == Key::enter())
+    }
+}
+```
+
+O menu seleciona índices a partir de zero com ↑/↓, Enter ou Esc (até 20
+linhas). No seletor RGB, ↑/↓ ou Tab troca o canal R/G/B, ←/→ ajusta o
+valor e Enter devolve uma Color RGB real. Esc ou Ctrl+C cancela.
+Eventos retornam o código Unicode do caractere ou as teclas de `Key`:
+`up()`, `down()`, `left()`, `right()`, `enter()`, `escape()`,
+`backspace()`, `tab()`. Timeout de 1 a 300000 ms; -6 cancelado, -7
+terminal indisponível, -8 tempo esgotado, -5 erro de I/O, -1 argumento
+inválido. `pickColor` retorna Color inválida no erro (consulte `code()`;
+-2 argumento inválido). As operações interativas exigem TTY de entrada e
+saída; menu/seletor exigem cursor ANSI. Abrem tela alternativa temporária e
+restauram tela, cursor e modo de entrada ao retornar ou durante unwind.
+Não incluem mouse, janela GUI nem garantia após encerramento forçado.
+Com NO_COLOR, o seletor mostra números RGB/hex sem prévia colorida.
+No AOT hospedado, o terminal pertence ao console host do broker, mesmo
+que o guest PE/ELF use pipes.
