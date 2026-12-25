@@ -1068,6 +1068,10 @@ fn doctor() -> i32 {
 }
 
 fn main() -> std::process::ExitCode {
+    let argv: Vec<_> = env::args_os().collect();
+    if let Some(tool) = astra_vm::cli_tools::Tool::simple_direct(&argv) {
+        return tool.run();
+    }
     use std::io::IsTerminal;
     let streams_are_terminals = std::io::stdout().is_terminal() && std::io::stderr().is_terminal();
     colored::control::set_override(astra_vm::terminal::use_color(streams_are_terminals));
@@ -1076,7 +1080,6 @@ fn main() -> std::process::ExitCode {
     } else {
         clap::ColorChoice::Never
     };
-    let argv: Vec<_> = env::args_os().collect();
     // A direct host tool has no compiler options to parse. Build just the
     // exact same derived Tool subcommands rather than initializing the
     // compiler's full command tree. Root/global flags preceding the tool
