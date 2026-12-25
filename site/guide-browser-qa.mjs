@@ -198,6 +198,20 @@ try {
  await js('document.querySelector(".cli-bench-card").scrollIntoView({block:"center"})');await sleep(250);
  assert.ok(await js('!document.querySelector(".cli-bench-card").hasAttribute("data-animated")&&getComputedStyle(document.querySelector(".cli-bench-track i")).animationName==="none"'),'reduced motion leaves chart static');
  await metrics(390,844,true);await visible('benchmark mobile');
+
+ // Each measured utility uses the same verified receipt, with only its own workloads.
+ await metrics(1440,900,false);await navigate(base+'pt-br/lib-jq/');
+ const jq=await js('(()=>{const s=document.querySelector("[data-library-benchmark=lib-jq]");return {state:s?.dataset.benchmarkState,rows:[...s.querySelectorAll("[data-benchmark-workload]")].map(c=>c.dataset.benchmarkWorkload),marks:s.querySelectorAll(".mark-jq").length}})()');
+ assert.deepEqual(jq.rows,['json-project','json-select']);assert.equal(jq.state,'measured');assert.equal(jq.marks,2);
+ await navigate(base+'pt-br/lib-grep/');
+ const grep=await js('(()=>{const s=document.querySelector("[data-library-benchmark=lib-grep]"),c=s.querySelector("[data-benchmark-workload]"),r=[...c.querySelectorAll(".cli-bench-row")],winner=r.find(x=>x.classList.contains("is-winner"));const values=r.map(x=>Number(x.querySelector("strong")?.textContent.replace(" ms","").replaceAll(".","").replace(",","."))).filter(Number.isFinite);return {workload:c.dataset.benchmarkWorkload,winning:!!winner,correct:Number(winner.querySelector("strong").textContent.replace(" ms","").replaceAll(".","").replace(",","."))===Math.min(...values),color:getComputedStyle(winner.querySelector("i")).backgroundColor,accent:getComputedStyle(document.documentElement).getPropertyValue("--accent").trim(),rg:!!s.querySelector(".mark-rg")}})()');
+ assert.equal(grep.workload,'literal-search');assert.ok(grep.winning&&grep.correct&&grep.rg,'winner follows measured runtime, not brand');
+ assert.ok(await js('(()=>{const w=document.querySelector("[data-library-benchmark=lib-grep] .is-winner i"),probe=document.createElement("span");probe.style.background="var(--accent)";document.body.append(probe);const same=getComputedStyle(w).backgroundColor===getComputedStyle(probe).backgroundColor;probe.remove();return same})()'),'winning bar uses red theme accent');
+ if(process.env.MIKASA_LIBRARY_BENCH_QA_SCREENSHOT){await js('document.querySelector("[data-library-benchmark=lib-grep]").scrollIntoView({block:"center"})');await sleep(800);const shot=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(process.env.MIKASA_LIBRARY_BENCH_QA_SCREENSHOT,Buffer.from(shot.data,'base64'));}
+ await navigate(base+'pt-br/lib-awk/');assert.ok(await js('getComputedStyle(document.querySelector("[data-library-benchmark=lib-awk] .mark-gnu")).maskImage.includes("gnu-mark.svg")'),'GNU Awk uses GNU head mark');
+ await navigate(base+'pt-br/zlib-fast/');assert.equal(await js('document.querySelectorAll("[data-library-benchmark=zlib-fast] [data-benchmark-workload]").length'),4);assert.ok(await js('document.querySelector("[data-library-benchmark=zlib-fast] .is-output-winner")!==null'),'compression size is a distinct metric');
+ await metrics(390,844,true);await visible('library benchmark mobile');
+
  // The actual Image playground must invoke its native WASM, not a CSS filter.
  await metrics(1440,900,false);await navigate(base+'pt-br/native-image/');
  await eventually(()=>js('document.querySelector("[data-image-playground]")?.dataset.ready==="true"'),'native WASM image engine and sample ready');

@@ -1446,3 +1446,35 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
 .image-history-count{color:var(--muted);font:.73rem/1.35 var(--mono)}
 .image-playground-code{border-radius:0 0 18px 18px}
 @media(max-width:37rem){.image-method-option{min-block-size:2.65rem}.image-playground-toolbar button,.image-upload-button{min-block-size:2.5rem;white-space:normal}.image-method-list{max-block-size:45vh}}
+/* A winner is a measured result, not a brand color. */
+.cli-bench-row.is-mikasa:not(.is-winner) strong,.cli-bench-row.is-mikasa:not(.is-winner) .cli-bench-label{color:var(--ink)}
+.cli-bench-row.is-mikasa:not(.is-winner) .cli-bench-track i,.cli-bench-row:has(.mark-blood):not(.is-winner) .cli-bench-track i{background:var(--muted)}
+.cli-bench-row.is-winner strong,.cli-bench-row.is-winner .cli-bench-label,.cli-bench-tail.is-output-winner{color:var(--accent-strong);font-weight:700}
+.cli-bench-row.is-winner .cli-bench-track i{background:var(--accent)}
+.cli-bench-row.is-winner .cli-bench-winner{color:var(--accent-strong);border-color:color-mix(in srgb,var(--accent) 45%,var(--line));background:color-mix(in srgb,var(--accent) 9%,var(--surface))}
+.benchmark-rows>li:not(.is-winner){--benchmark-color:var(--muted)}
+.benchmark-rows>li.is-winner{--benchmark-color:var(--accent)}
+.benchmark-rows>li.is-winner strong,.benchmark-rows>li.is-winner .bench-heading{color:var(--accent-strong);font-weight:700}
+.bar-table td:not(.bench-fastest) .bar-track i{background:var(--muted)}
+.bar-table td.bench-fastest .bar-track i{background:var(--accent)}
+.results td.bench-fastest{background:color-mix(in srgb,var(--accent) 5%,transparent);color:var(--accent-strong)}
+.four-compiler-table td{white-space:nowrap;font-variant-numeric:tabular-nums}
+.four-compiler-table td small{color:var(--muted);font-weight:500}
+.cli-bench-grid.cli-bench-single{grid-template-columns:minmax(0,1fr)}
+.library-benchmark-section{margin-block:2.15rem;padding:clamp(1rem,2.5vw,1.4rem);border:1px solid var(--line);border-radius:18px;background:var(--surface-muted);min-width:0}
+.library-benchmark-section .library-benchmark-kicker{display:inline-flex;gap:.35rem;align-items:center;color:var(--muted);font:650 .69rem/1.4 var(--mono);text-transform:uppercase;letter-spacing:.05em;margin-block-end:.7rem}
+.library-benchmark-section .library-benchmark-kicker::before{content:'';width:.45rem;height:.45rem;border-radius:50%;background:#32875b;box-shadow:0 0 0 3px color-mix(in srgb,#32875b 14%,transparent)}
+.prose .library-benchmark-section h2{margin:0 0 .65rem;font:650 clamp(1.3rem,2vw,1.75rem)/1.2 var(--display);letter-spacing:-.025em}
+.library-benchmark-section .cli-bench-card{background:var(--surface);padding:clamp(.8rem,1.8vw,1.15rem);border-radius:13px}
+.library-benchmark-section .cli-bench-grid{margin-block:1rem}
+.library-benchmark-section .cli-bench-row{row-gap:.26rem}
+.library-benchmark-section .cli-bench-row .cli-bench-winner{white-space:normal}
+.library-benchmark-section .cli-bench-method{margin-block:.8rem}
+.library-benchmark-section .cli-bench-method summary{cursor:pointer;font-weight:650}
+.library-benchmark-pending{padding:.9rem 1rem;background:var(--surface);border-style:dashed}
+.library-benchmark-pending .library-benchmark-kicker::before{background:var(--muted);box-shadow:none}
+.library-benchmark-pending .library-benchmark-empty{color:var(--muted);font-size:.9rem}
+@media(max-width:680px){.library-benchmark-section{padding:.85rem}.library-benchmark-section .cli-bench-grid{grid-template-columns:minmax(0,1fr)}.four-compiler-table{min-inline-size:46rem}}
+.benchmark-mark.mark-gnu{background:currentColor;mask:url('./gnu-mark.svg') center/95% no-repeat}
+.benchmark-mark.mark-jq{inline-size:2.15rem;flex-basis:2.15rem;--bench-logo-size:contain}
+.benchmark-mark.mark-rg{border:0;border-radius:0;background:transparent;font:800 .94rem/1 var(--mono);letter-spacing:-.09em;inline-size:1.8rem;flex-basis:1.8rem}

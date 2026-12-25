@@ -36,3 +36,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+GNU project mark (Bold GNU Head) used to identify GNU awk and GNU coreutils.
+Artwork: Aurelio A. Heckert, 2005. Source: https://commons.wikimedia.org/wiki/File:GNU.svg
+License: Creative Commons Attribution-ShareAlike 2.0 https://creativecommons.org/licenses/by-sa/2.0/
+Adaptation: keep the original black vector path, omit white background, add viewBox, render as a monochrome mask. This adaptation is also CC BY-SA 2.0. No endorsement implied.
+
+Ripgrep: no dedicated logo is published in the upstream repository. The monochrome rg wordmark represents its documented executable name, not an official artwork. https://github.com/BurntSushi/ripgrep

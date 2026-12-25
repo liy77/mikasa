@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome} from './cli-benchmarks.mjs';
+import {renderCliBenchmarks,validateReceipt,decorateNativeBenchmarks,validateCompilerReceipt,renderCompilerReceipt,renderCompilerHome,renderLibraryBenchmarkSection,renderRecordedLibraryBenchmark} from './cli-benchmarks.mjs';
 const h='d'.repeat(64);
 const receipt={schema_version:1,environment:{platform:'Linux',cpu:'Example CPU'},methodology:{samples:2,warmup:1},workloads:[{id:'json-project',name:'JSON projection',input_bytes:1048576,input_sha256:h,expected_output_sha256:h,results:[{tool:'mikasa',label:'Mikasa',version:'test',status:'ok',median_ms:10,p95_ms:12,samples_ms:[8,12],output_sha256:h,argv:['mikasa','jq']},{tool:'jq',label:'jq',version:'test',status:'ok',median_ms:5,p95_ms:6,samples_ms:[4,6],output_sha256:h},{tool:'bjq',label:'Blood',status:'skipped',reason:'Not installed'}]}]};
 test('renders measured losses and skipped rows without inventing timings',()=>{
  const html=renderCliBenchmarks(receipt,{pt:true});
- assert.match(html,/10,00 ms/);assert.match(html,/5,00 ms/);assert.match(html,/Sem medição/);assert.match(html,/width:50\.000%/);assert.match(html,/Not installed/);
+ assert.match(html,/class="cli-bench-row is-mikasa"[^>]*>[\s\S]*?10,00 ms/);assert.match(html,/class="cli-bench-row is-winner"[^>]*>[\s\S]*?mark-jq[\s\S]*?5,00 ms/);assert.match(html,/10,00 ms/);assert.match(html,/5,00 ms/);assert.match(html,/Sem medição/);assert.match(html,/width:50\.000%/);assert.match(html,/Not installed/);
  assert.match(renderCliBenchmarks(receipt,{home:true}),/benchmarks\/#cli-tools/);
 });
 test('refuses incorrect output hashes even for the fastest result',()=>{
@@ -49,4 +49,27 @@ test('four compiler tables use one complete raw checked receipt and scale chart 
  assert.match(home,/mark-blood/);assert.match(home,/--bench-width:/);
  const bad=structuredClone(data);bad.cases.scale.timings.compile.blood.raw_ns=[1,2];
  assert.throws(()=>validateCompilerReceipt(bad),/aggregate mismatch/);
+});
+
+test('library benchmark cards filter the verified receipt instead of borrowing other results',()=>{
+ const sample=structuredClone(receipt);const grep=structuredClone(sample.workloads[0]);grep.id='literal-search';grep.name='Literal';grep.results[1].label='ripgrep';grep.results[1].tool='ripgrep';sample.workloads.push(grep);
+ const html=renderLibraryBenchmarkSection({key:'lib-jq'},sample,null,null,true);
+ assert.match(html,/data-library-benchmark="lib-jq" data-benchmark-state="measured"/);
+ assert.match(html,/data-benchmark-workload="json-project"/);assert.doesNotMatch(html,/literal-search/);
+ assert.match(html,/library-benchmark/);
+ assert.match(renderLibraryBenchmarkSection({key:'native-image'},sample,null,null,true),/data-benchmark-state="unmeasured"/);
+});
+test('historical documented throughput ranks larger and capacity ranks smaller; no winner for unlike workloads',async()=>{
+ const {readFile}=await import('node:fs/promises');const data=JSON.parse(await readFile(new URL('../docs/benchmarks/library-recorded.json',import.meta.url),'utf8'));
+ const zlib=renderRecordedLibraryBenchmark(data,'zlib-fast',true);
+ assert.match(zlib,/data-benchmark-workload="repeat"[\s\S]*?is-winner[\s\S]*?3\.080,70 MiB\/s/);
+ assert.match(zlib,/is-output-winner/);assert.match(zlib,/Maior vazão/);
+ const base=renderRecordedLibraryBenchmark(data,'lib-native-base64',false);
+ assert.match(base,/is-winner[\s\S]*?GNU coreutils[\s\S]*?11\.40 ms/);
+ assert.doesNotMatch(renderRecordedLibraryBenchmark(data,'native-math',true),/class="cli-bench-row is-winner"/);
+});
+test('published compiler receipt disambiguates milliseconds and seconds from original raw timings',async()=>{
+ const {readFile}=await import('node:fs/promises');const data=JSON.parse(await readFile(new URL('../docs/benchmarks/native-four-2858a6b.json',import.meta.url),'utf8'));
+ const html=renderCompilerReceipt(data,false);assert.match(html,/title="2,963\.08 ms">2\.96 s/);assert.match(html,/1 s = 1,000 ms/);
+ assert.match(renderCompilerHome(data),/2\.96 s/);assert.match(renderCompilerReceipt(data,true),/2,96 s/);
 });
