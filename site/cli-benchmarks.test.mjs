@@ -73,3 +73,9 @@ test('published compiler receipt disambiguates milliseconds and seconds from ori
  const html=renderCompilerReceipt(data,false);assert.match(html,/title="2,963\.08 ms">2\.96 s/);assert.match(html,/1 s = 1,000 ms/);
  assert.match(renderCompilerHome(data),/2\.96 s/);assert.match(renderCompilerReceipt(data,true),/2,96 s/);
 });
+
+test('adaptive grep disclosure is linked to actual receipt metadata',()=>{
+ const measured=structuredClone(receipt); measured.methodology.mikasa_grep_parallelism={max_workers:4,adaptive_min_file_bytes:16777216,adaptive_initial_workers:2,adaptive_widen_output_fraction:0.5};
+ assert.match(renderCliBenchmarks(measured),/ordered adaptive pipeline[\s\S]*?starts with 2 workers and widens to 4/);
+ assert.doesNotMatch(renderCliBenchmarks(receipt),/ordered adaptive pipeline/);
+});
