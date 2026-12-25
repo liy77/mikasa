@@ -40,8 +40,8 @@ pub mod named_imports;
 pub mod portable_data;
 pub mod portable_std;
 pub mod program;
-pub mod repr;
 pub mod property_wrappers;
+pub mod repr;
 pub mod tokenizer;
 pub mod utils;
 
