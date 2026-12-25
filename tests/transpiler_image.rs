@@ -70,7 +70,12 @@ fn portable_image_fixture_runs_with_real_rust_codecs() {
     let rust = f.0.join("dist/rust");
     let manifest = fs::read_to_string(rust.join("__mikasa__/std/native_image/Cargo.toml")).unwrap();
     assert!(
-        manifest.contains("image") && manifest.contains("jpeg") && manifest.contains("png"),
+        manifest.contains("image")
+            && manifest.contains("jpeg")
+            && manifest.contains("png")
+            && manifest.contains("bmp")
+            && manifest.contains("webp")
+            && manifest.contains("gif"),
         "{manifest}"
     );
     let out = Command::new("cargo")
@@ -91,4 +96,72 @@ fn portable_image_fixture_runs_with_real_rust_codecs() {
     assert!(fs::read(rust.join("mikasa-image-fixture.jpg"))
         .unwrap()
         .starts_with(&[255, 216]));
+    fs::write(
+        f.0.join("main.mika"),
+        include_str!("../examples/native/image_advanced.mika"),
+    )
+    .unwrap();
+    let checked = Command::new(cli)
+        .current_dir(&f.0)
+        .args(["check", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(checked.status.success(), "{checked:?}");
+    #[allow(unused_mut)]
+    let mut modes: Vec<&[&str]> = vec![
+        &["run", "--backend", "vm", "main.mika"],
+        &["run", "--backend", "vm", "--owned", "main.mika"],
+    ];
+    #[cfg(all(target_arch = "x86_64", any(target_os = "linux", windows)))]
+    modes.push(&["run", "--services", "main.mika"]);
+    for mode in modes {
+        let out = Command::new(cli)
+            .current_dir(&f.0)
+            .args(mode)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+            "true\n".repeat(30),
+            "{mode:?}"
+        );
+        for (name, sig) in [
+            ("image-advanced.bmp", &b"BM"[..]),
+            ("image-advanced.webp", &b"RIFF"[..]),
+            ("image-advanced.gif", &b"GIF"[..]),
+        ] {
+            let path = f.0.join(name);
+            assert!(fs::read(&path).unwrap().starts_with(sig));
+            fs::remove_file(path).unwrap();
+        }
+    }
+    let out = Command::new(cli)
+        .current_dir(&f.0)
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let out = Command::new("cargo")
+        .current_dir(&rust)
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "true\n".repeat(30)
+    );
+    for (name, sig) in [
+        ("image-advanced.bmp", &b"BM"[..]),
+        ("image-advanced.webp", &b"RIFF"[..]),
+        ("image-advanced.gif", &b"GIF"[..]),
+    ] {
+        assert!(fs::read(rust.join(name)).unwrap().starts_with(sig));
+    }
 }

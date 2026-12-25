@@ -70,7 +70,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_cpu" {
         "Astra host CPU information in VM, owned VM, JIT and service-backed AOT. Affinity controls are available on supported Windows/Linux calling threads, deliberately disabled in the hosted AOT broker."
     } else if canonical == "native_image" {
-        "PNG/JPEG and bounded RGBA image manipulation; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
+        "PNG, JPEG, BMP, static GIF and WebP; bounded RGBA image manipulation, blur, arbitrary rotation, masks and compositing; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
     } else if canonical == "native_uikit" {
         "Programmatic MocidaUI Window using the installed native mui-dev renderer. VM, owned VM, JIT, hosted AOT and Rust; requires the separate Mocida host. No user-authored MUI file."
     } else if canonical == "native_container" {

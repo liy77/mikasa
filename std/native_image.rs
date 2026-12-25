@@ -1,7 +1,9 @@
 // Shared imaging engine used by the Astra broker and the Rust transpiler.
 // Resource handles are monotonic and bounded; coordinate checks precede all indexing.
 use image::{
-    codecs::{jpeg::JpegEncoder, png::PngEncoder},
+    codecs::{
+        bmp::BmpEncoder, gif::GifEncoder, jpeg::JpegEncoder, png::PngEncoder, webp::WebPEncoder,
+    },
     imageops::{self, FilterType},
     ExtendedColorType, ImageEncoder, ImageFormat, ImageReader, Rgba, RgbaImage,
 };
@@ -56,7 +58,13 @@ fn packed(value: &Rgba<u8>) -> i64 {
 }
 fn format(data: &[u8]) -> Result<ImageFormat, i64> {
     match image::guess_format(data) {
-        Ok(f @ (ImageFormat::Png | ImageFormat::Jpeg)) => Ok(f),
+        Ok(
+            f @ (ImageFormat::Png
+            | ImageFormat::Jpeg
+            | ImageFormat::Bmp
+            | ImageFormat::WebP
+            | ImageFormat::Gif),
+        ) => Ok(f),
         _ => Err(CODEC),
     }
 }
@@ -73,6 +81,193 @@ fn checked_path(path: &Path) -> Result<(), i64> {
         Err(INVALID)
     } else {
         Ok(())
+    }
+}
+
+fn filter_type(filter: i64) -> Result<FilterType, i64> {
+    match filter {
+        0 => Ok(FilterType::Nearest),
+        1 => Ok(FilterType::Triangle),
+        2 => Ok(FilterType::CatmullRom),
+        3 => Ok(FilterType::Gaussian),
+        4 => Ok(FilterType::Lanczos3),
+        _ => Err(INVALID),
+    }
+}
+fn byte(v: f64) -> u8 {
+    v.round().clamp(0.0, 255.0) as u8
+}
+fn luma(p: [u8; 4]) -> u8 {
+    ((77 * u32::from(p[0]) + 150 * u32::from(p[1]) + 29 * u32::from(p[2]) + 128) >> 8) as u8
+}
+fn premultiply(img: &RgbaImage) -> RgbaImage {
+    let mut out = img.clone();
+    for p in out.pixels_mut() {
+        let a = u32::from(p[3]);
+        for c in &mut p.0[..3] {
+            *c = ((u32::from(*c) * a + 127) / 255) as u8;
+        }
+    }
+    out
+}
+fn unpremultiply(img: &mut RgbaImage) {
+    for p in img.pixels_mut() {
+        let a = u32::from(p[3]);
+        if a == 0 {
+            p.0 = [0; 4];
+        } else if a != 255 {
+            for c in &mut p.0[..3] {
+                *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8;
+            }
+        }
+    }
+}
+fn opaque(img: &RgbaImage) -> bool {
+    img.pixels().all(|p| p[3] == 255)
+}
+// Filter alpha and premultiplied RGB together so transparent pixels cannot
+// tint visible edges. Keep nearest-neighbor exact, including hidden RGB.
+fn resize_alpha(img: &RgbaImage, w: u32, h: u32, filter: FilterType) -> RgbaImage {
+    if filter == FilterType::Nearest || opaque(img) {
+        return imageops::resize(img, w, h, filter);
+    }
+    let premult = premultiply(img);
+    let mut out = imageops::resize(&premult, w, h, filter);
+    unpremultiply(&mut out);
+    out
+}
+// Separable, edge-clamped sliding sum: O(pixels), independent of blur radius.
+// Each pass rounds to the nearest u8. Input/output are premultiplied when
+// alpha is present; the caller unpremultiplies once after the final pass.
+fn box_pass(img: &RgbaImage, radius: usize, horizontal: bool) -> RgbaImage {
+    let (w, h) = (img.width() as usize, img.height() as usize);
+    let (lines, length) = if horizontal { (h, w) } else { (w, h) };
+    let mut out = RgbaImage::new(img.width(), img.height());
+    let src = img.as_raw();
+    let dst: &mut [u8] = out.as_mut();
+    let count = (radius * 2 + 1) as u32;
+    for line in 0..lines {
+        let offset = |p: usize| -> usize {
+            if horizontal {
+                (line * w + p) * 4
+            } else {
+                (p * w + line) * 4
+            }
+        };
+        let mut sums = [0u32; 4];
+        for k in 0..=radius * 2 {
+            let i = offset(k.saturating_sub(radius).min(length - 1));
+            for c in 0..4 {
+                sums[c] += u32::from(src[i + c]);
+            }
+        }
+        for p in 0..length {
+            let i = offset(p);
+            for c in 0..4 {
+                dst[i + c] = ((sums[c] + count / 2) / count) as u8;
+            }
+            if p + 1 < length {
+                let old = offset(p.saturating_sub(radius));
+                let new = offset((p + radius + 1).min(length - 1));
+                for c in 0..4 {
+                    sums[c] = sums[c] - u32::from(src[old + c]) + u32::from(src[new + c]);
+                }
+            }
+        }
+    }
+    out
+}
+fn sample(img: &RgbaImage, x: i64, y: i64, fill: Rgba<u8>) -> Rgba<u8> {
+    if x < 0 || y < 0 || x >= i64::from(img.width()) || y >= i64::from(img.height()) {
+        fill
+    } else {
+        *img.get_pixel(x as u32, y as u32)
+    }
+}
+fn bilinear(img: &RgbaImage, x: f64, y: f64, fill: Rgba<u8>) -> Rgba<u8> {
+    let (left, top) = (x.floor() as i64, y.floor() as i64);
+    let (fx, fy) = (x - left as f64, y - top as f64);
+    let taps = [
+        (sample(img, left, top, fill), (1.0 - fx) * (1.0 - fy)),
+        (sample(img, left + 1, top, fill), fx * (1.0 - fy)),
+        (sample(img, left, top + 1, fill), (1.0 - fx) * fy),
+        (sample(img, left + 1, top + 1, fill), fx * fy),
+    ];
+    let mut sums = [0.0; 3];
+    let mut alpha = 0.0;
+    for (p, weight) in taps {
+        let a = f64::from(p[3]) * weight;
+        alpha += a;
+        for c in 0..3 {
+            sums[c] += f64::from(p[c]) * a;
+        }
+    }
+    let a = byte(alpha);
+    if a == 0 || alpha <= 0.0 {
+        Rgba([0; 4])
+    } else {
+        Rgba([
+            byte(sums[0] / alpha),
+            byte(sums[1] / alpha),
+            byte(sums[2] / alpha),
+            a,
+        ])
+    }
+}
+// Return the visible intersection in destination coordinates. Saturating
+// endpoint arithmetic avoids overflow even for i64::MIN/MAX positions.
+fn overlap(
+    base: &RgbaImage,
+    layer: &RgbaImage,
+    x: i64,
+    y: i64,
+) -> Option<(u32, u32, u32, u32, u32, u32)> {
+    let (w, h) = (i64::from(base.width()), i64::from(base.height()));
+    let (left, top) = (x.max(0), y.max(0));
+    let right = x.saturating_add(i64::from(layer.width())).min(w);
+    let bottom = y.saturating_add(i64::from(layer.height())).min(h);
+    if left >= right || top >= bottom {
+        return None;
+    }
+    Some((
+        left as u32,
+        top as u32,
+        (left - x) as u32,
+        (top - y) as u32,
+        (right - left) as u32,
+        (bottom - top) as u32,
+    ))
+}
+fn source_over(dst: Rgba<u8>, src: Rgba<u8>, opacity: f64) -> Rgba<u8> {
+    if src[3] == 0 || opacity == 0.0 {
+        return dst;
+    }
+    if src[3] == 255 && opacity == 1.0 {
+        return src;
+    }
+    let sa = f64::from(src[3]) / 255.0 * opacity;
+    let da = f64::from(dst[3]) / 255.0;
+    let dw = da * (1.0 - sa);
+    let out_a = sa + dw;
+    let alpha = byte(out_a * 255.0);
+    if alpha == 0 {
+        return Rgba([0; 4]);
+    }
+    let rgb = |i| byte((f64::from(src[i]) * sa + f64::from(dst[i]) * dw) / out_a);
+    Rgba([rgb(0), rgb(1), rgb(2), alpha])
+}
+fn composite_into(base: &mut RgbaImage, layer: &RgbaImage, x: i64, y: i64, opacity: f64) {
+    if opacity == 0.0 {
+        return;
+    }
+    if let Some((dx, dy, sx, sy, w, h)) = overlap(base, layer, x, y) {
+        for row in 0..h {
+            for col in 0..w {
+                let src = *layer.get_pixel(sx + col, sy + row);
+                let p = base.get_pixel_mut(dx + col, dy + row);
+                *p = source_over(*p, src, opacity);
+            }
+        }
     }
 }
 
@@ -197,17 +392,10 @@ impl Images {
     }
     pub(crate) fn resize(&mut self, id: i64, w: i64, h: i64, filter: i64) -> Result<i64, i64> {
         let (w, h, len) = dimensions(w, h)?;
-        let filter = match filter {
-            0 => FilterType::Nearest,
-            1 => FilterType::Triangle,
-            2 => FilterType::CatmullRom,
-            3 => FilterType::Gaussian,
-            4 => FilterType::Lanczos3,
-            _ => return Err(INVALID),
-        };
+        let filter = filter_type(filter)?;
         let img = self.get(id)?;
         self.reserve(len)?;
-        self.insert(imageops::resize(img, w, h, filter))
+        self.insert(resize_alpha(img, w, h, filter))
     }
     pub(crate) fn crop(&mut self, id: i64, x: i64, y: i64, w: i64, h: i64) -> Result<i64, i64> {
         let (w, h, len) = dimensions(w, h)?;
@@ -250,6 +438,352 @@ impl Images {
         };
         self.insert(result)
     }
+    pub(crate) fn blur(&mut self, id: i64, radius: i64) -> Result<i64, i64> {
+        if !(0..=64).contains(&radius) {
+            return Err(INVALID);
+        }
+        if radius == 0 {
+            return self.copy(id);
+        }
+        let img = self.get(id)?;
+        self.reserve(img.as_raw().len())?;
+        let radius = radius as usize;
+        if opaque(img) {
+            let horizontal = box_pass(img, radius, true);
+            return self.insert(box_pass(&horizontal, radius, false));
+        }
+        let premult = premultiply(img);
+        let horizontal = box_pass(&premult, radius, true);
+        drop(premult);
+        let mut out = box_pass(&horizontal, radius, false);
+        unpremultiply(&mut out);
+        self.insert(out)
+    }
+    pub(crate) fn gaussian(&mut self, id: i64, sigma: f64) -> Result<i64, i64> {
+        if !(0.0..=32.0).contains(&sigma) {
+            return Err(INVALID);
+        }
+        if sigma as f32 == 0.0 {
+            return self.copy(id);
+        }
+        let img = self.get(id)?;
+        self.reserve(img.as_raw().len())?;
+        if opaque(img) {
+            return self.insert(imageops::blur(img, sigma as f32));
+        }
+        let premult = premultiply(img);
+        let mut out = imageops::blur(&premult, sigma as f32);
+        unpremultiply(&mut out);
+        self.insert(out)
+    }
+    pub(crate) fn rotate(
+        &mut self,
+        id: i64,
+        degrees: f64,
+        filter: i64,
+        fill: i64,
+    ) -> Result<i64, i64> {
+        if !degrees.is_finite() || !(0..=1).contains(&filter) {
+            return Err(INVALID);
+        }
+        let fill = color(fill)?;
+        let degrees = degrees.rem_euclid(360.0);
+        // Exact quadrants preserve every byte and never add a spurious row
+        // from rounding trigonometric values near zero.
+        match degrees {
+            0.0 | 360.0 => return self.copy(id),
+            90.0 => return self.transform(id, 2),
+            180.0 => return self.transform(id, 3),
+            270.0 => return self.transform(id, 4),
+            _ => (),
+        }
+        let img = self.get(id)?;
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let (src_w, src_h) = (f64::from(img.width()), f64::from(img.height()));
+        let w = (src_w * cos.abs() + src_h * sin.abs()).ceil() as i64;
+        let h = (src_w * sin.abs() + src_h * cos.abs()).ceil() as i64;
+        let (w, h, len) = dimensions(w, h)?;
+        self.reserve(len)?;
+        let (sx, sy) = ((src_w - 1.0) * 0.5, (src_h - 1.0) * 0.5);
+        let (dx, dy) = ((f64::from(w) - 1.0) * 0.5, (f64::from(h) - 1.0) * 0.5);
+        let mut out = RgbaImage::new(w, h);
+        for (x, y, p) in out.enumerate_pixels_mut() {
+            let (x, y) = (f64::from(x) - dx, f64::from(y) - dy);
+            let px = cos * x + sin * y + sx;
+            let py = -sin * x + cos * y + sy;
+            *p = if filter == 0 {
+                sample(img, px.round() as i64, py.round() as i64, fill)
+            } else {
+                bilinear(img, px, py, fill)
+            };
+        }
+        self.insert(out)
+    }
+    pub(crate) fn composite(
+        &mut self,
+        id: i64,
+        other: i64,
+        x: i64,
+        y: i64,
+        opacity: f64,
+    ) -> Result<i64, i64> {
+        if !(0.0..=1.0).contains(&opacity) {
+            return Err(INVALID);
+        }
+        let base = self.get(id)?;
+        let layer = self.get(other)?;
+        self.reserve(base.as_raw().len())?;
+        let mut out = base.clone();
+        composite_into(&mut out, layer, x, y, opacity);
+        self.insert(out)
+    }
+    pub(crate) fn mask(
+        &mut self,
+        id: i64,
+        other: i64,
+        x: i64,
+        y: i64,
+        alpha_only: bool,
+    ) -> Result<i64, i64> {
+        let base = self.get(id)?;
+        let mask = self.get(other)?;
+        self.reserve(base.as_raw().len())?;
+        let mut out = base.clone();
+        if let Some((dx, dy, sx, sy, w, h)) = overlap(base, mask, x, y) {
+            for row in 0..h {
+                for col in 0..w {
+                    let m = *mask.get_pixel(sx + col, sy + row);
+                    let p = out.get_pixel_mut(dx + col, dy + row);
+                    let old = u32::from(p[3]);
+                    let alpha = u32::from(m[3]);
+                    p[3] = if alpha_only {
+                        ((old * alpha + 127) / 255) as u8
+                    } else {
+                        ((old * alpha * u32::from(luma(m.0)) + 32512) / 65025) as u8
+                    };
+                }
+            }
+        }
+        self.insert(out)
+    }
+    pub(crate) fn adjust(&mut self, id: i64, op: i64, amount: f64) -> Result<i64, i64> {
+        if match op {
+            0 | 1 => !(-1.0..=1.0).contains(&amount),
+            2 => !(0.0..=1.0).contains(&amount),
+            _ => true,
+        } {
+            return Err(INVALID);
+        }
+        let img = self.get(id)?;
+        self.reserve(img.as_raw().len())?;
+        let mut out = img.clone();
+        let factor = if op == 1 && amount != 1.0 {
+            (1.0 + amount) / (1.0 - amount)
+        } else {
+            0.0
+        };
+        for p in out.pixels_mut() {
+            if op == 2 {
+                p[3] = byte(f64::from(p[3]) * amount);
+            } else {
+                for c in &mut p.0[..3] {
+                    let v = f64::from(*c);
+                    *c = if op == 0 {
+                        byte(if amount >= 0.0 {
+                            v + (255.0 - v) * amount
+                        } else {
+                            v * (1.0 + amount)
+                        })
+                    } else if amount == 1.0 {
+                        if *c >= 128 {
+                            255
+                        } else {
+                            0
+                        }
+                    } else {
+                        byte((v - 128.0) * factor + 128.0)
+                    };
+                }
+            }
+        }
+        self.insert(out)
+    }
+    pub(crate) fn sepia(&mut self, id: i64) -> Result<i64, i64> {
+        let img = self.get(id)?;
+        self.reserve(img.as_raw().len())?;
+        let mut out = img.clone();
+        for p in out.pixels_mut() {
+            let (r, g, b) = (f64::from(p[0]), f64::from(p[1]), f64::from(p[2]));
+            p[0] = byte(0.393 * r + 0.769 * g + 0.189 * b);
+            p[1] = byte(0.349 * r + 0.686 * g + 0.168 * b);
+            p[2] = byte(0.272 * r + 0.534 * g + 0.131 * b);
+        }
+        self.insert(out)
+    }
+    pub(crate) fn threshold(&mut self, id: i64, level: i64) -> Result<i64, i64> {
+        let level = u8::try_from(level).map_err(|_| INVALID)?;
+        let img = self.get(id)?;
+        self.reserve(img.as_raw().len())?;
+        let mut out = img.clone();
+        for p in out.pixels_mut() {
+            let v = if luma(p.0) >= level { 255 } else { 0 };
+            p.0[..3].fill(v);
+        }
+        self.insert(out)
+    }
+    pub(crate) fn pixelate(&mut self, id: i64, block: i64) -> Result<i64, i64> {
+        if !(1..=256).contains(&block) {
+            return Err(INVALID);
+        }
+        if block == 1 {
+            return self.copy(id);
+        }
+        let img = self.get(id)?;
+        self.reserve(img.as_raw().len())?;
+        let mut out = RgbaImage::new(img.width(), img.height());
+        let block = block as u32;
+        for top in (0..img.height()).step_by(block as usize) {
+            for left in (0..img.width()).step_by(block as usize) {
+                let right = (left + block).min(img.width());
+                let bottom = (top + block).min(img.height());
+                let count = u64::from((right - left) * (bottom - top));
+                let mut color = [0u64; 3];
+                let mut alpha = 0u64;
+                for y in top..bottom {
+                    for x in left..right {
+                        let p = img.get_pixel(x, y);
+                        let a = u64::from(p[3]);
+                        alpha += a;
+                        for c in 0..3 {
+                            color[c] += u64::from(p[c]) * a;
+                        }
+                    }
+                }
+                let a = ((alpha + count / 2) / count) as u8;
+                let mut p = Rgba([0, 0, 0, a]);
+                if a > 0 && alpha > 0 {
+                    for c in 0..3 {
+                        p[c] = ((color[c] + alpha / 2) / alpha) as u8;
+                    }
+                }
+                for y in top..bottom {
+                    for x in left..right {
+                        out.put_pixel(x, y, p);
+                    }
+                }
+            }
+        }
+        self.insert(out)
+    }
+    pub(crate) fn sharpen(&mut self, id: i64, amount: f64) -> Result<i64, i64> {
+        if !(0.0..=4.0).contains(&amount) {
+            return Err(INVALID);
+        }
+        if amount == 0.0 {
+            return self.copy(id);
+        }
+        let img = self.get(id)?;
+        self.reserve(img.as_raw().len())?;
+        let mut out = img.clone();
+        for (x, y, p) in out.enumerate_pixels_mut() {
+            let center = *img.get_pixel(x, y);
+            if center[3] == 0 {
+                continue;
+            }
+            let neighbors = [
+                img.get_pixel(x.saturating_sub(1), y),
+                img.get_pixel((x + 1).min(img.width() - 1), y),
+                img.get_pixel(x, y.saturating_sub(1)),
+                img.get_pixel(x, (y + 1).min(img.height() - 1)),
+            ];
+            for c in 0..3 {
+                let v = f64::from(center[c]);
+                // Transparent neighbors contribute no hidden color; partially
+                // transparent ones contribute in proportion to their alpha.
+                let delta = neighbors
+                    .iter()
+                    .map(|n| (v - f64::from(n[c])) * f64::from(n[3]) / 255.0)
+                    .sum::<f64>();
+                p[c] = byte(v + amount * delta);
+            }
+        }
+        self.insert(out)
+    }
+    pub(crate) fn tint(&mut self, id: i64, rgba: i64, amount: f64) -> Result<i64, i64> {
+        if !(0.0..=1.0).contains(&amount) {
+            return Err(INVALID);
+        }
+        let tint = color(rgba)?;
+        let img = self.get(id)?;
+        self.reserve(img.as_raw().len())?;
+        let mut out = img.clone();
+        for p in out.pixels_mut() {
+            for c in 0..3 {
+                let v = f64::from(p[c]);
+                p[c] = byte(v + (f64::from(tint[c]) - v) * amount);
+            }
+        }
+        self.insert(out)
+    }
+    pub(crate) fn contain(
+        &mut self,
+        id: i64,
+        w: i64,
+        h: i64,
+        filter: i64,
+        fill: i64,
+    ) -> Result<i64, i64> {
+        let (w, h, len) = dimensions(w, h)?;
+        let filter = filter_type(filter)?;
+        let fill = color(fill)?;
+        let img = self.get(id)?;
+        self.reserve(len)?;
+        let (ow, oh) = (u64::from(img.width()), u64::from(img.height()));
+        let (tw, th) = (u64::from(w), u64::from(h));
+        let (rw, rh) = if tw * oh <= th * ow {
+            (tw, ((oh * tw + ow / 2) / ow).clamp(1, th))
+        } else {
+            (((ow * th + oh / 2) / oh).clamp(1, tw), th)
+        };
+        let resized = resize_alpha(img, rw as u32, rh as u32, filter);
+        let mut out = RgbaImage::from_pixel(w, h, fill);
+        composite_into(
+            &mut out,
+            &resized,
+            i64::from((w - rw as u32) / 2),
+            i64::from((h - rh as u32) / 2),
+            1.0,
+        );
+        self.insert(out)
+    }
+    pub(crate) fn cover(&mut self, id: i64, w: i64, h: i64, filter: i64) -> Result<i64, i64> {
+        let (w, h, len) = dimensions(w, h)?;
+        let filter = filter_type(filter)?;
+        let img = self.get(id)?;
+        self.reserve(len)?;
+        let (ow, oh) = (u64::from(img.width()), u64::from(img.height()));
+        let (tw, th) = (u64::from(w), u64::from(h));
+        // Center-crop before scaling, avoiding arbitrarily large intermediate
+        // images for very different input and output aspect ratios.
+        let (cw, ch) = if ow * th > oh * tw {
+            (((oh * tw + th / 2) / th).clamp(1, ow), oh)
+        } else {
+            (ow, ((ow * th + tw / 2) / tw).clamp(1, oh))
+        };
+        if cw == ow && ch == oh {
+            return self.insert(resize_alpha(img, w, h, filter));
+        }
+        let cropped = imageops::crop_imm(
+            img,
+            ((ow - cw) / 2) as u32,
+            ((oh - ch) / 2) as u32,
+            cw as u32,
+            ch as u32,
+        )
+        .to_image();
+        self.insert(resize_alpha(&cropped, w, h, filter))
+    }
+
     pub(crate) fn read_rgba(&self, id: i64, offset: usize, out: &mut [u8]) -> Result<i64, i64> {
         let img = self.get(id)?;
         let end = offset
@@ -288,6 +822,33 @@ impl Images {
             }
             JpegEncoder::new_with_quality(&mut out, format as u8)
                 .encode(&rgb, img.width(), img.height(), ExtendedColorType::Rgb8)
+                .map_err(codec_error)?;
+        } else if format == 101 {
+            BmpEncoder::new(&mut out)
+                .encode(
+                    img.as_raw(),
+                    img.width(),
+                    img.height(),
+                    ExtendedColorType::Rgba8,
+                )
+                .map_err(codec_error)?;
+        } else if format == 102 {
+            WebPEncoder::new_lossless(&mut out)
+                .encode(
+                    img.as_raw(),
+                    img.width(),
+                    img.height(),
+                    ExtendedColorType::Rgba8,
+                )
+                .map_err(codec_error)?;
+        } else if format == 103 {
+            GifEncoder::new_with_speed(&mut out, 10)
+                .encode(
+                    img.as_raw(),
+                    img.width(),
+                    img.height(),
+                    ExtendedColorType::Rgba8,
+                )
                 .map_err(codec_error)?;
         } else {
             return Err(INVALID);
@@ -410,6 +971,86 @@ impl Image {
     pub fn invert(&self) -> Self {
         self.transform(6)
     }
+    pub fn blur(&self, radius: i64) -> Self {
+        Self::from_handle(access(|s| s.blur(self.handle, radius)))
+    }
+    pub fn gaussian(&self, sigma: f64) -> Self {
+        Self::from_handle(access(|s| s.gaussian(self.handle, sigma)))
+    }
+    pub fn rotate(&self, degrees: f64) -> Self {
+        self.rotateWith(degrees, 1, 0)
+    }
+    pub fn rotateWith(&self, degrees: f64, filter: i64, fill: i64) -> Self {
+        Self::from_handle(access(|s| s.rotate(self.handle, degrees, filter, fill)))
+    }
+    pub fn composite(&self, other: Self, x: i64, y: i64) -> Self {
+        self.compositeWith(other, x, y, 1.0)
+    }
+    pub fn compositeWith(&self, other: Self, x: i64, y: i64, opacity: f64) -> Self {
+        Self::from_handle(access(|s| {
+            s.composite(self.handle, other.handle, x, y, opacity)
+        }))
+    }
+    pub fn mask(&self, other: Self) -> Self {
+        self.maskAt(other, 0, 0)
+    }
+    pub fn maskAt(&self, other: Self, x: i64, y: i64) -> Self {
+        Self::from_handle(access(|s| s.mask(self.handle, other.handle, x, y, false)))
+    }
+    pub fn maskAlpha(&self, other: Self) -> Self {
+        self.maskAlphaAt(other, 0, 0)
+    }
+    pub fn maskAlphaAt(&self, other: Self, x: i64, y: i64) -> Self {
+        Self::from_handle(access(|s| s.mask(self.handle, other.handle, x, y, true)))
+    }
+    pub fn brightness(&self, amount: f64) -> Self {
+        Self::from_handle(access(|s| s.adjust(self.handle, 0, amount)))
+    }
+    pub fn contrast(&self, amount: f64) -> Self {
+        Self::from_handle(access(|s| s.adjust(self.handle, 1, amount)))
+    }
+    pub fn opacity(&self, amount: f64) -> Self {
+        Self::from_handle(access(|s| s.adjust(self.handle, 2, amount)))
+    }
+    pub fn sepia(&self) -> Self {
+        Self::from_handle(access(|s| s.sepia(self.handle)))
+    }
+    pub fn threshold(&self, level: i64) -> Self {
+        Self::from_handle(access(|s| s.threshold(self.handle, level)))
+    }
+    pub fn pixelate(&self, block: i64) -> Self {
+        Self::from_handle(access(|s| s.pixelate(self.handle, block)))
+    }
+    pub fn sharpen(&self, amount: f64) -> Self {
+        Self::from_handle(access(|s| s.sharpen(self.handle, amount)))
+    }
+    pub fn tint(&self, rgba: i64, amount: f64) -> Self {
+        Self::from_handle(access(|s| s.tint(self.handle, rgba, amount)))
+    }
+    pub fn contain(&self, width: i64, height: i64) -> Self {
+        self.containWith(width, height, 4, 0)
+    }
+    pub fn containWith(&self, width: i64, height: i64, filter: i64, fill: i64) -> Self {
+        Self::from_handle(access(|s| {
+            s.contain(self.handle, width, height, filter, fill)
+        }))
+    }
+    pub fn cover(&self, width: i64, height: i64) -> Self {
+        self.coverWith(width, height, 4)
+    }
+    pub fn coverWith(&self, width: i64, height: i64, filter: i64) -> Self {
+        Self::from_handle(access(|s| s.cover(self.handle, width, height, filter)))
+    }
+    pub fn saveBmp(&self, path: impl AsRef<Path>) -> i64 {
+        access(|s| s.save(self.handle, path.as_ref(), 101))
+    }
+    pub fn saveWebp(&self, path: impl AsRef<Path>) -> i64 {
+        access(|s| s.save(self.handle, path.as_ref(), 102))
+    }
+    pub fn saveGif(&self, path: impl AsRef<Path>) -> i64 {
+        access(|s| s.save(self.handle, path.as_ref(), 103))
+    }
+
     pub fn savePng(&self, path: impl AsRef<Path>) -> i64 {
         access(|s| s.save(self.handle, path.as_ref(), 0))
     }

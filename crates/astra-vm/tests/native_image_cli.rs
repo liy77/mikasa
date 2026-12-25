@@ -24,7 +24,7 @@ impl Drop for Fixture {
         let _ = fs::remove_dir_all(&self.0);
     }
 }
-fn run(source: &str, checks: usize, files: bool) {
+fn run(source: &str, checks: usize, files: &[(&str, &[u8])]) {
     let f = Fixture::new(source);
     #[allow(unused_mut)]
     let mut modes: Vec<&[&str]> = vec![&["run"], &["run", "--owned"]];
@@ -49,13 +49,13 @@ fn run(source: &str, checks: usize, files: bool) {
             "true\n".repeat(checks),
             "{mode:?}"
         );
-        if files {
-            let png = fs::read(f.0.join("mikasa-image-fixture.png")).unwrap();
-            assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
-            let jpg = fs::read(f.0.join("mikasa-image-fixture.jpg")).unwrap();
-            assert!(jpg.starts_with(&[255, 216]));
-            fs::remove_file(f.0.join("mikasa-image-fixture.png")).unwrap();
-            fs::remove_file(f.0.join("mikasa-image-fixture.jpg")).unwrap();
+        for (name, signature) in files {
+            let path = f.0.join(name);
+            assert!(
+                fs::read(&path).unwrap().starts_with(signature),
+                "{mode:?}: {name}"
+            );
+            fs::remove_file(path).unwrap();
         }
     }
 }
@@ -64,7 +64,10 @@ fn portable_image_transforms_and_real_files() {
     run(
         include_str!("../../../examples/native/image_manipulation.mika"),
         21,
-        true,
+        &[
+            ("mikasa-image-fixture.png", b"\x89PNG\r\n\x1a\n"),
+            ("mikasa-image-fixture.jpg", &[255, 216]),
+        ],
     );
 }
 #[test]
@@ -72,6 +75,19 @@ fn checked_image_buffer_round_trip() {
     run(
         include_str!("../../../examples/native/image_buffers.mika"),
         10,
-        false,
+        &[],
+    );
+}
+
+#[test]
+fn advanced_image_filters_alpha_and_additional_codecs() {
+    run(
+        include_str!("../../../examples/native/image_advanced.mika"),
+        30,
+        &[
+            ("image-advanced.bmp", b"BM"),
+            ("image-advanced.webp", b"RIFF"),
+            ("image-advanced.gif", b"GIF"),
+        ],
     );
 }

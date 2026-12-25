@@ -92,7 +92,7 @@ impl ServiceState {
             920..=939 => self.gpu.invoke(op, args, bank),
             940..=959 => self.cpu.invoke(op, args, bank),
             960..=989 => self.tasks.invoke(op, args, bank),
-            1000..=1019 => self.images.invoke(op, args, bank),
+            1000..=1019 | 1210..=1225 => self.images.invoke(op, args, bank),
             1040..=1059 => self.c.invoke(op, args, bank),
             _ => Err("native services: unknown operation".into()),
         }

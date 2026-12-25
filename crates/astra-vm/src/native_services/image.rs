@@ -77,6 +77,26 @@ impl Images {
                 bank[r.start..r.start + encoded.len()].copy_from_slice(&encoded);
                 Ok(encoded.len() as i64)
             }
+            1210 => self.blur(a[0], a[1]),
+            1211 => self.gaussian(a[0], f64::from_bits(a[1] as u64)),
+            1212 => self.rotate(a[0], f64::from_bits(a[1] as u64), a[2], a[3]),
+            1213 => {
+                let [other, x, y, opacity] = words(bank, a[1], a[2])?;
+                self.composite(a[0], other, x, y, f64::from_bits(opacity as u64))
+            }
+            1214 => self.mask(a[0], a[1], a[2], a[3], false),
+            1215 => self.mask(a[0], a[1], a[2], a[3], true),
+            1216..=1218 => self.adjust(a[0], op - 1216, f64::from_bits(a[1] as u64)),
+            1219 => self.sepia(a[0]),
+            1220 => self.threshold(a[0], a[1]),
+            1221 => self.pixelate(a[0], a[1]),
+            1222 => self.sharpen(a[0], f64::from_bits(a[1] as u64)),
+            1223 => self.tint(a[0], a[1], f64::from_bits(a[2] as u64)),
+            1224 => {
+                let [w, h, filter, fill] = words(bank, a[1], a[2])?;
+                self.contain(a[0], w, h, filter, fill)
+            }
+            1225 => self.cover(a[0], a[1], a[2], a[3]),
             _ => Err(INVALID),
         })();
         Ok(result.unwrap_or_else(|e| e))
@@ -131,5 +151,94 @@ mod tests {
         assert_eq!(s.close(first), Ok(0));
         assert_eq!(s.status(first), Err(BAD_HANDLE));
         assert_ne!(s.create(2, 1, red).unwrap(), first);
+    }
+    #[test]
+    fn advanced_filters_preserve_alpha_and_real_codec_bytes() {
+        let mut s = Images::default();
+        let red = 0xff0000ff;
+        let strip = s.create(3, 1, 0x0000ff00).unwrap();
+        s.set_pixel(strip, 1, 0, red).unwrap();
+        s.set_pixel(strip, 2, 0, 0x00ff0000).unwrap();
+        let blurred = s.blur(strip, 1).unwrap();
+        for x in 0..3 {
+            assert_eq!(s.pixel(blurred, x, 0), Ok(0xff000055));
+        }
+        let gauss = s.gaussian(strip, 1.0).unwrap();
+        let p = s.pixel(gauss, 1, 0).unwrap() as u32;
+        assert_eq!(p >> 8, 0xff0000);
+        assert!((1..255).contains(&(p & 255)));
+        let diagonal = s.rotate(strip, 45.0, 0, 0x00ff00ff).unwrap();
+        assert_eq!((s.width(diagonal), s.height(diagonal)), (Ok(3), Ok(3)));
+        assert_eq!(s.pixel(diagonal, 1, 1), Ok(red));
+        assert_eq!(s.pixel(diagonal, 2, 0), Ok(0x00ff00ff));
+        let smooth = s.rotate(strip, 45.0, 1, 0).unwrap();
+        for y in 0..3 {
+            for x in 0..3 {
+                let p = s.pixel(smooth, x, y).unwrap() as u32;
+                if p & 255 != 0 {
+                    assert_eq!(p >> 8, 0xff0000);
+                }
+            }
+        }
+        let exact = s.rotate(strip, 450.0, 1, 0).unwrap();
+        assert_eq!(
+            (s.width(exact), s.height(exact), s.pixel(exact, 0, 1)),
+            (Ok(1), Ok(3), Ok(red))
+        );
+
+        let base = s.create(2, 1, 0x0000ffff).unwrap();
+        let half = s.create(1, 1, 0xff000080).unwrap();
+        let composed = s.composite(base, half, 0, 0, 1.0).unwrap();
+        assert_eq!(s.pixel(composed, 0, 0), Ok(0x80007fff));
+        let opacity = s.composite(base, half, 0, 0, 0.5).unwrap();
+        assert_eq!(s.pixel(opacity, 0, 0), Ok(0x4000bfff));
+        let far = s.composite(base, half, i64::MIN, i64::MAX, 1.0).unwrap();
+        assert_eq!(s.pixel(far, 0, 0), Ok(0x0000ffff));
+        let transparent = s.create(1, 1, 0).unwrap();
+        let over = s.composite(transparent, half, 0, 0, 1.0).unwrap();
+        assert_eq!(s.pixel(over, 0, 0), Ok(0xff000080));
+        let mask = s.create(2, 1, 0xffffff80).unwrap();
+        s.set_pixel(mask, 1, 0, 0x000000ff).unwrap();
+        let masked = s.mask(base, mask, 0, 0, false).unwrap();
+        assert_eq!(s.pixel(masked, 0, 0), Ok(0x0000ff80));
+        assert_eq!(s.pixel(masked, 1, 0), Ok(0x0000ff00));
+        let alpha = s.mask(base, mask, 0, 0, true).unwrap();
+        assert_eq!(s.pixel(alpha, 1, 0), Ok(0x0000ffff));
+        assert_eq!(s.pixel(base, 0, 0), Ok(0x0000ffff));
+
+        let fit = s.contain(base, 4, 4, 0, 0x00ff00ff).unwrap();
+        assert_eq!((s.width(fit), s.height(fit)), (Ok(4), Ok(4)));
+        assert_eq!(s.pixel(fit, 0, 0), Ok(0x00ff00ff));
+        assert_eq!(s.pixel(fit, 0, 1), Ok(0x0000ffff));
+        let cover = s.cover(base, 1, 3, 0).unwrap();
+        assert_eq!(s.pixel(cover, 0, 2), Ok(0x0000ffff));
+        let pixelated = s.pixelate(strip, 3).unwrap();
+        assert_eq!(s.pixel(pixelated, 0, 0), Ok(0xff000055));
+
+        let line = s.create(3, 1, 0x404040ff).unwrap();
+        s.set_pixel(line, 1, 0, 0x808080ff).unwrap();
+        let sharp = s.sharpen(line, 1.0).unwrap();
+        assert_eq!(s.pixel(sharp, 1, 0), Ok(0xffffffff));
+        assert_eq!(s.pixel(sharp, 0, 0), Ok(0x000000ff));
+        assert_eq!(s.rotate(strip, f64::NAN, 1, 0), Err(INVALID));
+        assert_eq!(s.composite(base, half, 0, 0, f64::INFINITY), Err(INVALID));
+        assert_eq!(s.gaussian(strip, -1.0), Err(INVALID));
+        assert_eq!(s.blur(strip, 65), Err(INVALID));
+        assert_eq!(s.adjust(strip, 1, 1.01), Err(INVALID));
+        assert_eq!(s.tint(strip, -1, 0.5), Err(INVALID));
+        assert_eq!(s.cover(strip, 4097, 1, 0), Err(LIMIT));
+
+        let bmp = s.encode(half, 101).unwrap();
+        assert!(bmp.starts_with(b"BM"));
+        let decoded = s.decode(&bmp).unwrap();
+        assert_eq!(s.pixel(decoded, 0, 0), Ok(0xff000080));
+        let webp = s.encode(half, 102).unwrap();
+        assert!(webp.starts_with(b"RIFF") && &webp[8..12] == b"WEBP");
+        let decoded = s.decode(&webp).unwrap();
+        assert_eq!(s.pixel(decoded, 0, 0), Ok(0xff000080));
+        let gif = s.encode(base, 103).unwrap();
+        assert!(gif.starts_with(b"GIF"));
+        let decoded = s.decode(&gif).unwrap();
+        assert_eq!(s.pixel(decoded, 0, 0), Ok(0x0000ffff));
     }
 }

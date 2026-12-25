@@ -19,3 +19,19 @@ func int image_read_rgba(handle: int,offset: int,output: int,length: int) { retu
 func int image_write_rgba(handle: int,offset: int,input: int,length: int) { return native_service(1017,handle,offset,input,length) }
 func int image_decode(input: int,length: int) { return native_service(1018,input,length,0,0) }
 func int image_encode(handle: int,output: int,capacity: int,format: int) { return native_service(1019,handle,output,capacity,format) }
+func int image_blur(handle: int,radius: int) { return native_service(1210,handle,radius,0,0) }
+func int image_gaussian(handle: int,sigma_bits: int) { return native_service(1211,handle,sigma_bits,0,0) }
+func int image_rotate(handle: int,degrees_bits: int,filter: int,fill: int) { return native_service(1212,handle,degrees_bits,filter,fill) }
+func int image_composite(handle: int,descriptor: int) { return native_service(1213,handle,descriptor,32,0) }
+func int image_mask(handle: int,mask: int,x: int,y: int) { return native_service(1214,handle,mask,x,y) }
+func int image_mask_alpha(handle: int,mask: int,x: int,y: int) { return native_service(1215,handle,mask,x,y) }
+func int image_brightness(handle: int,amount_bits: int) { return native_service(1216,handle,amount_bits,0,0) }
+func int image_contrast(handle: int,amount_bits: int) { return native_service(1217,handle,amount_bits,0,0) }
+func int image_opacity(handle: int,amount_bits: int) { return native_service(1218,handle,amount_bits,0,0) }
+func int image_sepia(handle: int) { return native_service(1219,handle,0,0,0) }
+func int image_threshold(handle: int,level: int) { return native_service(1220,handle,level,0,0) }
+func int image_pixelate(handle: int,block: int) { return native_service(1221,handle,block,0,0) }
+func int image_sharpen(handle: int,amount_bits: int) { return native_service(1222,handle,amount_bits,0,0) }
+func int image_tint(handle: int,rgba: int,amount_bits: int) { return native_service(1223,handle,rgba,amount_bits,0) }
+func int image_contain(handle: int,descriptor: int) { return native_service(1224,handle,descriptor,32,0) }
+func int image_cover(handle: int,width: int,height: int,filter: int) { return native_service(1225,handle,width,height,filter) }

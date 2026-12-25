@@ -1,6 +1,6 @@
 # Image manipulation (@image)
 
-The managed Image class stores checked RGBA8 pixels in real host memory and uses image-rs 0.25.10 for PNG/JPEG decoding, encoding and image operations. The same class interface for file and pixel operations works in the Astra VM, owned VM, optional JIT, service-backed native PE/ELF AOT and Rust transpiler. It does not launch external programs, invoke a VM from native code or pretend to execute GPU work.
+The managed Image class stores checked RGBA8 pixels in real host memory and uses image-rs 0.25.10 for PNG/JPEG/BMP/WebP/GIF decoding, encoding and image operations. The same class interface for file and pixel operations works in the Astra VM, owned VM, optional JIT, service-backed native PE/ELF AOT and Rust transpiler. It does not launch external programs, invoke a VM from native code or pretend to execute GPU work.
 
 ## Quickstart
 
@@ -25,12 +25,12 @@ on supported x86-64 hosts. In the VM use `mikasa run --backend vm main.mika`; fo
 
 ## Image methods
 
-Pixels are integers `0..4294967295` holding `0xRRGGBBAA` (red, green, blue, alpha in byte order). Coordinate origin is the top-left, and each coordinate is zero-based. The file reader accepts real PNG or JPEG by magic bytes, not file extension; PNG preserves alpha and JPEG explicitly discards alpha on save. No EXIF orientation or ICC colour-profile conversion is promised. JPEG compression is lossy.
+Pixels are integers `0..4294967295` holding `0xRRGGBBAA` (red, green, blue, alpha in byte order). Coordinate origin is the top-left, and each coordinate is zero-based. The file reader recognizes actual format magic bytes, not file extension; PNG and lossless WebP preserve alpha and JPEG explicitly discards alpha on save. No EXIF orientation or ICC colour-profile conversion is promised. JPEG compression is lossy.
 
 | Method | Meaning |
 | --- | --- |
 | `Image::create(width,height,rgba)` | New filled RGBA8 image |
-| `Image::open(path)` | Decode PNG/JPEG from a regular file |
+| `Image::open(path)` | Decode PNG/JPEG/BMP/WebP/GIF from a regular file |
 | `status()`, `valid()` | 0 for live handle, negative error otherwise; bool shorthand |
 | `width()`, `height()`, `byteLength()` | Dimensions and RGBA byte count |
 | `getPixel(x,y)`, `setPixel(x,y,rgba)` | Checked packed pixel read/write |
@@ -46,6 +46,70 @@ Pixels are integers `0..4294967295` holding `0xRRGGBBAA` (red, green, blue, alph
 | `close()` | Release the host image; every copy of this handle becomes invalid |
 
 A copied handle aliases its original resource; `copy()` explicitly clones pixels. Transform methods return independent handles and never mutate the original. Each must be closed when finished. Errors are negative: -2 invalid/stale handle, -3 invalid argument or bounds, -5 I/O failure, -6 output capacity, -9 resource limit, -10 unsupported/invalid codec data. Invalid creation produces a handle carrying the error; use `status()` before further calls. Maximum dimension 4096, 64 live images and 128 MiB aggregate resident RGBA data; encoded input/output bounded to 80 MiB. Decoding checks dimensions and decoder allocation limits before expanding image data. File writes encode first, then replace the destination contents; I/O failure is not an atomic replacement. Native managed services are not a sandbox; execute trusted code.
+
+## Advanced operations: Jimp-style editing
+
+All editing methods return independent images. This allows reusable pipelines and multiple image handles rather than modifying an implicit global image. `setPixel`, `fill` and `writeRgba` are the deliberate in-place exceptions. Check `valid()` and close each intermediate when no longer needed.
+
+```mika
+import { Image } from @image
+
+func main() {
+    original = Image::create(64,64,4278190335)
+    logo = Image::create(12,12,4294967295)
+    mask = Image::create(64,64,4294967295)
+    softened = original.blur(3)
+    tilted = softened.rotate(12.5)
+    framed = tilted.contain(64,64)
+    masked = framed.mask(mask)
+    composed = masked.compositeWith(logo,8,8,0.75)
+    adjusted = composed.contrast(0.2)
+    if adjusted.valid() {
+        println(adjusted.saveWebp("edited.webp"))
+    }
+    adjusted.close()
+    composed.close()
+    masked.close()
+    framed.close()
+    tilted.close()
+    softened.close()
+    mask.close()
+    logo.close()
+    original.close()
+}
+```
+
+| Method | Operation and accepted ranges |
+| --- | --- |
+| `blur(radius)` | Fast separable edge-clamped box blur, radius 0-64 pixels |
+| `gaussian(sigma)` | Real Gaussian filter, sigma 0.0-32.0 pixels |
+| `rotate(degrees)` | Clockwise arbitrary angle, expands canvas, bilinear interpolation and transparent fill |
+| `rotateWith(degrees,filter,fill)` | Rotation filter 0 nearest, 1 bilinear; fill is packed RGBA |
+| `mask(other)`, `maskAt(other,x,y)` | Multiply source alpha by the other image's BT.601 luma and alpha; origin (0,0) for mask |
+| `maskAlpha(other)`, `maskAlphaAt(other,x,y)` | Multiply source alpha by mask alpha alone |
+| `composite(other,x,y)`, `compositeWith(other,x,y,opacity)` | Source-over compositing; default opacity 1.0, accepted 0.0-1.0 |
+| `brightness(amount)`, `contrast(amount)` | RGB adjustment, amount -1.0 to 1.0; zero neutral |
+| `opacity(amount)` | Multiply alpha, amount 0.0-1.0 |
+| `sepia()`, `threshold(level)` | Sepia RGB matrix or binary luma threshold, level 0-255 |
+| `pixelate(block)` | Alpha-weighted block average, block size 1-256 |
+| `sharpen(amount)` | Four-neighbor edge-clamped sharpening, amount 0.0-4.0 |
+| `tint(rgba,amount)` | Interpolate RGB toward tint RGB, amount 0.0-1.0; original alpha preserved |
+| `contain(width,height)`, `containWith(width,height,filter,fill)` | Fit aspect ratio in the requested canvas; default Lanczos3 and transparent centered letterbox |
+| `cover(width,height)`, `coverWith(width,height,filter)` | Center-crop to target aspect then resize; default Lanczos3 |
+
+Rotation uses the image center, expands the bounding canvas, and preserves exact pixel bytes for multiples of 90 degrees. Non-quadrant interpolation and blur use premultiplied-alpha filtering to avoid transparent colored fringes; the fast blur rounds each separable pass to byte precision. Filtered resize also uses premultiplied alpha; nearest keeps exact bytes. Composition and mask placement can be negative and are clipped to the overlap; outside the overlap stays unchanged. A mask's black pixels remove alpha, white opaque pixels keep alpha, and intermediate values scale it. `maskAlpha` ignores mask RGB. Composition performs straight-alpha source-over with real opacity. Brightness moves RGB toward white or black; contrast is centered at 128. Color operations preserve alpha except explicit opacity and masking.
+
+`contain` centers the fitted image on the requested fill, with the layer drawn source-over that fill. `cover` center-crops before resizing, avoiding huge temporary intermediate canvases when aspect ratios differ. All output dimensions obey the same 4096-pixel and aggregate image limits. Floating parameters must be finite; invalid ranges return an invalid handle, not partially modified input. The [advanced fixture](../examples/native/image_advanced.mika) checks exact pixels, alpha, real output files and range failures on the same Image API.
+
+## Additional formats
+
+PNG and lossless WebP preserve RGBA, and BMP writes 32-bit V4 RGBA (other BMP readers may ignore alpha). JPEG discards alpha and uses quality 1-100. GIF is a single static palette image; decoding an animated file reads only the first image, and writing GIF quantizes colors/transparency without preserving animation. The class does not implement animation timelines, color profiles, EXIF orientation, or arbitrary plugin scripts.
+
+- `saveBmp(path)`, `saveWebp(path)` (lossless VP8L), `saveGif(path)` (static).
+- `Image::open(path)` and `Image::decode(buffer)` recognize genuine PNG, JPEG, BMP, WebP and GIF magic bytes. Formats other than these return -10.
+- `encode(buffer,format)` uses 0 PNG, 1-100 JPEG quality, 101 BMP, 102 lossless WebP, 103 static GIF. Capacity errors leave the target buffer unchanged.
+
+
 
 ## Binary buffers (Astra)
 
@@ -69,7 +133,7 @@ func main() {
 }
 ```
 
-`fromRgba(width,height,data)` requires exactly width*height*4 row-major bytes. `decode(data)` consumes PNG/JPEG bytes. `readRgba(output,offset)` and `writeRgba(input,offset)` transfer exactly the buffer length at the image's byte offset (arbitrary byte boundaries allowed); an out-of-range request fails before mutation. `encode(output,format)` writes PNG for format 0 or JPEG at quality 1–100, returning exact bytes written and truncating the output Buffer to that length only on success. On insufficient capacity the Buffer is unchanged. The shared Buffer pool is smaller than the image limit; large images can be read/written in chunks or saved directly to disk.
+`fromRgba(width,height,data)` requires exactly width*height*4 row-major bytes. `decode(data)` consumes PNG/JPEG/BMP/WebP/GIF bytes. `readRgba(output,offset)` and `writeRgba(input,offset)` transfer exactly the buffer length at the image's byte offset (arbitrary byte boundaries allowed); an out-of-range request fails before mutation. `encode(output,format)` writes PNG for format 0 or JPEG at quality 1–100, returning exact bytes written and truncating the output Buffer to that length only on success. On insufficient capacity the Buffer is unchanged. The shared Buffer pool is smaller than the image limit; large images can be read/written in chunks or saved directly to disk.
 
 ## Raw ABI (Astra only)
 
@@ -81,6 +145,13 @@ These lower-level exports take checked bank byte offsets/lengths and image handl
 - `image_open(path,length)`, `image_save(handle,path,length,format)`
 - `image_from_rgba(w,h,data,length)`, `image_read_rgba(handle,offset,output,length)`, `image_write_rgba(handle,offset,input,length)`, `image_decode(input,length)`, `image_encode(handle,output,capacity,format)`
 
+- `image_blur(handle,radius)`, `image_gaussian(handle,sigma_bits)`, `image_rotate(handle,degrees_bits,filter,fill)`
+- `image_composite(handle,descriptor)` (other handle, x, y, opacity bits), `image_mask(handle,mask,x,y)`, `image_mask_alpha(handle,mask,x,y)`
+- `image_brightness(handle,amount_bits)`, `image_contrast(handle,amount_bits)`, `image_opacity(handle,amount_bits)`, `image_sepia(handle)`, `image_threshold(handle,level)`, `image_pixelate(handle,block)`, `image_sharpen(handle,amount_bits)`, `image_tint(handle,rgba,amount_bits)`
+- `image_contain(handle,descriptor)` (width, height, filter, fill), `image_cover(handle,width,height,filter)`
+
+Bits arguments are IEEE f64 bit patterns in i64; descriptors are four little-endian i64 words.
+
 ## Performance
 
-The image engine performs pixel transforms and codecs in compiled Rust host code shared by all routes. Native guest code crosses the service ABI once per bulk operation; use resize, crop, fill and byte-buffer transfers rather than per-pixel broker round trips for large images. The engine uses real image-rs filters, not simulated results. Image-specific speedup against another implementation has not been established; compare exact dimensions, filters, input/output format and actual timing before claiming a performance advantage.
+The image engine performs pixel transforms and codecs in compiled Rust host code shared by all routes. Box blur uses two sliding-sum passes O(pixels), without radius-proportional per-pixel work. Gaussian filtering is more expensive; use blur when speed matters. Native guest code crosses the service ABI once per bulk operation; use resize, crop, fill and byte-buffer transfers rather than per-pixel broker round trips for large images. The engine uses real image-rs filters, not simulated results. Image-specific speedup against another implementation has not been established; compare exact dimensions, filters, input/output format and actual timing before claiming a performance advantage.

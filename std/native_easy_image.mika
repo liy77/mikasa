@@ -19,16 +19,19 @@ func int __mika_image_save(handle: int,path: &str,format: int) {
     temp.free()
     return result
 }
-func int __mika_image_crop(handle: int,x: int,y: int,w: int,h: int) {
+func int __mika_image_descriptor(op: int,handle: int,a: int,b: int,c: int,d: int) {
     desc = Buffer::alloc(32)
     if !desc.valid() { return -9 }
-    desc.writeInt64LE(0,x)
-    desc.writeInt64LE(8,y)
-    desc.writeInt64LE(16,w)
-    desc.writeInt64LE(24,h)
-    result = native_service(1008,handle,__mika_buffer_base(desc,32),32,0)
+    desc.writeInt64LE(0,a)
+    desc.writeInt64LE(8,b)
+    desc.writeInt64LE(16,c)
+    desc.writeInt64LE(24,d)
+    result = native_service(op,handle,__mika_buffer_base(desc,32),32,0)
     desc.free()
     return result
+}
+func int __mika_image_crop(handle: int,x: int,y: int,w: int,h: int) {
+    return __mika_image_descriptor(1008,handle,x,y,w,h)
 }
 class Image {
     handle: int
@@ -67,6 +70,36 @@ class Image {
     Image rotate270() { return Image { handle: native_service(1009,self.handle,4,0,0) } }
     Image grayscale() { return Image { handle: native_service(1009,self.handle,5,0,0) } }
     Image invert() { return Image { handle: native_service(1009,self.handle,6,0,0) } }
+    Image blur(radius: int) { return Image { handle: native_service(1210,self.handle,radius,0,0) } }
+    Image gaussian(sigma: f64) { return Image { handle: native_service(1211,self.handle,native_math_to_bits64(sigma),0,0) } }
+    Image rotate(degrees: f64) { return self.rotateWith(degrees,1,0) }
+    Image rotateWith(degrees: f64,filter: int,fill: int) { return Image { handle: native_service(1212,self.handle,native_math_to_bits64(degrees),filter,fill) } }
+    Image composite(other: Image,x: int,y: int) { return self.compositeWith(other,x,y,1.0) }
+    Image compositeWith(other: Image,x: int,y: int,opacity: f64) {
+        return Image { handle: __mika_image_descriptor(1213,self.handle,other.handle,x,y,native_math_to_bits64(opacity)) }
+    }
+    Image mask(other: Image) { return self.maskAt(other,0,0) }
+    Image maskAt(other: Image,x: int,y: int) { return Image { handle: native_service(1214,self.handle,other.handle,x,y) } }
+    Image maskAlpha(other: Image) { return self.maskAlphaAt(other,0,0) }
+    Image maskAlphaAt(other: Image,x: int,y: int) { return Image { handle: native_service(1215,self.handle,other.handle,x,y) } }
+    Image brightness(amount: f64) { return Image { handle: native_service(1216,self.handle,native_math_to_bits64(amount),0,0) } }
+    Image contrast(amount: f64) { return Image { handle: native_service(1217,self.handle,native_math_to_bits64(amount),0,0) } }
+    Image opacity(amount: f64) { return Image { handle: native_service(1218,self.handle,native_math_to_bits64(amount),0,0) } }
+    Image sepia() { return Image { handle: native_service(1219,self.handle,0,0,0) } }
+    Image threshold(level: int) { return Image { handle: native_service(1220,self.handle,level,0,0) } }
+    Image pixelate(block: int) { return Image { handle: native_service(1221,self.handle,block,0,0) } }
+    Image sharpen(amount: f64) { return Image { handle: native_service(1222,self.handle,native_math_to_bits64(amount),0,0) } }
+    Image tint(rgba: int,amount: f64) { return Image { handle: native_service(1223,self.handle,rgba,native_math_to_bits64(amount),0) } }
+    Image contain(width: int,height: int) { return self.containWith(width,height,4,0) }
+    Image containWith(width: int,height: int,filter: int,fill: int) {
+        return Image { handle: __mika_image_descriptor(1224,self.handle,width,height,filter,fill) }
+    }
+    Image cover(width: int,height: int) { return self.coverWith(width,height,4) }
+    Image coverWith(width: int,height: int,filter: int) { return Image { handle: native_service(1225,self.handle,width,height,filter) } }
+    int saveBmp(path: &str) { return __mika_image_save(self.handle,path,101) }
+    int saveWebp(path: &str) { return __mika_image_save(self.handle,path,102) }
+    int saveGif(path: &str) { return __mika_image_save(self.handle,path,103) }
+
     int savePng(path: &str) { return __mika_image_save(self.handle,path,0) }
     int saveJpeg(path: &str,quality: int) {
         if quality < 1 || quality > 100 { return -3 }

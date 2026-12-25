@@ -5976,7 +5976,7 @@ impl Parser {
             ],
             "zlib_bytes" => &["miniz_oxide@=0.8.9", "zlib-rs@=0.6.10"],
             "native_tasks" => &["tokio@1+rt-multi-thread+time+sync"],
-            "native_image" => &["image@!=0.25.10+jpeg+png"],
+            "native_image" => &["image@!=0.25.10+jpeg+png+bmp+gif+webp"],
             "native_c" => &["libloading@=0.8.9"],
             _ => &[],
         }
