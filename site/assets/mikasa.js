@@ -172,6 +172,108 @@ function setupGuideNavigation() {
 }
 setupGuideNavigation();
 
+// Preserve navigation-list position independently of article scrolling.
+// Session storage is per-tab and scoped to locale and layout; a closed phone
+// disclosure must never overwrite a nonzero position with its hidden scrollTop.
+function setupGuideScroll(disclosure, guideBody, guideNav, locale) {
+  const mobile = window.matchMedia?.('(max-width: 49rem)');
+  const state = new Map();
+  let pending, timer, filtering = false, restoring = false, generation = 0;
+  const key = () => 'mikasa:guide-scroll:v2:' + locale + ':' + (mobile?.matches ? 'mobile' : 'desktop');
+  const path = link => link?.pathname || link?.getAttribute?.('href') || '';
+  const usable = () => disclosure.open && guideBody.clientHeight > 0;
+  const read = (id = key()) => {
+    let value;
+    try { value = JSON.parse(window.sessionStorage?.getItem(id) || 'null'); } catch {}
+    value = value || state.get(id);
+    return value && Number.isFinite(value.top) && value.top >= 0 &&
+      typeof value.anchor === 'string' && Number.isFinite(value.offset) ? value : null;
+  };
+  const write = (id, value) => {
+    state.set(id, value);
+    try { window.sessionStorage?.setItem(id, JSON.stringify(value)); } catch {}
+  };
+  const capture = () => {
+    const top = guideBody.scrollTop;
+    const edge = guideBody.getBoundingClientRect().top;
+    const link = [...guideNav.querySelectorAll('a')].find(a => !a.hidden && a.getBoundingClientRect().bottom > edge + 1);
+    return {top, anchor: path(link), offset: link ? link.getBoundingClientRect().top - edge : 0};
+  };
+  const flush = () => {
+    if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+    if (pending) { write(pending.id,pending.value); pending = undefined; }
+  };
+  const save = () => {
+    if (filtering || !usable()) return;
+    const value = capture();
+    flush();
+    write(key(),value);
+  };
+  const restore = () => {
+    if (filtering || !usable()) return;
+    const value = read();
+    if (!value) return;
+    const token = ++generation;
+    restoring = true;
+    guideBody.scrollTop = value.top;
+    // Anchor the first visible link rather than assuming every translated
+    // category or selected link has the same height on the destination page.
+    const anchor = value.anchor && [...guideNav.querySelectorAll('a')].find(a => path(a) === value.anchor);
+    if (anchor) {
+      guideBody.scrollTop += anchor.getBoundingClientRect().top - guideBody.getBoundingClientRect().top - value.offset;
+    }
+    const done = () => { if (token === generation) restoring = false; };
+    if (window.requestAnimationFrame) window.requestAnimationFrame(done);
+    else done();
+  };
+  guideBody.addEventListener?.('scroll',() => {
+    if (restoring || filtering || !usable()) return;
+    // Save a cheap numeric position immediately in memory, then persist a
+    // full anchor after scrolling settles. Click/pagehide flush synchronously.
+    pending = {id:key(), value:{top:guideBody.scrollTop,anchor:'',offset:0}};
+    if (timer === undefined) timer = setTimeout(() => {
+      timer = undefined;
+      if (pending?.id === key() && usable() && !filtering) save();
+      else flush();
+    }, 100);
+  }, {passive:true});
+  guideNav.addEventListener?.('click', event => {
+    const link = event.target.closest?.('a[href]');
+    if (!link) return;
+    if (filtering) {
+      // A searched-for destination may be outside the old unfiltered range.
+      // Open the full list at that guide instead of restoring filtered pixels.
+      const prior = read();
+      flush();
+      write(key(),{top:prior?.top || 0,anchor:path(link),offset:0});
+    } else save();
+  }, true);
+  disclosure.querySelector?.('summary')?.addEventListener?.('click',() => {
+    if (disclosure.open) save();
+  });
+  disclosure.addEventListener?.('toggle',() => {
+    if (disclosure.open) restore();
+    else flush();
+  });
+  window.addEventListener?.('pagehide',() => { flush(); save(); });
+  window.addEventListener?.('pageshow',event => { if (event.persisted) restore(); });
+  mobile?.addEventListener?.('change',() => { flush(); restore(); });
+  return {
+    restore,
+    filter(active) {
+      if (active && !filtering) save();
+      if (!active && filtering) {
+        filtering = false;
+        restore();
+        return;
+      }
+      filtering = active;
+      if (active) guideBody.scrollTop = 0;
+    }
+  };
+}
+
+
 // Search is a semantic TextField in the compiled Guide.mui document. Its
 // behavior must not wait for WebGPU, the optional WASM demo mount or a fetch.
 // Resolve links at each interaction: the optional mount can replace anchors
@@ -182,10 +284,25 @@ function setupGuideSearch() {
   const field=box?.querySelector('input');
   const guideNav=sidebar?.querySelector('.docs-guide-list');
   const disclosure=sidebar?.querySelector('.guide-disclosure');
-  if(!field || !guideNav || !disclosure) return;
+  const guideBody=sidebar?.querySelector('.guide-body');
+  if(!field || !guideNav || !disclosure || !guideBody) return;
   const clear=box.querySelector('button');
   const portuguese=document.documentElement.lang.toLowerCase().startsWith('pt');
   const prompt=portuguese?'Buscar guias':'Search guides';
+  const stickyHeader=document.querySelector('.site-header');
+  const headerInner=stickyHeader?.querySelector('.header-inner');
+  const headerTools=headerInner?.querySelector('.header-tools');
+  if(headerTools) headerTools.before(box);
+  // Header height is measured rather than guessed: mobile has a dedicated
+  // search row, translated header links can wrap, and browser zoom changes it.
+  const summary=disclosure.querySelector?.('summary');
+  const syncHeader=()=>{
+    const headerHeight=stickyHeader?.getBoundingClientRect().height;
+    const summaryHeight=summary?.getBoundingClientRect().height;
+    if(headerHeight) document.body.style.setProperty('--docs-header-height',headerHeight+'px');
+    if(summaryHeight) document.body.style.setProperty('--guide-summary-height',summaryHeight+'px');
+  };
+  const scroll=setupGuideScroll(disclosure,guideBody,guideNav,portuguese?'pt-br':'en');
   field.placeholder=prompt;
   field.setAttribute('aria-label',prompt);
   field.setAttribute('aria-keyshortcuts','/');
@@ -199,17 +316,21 @@ function setupGuideSearch() {
   const normalize=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
   const filter=()=>{
     const q=normalize(field.value);
-    sidebar.scrollTop=0;
-    sidebar.querySelector('.guide-body').scrollTop=0;
+    if(q) scroll.filter(true);
     const list=links();
     list.forEach(a=>a.hidden=!normalize(a.textContent).includes(q));
     empty.hidden=list.some(a=>!a.hidden);
     empty.textContent=empty.hidden?'':(portuguese?'Nenhum guia encontrado.':'No matching guides.');
     sidebar.querySelectorAll('.docs-group').forEach(label=>label.hidden=!!q);
+    if(!q) scroll.filter(false);
   };
   const reset=()=>{field.value='';filter()};
   clear.addEventListener('click',()=>{reset();field.focus()});
   field.addEventListener('input',filter);
+  const openGuides=()=>{
+    if(!disclosure.open) { disclosure.open=true; scroll.restore(); }
+  };
+  field.addEventListener('focus',openGuides);
   field.addEventListener('keydown',e=>{
     if(e.isComposing) return;
     if(e.key==='Enter') {e.preventDefault();links().find(a=>!a.hidden)?.click()}
@@ -222,10 +343,21 @@ function setupGuideSearch() {
     if((e.ctrlKey||e.altKey) && !e.getModifierState?.('AltGraph')) return;
     if(e.target?.closest?.('input,textarea,select,[contenteditable]:not([contenteditable="false"])')) return;
     e.preventDefault();
-    disclosure.open=true;
-    field.focus();
+    openGuides();
+    field.focus({preventScroll:true});
     field.select();
   });
   box.hidden=false;
+  if(stickyHeader) {
+    syncHeader();
+    if(typeof ResizeObserver==='function') {
+      const observer=new ResizeObserver(syncHeader);
+      observer.observe(stickyHeader);
+      if(summary) observer.observe(summary);
+    }
+    window.addEventListener?.('resize',syncHeader);
+    document.fonts?.ready.then(syncHeader);
+  }
+  scroll.restore();
 }
 setupGuideSearch();

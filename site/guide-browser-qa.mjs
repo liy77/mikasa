@@ -1,0 +1,126 @@
+// Optional real-browser regression: node site/guide-browser-qa.mjs BUILT_SITE
+// Use MIKASA_BROWSER_BIN to select an installed Edge/Chromium executable.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import http from 'node:http';
+import {spawn} from 'node:child_process';
+
+if (!process.argv[2]) throw Error('Usage: node site/guide-browser-qa.mjs BUILT_SITE');
+const root=path.resolve(process.argv[2]);
+const mime={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript',
+ '.json':'application/json','.wasm':'application/wasm','.svg':'image/svg+xml',
+ '.woff2':'font/woff2','.png':'image/png','.webp':'image/webp'};
+const server=http.createServer(async(req,res)=>{
+ try {
+  const pathname=new URL(req.url,'http://localhost').pathname;
+  if(!pathname.startsWith('/mikasa/'))throw Error('outside project');
+  let file=path.resolve(root,decodeURIComponent(pathname.slice(8)));
+  if(file!==root&&!file.startsWith(root+path.sep))throw Error('outside root');
+  if((await fs.stat(file)).isDirectory())file=path.join(file,'index.html');
+  res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'});
+  res.end(await fs.readFile(file));
+ }catch{res.writeHead(404);res.end();}
+});
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+const base='http://127.0.0.1:'+server.address().port+'/mikasa/docs/';
+const profile=await fs.mkdtemp(path.join(os.tmpdir(),'mikasa-guide-qa-'));
+const executable=process.env.MIKASA_BROWSER_BIN||(process.platform==='win32'
+ ?'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe':'chromium');
+const browser=spawn(executable,['--headless=new','--disable-gpu','--no-first-run',
+ '--no-default-browser-check','--remote-debugging-port=0','--user-data-dir='+profile,'about:blank'],
+ {stdio:'ignore',windowsHide:true});
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const eventually=async(fn,label)=>{
+ for(let i=0;i<160;i++){try{const value=await fn();if(value)return value;}catch{}await sleep(50);}
+ throw Error('timeout '+label);
+};
+let socket;
+try {
+ const port=await eventually(async()=>Number((await fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8')).split('\n')[0]),'devtools');
+ const page=(await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page');
+ socket=new WebSocket(page.webSocketDebuggerUrl);
+ await new Promise((resolve,reject)=>{socket.addEventListener('open',resolve,{once:true});socket.addEventListener('error',reject,{once:true});});
+ let id=0;
+ const pending=new Map();
+ socket.addEventListener('message',event=>{const x=JSON.parse(event.data);if(pending.has(x.id)){
+  const [resolve,reject]=pending.get(x.id);pending.delete(x.id);x.error?reject(x.error):resolve(x.result);
+ }});
+ const call=(method,params={})=>new Promise((resolve,reject)=>{
+  const i=++id;pending.set(i,[resolve,reject]);socket.send(JSON.stringify({id:i,method,params}));
+ });
+ const js=async expression=>{
+  const out=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+  if(out.exceptionDetails)throw Error(out.exceptionDetails.exception?.description||out.exceptionDetails.text);
+  return out.result.value;
+ };
+ await call('Page.enable');
+ const ready=()=>js('document.readyState==="complete" && !!document.querySelector(".site-header .guide-search input") && !document.querySelector(".guide-search").hidden');
+ const navigate=async url=>{await call('Page.navigate',{url});await eventually(async()=>await js('location.href')===url&&await ready(),'page '+url);};
+ const metrics=(width,height,mobile)=>call('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile});
+ const key=async(key,code,vk)=>{
+  await call('Input.dispatchKeyEvent',{type:'keyDown',key,code,text:key==='/'?'/':'',windowsVirtualKeyCode:vk});
+  await call('Input.dispatchKeyEvent',{type:'keyUp',key,code,windowsVirtualKeyCode:vk});
+ };
+ const measure=()=>js('(()=>{const r=document.querySelector(".guide-search input").getBoundingClientRect();return {top:r.top,bottom:r.bottom,left:r.left,right:r.right,width:innerWidth,height:innerHeight,docWidth:document.documentElement.scrollWidth,headerBottom:document.querySelector(".site-header").getBoundingClientRect().bottom}})()');
+ const visible=async(label)=>{
+  const m=await measure();assert.ok(m.top>=0&&m.bottom<=m.height,label+' search visible');
+  assert.ok(m.left>=0&&m.right<=m.width&&m.docWidth<=m.width,label+' no horizontal page overflow');
+  assert.ok(m.bottom<=m.headerBottom+1,label+' field within sticky header');
+ };
+ const scrollList=()=>js('(()=>{const b=document.querySelector(".guide-body"),a=[...document.querySelectorAll(".docs-guide-list a")];const link=a[Math.min(70,a.length-6)];b.scrollTop+=link.getBoundingClientRect().top-b.getBoundingClientRect().top-110;return {top:b.scrollTop,path:link.href}})()');
+ const currentList=()=>js('document.querySelector(".guide-body").scrollTop');
+ const clickLink=href=>js('([...document.querySelectorAll(".docs-guide-list a")].find(a=>a.href==='+JSON.stringify(href)+')).click()');
+ const checkList=async(expected,label)=>{await eventually(async()=>Math.abs(await currentList()-expected)<=3,label);};
+ const slash=async()=>{
+  await js('document.activeElement.blur()');await key('/','Slash',191);
+  await eventually(()=>js('document.activeElement===document.querySelector(".guide-search input") && document.querySelector(".guide-disclosure").open'),'slash focus');
+ };
+
+ // Desktop: field is visible at both ends of the article; scrolling the
+ // category column, navigating, reloading and clearing search keep its place.
+ await metrics(1440,900,false);await navigate(base+'pt-br/library-index/');
+ await visible('desktop top');await js('window.scrollTo(0,document.documentElement.scrollHeight)');
+ await visible('desktop bottom');
+ let position=await scrollList();assert.ok(position.top>1000,'desktop reaches deep library section');
+ await clickLink(position.path);await eventually(()=>js('location.href==='+JSON.stringify(position.path)+' && document.readyState==="complete" && !!document.querySelector(".site-header .guide-search")'),'desktop link');
+ await checkList(position.top,'desktop restore');await visible('desktop destination');
+ const origin=await js('performance.timeOrigin');await call('Page.reload');
+ await eventually(async()=>await js('performance.timeOrigin')!==origin&&await ready(),'reload');
+ await checkList(position.top,'reload restore');
+ await slash();await call('Input.insertText',{text:'QUIC'});
+ await eventually(()=>js('[...document.querySelectorAll(".docs-guide-list a")].some(a=>a.hidden)'),'filter');
+ await js('document.querySelector(".guide-search button").click()');
+ await checkList(position.top,'search clear restored');
+ await navigate(base+'library-index/');assert.equal(await currentList(),0,'locale independent');
+
+ // Mobile: search never disappears into the disclosure, even deep in an
+ // article. The disclosure closes on navigation, then resumes its list.
+ await metrics(390,844,true);await navigate(base+'pt-br/library-index/');
+ assert.ok(await js('!document.querySelector(".guide-disclosure").open'));
+ await visible('mobile closed');await js('window.scrollTo(0,document.documentElement.scrollHeight)');
+ await visible('mobile bottom');await js('window.scrollTo(0,0);document.querySelector(".guide-summary").click()');
+ await eventually(()=>js('document.querySelector(".guide-disclosure").open'),'mobile open');
+ position=await scrollList();assert.ok(position.top>1000,'mobile reaches deep library section');
+ await clickLink(position.path);await eventually(()=>js('location.href==='+JSON.stringify(position.path)+' && document.readyState==="complete" && !!document.querySelector(".site-header .guide-search")'),'mobile link');
+ assert.ok(await js('!document.querySelector(".guide-disclosure").open'));
+ await visible('mobile destination');await js('document.querySelector(".guide-summary").click()');
+ await checkList(position.top,'mobile reopen restore');
+ await slash();await call('Input.insertText',{text:'QUIC'});
+ await eventually(()=>js('[...document.querySelectorAll(".docs-guide-list a")].filter(a=>!a.hidden).length>0'),'mobile filter');
+ const result=await js('[...document.querySelectorAll(".docs-guide-list a")].find(a=>!a.hidden).href');
+ await key('Enter','Enter',13);
+ await eventually(()=>js('location.href==='+JSON.stringify(result)+' && document.readyState==="complete" && !!document.querySelector(".site-header .guide-search")'),'mobile search result');
+ assert.ok(await js('!document.querySelector(".guide-disclosure").open'));
+ await js('document.querySelector(".guide-summary").click()');
+ await eventually(()=>js('(()=>{const a=document.querySelector(".docs-guide-list a[aria-current]"),b=document.querySelector(".guide-body");return a&&a.getBoundingClientRect().top>=b.getBoundingClientRect().top-2&&a.getBoundingClientRect().bottom<=b.getBoundingClientRect().bottom+2})()'),'searched guide is visible in full list');
+
+ // Narrow phone / short viewport: open panel stays within the usable screen.
+ await metrics(320,568,true);await navigate(base+'pt-br/library-index/');await visible('320 collapsed');
+ await slash();await eventually(()=>js('document.querySelector(".guide-body").getBoundingClientRect().bottom<=innerHeight+1'),'320 open panel fits');
+ await visible('320 expanded');console.log('Guide browser regression passed: desktop 1440, mobile 390/320, reload, locale, search, scrolling, navigation.');
+} finally {
+ socket?.close();server.close();browser.kill();
+ await sleep(300);try{await fs.rm(profile,{recursive:true,force:true});}catch{}
+}

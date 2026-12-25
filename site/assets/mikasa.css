@@ -1283,3 +1283,58 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
 .cli-bench-note {font-size:.83rem}
 .cli-bench-method code {overflow-wrap:anywhere}
 @media(max-width:680px){.cli-bench-grid{grid-template-columns:minmax(0,1fr)}}
+
+
+/* Documentation search lives in the sticky header, outside the guide list.
+   Only the list scrolls, so its scroll position is independent of articles
+   and the search field is never clipped by a collapsed mobile disclosure. */
+.docs-page .header-inner > .guide-search {
+  display: block; position: relative; top: auto; flex: 0 1 14rem;
+  min-inline-size: 10rem; padding: .15rem 2px; margin: 0;
+  color: var(--muted); background: transparent;
+}
+.docs-page .header-inner > .guide-search[hidden] { display: none; }
+.docs-page .header-inner > .guide-search:focus-within { color: var(--accent-strong); }
+.docs-page .header-inner > .guide-search input {
+  display: block; position: static; min-inline-size: 0; inline-size: 100%;
+  min-block-size: 2.8rem; margin: 0; padding: .64rem 2.65rem .64rem 2.55rem;
+  border: 1px solid var(--line); border-radius: 12px; color: var(--ink);
+  background: var(--surface); font: 400 .9rem/1.5 var(--sans);
+  box-shadow: inset 0 1px 2px #00000009; outline: none;
+}
+.docs-page .header-inner > .guide-search input:focus {
+  border-color: var(--accent-strong);
+  box-shadow: 0 0 0 2px color-mix(in srgb,var(--accent-strong) 22%,transparent);
+}
+.docs-page .header-inner > .guide-search kbd { top: .85rem; }
+.docs-page[data-docs-nav] .docs-sidebar { position: sticky; top: calc(var(--docs-header-height, 5.25rem) + .8rem); max-block-size: none; max-height: none; overflow: visible; }
+.docs-page .guide-body { overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+@media (min-width:49.01rem) {
+  .docs-page .guide-body {
+    max-block-size: calc(100vh - var(--docs-header-height, 5.25rem) - 1.8rem);
+    max-block-size: calc(100dvh - var(--docs-header-height, 5.25rem) - 1.8rem);
+  }
+  .docs-page .prose :is(h2,h3,h4)[id] { scroll-margin-block-start: calc(var(--docs-header-height, 5.25rem) + 1rem); }
+}
+@media (min-width:49.01rem) and (max-width:64rem) {
+  .docs-page .header-inner > .guide-search { margin-inline-start: auto; flex-basis: 14rem; }
+}
+@media (max-width:49rem) {
+  .docs-page[data-docs-nav="mobile"] .header-inner {
+    flex-wrap: wrap; min-block-size: 3.75rem;
+    gap: .25rem .55rem; padding-block-end: .45rem;
+  }
+  .docs-page .header-inner > .guide-search {
+    flex: 1 0 100%; order: 4; min-inline-size: 0; margin: 0; padding: 0;
+  }
+  .docs-page .header-inner > .guide-search input { min-block-size: 2.75rem; font-size: 1rem; }
+  .docs-page .header-inner > .guide-search::before { top: .95rem; }
+  .docs-page .header-inner > .guide-search::after { top: 1.64rem; }
+  .docs-page .header-inner > .guide-search button { top: .3rem; right: .42rem; }
+  .docs-page[data-docs-nav="mobile"] .docs-sidebar { z-index: 5; top: calc(var(--docs-header-height, 6.6rem) + .4rem); }
+  .docs-page .guide-body {
+    max-block-size: max(4rem,min(32rem,calc(100vh - var(--docs-header-height, 6.6rem) - var(--guide-summary-height, 3.65rem) - 1.25rem)));
+    max-block-size: max(4rem,min(32rem,calc(100dvh - var(--docs-header-height, 6.6rem) - var(--guide-summary-height, 3.65rem) - 1.25rem)));
+  }
+  .docs-page .prose :is(h2,h3,h4)[id] { scroll-margin-block-start: calc(var(--docs-header-height, 6.6rem) + var(--guide-summary-height, 3.65rem) + 1rem); }
+}

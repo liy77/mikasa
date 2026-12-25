@@ -71,3 +71,69 @@ test('native guide search focuses, filters and navigates before optional WASM mo
  buttonEvents.click();assert.equal(field.value,'');assert.ok(links.every(l=>!l.hidden));assert.ok(labels.every(l=>!l.hidden));assert.equal(empty.hidden,true);
  field.value='sync';fieldEvents.input();fieldEvents.keydown({key:'Escape',preventDefault(){}});assert.equal(field.value,'');assert.ok(links.every(l=>!l.hidden));
 });
+
+function scrollFixture(storage, {mode='desktop',locale='en',offset=0,blocked=false}={}) {
+ const handlers={},bodyHandlers={},navHandlers={},detailsHandlers={},summaryHandlers={};
+ const media={matches:mode==='mobile',addEventListener(type,fn){handlers.media=fn}};
+ const body={scrollTop:0,clientHeight:300,getBoundingClientRect(){return {top:100,bottom:400}},addEventListener(t,fn){bodyHandlers[t]=fn}};
+ const links=Array.from({length:80},(_,i)=>({
+   pathname:'/mikasa/docs/'+locale+'/guide-'+i+'/',hidden:false,
+   getBoundingClientRect(){const top=100+i*40+(i>=30?offset:0)-body.scrollTop;return {top,bottom:top+40}}
+ }));
+ const nav={querySelectorAll(){return links},addEventListener(t,fn){navHandlers[t]=fn}};
+ const details={open:!media.matches,querySelector(){return {addEventListener(t,fn){summaryHandlers[t]=fn}}},addEventListener(t,fn){detailsHandlers[t]=fn}};
+ const sandbox={navigator:{},document:{querySelectorAll(){return []},querySelector(){return null}},
+   window:{matchMedia(){return media},requestAnimationFrame(fn){fn()},addEventListener(t,fn){handlers[t]=fn},
+      sessionStorage:{getItem(k){if(blocked)throw Error('blocked');return storage.get(k)},setItem(k,v){if(blocked)throw Error('blocked');storage.set(k,v)}}},
+   setTimeout,clearTimeout};
+ runInNewContext(script,sandbox);
+ const scroll=sandbox.setupGuideScroll(details,body,nav,locale);
+ return {body,links,details,scroll,handlers,
+   click(idx){navHandlers.click({target:{closest:()=>links[idx]}})},
+   toggle(open){if(details.open && !open)summaryHandlers.click?.(); details.open=open;detailsHandlers.toggle()},
+   scrollTo(top){body.scrollTop=top;bodyHandlers.scroll()}
+ };
+}
+test('guide navigation preserves its visual anchor across pages, reloads and BFCache',()=>{
+ const storage=new Map();
+ const first=scrollFixture(storage);
+ first.scrollTo(1810);first.click(49);
+ const destination=scrollFixture(storage,{offset:24});
+ destination.scroll.restore();
+ assert.equal(destination.body.scrollTop,1834,'anchor survives a changed row height');
+ destination.scrollTo(2340);destination.click(62);
+ const reload=scrollFixture(storage,{offset:24});reload.scroll.restore();
+ assert.equal(reload.body.scrollTop,2340);
+ first.handlers.pageshow({persisted:true});
+ assert.equal(first.body.scrollTop,2316,'BFCache reads most recent session storage, not stale local state');
+ const pt=scrollFixture(storage,{locale:'pt-br'});pt.scroll.restore();
+ assert.equal(pt.body.scrollTop,0,'locale scroll positions are independent');
+});
+test('mobile collapsed guides never reset saved scroll, search restores or anchors results',()=>{
+ const storage=new Map();
+ const first=scrollFixture(storage,{mode:'mobile'});
+ first.toggle(true);first.scrollTo(2100);first.click(55);first.toggle(false);
+ const next=scrollFixture(storage,{mode:'mobile'});
+ next.scroll.restore();assert.equal(next.body.scrollTop,0,'closed list is not scrolled');
+ next.toggle(true);assert.equal(next.body.scrollTop,2100);
+ next.scroll.filter(true);assert.equal(next.body.scrollTop,0);
+ next.scroll.filter(false);assert.equal(next.body.scrollTop,2100,'clear search restores previous full list');
+ next.scroll.filter(true);next.click(73);
+ const result=scrollFixture(storage,{mode:'mobile'});result.toggle(true);
+ assert.equal(result.body.scrollTop,73*40,'search result becomes a stable unfiltered anchor');
+ const desktop=scrollFixture(storage);desktop.scroll.restore();
+ assert.equal(desktop.body.scrollTop,0,'desktop and mobile store separately');
+});
+test('guide scroll works without session storage permission',()=>{
+ const page=scrollFixture(new Map(),{blocked:true});
+ page.scrollTo(1500);page.click(39);page.scroll.filter(true);page.scroll.filter(false);
+ assert.equal(page.body.scrollTop,1500);
+});
+test('guide search placement is independent of the collapsible list', async()=>{
+ const layout=await readFile(new URL('./views/Guide.mui',import.meta.url),'utf8');
+ const css=await readFile(new URL('./assets/mikasa.css',import.meta.url),'utf8');
+ assert.ok(layout.indexOf('class: "guide-search"')<layout.indexOf('class: "guide-disclosure"'));
+ assert.match(script,/headerTools\.before\(box\)/);
+ assert.match(css,/\.docs-page \.header-inner > \.guide-search/);
+ assert.match(css,/\.docs-page \.guide-body \{ overflow-y: auto/);
+});

@@ -1,6 +1,11 @@
 view Guide() {
   Main(class: "shell docs-layout", id: "main-content", tabindex: "-1") {
     Sidebar(class: "docs-sidebar") {
+      VStack(class: "guide-search", hidden: "", role: "search") {
+        TextField(type: "text", autocomplete: "off", aria_hkeyshortcuts: "/")
+        Keyboard(aria_hhidden: "true") { Text("/") }
+        Button(type: "button") { Text("×") }
+      }
       Details(class: "guide-disclosure") {
         Summary(class: "guide-summary") {
           Span(class: "guide-summary-icon", aria_hhidden: "true")
@@ -10,13 +15,7 @@ view Guide() {
           }
           Span(class: "docs-chevron", aria_hhidden: "true")
         }
-        VStack(class: "guide-body") {
-          VStack(class: "guide-search", hidden: "") {
-            TextField(type: "text", autocomplete: "off", aria_hkeyshortcuts: "/")
-            Keyboard(aria_hhidden: "true") { Text("/") }
-            Button(type: "button") { Text("×") }
-          }
-        }
+        VStack(class: "guide-body") {}
       }
     }
     Article(class: "prose")
