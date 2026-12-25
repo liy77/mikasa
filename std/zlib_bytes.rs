@@ -4,6 +4,7 @@ mod codec {
     #![forbid(unsafe_code)]
 
     use miniz_oxide::deflate::compress_to_vec_zlib;
+    use std::cell::RefCell;
     use zlib_rs::{Inflate, InflateError, InflateFlush, Status};
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,47 +15,65 @@ mod codec {
         Trailing,
     }
 
-    /// Decode exactly one complete frame, verifying the zlib Adler-32 and
-    /// rejecting trailing bytes. One extra byte distinguishes exact capacity
-    /// from overflow (including valid empty streams with capacity zero).
+    // Inflate state is private to this host thread. Reset on every call,
+    // including after failed/truncated input, to retain only the allocation.
+    thread_local! {
+        static INFLATER: RefCell<Option<Inflate>> = const { RefCell::new(None) };
+    }
+
+    /// Decode exactly one complete frame into a reusable private scratch
+    /// vector. The caller only consumes 0..written after success. One spare
+    /// byte distinguishes exact capacity from overflow (including empty output).
+    pub(crate) fn decompress_into(
+        input: &[u8],
+        limit: usize,
+        header: bool,
+        out: &mut Vec<u8>,
+    ) -> Result<usize, CodecError> {
+        let capacity = limit.checked_add(1).ok_or(CodecError::TooSmall)?;
+        let initial = capacity.min(out.len().max(input.len().saturating_mul(2).max(64)));
+        out.resize(initial, 0);
+        INFLATER.with_borrow_mut(|slot| {
+            let state = if let Some(state) = slot {
+                state.reset(header);
+                state
+            } else {
+                slot.insert(Inflate::new(header, 15))
+            };
+            loop {
+                let from = state.total_in() as usize;
+                let to = state.total_out() as usize;
+                let status = state.decompress(&input[from..], &mut out[to..], InflateFlush::Finish);
+                let consumed = state.total_in() as usize;
+                let written = state.total_out() as usize;
+                if written > limit {
+                    return Err(CodecError::TooSmall);
+                }
+                match status {
+                    Ok(Status::StreamEnd) if consumed == input.len() => return Ok(written),
+                    Ok(Status::StreamEnd) => return Err(CodecError::Trailing),
+                    Err(InflateError::NeedDict { .. }) => return Err(CodecError::Dictionary),
+                    Err(_) => return Err(CodecError::Invalid),
+                    Ok(_) if written == out.len() && out.len() < capacity => {
+                        out.resize(out.len().saturating_mul(2).min(capacity), 0);
+                    }
+                    Ok(_) if written == out.len() => return Err(CodecError::TooSmall),
+                    Ok(_) if consumed > from || written > to => continue,
+                    Ok(_) => return Err(CodecError::Invalid),
+                }
+            }
+        })
+    }
+
     pub(crate) fn decompress(
         input: &[u8],
         limit: usize,
         header: bool,
     ) -> Result<Vec<u8>, CodecError> {
-        let capacity = limit.checked_add(1).ok_or(CodecError::TooSmall)?;
-        let mut out = vec![0; capacity.min(input.len().saturating_mul(2).max(64))];
-        let mut state = Inflate::new(header, 15);
-        loop {
-            let from = state.total_in() as usize;
-            let to = state.total_out() as usize;
-            let status = state.decompress(&input[from..], &mut out[to..], InflateFlush::Finish);
-            let consumed = state.total_in() as usize;
-            let written = state.total_out() as usize;
-            if written > limit {
-                return Err(CodecError::TooSmall);
-            }
-            match status {
-                Ok(Status::StreamEnd) if consumed == input.len() => {
-                    out.truncate(written);
-                    return Ok(out);
-                }
-                Ok(Status::StreamEnd) => return Err(CodecError::Trailing),
-                Err(InflateError::NeedDict { .. }) => return Err(CodecError::Dictionary),
-                Err(_) => return Err(CodecError::Invalid),
-                Ok(_) if written == out.len() && out.len() < capacity => {
-                    out.resize(out.len().saturating_mul(2).min(capacity), 0);
-                }
-                Ok(_) if written == out.len() => return Err(CodecError::TooSmall),
-                Ok(_) if consumed > from || written > to => {
-                    // Finish/BufError can be returned without a full output
-                    // buffer on truncated input. One more progress check is
-                    // sufficient; no unbounded spin is possible.
-                    continue;
-                }
-                Ok(_) => return Err(CodecError::Invalid),
-            }
-        }
+        let mut out = Vec::new();
+        let n = decompress_into(input, limit, header, &mut out)?;
+        out.truncate(n);
+        Ok(out)
     }
 
     pub(crate) const RAW_LIMIT: usize = 1 << 20;
@@ -130,5 +149,5 @@ mod codec {
     }
 }
 
-pub(crate) use codec::{decompress, CodecError, ENCODED_LIMIT, RAW_LIMIT};
+pub(crate) use codec::{decompress, decompress_into, CodecError, ENCODED_LIMIT, RAW_LIMIT};
 pub use codec::{zlib_compress_bytes, zlib_decompress_bytes};

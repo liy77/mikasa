@@ -40,3 +40,14 @@ GNU was faster on both operations in this test. The benefits here are runtime in
 ### Decoder fast path
 
 The combined check for four sextets accepts the common group all at once. Groups with padding or invalid bytes fall back to strict validation. In a paired run with 32 MiB of binary input and 11 alternating samples after three warm-ups on the same host, median decoding time fell from **115.89 ms to 105.05 ms** (−9.4%). The ranges were 113.86–162.27 ms before and 103.21–115.96 ms after. Encoding is unchanged. Output from both versions was checked against GNU coreutils before measurement.
+
+## Paired update (2026-12-25)
+
+The earlier GNU comparison remains historical. The new decoder processes two common quartets together and retains canonical validation for other cases. WSL2 x86-64, Ryzen 7 5700G, CPU 2, deterministic 16 MiB file, 11 samples and three warmups including I/O and startup. The reference is **uutils coreutils 0.8.0**, not GNU. Median / p95 in ms.
+
+| Operation | Baseline | Current | uutils coreutils |
+|---|---:|---:|---:|
+| encode | 47.635 / 67.041 | 45.626 / 60.696 | 13.841 / 16.345 |
+| decode | 75.803 / 87.554 | 54.981 / 70.124 | 82.576 / 105.888 |
+
+Median decoding time fell 27.5% versus the previous version. Encoding still trails the reference; no new GNU comparison was made in this run. Binary outputs and invalid-input rejections were checked. [base64-native-ab-2026-12-25.json](benchmarks/base64-native-ab-2026-12-25.json).

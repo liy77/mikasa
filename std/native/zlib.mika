@@ -102,7 +102,7 @@ func int _zl_peek(src: int, n: int, bit: int, width: int) {
     if width + shift > 16 && pos + 2 < n {
         val += 65536 * native_byte_get(src + pos + 2)
     }
-    return (val / _zl_pow2(shift)) % _zl_pow2(width)
+    return (val / _zl_pow2(shift)) & (_zl_pow2(width) - 1)
 }
 
 func int _zl_take(src: int, n: int, bit: int, width: int) {
@@ -377,7 +377,7 @@ func int zlib_decompress(src: int, len: int, dst: int, capacity: int) {
     return out
 }
 
-// Append at most 16 bits to a stored LSB-first sequence. Bits above width
+// Append at most 18 bits to a stored LSB-first sequence. Bits above width
 // are always zero in callers. The first byte may already contain low bits.
 func int _zl_emit(dst: int, cap: int, bit: int, value: int, width: int) {
     if bit < 0 || width > cap * 8 - bit { return -2 }
@@ -386,9 +386,10 @@ func int _zl_emit(dst: int, cap: int, bit: int, value: int, width: int) {
     mut shift = bit % 8
     mut combined = value * _zl_pow2(shift)
     if shift > 0 { combined += native_byte_get(at) }
-    native_byte_set(at, combined % 256)
-    if width + shift > 8 { native_byte_set(at + 1, (combined / 256) % 256) }
-    if width + shift > 16 { native_byte_set(at + 2, combined / 65536) }
+    native_byte_set(at, combined & 255)
+    if width + shift > 8 { native_byte_set(at + 1, (combined / 256) & 255) }
+    if width + shift > 16 { native_byte_set(at + 2, (combined / 65536) & 255) }
+    if width + shift > 24 { native_byte_set(at + 3, combined / 16777216) }
     return bit + width
 }
 
@@ -404,39 +405,61 @@ func int _zl_fixed(dst: int, cap: int, bit: int, symbol: int) {
     return _zl_emit(dst, cap, bit, code / 16, code % 16)
 }
 
-func int _zl_pair(dst: int, cap: int, start: int, size: int, distance: int) {
-    mut bit = start
-    if size <= 10 {
-        bit = _zl_fixed(dst, cap, bit, size + 254)
-    } else if size == 258 {
-        bit = _zl_fixed(dst, cap, bit, 285)
-    } else {
+// Cache each length symbol plus extra bits only when first needed;
+// repetitive streams often use just length 258. Reverse the 32
+// distance symbols once. A 3-byte length entry stores bits * 32 + width.
+func _zl_init_pairs() {
+    _zl_zero(934512,768)
+    for d in 0..32 { native_byte_set(935280 + d, _zl_reverse(d, 5)) }
+}
+
+func int _zl_length_entry(size: int, at: int) {
+    mut symbol = size + 254
+    mut extra_width = 0
+    mut extra_value = 0
+    if size == 258 { symbol = 285 } else if size > 10 {
         mut width = 1
         mut scale = 2
         while size >= 3 + scale * 8 { width += 1; scale *= 2 }
-        mut symbol = 261 + width * 4 + (size - 3) / scale - 4
-        bit = _zl_fixed(dst, cap, bit, symbol)
-        bit = _zl_emit(dst, cap, bit, (size - 3) % scale, width)
+        symbol = 261 + width * 4 + (size - 3) / scale - 4
+        extra_width = width
+        extra_value = (size - 3) % scale
     }
+    mut fixed = _zl_get16(933888 + symbol * 2)
+    mut fixed_width = fixed & 15
+    mut encoded = (fixed / 16 + extra_value * _zl_pow2(fixed_width)) * 32 + fixed_width + extra_width
+    native_byte_set(at, encoded & 255)
+    native_byte_set(at + 1, (encoded / 256) & 255)
+    native_byte_set(at + 2, encoded / 65536)
+    return encoded
+}
+
+func int _zl_pair(dst: int, cap: int, start: int, size: int, distance: int) {
+    mut at = 934512 + (size - 3) * 3
+    mut code = native_byte_get(at) + native_byte_get(at + 1) * 256 + native_byte_get(at + 2) * 65536
+    if code == 0 { code = _zl_length_entry(size,at) }
+    mut bit = _zl_emit(dst, cap, start, code / 32, code & 31)
+    if bit < 0 { return -2 }
     if distance <= 4 {
-        return _zl_emit(dst, cap, bit, _zl_reverse(distance - 1, 5), 5)
+        return _zl_emit(dst, cap, bit, native_byte_get(935280 + distance - 1), 5)
     }
     mut width = 1
     mut scale = 2
     while distance >= 1 + scale * 4 { width += 1; scale *= 2 }
     mut symbol = width * 2 + (distance - 1) / scale
-    bit = _zl_emit(dst, cap, bit, _zl_reverse(symbol, 5), 5)
-    return _zl_emit(dst, cap, bit, (distance - 1) % scale, width)
+    mut encoded = native_byte_get(935280 + symbol) + ((distance - 1) % scale) * 32
+    return _zl_emit(dst, cap, bit, encoded, 5 + width)
 }
 
 func int _zl_hash(src: int) {
     mut raw = (native_byte_get(src) * 251 + native_byte_get(src + 1)) * 251 + native_byte_get(src + 2)
-    return 884736 + (raw % 16384) * 3
+    return 884736 + (raw & 16383) * 3
 }
 
 func int _zl_encode_fixed(src: int, len: int, dst: int, cap: int) {
     _zl_zero(884736, 49152)
     for i in 0..288 { _zl_set16(933888 + i * 2, _zl_fixed_code(i)) }
+    _zl_init_pairs()
     mut bit = _zl_emit(dst, cap, 0, 3, 3)
     mut pos = 0
     while pos < len {
@@ -444,10 +467,13 @@ func int _zl_encode_fixed(src: int, len: int, dst: int, cap: int) {
         mut matched = 0
         mut prev = 0
         if len - pos >= 3 {
-            mut slot = _zl_hash(src + pos)
-            prev = _zl_get16(slot) + 65536 * native_byte_get(slot + 2) - 1
+            mut p = src + pos
+            mut raw = (native_byte_get(p) * 251 + native_byte_get(p + 1)) * 251 + native_byte_get(p + 2)
+            mut slot = 884736 + (raw & 16383) * 3
+            prev = native_byte_get(slot) + 256 * native_byte_get(slot + 1) + 65536 * native_byte_get(slot + 2) - 1
             mut mark = pos + 1
-            _zl_set16(slot, mark % 65536)
+            native_byte_set(slot, mark & 255)
+            native_byte_set(slot + 1, (mark / 256) & 255)
             native_byte_set(slot + 2, mark / 65536)
             if prev >= 0 && pos - prev <= 32768 {
                 mut top = _zl_min(258, len - pos)
@@ -467,6 +493,46 @@ func int _zl_encode_fixed(src: int, len: int, dst: int, cap: int) {
     bit = _zl_fixed(dst, cap, bit, 256)
     if bit < 0 { return -2 }
     return (bit + 7) / 8
+}
+
+// For large data, three representative spans are each two complete
+// DEFLATE windows. A true 32 KiB repeating pattern can therefore be
+// detected within any span rather than mistaken for random bytes.
+// Only probe when a complete stored result fits the caller's capacity.
+// Require both a high literal-code cost and extremely few real four-byte
+// matches in every span; a compressible probe immediately falls back to
+// the ordinary encoder. This is a compression heuristic, not a wire rule.
+func bool _zl_incompressible(src: int, len: int) {
+    if len < 196608 { return false }
+    _zl_zero(884736,49152)
+    for sample in 0..3 {
+        mut first = (len - 65536) * sample / 2
+        mut last = first + 65536 - 3
+        mut matches = 0
+        mut high = 0
+        for pos in first..last {
+            mut p = src + pos
+            mut x = native_byte_get(p)
+            mut y = native_byte_get(p + 1)
+            mut z = native_byte_get(p + 2)
+            if x >= 144 { high += 1 }
+            mut raw = (x * 251 + y) * 251 + z
+            mut slot = 884736 + (raw & 16383) * 3
+            mut prev = native_byte_get(slot) + 256 * native_byte_get(slot + 1) + 65536 * native_byte_get(slot + 2) - 1
+            mut mark = pos + 1
+            native_byte_set(slot, mark & 255)
+            native_byte_set(slot + 1, (mark / 256) & 255)
+            native_byte_set(slot + 2, mark / 65536)
+            if prev >= 0 && prev < pos && pos - prev <= 32768 {
+                if x == native_byte_get(src + prev) && y == native_byte_get(src + prev + 1) && z == native_byte_get(src + prev + 2) && native_byte_get(p + 3) == native_byte_get(src + prev + 3) {
+                    matches += 1
+                    if matches >= 16 { return false }
+                }
+            }
+        }
+        if high < 8192 { return false }
+    }
+    return true
 }
 
 func int _zl_encode_stored(src: int, len: int, dst: int, cap: int) {
@@ -496,7 +562,12 @@ func int zlib_compress(src: int, len: int, dst: int, capacity: int) {
     if len == 0 { stored = 5 }
     // When a stored representation would be shorter, stop attempting
     // fixed coding early rather than doing unnecessary bit packing.
-    mut body = _zl_encode_fixed(src, len, dst + 2, _zl_min(cap, stored))
+    mut body = -2
+    if stored <= cap && _zl_incompressible(src,len) {
+        body = _zl_encode_stored(src,len,dst + 2,cap)
+    } else {
+        body = _zl_encode_fixed(src, len, dst + 2, _zl_min(cap, stored))
+    }
     if body < 0 {
         body = _zl_encode_stored(src, len, dst + 2, cap)
         if body < 0 { return body }

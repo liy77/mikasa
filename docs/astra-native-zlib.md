@@ -52,3 +52,20 @@ Unlike the program itself, the measurement script uses Node 20+ and a C compiler
 The native decoder had lower median times for repetitions and pseudorandom bytes. C compression was faster on JSON Lines and pseudorandom input and compressed structured and repetitive data more tightly. The measurement includes process overhead and is not representative of all formats, compression levels or workloads.
 
 The freestanding @zlib remains available without a companion runtime. For the new accelerated codec with levels 0–12, ZIP archives and shared Astra service backends, see [fast zlib and DEFLATE](native_services_zlib_fast.md).
+
+## Native performance update (2026-12-25)
+
+The earlier table is historical. The current implementation combines symbol bits and uses a lazy length-code cache. A conservative distributed sample identifies poorly compressible input and selects stored blocks only if the complete stream fits; otherwise the normal encoder is retained. Format, checksum and limits are unchanged.
+
+Paired WSL2 Linux x86-64 measurement, Ryzen 7 5700G, logical CPU 2, 21 samples and three warmups. Old/new ELF emitted by the same compiler; C zlib 1.3.1 at Z_BEST_SPEED. Includes startup and I/O. Median / p95 in ms; compressed output bytes (old / current / C).
+
+| Corpus | Operation | Input bytes | Baseline | Current | C zlib | Output bytes |
+|---|---|---:|---:|---:|---:|---:|
+| repetitive | compress | 288000 | 3.167 / 4.425 | 3.116 / 3.620 | 3.963 / 5.154 | 3112 / 3112 / 1603 |
+| repetitive | decompress | 288000 | 2.428 / 3.346 | 2.095 / 2.491 | 3.345 / 3.862 | — |
+| jsonl | compress | 170470 | 3.575 / 4.800 | 3.166 / 4.363 | 3.844 / 4.743 | 33466 / 33466 / 22604 |
+| jsonl | decompress | 170470 | 3.288 / 3.828 | 2.832 / 4.380 | 3.216 / 3.502 | — |
+| noisy | compress | 320000 | 15.457 / 25.015 | 6.546 / 7.951 | 8.293 / 10.173 | 320031 / 320031 / 320106 |
+| noisy | decompress | 320000 | 2.147 / 2.915 | 2.047 / 3.749 | 3.221 / 3.983 | — |
+
+Pseudorandom compression was 2.36× faster than the prior version with unchanged output size. All six medians improved, without a universal speed guarantee. Streams were validated byte for byte. [zlib-native-ab-2026-12-25.json](benchmarks/zlib-native-ab-2026-12-25.json).

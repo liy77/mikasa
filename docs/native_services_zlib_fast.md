@@ -2,7 +2,7 @@
 
 [English](en/native_services_zlib_fast.md) · [Português (Brasil)](pt-br/native_services_zlib_fast.md)
 
-Use `@zlib_fast` for real buffer-based compression in Astra VM, owned VM, JIT and brokered native AOT. It uses libdeflate 1.27.1 for compression, keeping one reusable compressor per host thread and level, and zlib-rs 0.6.10 for strict inflation with exact input-consumption checks. These are compiled native compression engines, not a subprocess or simulated codec. The freestanding `@zlib` module remains independently available for direct native AOT, and `@zlib_bytes` keeps its byte-vector API and existing limits (miniz level-1 encoder, strict zlib-rs decoder). `@data` uses the same portable zlib codec.
+Use `@zlib_fast` for real buffer-based compression in Astra VM, owned VM, JIT and brokered native AOT. It uses libdeflate 1.27.1 with a reusable compressor per host thread and level, adaptively choosing miniz at level 1 for highly repetitive inputs and falling back to libdeflate if necessary to fit the destination. The zlib-rs 0.6.10 inflater and private scratch buffer are reused, preserving strict input-consumption validation. These are compiled native compression engines, not a subprocess or simulated codec. The freestanding `@zlib` module remains independently available for direct native AOT, and `@zlib_bytes` keeps its byte-vector API and existing limits (miniz level-1 encoder, strict zlib-rs decoder). `@data` uses the same portable zlib codec.
 
 ## Zlib and Deflate classes (recommended)
 
@@ -167,3 +167,30 @@ Strict zlib-rs decoding measured ~539 MiB/s against miniz ~339 on JSON Lines, ~5
 ## Execution and related formats
 
 Run trusted source using `astra run FILE.mika`, `astra run --owned FILE.mika`, `astra jit FILE.mika` (feature jit), or `astra native-services FILE.mika` for a real PE/ELF guest with native broker. Standalone `astra native` has the older [freestanding zlib](astra-native-zlib.md); the fast service requires the companion runtime. See the [complete compression and ZIP example](../examples/native/compression_zip.mika), [ZIP archive API](native_services_zip.md) and [portable vector zlib](astra-portable-zlib.md). To save data to a file, use [native I/O](native_services_io.md); this codec itself does not perform filesystem access.
+
+## Paired production codec benchmark (2026-12-25)
+
+The earlier table is historical. Windows x86-64, Ryzen 7 5700G; 31 paired samples and three warmups. Release build of actual production sources versus e36c9e2, excluding IPC/VM/process startup; all streams decoded and validated byte for byte. Median / p95 in ms.
+
+| Corpus | Operation / level | Input bytes | Baseline | Current | Output bytes old / new |
+|---|---|---:|---:|---:|---:|
+| repetition | encode / 1 | 524288 | 0.397 / 0.626 | 0.225 / 0.318 | 1680 / 3809 |
+| repetition | encode / 9 | 524288 | 1.006 / 1.139 | 0.996 / 1.093 | 1599 / 1599 |
+| repetition | encode / 12 | 524288 | 9.147 / 13.904 | 8.964 / 13.835 | 1599 / 1599 |
+| repetition | decode / 1 | 524288 | 0.196 / 0.380 | 0.031 / 0.054 | 524288 / 524288 |
+| json-lines | encode / 1 | 373846 | 0.552 / 0.853 | 0.537 / 0.853 | 56005 / 56005 |
+| json-lines | encode / 9 | 373846 | 12.799 / 19.881 | 12.695 / 15.320 | 44920 / 44920 |
+| json-lines | encode / 12 | 373846 | 55.879 / 63.356 | 57.467 / 66.323 | 42301 / 42301 |
+| json-lines | decode / 1 | 373846 | 0.280 / 0.328 | 0.175 / 0.223 | 373846 / 373846 |
+| random | encode / 1 | 524288 | 3.530 / 4.463 | 3.466 / 4.289 | 524339 / 524339 |
+| random | encode / 9 | 524288 | 4.941 / 5.613 | 5.075 / 5.766 | 524339 / 524339 |
+| random | encode / 12 | 524288 | 10.659 / 13.039 | 10.414 / 15.618 | 524339 / 524339 |
+| random | decode / 1 | 524288 | 0.025 / 0.028 | 0.018 / 0.021 | 524288 / 524288 |
+| mixed | encode / 1 | 528384 | 0.782 / 1.263 | 0.756 / 1.240 | 102893 / 102893 |
+| mixed | encode / 9 | 528384 | 2.237 / 2.618 | 2.238 / 2.626 | 101920 / 101920 |
+| mixed | encode / 12 | 528384 | 19.489 / 26.042 | 19.567 / 23.393 | 101893 / 101893 |
+| mixed | decode / 1 | 528384 | 0.377 / 0.488 | 0.264 / 0.287 | 528384 / 528384 |
+
+Repetitive level 1 was 1.77× faster, with a larger stream (1680 → 3809 bytes). Levels 9/12 retain the encoder and vary by sample. Decoding was 6.33× faster for repetitions, 1.60× for JSON, 1.38× for random and 1.43× for mixed. No universal guarantee; choose level and capacity for actual data. [zlib-fast-production-ab-2026-12-25.json](benchmarks/zlib-fast-production-ab-2026-12-25.json).
+
+`python scripts/bench-zlib-fast/production_ab.py --baseline e36c9e2 --workspace /path/to/scratch`

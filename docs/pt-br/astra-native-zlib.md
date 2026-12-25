@@ -82,3 +82,20 @@ A medição inclui custos de processo e não representa todos os formatos,
 níveis de compressão ou cargas de trabalho.
 
 O módulo independente @zlib permanece sem runtime auxiliar. Para o novo codec acelerado com níveis 0–12, ZIP e execução nos backends Astra com runtime de serviços, veja [zlib rápido e DEFLATE](native_services_zlib_fast.md).
+
+## Atualização de desempenho nativo (2026-12-25)
+
+A tabela anterior é histórica. A implementação atual combina bits dos códigos e usa cache preguiçoso de comprimentos. Uma amostragem distribuída conservadora identifica entradas pouco compressíveis e seleciona blocos armazenados somente quando cabem no destino; caso contrário mantém o compressor normal. O formato, checksum e limites não mudaram.
+
+Medição pareada WSL2 Linux x86-64, Ryzen 7 5700G, CPU lógico 2, 21 amostras e três aquecimentos. ELF antigo/novo emitidos pelo mesmo compilador; referência C zlib 1.3.1 em Z_BEST_SPEED. Inclui inicialização e E/S. Mediana / p95 em ms; saída comprimida em bytes (antes / atual / C).
+
+| Corpus | Operation | Input bytes | Baseline | Current | C zlib | Output bytes |
+|---|---|---:|---:|---:|---:|---:|
+| repetitive | compress | 288000 | 3.167 / 4.425 | 3.116 / 3.620 | 3.963 / 5.154 | 3112 / 3112 / 1603 |
+| repetitive | decompress | 288000 | 2.428 / 3.346 | 2.095 / 2.491 | 3.345 / 3.862 | — |
+| jsonl | compress | 170470 | 3.575 / 4.800 | 3.166 / 4.363 | 3.844 / 4.743 | 33466 / 33466 / 22604 |
+| jsonl | decompress | 170470 | 3.288 / 3.828 | 2.832 / 4.380 | 3.216 / 3.502 | — |
+| noisy | compress | 320000 | 15.457 / 25.015 | 6.546 / 7.951 | 8.293 / 10.173 | 320031 / 320031 / 320106 |
+| noisy | decompress | 320000 | 2.147 / 2.915 | 2.047 / 3.749 | 3.221 / 3.983 | — |
+
+A compressão dos dados pseudoaleatórios foi 2,36× mais rápida que a versão anterior, mantendo o tamanho. Os seis tempos medianos melhoraram, sem promessa universal. Os streams foram verificados byte a byte. [zlib-native-ab-2026-12-25.json](../benchmarks/zlib-native-ab-2026-12-25.json).

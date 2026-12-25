@@ -23,9 +23,9 @@ func base64_encode_stream() {
             mut b = native_byte_get(i + 1)
             mut c = native_byte_get(i + 2)
             native_byte_set(out, native_byte_get(160000 + a / 4))
-            native_byte_set(out + 1, native_byte_get(160000 + (a % 4) * 16 + b / 16))
-            native_byte_set(out + 2, native_byte_get(160000 + (b % 16) * 4 + c / 64))
-            native_byte_set(out + 3, native_byte_get(160000 + c % 64))
+            native_byte_set(out + 1, native_byte_get(160000 + (a & 3) * 16 + b / 16))
+            native_byte_set(out + 2, native_byte_get(160000 + (b & 15) * 4 + c / 64))
+            native_byte_set(out + 3, native_byte_get(160000 + (c & 63)))
             i += 3
             out += 4
         }
@@ -38,17 +38,17 @@ func base64_encode_stream() {
     mut b = 0
     if pending == 2 { b = native_byte_get(1) }
     native_byte_set(65536, native_byte_get(160000 + a / 4))
-    native_byte_set(65537, native_byte_get(160000 + (a % 4) * 16 + b / 16))
+    native_byte_set(65537, native_byte_get(160000 + (a & 3) * 16 + b / 16))
     native_byte_set(65538, 61)
     native_byte_set(65539, 61)
-    if pending == 2 { native_byte_set(65538, native_byte_get(160000 + (b % 16) * 4)) }
+    if pending == 2 { native_byte_set(65538, native_byte_get(160000 + (b & 15) * 4)) }
     native_write(65536, 4)
 }
 
 // False means invalid input; earlier complete chunks may already have been
 // written. No data from an invalid quartet is written.
 func base64_decode_stream() -> bool {
-    for i in 0..256 { native_byte_set(160000 + i, 255) }
+    native_buffer_fill(160000,256,255)
     for i in 0..26 {
         native_byte_set(160065 + i, i)
         native_byte_set(160097 + i, 26 + i)
@@ -66,6 +66,27 @@ func base64_decode_stream() -> bool {
         mut count = pending + read
         mut i = 0
         mut out = 65536
+        // Decode two ordinary quartets together. Padding and malformed bytes
+        // always go through the canonical scalar checks below.
+        while i + 8 <= count {
+            mut a0 = native_byte_get(160000 + native_byte_get(i))
+            mut b0 = native_byte_get(160000 + native_byte_get(i + 1))
+            mut c0 = native_byte_get(160000 + native_byte_get(i + 2))
+            mut d0 = native_byte_get(160000 + native_byte_get(i + 3))
+            mut a1 = native_byte_get(160000 + native_byte_get(i + 4))
+            mut b1 = native_byte_get(160000 + native_byte_get(i + 5))
+            mut c1 = native_byte_get(160000 + native_byte_get(i + 6))
+            mut d1 = native_byte_get(160000 + native_byte_get(i + 7))
+            if (a0 | b0 | c0 | d0 | a1 | b1 | c1 | d1) >= 64 { break }
+            native_byte_set(out, a0 * 4 + b0 / 16)
+            native_byte_set(out + 1, (b0 & 15) * 16 + c0 / 4)
+            native_byte_set(out + 2, (c0 & 3) * 64 + d0)
+            native_byte_set(out + 3, a1 * 4 + b1 / 16)
+            native_byte_set(out + 4, (b1 & 15) * 16 + c1 / 4)
+            native_byte_set(out + 5, (c1 & 3) * 64 + d1)
+            i += 8
+            out += 6
+        }
         while i + 4 <= count {
             mut a = native_byte_get(160000 + native_byte_get(i))
             mut b = native_byte_get(160000 + native_byte_get(i + 1))
@@ -75,20 +96,20 @@ func base64_decode_stream() -> bool {
             // needs the padding rules below.
             if (a | b | c | d) < 64 {
                 native_byte_set(out, a * 4 + b / 16)
-                native_byte_set(out + 1, (b % 16) * 16 + c / 4)
-                native_byte_set(out + 2, (c % 4) * 64 + d)
+                native_byte_set(out + 1, (b & 15) * 16 + c / 4)
+                native_byte_set(out + 2, (c & 3) * 64 + d)
                 out += 3
             } else {
                 // Any non-sextet must be canonical padding in the final quartet.
                 if a >= 64 || b >= 64 || c > 64 || d != 64 || i + 4 != count { return false }
                 if c == 64 {
-                    if b % 16 != 0 { return false }
+                    if (b & 15) != 0 { return false }
                     native_byte_set(out, a * 4 + b / 16)
                     out += 1
                 } else {
-                    if c % 4 != 0 { return false }
+                    if (c & 3) != 0 { return false }
                     native_byte_set(out, a * 4 + b / 16)
-                    native_byte_set(out + 1, (b % 16) * 16 + c / 4)
+                    native_byte_set(out + 1, (b & 15) * 16 + c / 4)
                     out += 2
                 }
                 sealed = true

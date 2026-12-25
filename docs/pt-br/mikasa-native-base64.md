@@ -74,3 +74,14 @@ aquecimentos no mesmo host, a mediana da decodificação caiu de
 **115,89 ms para 105,05 ms** (−9,4%). Intervalos: 113,86–162,27 ms antes,
 103,21–115,96 ms depois. A codificação não foi alterada. A saída das duas
 versões foi conferida contra o GNU coreutils antes da medição.
+
+## Atualização pareada (2026-12-25)
+
+Mantém-se a comparação GNU anterior como histórico. O novo decodificador processa dois quartetos comuns em conjunto e mantém validação canônica para os casos restantes. WSL2 x86-64, Ryzen 7 5700G, CPU 2, arquivo determinístico de 16 MiB, 11 amostras e três aquecimentos, incluindo E/S e inicialização. A referência é **uutils coreutils 0.8.0**, não GNU. Mediana / p95 em ms.
+
+| Operation | Baseline | Current | uutils coreutils |
+|---|---:|---:|---:|
+| encode | 47.635 / 67.041 | 45.626 / 60.696 | 13.841 / 16.345 |
+| decode | 75.803 / 87.554 | 54.981 / 70.124 | 82.576 / 105.888 |
+
+A mediana da decodificação caiu 27,5% frente à versão anterior. A codificação continua atrás da referência; não há comparação GNU nova nesta rodada. Saídas binárias e rejeições inválidas verificadas. [base64-native-ab-2026-12-25.json](../benchmarks/base64-native-ab-2026-12-25.json).
