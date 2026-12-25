@@ -25,6 +25,8 @@ The script generates deterministic UTF-8 JSON Lines, message logs, and comma-del
 
 Each measured run starts a fresh process, reads the same file, performs the same operation and writes stdout to the null device. Input generation and correctness hashing are not timed. The script alternates rivals in seeded, shuffled order, performs warmups, and records every wall-time sample, the median and nearest-rank p95. This is warm-cache process latency, not a cold-disk benchmark. The receipt stores host CPU, logical CPUs, RAM, OS, filesystem, locale, candidate commit, exact argument vectors, versions and executable hashes.
 
+The native fixed-string grep pipeline starts eligible large files (at least 16 MiB, with three or more worker slots available) with two reusable workers. Low-output chunks grow to 512 KiB; an observed chunk emitting at least half its input bytes widens the pipeline to the host cap (up to four), retaining ordered output. Ordinary blocks remain 256 KiB below 64 MiB and 512 KiB above. Record this policy with `--mikasa-grep-available-parallelism N --mikasa-grep-adaptive` (metadata only). For a matched earlier revision, add `--baseline-mikasa /path/to/previous --baseline-revision COMMIT`; its samples share the same randomized rounds and input, with a separate baseline result.
+
 ## Rival versions and official sources
 
 Use the versions recorded in the receipt; a new release is a new measurement, not a drop-in replacement for historical numbers. Stable rival binaries verified for the Dec 24 comparison include:
