@@ -264,8 +264,13 @@ pub fn build(rust_dir: &Path, props: &Value, release: bool) -> Result<PathBuf, S
     let profile = props["profile"].as_str().map(str::to_string).unwrap_or_else(|| {
         if release { "release".into() } else { "dev".into() }
     });
+    // CFORGE_CHECK=1 type-checks every target (tests included) without linking.
+    let check = std::env::var("CFORGE_CHECK").as_deref() == Ok("1");
     let mut cmd = std::process::Command::new("cargo");
-    cmd.arg("build").arg("--profile").arg(&profile).current_dir(rust_dir);
+    cmd.arg(if check { "check" } else { "build" }).arg("--profile").arg(&profile).current_dir(rust_dir);
+    if check {
+        cmd.arg("--all-targets");
+    }
     // Values set in the calling environment win, so CI can point at its own checkouts.
     let project_dir = rust_dir.parent().and_then(Path::parent).unwrap_or(rust_dir);
     for (key, value) in props["env"].as_object().into_iter().flatten() {
@@ -285,7 +290,10 @@ pub fn build(rust_dir: &Path, props: &Value, release: bool) -> Result<PathBuf, S
     }
     let status = cmd.status().map_err(|e| format!("cargo: {e}"))?;
     if !status.success() {
-        return Err("cargo build failed".into());
+        return Err(format!("cargo {} failed", if check { "check" } else { "build" }));
+    }
+    if check {
+        return Ok(rust_dir.to_path_buf());
     }
     let dir = if profile == "dev" { "debug" } else { profile.as_str() };
     let name = props["bin_name"].as_str().or(props["name"].as_str()).unwrap_or("app");
