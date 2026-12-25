@@ -1335,6 +1335,14 @@ fn signal_binary() -> Option<PathBuf> {
     {
         return Some(path);
     }
+    if let Some(root) = std::env::var_os("MOCIDA_RS_DIR") {
+        for profile in ["native", "release", "debug"] {
+            let path = PathBuf::from(&root).join("target").join(profile).join(name);
+            if path.is_file() {
+                return fs::canonicalize(path).ok();
+            }
+        }
+    }
     std::env::var_os("PATH").and_then(|paths| {
         std::env::split_paths(&paths)
             .filter(|p| p.is_absolute())
@@ -2508,7 +2516,13 @@ impl UiState {
         if path.is_empty() || path.len() > 4096 || path.contains('\0') {
             return INVALID;
         }
-        let p = PathBuf::from(path);
+        let mut p = PathBuf::from(path);
+        if p.is_relative() {
+            match std::env::current_dir() {
+                Ok(dir) => p = dir.join(p),
+                Err(_) => return IO,
+            }
+        }
         if !p.is_file() {
             return IO;
         }
