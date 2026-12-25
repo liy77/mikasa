@@ -209,7 +209,7 @@ func int keep() {
 func main() { println(keep() + helper()) }
 "#,
         );
-        dir.write("helper.mika", "func int helper() { return 2 }");
+        dir.write("helper.mika", "pub func int helper() { return 2 }");
         let mut session = Session::new(&root, Some("linux-x86_64")).unwrap();
         assert_eq!(
             success(&mut session),
@@ -219,7 +219,7 @@ func main() { println(keep() + helper()) }
             }
         );
         assert!(session.poll().is_none());
-        dir.write("helper.mika", "func int helper() { return 3 }");
+        dir.write("helper.mika", "pub func int helper() { return 3 }");
         assert_eq!(
             success(&mut session),
             ProofStats {
@@ -227,6 +227,15 @@ func main() { println(keep() + helper()) }
                 reused: 2
             }
         );
+        assert!(session.poll().is_none());
+        // A named import must also be invalidated when visibility changes.
+        dir.write("helper.mika", "private func int helper() { return 3 }");
+        let (result, _) = session.poll().expect("visibility changed");
+        assert!(result
+            .unwrap_err()
+            .contains("private to its module or crate"));
+        dir.write("helper.mika", "pub func int helper() { return 3 }");
+        success(&mut session);
         assert!(session.poll().is_none());
     }
 
@@ -285,10 +294,10 @@ func main() { println(outer()) }
             "app.mika",
             "import { helper } from helper\nfunc main() { println(helper()) }",
         );
-        dir.write("helper.crs", "func int helper() { return 2 }");
+        dir.write("helper.crs", "pub func int helper() { return 2 }");
         let mut session = Session::new(&root, Some("linux-x86_64")).unwrap();
         success(&mut session);
-        let preferred = dir.write("helper.mika", "func bool helper() { return 2 }");
+        let preferred = dir.write("helper.mika", "pub func bool helper() { return 2 }");
         assert!(session
             .poll()
             .unwrap()

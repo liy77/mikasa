@@ -304,7 +304,7 @@ pub(super) fn parallel_regular(
 ) -> Option<io::Result<bool>> {
     let before = file.metadata().ok()?;
     let size = before.len();
-    if size < PARTITION_MIN || size > 256 * 1024 * 1024 {
+    if !(PARTITION_MIN..=256 * 1024 * 1024).contains(&size) {
         return None;
     }
     let cores = std::thread::available_parallelism().ok()?.get().min(8);
