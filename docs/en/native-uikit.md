@@ -74,4 +74,3 @@ Validation on 24 December 2026, Windows x86-64 Direct3D12: VM, hosted AOT PE and
 The screenshot route includes renderer startup, GPU initialization, eight frames, PNG encoding and host cleanup; this is not a pure widget throughput benchmark. No speedup over Rust or Blood is asserted without matched measurements.
 
 This initial programmatic surface does not expose all Mocida widgets, arbitrary animation/scene APIs, live reconfiguration after show(), callback closures into Mikasa, or data readback from the renderer. For these features use the existing MocidaUI renderer/host API. The counter, switch and slider interact within the native widget tree; they do not simulate callback results in Mikasa.
-

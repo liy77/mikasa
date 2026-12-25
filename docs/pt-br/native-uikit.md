@@ -74,4 +74,3 @@ Validação de 24/12/2026, Windows x86-64 com Direct3D12: a VM, o AOT PE hospeda
 Esse caminho inclui inicialização do renderer, GPU, oito frames, codificação PNG e encerramento do host; não mede apenas criação de widgets. Nenhum ganho sobre Rust ou Blood é alegado sem medição comparável.
 
 Esta primeira API programática ainda não expõe todos os widgets, animações/cenas arbitrárias, reconfiguração após show(), callbacks em closures Mikasa ou leitura dos valores do renderer. Para esses casos use a API existente de host/renderer MocidaUI. O contador, switch e slider interagem dentro da árvore real de widgets; não simulam callbacks no Mikasa.
-

@@ -20,4 +20,3 @@ python scripts/benchmarks/bench_native_buffer.py --samples 16 --rounds 4 --warmu
 ```
 
 Não generalize as proporções a programas inteiros, tamanhos diferentes ou outros alocadores. A chamada completa ainda tem custo de transporte. O teste diferencial verifica 6.000 operações determinísticas de alocação, liberação e truncamento contra o algoritmo anterior, além de fragmentação, limites, handles inválidos e zeros. O [exemplo Mikasa](../../examples/native/buffer_allocator.mika) testa a classe em rotas suportadas.
-

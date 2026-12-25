@@ -61,4 +61,3 @@ class Window {
     }
     int close() { return native_service(837,self.handle,0,0,0) }
 }
-

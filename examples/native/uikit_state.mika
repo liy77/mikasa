@@ -13,4 +13,3 @@ func main() {
     println(a.close() == 0 && !a.valid())
     println(b.valid() && b.close() == 0)
 }
-

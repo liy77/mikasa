@@ -278,4 +278,3 @@ class JavaScript {
         return native_service(753,self.handle,0,0,0)
     }
 }
-

@@ -118,4 +118,3 @@ de argumentos e stdin até 65.536 bytes. O serviço Process captura até 8 MiB
 de stdout/stderr combinados por execução e limita capturas abertas no Astra.
 Caminhos e argumentos não aceitam bytes NUL. Texto UTF-8 e conteúdo binário
 permanecem separados.
-

@@ -117,4 +117,3 @@ script and argument (32,000-byte JSON expression), 65,536-byte aggregate argv
 manifest and stdin. The process service captures at most 8 MiB combined
 stdout/stderr per invocation, with bounded live captures on Astra. Paths and
 argv cannot contain NUL bytes. UTF-8 and binary output remain separate.
-
