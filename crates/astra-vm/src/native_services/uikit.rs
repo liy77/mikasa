@@ -13,6 +13,15 @@ fn range(bank: &[u8], offset: i64, len: i64) -> Result<&[u8], String> {
         .ok_or("UIKit bank bounds")?;
     Ok(&bank[offset..end])
 }
+fn range_mut(bank: &mut [u8], offset: i64, len: i64) -> Result<&mut [u8], String> {
+    let offset = usize::try_from(offset).map_err(|_| "UIKit negative offset")?;
+    let len = usize::try_from(len).map_err(|_| "UIKit negative length")?;
+    let end = offset
+        .checked_add(len)
+        .filter(|&n| n <= bank.len())
+        .ok_or("UIKit bank bounds")?;
+    Ok(&mut bank[offset..end])
+}
 fn text(bank: &[u8], offset: i64, len: i64) -> Result<&str, String> {
     std::str::from_utf8(range(bank, offset, len)?).map_err(|_| "UIKit UTF-8".to_owned())
 }
@@ -20,7 +29,7 @@ pub(crate) fn invoke(
     state: &mut UiState,
     op: i64,
     args: [i64; 4],
-    bank: &[u8],
+    bank: &mut [u8],
 ) -> Result<i64, String> {
     let [id, a, b, c] = args;
     Ok(match op {
@@ -92,6 +101,8 @@ pub(crate) fn invoke(
         }
         1235 => state.signal_get(id, a),
         1236 => state.signal_set(id, a, b),
+        1237 => state.signal_get_string(id, a, range_mut(bank, b, c)?),
+        1238 => state.signal_set_string(id, a, text(bank, b, c)?),
         _ => return Err("unknown UIKit operation".into()),
     })
 }

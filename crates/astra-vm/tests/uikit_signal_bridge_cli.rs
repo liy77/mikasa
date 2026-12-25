@@ -30,8 +30,10 @@ func main() {
     println(w.signalSlider(1,-8,8,4))
     println(w.signalInt(2,-2147483648))
     println(w.signalInt(2,99))
+    println(w.signalBool(3,false))
     a=SignalBridge::bind(w,1)
     b=SignalBridge::bind(w,2)
+    c=SignalBridge::bind(w,3)
     r=a.get_i32()
     println(r.status())
     println(w.show())
@@ -46,6 +48,11 @@ func main() {
     println(b.set_i32(2147483647))
     last=b.get_i32()
     println(last.value())
+    println(c.get_bool())
+    println(c.set_bool(true))
+    println(c.get_bool())
+    println(c.set_bool(false))
+    println(c.get_bool())
     println(w.close())
     closed=a.get_i32()
     println(closed.status())
@@ -67,7 +74,7 @@ func main() {
         assert!(out.status.success(), "{mode:?}: {out:?}");
         assert_eq!(
             String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
-            "0\n0\n-3\n-7\n0\n0\n4\n0\n0\n-8\n-3\n0\n2147483647\n0\n-2\n"
+            "0\n0\n-3\n0\n-7\n0\n0\n4\n0\n0\n-8\n-3\n0\n2147483647\nfalse\n0\ntrue\n0\nfalse\n0\n-2\n"
         );
     }
     let invalid = r#"import { Window, SignalBridge, SignalRead } from @uikit
