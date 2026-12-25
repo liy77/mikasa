@@ -82,6 +82,9 @@ fn tools_stream_stdin_without_other_programs() {
         f.pipe(&["jq", "-e", ".missing"], docs).status.code(),
         Some(1)
     );
+    let invalid = f.pipe(&["jq", ".broken["], b"");
+    assert_eq!(invalid.status.code(), Some(3));
+    assert!(String::from_utf8_lossy(&invalid.stderr).starts_with("jq: invalid filter:"));
     let text = b"stay alpha\r\nskip BETA\nstay beta";
     assert_eq!(
         ok(f.pipe(&["grep", "-Fin", "beta"], text)),

@@ -463,7 +463,7 @@ impl Jq {
         let ops = match filter(&self.filter) {
             Ok(ops) => ops,
             Err(e) => {
-                eprintln!("astra jq: invalid filter: {e}");
+                eprintln!("jq: invalid filter: {e}");
                 return ExitCode::from(3);
             }
         };
@@ -506,15 +506,15 @@ impl Jq {
         };
         match result {
             Err((path, Failure::Input(err))) => {
-                eprintln!("astra jq: {}: {err}", path.display());
+                eprintln!("jq: {}: {err}", path.display());
                 ExitCode::from(4)
             }
             Err((path, Failure::Filter(err))) => {
-                eprintln!("astra jq: {}: {err}", path.display());
+                eprintln!("jq: {}: {err}", path.display());
                 ExitCode::from(5)
             }
             Err((path, Failure::Io(err))) if err.kind() != io::ErrorKind::BrokenPipe => {
-                eprintln!("astra jq: {}: {err}", path.display());
+                eprintln!("jq: {}: {err}", path.display());
                 ExitCode::from(2)
             }
             Err(_) => ExitCode::SUCCESS,
@@ -523,7 +523,7 @@ impl Jq {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(err) if err.kind() == io::ErrorKind::BrokenPipe => ExitCode::SUCCESS,
                 Err(err) => {
-                    eprintln!("astra jq: stdout: {err}");
+                    eprintln!("jq: stdout: {err}");
                     ExitCode::from(2)
                 }
             },
