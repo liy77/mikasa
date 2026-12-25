@@ -588,15 +588,24 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
             let Some([password, salt, rounds]) = descriptor::<3>(bank, input)? else {
                 return Ok(BAD_DATA);
             };
-            let rounds = <[u8; 4]>::try_from(rounds.as_slice()).map(u32::from_be_bytes).unwrap_or(0);
-            let Some(rounds) = std::num::NonZeroU32::new(rounds).filter(|n| n.get() <= 10_000_000) else {
+            let rounds = <[u8; 4]>::try_from(rounds.as_slice())
+                .map(u32::from_be_bytes)
+                .unwrap_or(0);
+            let Some(rounds) = std::num::NonZeroU32::new(rounds).filter(|n| n.get() <= 10_000_000)
+            else {
                 return Ok(BAD_DATA);
             };
             if dest.is_empty() || dest.len() > 1024 {
                 return Ok(BAD_DATA);
             }
             let mut out = vec![0; dest.len()];
-            aws_lc_rs::pbkdf2::derive(aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA256, rounds, &salt, &password, &mut out);
+            aws_lc_rs::pbkdf2::derive(
+                aws_lc_rs::pbkdf2::PBKDF2_HMAC_SHA256,
+                rounds,
+                &salt,
+                &password,
+                &mut out,
+            );
             out
         }
         522 => {
@@ -666,16 +675,21 @@ mod tests {
             unhex(b"120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b").unwrap()
         );
         // NIST SP 800-38A F.5.5 (CTR-AES256), first two blocks.
-        let key = unhex(b"603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4").unwrap();
+        let key =
+            unhex(b"603deb1015ca71be2b73aef0857d77811f352c073b6108d72d9810a30914dff4").unwrap();
         let ctr = unhex(b"f0f1f2f3f4f5f6f7f8f9fafbfcfdfeff").unwrap();
-        let plain = unhex(b"6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51").unwrap();
+        let plain =
+            unhex(b"6bc1bee22e409f96e93d7e117393172aae2d8a571e03ac9c9eb76fac45af8e51").unwrap();
         let sealed = aes_ctr(&key, &ctr, &plain).unwrap();
         assert_eq!(
             sealed,
             unhex(b"601ec313775789a5b7a7f504bbf3d228f443e3ca4d62b59aca84e990cacaf5c5").unwrap()
         );
         assert_eq!(aes_ctr(&key, &ctr, &sealed).unwrap(), plain);
-        assert_eq!(aes_ctr(&key, &ctr, &plain[..5]).unwrap(), sealed[..5].to_vec());
+        assert_eq!(
+            aes_ctr(&key, &ctr, &plain[..5]).unwrap(),
+            sealed[..5].to_vec()
+        );
         assert!(aes_ctr(&key[..16], &ctr, &plain).is_none());
     }
 
