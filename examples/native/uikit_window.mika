@@ -1,0 +1,22 @@
+// Plain Mikasa program; the installed Mocida renderer is the UI host.
+import { Window } from @uikit
+
+func main() {
+    app = Window::new("Mikasa UIKit",580,440)
+    println(app.valid())
+    println(app.background(1317673) == 0)
+    println(app.text("Mikasa UIKit",30,16777215) == 0)
+    println(app.text("Native Mocida - programmatic UI",16,13029346) == 0)
+    println(app.beginStack(true,12,4) == 0)
+    println(app.button("Continue",160,42) == 0)
+    println(app.rectangle(48,42,5794034) == 0)
+    println(app.endStack() == 0)
+    println(app.counter("Count",3) == 0)
+    println(app.toggle("Enabled",true) == 0)
+    println(app.slider(0,100,65) == 0)
+    println(app.divider(4543601) == 0)
+    println(app.input("Your name",220,42) == 0)
+    println(app.capture("uikit-preview.png",30000) == 0)
+    println(app.close() == 0)
+}
+

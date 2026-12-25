@@ -20,6 +20,7 @@ mod system;
 mod system_advanced;
 mod tasks;
 mod tls;
+mod uikit;
 mod ws;
 mod zip;
 
@@ -41,6 +42,7 @@ pub(crate) struct ServiceState {
     quic: quic::QuicState,
     system: system::SystemState,
     tls: tls::TlsState,
+    uikit: uikit::UiState,
     ws: ws::WsState,
 }
 
@@ -74,6 +76,7 @@ impl ServiceState {
             780..=799 => self.pubsub.invoke(op, args, bank),
             800..=805 => zip::invoke(op, args, bank),
             810..=821 => compression::invoke(op, args, bank),
+            830..=839 => uikit::invoke(&mut self.uikit, op, args, bank),
             850..=879 => math::invoke(op, args, bank),
             880..=899 => self.formats.invoke(op, args, bank),
             909 => {

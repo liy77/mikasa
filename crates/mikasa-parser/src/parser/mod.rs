@@ -5793,6 +5793,7 @@ impl Parser {
                 | "csv_text"
                 | "native_tasks"
                 | "native_image"
+                | "native_uikit"
         ) || portable_std::module(name).is_some()
     }
 
@@ -5812,6 +5813,7 @@ impl Parser {
             "sync" => Some(("", SYNC_NATIVE)),
             "native_tasks" => Some(("", include_str!("../../../../std/native_tasks.rs"))),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),
+            "native_uikit" => Some(("", include_str!("../../../../std/native_uikit.rs"))),
             "text_data" => Some(("", TEXT_DATA_NATIVE)),
             portable_data::NAME => Some((portable_data::SOURCE, "")),
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),

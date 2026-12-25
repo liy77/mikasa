@@ -71,6 +71,8 @@ pub fn documentation(name: &str) -> String {
         "Astra host CPU information in VM, owned VM, JIT and service-backed AOT. Affinity controls are available on supported Windows/Linux calling threads, deliberately disabled in the hosted AOT broker."
     } else if canonical == "native_image" {
         "PNG/JPEG and bounded RGBA image manipulation; shared Image class on VM, owned VM, JIT, service-backed AOT and Rust. Buffer-specific methods and raw bank functions are Astra-only."
+    } else if canonical == "native_uikit" {
+        "Programmatic MocidaUI Window using the installed native mui-dev renderer. VM, owned VM, JIT, hosted AOT and Rust; requires the separate Mocida host. No user-authored MUI file."
     } else if canonical == "native_tasks" {
         "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
     } else if builtin_imports::is_service(canonical) {
@@ -809,6 +811,17 @@ mod tests {
             .unwrap()
             .symbols
             .contains_key("portable_path_sep"));
+    }
+
+    #[test]
+    fn uikit_class_methods_are_visible_to_check_and_lsp() {
+        let lib = get("@uikit").unwrap();
+        let window = &lib.classes["Window"];
+        assert!(window.methods["new"].is_static);
+        for method in ["text", "capture", "show", "close", "beginStack", "slider"] {
+            assert!(!window.methods[method].is_static);
+        }
+        assert!(lib.missing_export("Windo").unwrap().contains("Window"));
     }
 
     #[test]

@@ -1,0 +1,64 @@
+// Programmatic MocidaUI; no authored MUI document required.
+func int __uikit_widget(handle: int, kind: int, text: &str, a: int, b: int, c: int) {
+    if handle < 0 { return handle }
+    size = text.byte_len()
+    if size > 4096 { return -3 }
+    buf = Buffer::from(text)
+    base = __mika_buffer_base(buf,size)
+    desc = __mika_buffer_words([kind,a,b,c,base,size])
+    result = native_service(831,handle,__mika_buffer_base(desc,48),0,0)
+    desc.free()
+    buf.free()
+    return result
+}
+
+class Window {
+    handle: int
+    static Window new(title: &str, width: int, height: int) {
+        n = title.byte_len()
+        if n == 0 || n > 4096 { return Window { handle: -3 } }
+        buf = Buffer::from(title)
+        id = native_service(830,__mika_buffer_base(buf,n),n,width,height)
+        buf.free()
+        return Window { handle: id }
+    }
+    int status() {
+        if self.handle < 0 { return self.handle }
+        return native_service(839,self.handle,0,0,0)
+    }
+    bool valid() { return self.status() >= 0 }
+    int background(color: int) { return native_service(834,self.handle,color,0,0) }
+    int text(text: &str, size: int, color: int) { return __uikit_widget(self.handle,1,text,size,color,0) }
+    int button(text: &str, width: int, height: int) { return __uikit_widget(self.handle,2,text,width,height,0) }
+    int input(text: &str, width: int, height: int) { return __uikit_widget(self.handle,3,text,width,height,0) }
+    int rectangle(width: int, height: int, color: int) { return __uikit_widget(self.handle,4,"",width,height,color) }
+    int textArea(text: &str, width: int, height: int) { return __uikit_widget(self.handle,5,text,width,height,0) }
+    int image(path: &str, width: int, height: int) { return __uikit_widget(self.handle,6,path,width,height,0) }
+    int counter(text: &str, initial: int) { return __uikit_widget(self.handle,7,text,initial,0,0) }
+    int toggle(text: &str, checked: bool) {
+        mut value = 0
+        if checked { value = 1 }
+        return __uikit_widget(self.handle,8,text,value,0,0)
+    }
+    int slider(min: int, max: int, value: int) { return __uikit_widget(self.handle,9,"",min,max,value) }
+    int spacer(length: int) { return __uikit_widget(self.handle,10,"",length,0,0) }
+    int divider(color: int) { return __uikit_widget(self.handle,11,"",color,0,0) }
+    int beginStack(horizontal: bool, gap: int, padding: int) {
+        mut dir = 0
+        if horizontal { dir = 1 }
+        return native_service(832,self.handle,dir,gap,padding)
+    }
+    int endStack() { return native_service(833,self.handle,0,0,0) }
+    int show() { return native_service(835,self.handle,0,0,0) }
+    int wait(timeout: int) { return native_service(836,self.handle,timeout,0,0) }
+    int capture(path: &str, timeout: int) {
+        size = path.byte_len()
+        if size == 0 || size > 4096 { return -3 }
+        buf = Buffer::from(path)
+        result = native_service(838,self.handle,__mika_buffer_base(buf,size),size,timeout)
+        buf.free()
+        return result
+    }
+    int close() { return native_service(837,self.handle,0,0,0) }
+}
+

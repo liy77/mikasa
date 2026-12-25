@@ -1,0 +1,58 @@
+//! Byte-bank adapter for the shared native Mocida UIKit implementation.
+#[allow(dead_code)]
+#[path = "../../../../std/native_uikit.rs"]
+mod native_uikit;
+pub(crate) use native_uikit::UiState;
+
+fn range(bank: &[u8], offset: i64, len: i64) -> Result<&[u8], String> {
+    let offset = usize::try_from(offset).map_err(|_| "UIKit negative offset")?;
+    let len = usize::try_from(len).map_err(|_| "UIKit negative length")?;
+    let end = offset
+        .checked_add(len)
+        .filter(|&n| n <= bank.len())
+        .ok_or("UIKit bank bounds")?;
+    Ok(&bank[offset..end])
+}
+fn text(bank: &[u8], offset: i64, len: i64) -> Result<&str, String> {
+    std::str::from_utf8(range(bank, offset, len)?).map_err(|_| "UIKit UTF-8".to_owned())
+}
+pub(crate) fn invoke(
+    state: &mut UiState,
+    op: i64,
+    args: [i64; 4],
+    bank: &[u8],
+) -> Result<i64, String> {
+    let [id, a, b, c] = args;
+    Ok(match op {
+        830 => state.create(text(bank, id, a)?, b, c),
+        831 => {
+            let data = range(bank, a, 48)?;
+            let mut words = [0i64; 6];
+            for (part, word) in data.chunks_exact(8).zip(words.iter_mut()) {
+                *word = i64::from_le_bytes(part.try_into().unwrap());
+            }
+            state.widget(
+                id,
+                words[0],
+                text(bank, words[4], words[5])?,
+                words[1],
+                words[2],
+                words[3],
+            )
+        }
+        832 => {
+            if !(0..=1).contains(&a) {
+                return Ok(-3);
+            }
+            state.begin(id, a == 1, b, c)
+        }
+        833 => state.end(id),
+        834 => state.background(id, a),
+        835 => state.show(id),
+        836 => state.wait(id, a),
+        837 => state.close(id),
+        838 => state.capture(id, text(bank, a, b)?, c),
+        839 => state.status(id),
+        _ => return Err("unknown UIKit operation".into()),
+    })
+}

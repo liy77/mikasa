@@ -137,6 +137,48 @@ fn main() -> std::io::Result<()> {
     'Both perform actual filesystem writes in a disposable directory; failures are reported differently.','Ambos escrevem arquivos reais em diretório descartável; reportam erros de formas distintas.','Rust std','examples/native/fs_classes.mika')],
 
   ['quic',quic], ['native-quic-classes',quic],
+  ['native-uikit',pair(
+    'Native window with a title and button', 'Janela nativa com título e botão',
+    `import { Window } from @uikit
+
+func main() {
+    app = Window::new("Welcome",480,320)
+    app.background(1514276)
+    app.text("Welcome",28,16777215)
+    app.button("Continue",160,42)
+    if app.show() == 0 {
+        app.wait(120000)
+    }
+    app.close()
+}`,
+    `use mocida::{App, Button, Children, Color, Text};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut app = App::new("Welcome", 480, 320)?;
+    app.set_background_color(Color::rgb(23,27,36));
+    mocida::text::search_fonts();
+    let mut children = Children::new(2)?;
+    children.add(
+        Text::new("Welcome", 28.0)?
+            .color(Color::WHITE)
+            .into_widget()?
+            .position(16.0, 16.0)
+    )?;
+    children.add(
+        Button::new("Continue", 14.0)?
+            .radius(8.0)
+            .colors(Color::rgb(10,132,255), Color::WHITE)
+            .into_widget_sized(160.0,42.0)?
+            .position(16.0, 60.0)
+    )?;
+    app.set_children(children);
+    app.show().run();
+    Ok(())
+}`,
+    'Both create a native Mocida window with a title and button. Mikasa uses a bounded stack builder and starts the installed native renderer; Rust calls the native Mocida library directly and positions widgets manually. This illustrates API ergonomics, not identical layout or a performance comparison.',
+    'Ambos criam uma janela Mocida nativa com título e botão. Mikasa usa um construtor limitado em stacks e inicia o renderer nativo instalado; Rust acessa diretamente a biblioteca Mocida e posiciona os widgets. É uma comparação de ergonomia, não de layout idêntico ou desempenho.',
+    'Mocida SDK / mocida-rs workspace (native renderer)', 'examples/native/uikit_window.mika')],
+
   ['native-buffer',pair(
     'Signed little-endian bytes', 'Bytes little-endian com sinal',
     `import { Buffer } from @buffer

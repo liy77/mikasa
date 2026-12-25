@@ -45,6 +45,7 @@ export const nativeLibraryGuides=[
  native('native-cpu','native-cpu.md','CPU information and affinity (@cpu)','Informações e afinidade de CPU (@cpu)','system','native_cpu'),
  native('native-gpu','native_services_gpu.md','GPU devices and compute (@gpu)','Dispositivos GPU e computação (@gpu)','system','native_gpu'),
  native('native-image','native-image.md','Image manipulation (@image)','Manipulação de imagens (@image)','data','native_image'),
+ native('native-uikit','native-uikit.md','Mocida programmatic UI (@uikit)','Interface programática Mocida (@uikit)','system','native_uikit',{gateway:false}),
  native('native-buffer','native_services_buffer.md','Byte buffer (@buffer)','Buffer de bytes (@buffer)','data','native_buffer'),
  native('native-data','native_services_data.md','Binary data and crypto (@data)','Dados binários e crypto (@data)','data','native_data'),
  native('zlib-fast','native_services_zlib_fast.md','Fast zlib / gzip / DEFLATE (@zlib_fast)','zlib / gzip / DEFLATE rápidos (@zlib_fast)','data','native_zlib_fast'),

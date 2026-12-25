@@ -523,6 +523,15 @@ func str __mika_buffer_decode(start: int, size: int) {
 
 const EASY_SERVICES: &[(&str, SourceModule)] = &[
     (
+        "native_uikit",
+        SourceModule {
+            name: "easy_uikit",
+            label: "bundled std/native_easy_uikit.mika",
+            source: include_str!("../../../std/native_easy_uikit.mika"),
+            exports: &["Window"],
+        },
+    ),
+    (
         "native_cpu",
         SourceModule {
             name: "easy_cpu",
@@ -908,6 +917,12 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
 ];
 
 const SERVICE_MODULES: &[SourceModule] = &[
+    SourceModule {
+        name: "native_uikit",
+        label: "bundled std/native_uikit.mika",
+        source: include_str!("../../../std/native_uikit.mika"),
+        exports: &[],
+    },
     SourceModule {
         name: "native_cpu",
         label: "bundled std/native_cpu.mika",

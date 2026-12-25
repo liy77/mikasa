@@ -1,0 +1,75 @@
+# UI programática com Mocida (@uikit)
+
+[English](../en/native-uikit.md)
+
+Crie uma janela diretamente em um arquivo Mikasa comum. Importe a classe Window de @uikit, sem escrever .mui nem uma view declarativa. O mesmo construtor limitado atende os serviços Astra e a biblioteca Rust gerada. O processo mui-dev instalado renderiza controles reais pelo Mocida nativo. Internamente uma view .mika temporária e privada é entregue ao renderer, sem shell, controles simulados ou navegador.
+
+## Primeira janela
+
+```mikasa
+import { Window } from @uikit
+func main() {
+    app = Window::new("Mikasa UIKit",580,440)
+    println(app.valid())
+    app.text("Bem-vindo",30,16777215)
+    app.button("Continuar",160,42)
+    app.counter("Contador",3)
+    app.toggle("Ativo",true)
+    app.slider(0,100,65)
+    app.input("Seu nome",220,42)
+    if app.show() == 0 {
+        app.wait(120000)
+    }
+    app.close()
+}
+```
+
+Instale o renderer nativo do Mocida e defina MUI_DEV_BIN com o caminho do executável mui-dev compilado (e suas DLLs/bibliotecas compartilhadas). Também procura um mui-dev ao lado do executável e um workspace pré-compilado indicado por MOCIDA_RS_DIR. Não instala dependências em tempo de execução.
+
+```sh
+mikasa run --services main.mika
+mikasa run --backend vm main.mika
+mikasa run --backend rust main.mika
+```
+
+O JIT opcional usa mikasa run --backend jit main.mika. Nos comandos antigos Astra, astra native-services main.mika, astra run main.mika e astra jit main.mika selecionam os modos equivalentes. O AOT executa código de máquina PE/ELF real com o host de serviços UIKit, não é independente do host. Os alvos AOT hospedados são Windows e Linux x86-64; a disponibilidade do renderer depende do sistema. Não se presume paridade de GPU/renderização entre plataformas.
+
+## Métodos públicos de Window
+
+| Método | Descrição |
+| --- | --- |
+| `Window::new(title,width,height)` | Cria uma janela independente; dimensões de 1 a 8192 pixels. |
+| `valid(), status()` | Validade e estado; 0 construção, 1 host em execução, 2 host encerrou com sucesso, negativo erro. |
+| `background(rgb)` | Cor de fundo RGB inteira, de 0 a 16777215. |
+| `text(text,size,rgb)` | Texto com fonte de 1–128 e RGB. |
+| `button(text,width,height)` | Botão real do Mocida, ainda sem callback para Mikasa. |
+| `input(placeholder,width,height)` | Campo editável em uma linha. |
+| `textArea(text,width,height)` | Campo de várias linhas. |
+| `rectangle(width,height,rgb)` | Retângulo colorido com bordas arredondadas. |
+| `image(path,width,height)` | Imagem local; resolve arquivo existente para caminho absoluto. |
+| `counter(label,initial)` | Contador reativo local, botões de mais e menos. |
+| `toggle(label,checked)` | Switch real com interação local. |
+| `slider(min,max,value)` | Slider nativo com valor inicial. |
+| `spacer(length)` | Espaçador transparente de 0–256 px. |
+| `divider(rgb)` | Separador fixo de 240 pixels. |
+| `beginStack(horizontal,gap,padding)` | Abre stack aninhada horizontal ou vertical; espaçamento e padding de 0–256. |
+| `endStack()` | Fecha a stack atual. |
+| `show()` | Inicia o processo do renderer; sucesso no spawn não prova um frame renderizado. |
+| `wait(ms)` | Espera a saída do host até 120000 ms. Retorna o código de saída do renderer ou -12 no timeout. |
+| `capture(path,ms)` | Renderiza em janela oculta separada e salva PNG completo, sem sobrescrever arquivos. Antes de show(). |
+| `close()` | Libera handle, encerra o processo correspondente se necessário e remove fonte temporária. |
+
+As operações retornam 0 em sucesso e negativos nos erros: -1 I/O/renderer, -2 handle inválido, -3 entrada inválida, -7 estado incorreto (inclui stack não fechada ou host já em execução), -11 capacidade, -12 timeout. Limites: 16 janelas simultâneas, 256 entradas de widgets/stacks por janela, aninhamento 16 e 4096 bytes de texto por campo. Chame close explicitamente em cada janela. No Rust, o registro de handles pertence à thread criadora; não compartilhe entre threads. Execute apenas aplicações confiáveis, pois o renderer pode acessar o sistema de arquivos do host.
+
+## Captura reproduzível
+
+O exemplo [uikit_window.mika](../../examples/native/uikit_window.mika) gera um PNG de 580 × 440 com texto, botão, retângulo, contador, switch, slider e campo de entrada reais. Execute em pasta sem uikit-preview.png e com o renderer configurado. [Veja a captura Windows Direct3D12](https://liy77.github.io/mikasa/assets/uikit-preview.png).
+
+```sh
+mikasa run --services examples/native/uikit_window.mika
+```
+
+Esse caminho inclui inicialização do renderer, GPU, oito frames, codificação PNG e encerramento do host; não mede apenas criação de widgets. Nenhum ganho sobre Rust ou Blood é alegado sem medição comparável.
+
+Esta primeira API programática ainda não expõe todos os widgets, animações/cenas arbitrárias, reconfiguração após show(), callbacks em closures Mikasa ou leitura dos valores do renderer. Para esses casos use a API existente de host/renderer MocidaUI. O contador, switch e slider interagem dentro da árvore real de widgets; não simulam callbacks no Mikasa.
+
