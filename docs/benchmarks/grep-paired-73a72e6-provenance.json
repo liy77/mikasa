@@ -105,6 +105,91 @@
     "grep-startup-73a72e6-first.json": "2292f10092906a462904c29c0cacd14b44a5110da14ef788c19cb5aa385634f2",
     "grep-paired-73a72e6-sdk-manifest.json": "dee4e6163a0cac812f9500936957d7f52f8a5994b617318088f1220682e128c5",
     "grep-standalone-73a72e6-first.json": "900c95f27d3924e110e79a023f806b3ba74f46cf2d281e98a50afa1ff4187daf",
-    "grep-sdk-73a72e6-first.json": "d7a9a7d974b1d3400ccaf945ab71a285f0c41fda66be8bc48befda926f60bb9c"
+    "grep-sdk-73a72e6-first.json": "d7a9a7d974b1d3400ccaf945ab71a285f0c41fda66be8bc48befda926f60bb9c",
+    "grep-paired-73a72e6-static-contended.json": "f38e6c5cf9d52410fd1eef43a7fec9e04682fa455e38c12a202226afea49d4bd",
+    "grep-startup-73a72e6-static-contended.json": "688756be1e1c813f76d67341f8c6badfbcef9f70520d4c2e5afda6859df3c48b",
+    "grep-startup-73a72e6-static-diagnostic.json": "07daa4011c460d175d4a0c45240bedfdda57821a11a58ba1c9675df1648f34bc"
+  },
+  "static_crt_experiment": {
+    "adopted": false,
+    "scope": "Experimental ordinary full monolithic single-file executable, not SDK or compact frontend. No default source/profile changed.",
+    "revision": "73a72e66c8ab74f5a416a02230bbe7f9d63996a8",
+    "command": "cargo rustc --locked --offline --release --target x86_64-unknown-linux-gnu -p mikasa --bin mikasa -- -C target-feature=+crt-static",
+    "binary_sha256": "0356276e7f1b6f5213da8b782b456db05ecd117db31b4b83815784fd3fe55da6",
+    "size_bytes": 49392672,
+    "elf": {
+      "type": "DYN static PIE",
+      "relative_relocations": 56937,
+      "rela_bytes": 1367856,
+      "gnu_relro": true,
+      "nonexecutable_stack": true,
+      "bind_now": true,
+      "pt_interp": false,
+      "dt_needed": []
+    },
+    "file": "grep-paired-73a72e6-static-contended.json",
+    "startup": "grep-startup-73a72e6-static-contended.json",
+    "startup_diagnostic": "grep-startup-73a72e6-static-diagnostic.json",
+    "runner_revision": "db5a2ca2e37b3c90eb910c21a0a0a79313bf0ea2",
+    "runner_source_sha256": "3d439697f4ba74e9c1c65e594e2ed92569d48b9ca6bb7bdbc7e6b4ecb7cabf5d",
+    "diagnostic_runner_revision": "3b2a65cb210deb74047328fb5f8ab913fa42f4c2",
+    "diagnostic_runner_source_sha256": "fb4c45c3520fa3efe55cc7a5c6cca8355798f0937b590091a93f189e945b6430",
+    "roles": {
+      "ordinary_default": "mikasa",
+      "sdk": "baseline_mikasa",
+      "ordinary_static": "alternate_mikasa",
+      "external_rivals": [
+        "bgrep",
+        "ripgrep"
+      ]
+    },
+    "contention": "External Windows cargo/rustc observed at formal run start and end; timing increased mid-run. Separate 100-sample empty-file diagnostic had no Windows cargo/rustc observed before/after (not continuously sampled).",
+    "summary": {
+      "ordinary_default": {
+        "median_vs_blood": 4,
+        "median_vs_both": 4,
+        "p95_vs_blood": 2,
+        "p95_vs_both": 2
+      },
+      "sdk": {
+        "median_vs_blood": 12,
+        "median_vs_both": 12,
+        "p95_vs_blood": 8,
+        "p95_vs_both": 8
+      },
+      "ordinary_static": {
+        "median_vs_blood": 6,
+        "median_vs_both": 6,
+        "p95_vs_blood": 6,
+        "p95_vs_both": 6
+      },
+      "static_improved_vs_default": 13
+    },
+    "empty_file_medians_ms": {
+      "ordinary_default": 2.5888695,
+      "sdk": 1.4247495,
+      "ordinary_static": 1.9653605,
+      "blood": 1.588506
+    },
+    "diagnostic_empty_file_medians_ms": {
+      "ordinary_default": 2.632294,
+      "ordinary_static": 2.0459215,
+      "sdk_candidate": 1.5283115,
+      "blood": 1.669632,
+      "ripgrep": 1.744671
+    },
+    "compatibility_validation": {
+      "compiler_smoke": "Version/check/run and native ELF/PE emission matched default ordinary byte-for-byte; both generated ELF and PE executed successfully on WSL2/Windows.",
+      "scalar_c_fixture": "Repository examples/native/c_ffi_fixture.c compiled shared (-shared -fPIC -O2); all 16 scalar calls passed in VM and hosted native service mode.",
+      "libc_linked_c_fixture": "Fixture compiled with gcc -shared -fPIC -fno-builtin -O2; actual DT_NEEDED libc.so.6; malloc/snprintf/atoi/free round trip 42 returned true in VM and hosted native for static and dynamic.",
+      "libc_source": "#include <stdlib.h>\n#include <stdio.h>\nint mika_alloc_roundtrip(int n) {\n  char *p = malloc(32);\n  if (!p) return -1;\n  snprintf(p, 32, \"%d\", n);\n  int value = atoi(p);\n  free(p);\n  return value;\n}\n",
+      "libc_source_sha256": "c8d45a3e7f441ddf114275f6a9d4e35a0fc5d534011c614aa51bd8b173e39277",
+      "libc_mika_sha256": "053618236ab435b2546b8d9cb5ee973f7431ed119a3fdfab40e3ac6beffd83a4",
+      "libc_shared_library_sha256": "4fa38855ccafa134d5effb7cd226fde2530067f9afec41d84c7b3f04808abf96",
+      "tcp_localhost": "Repository examples/native/tcp_buffer_loopback.mika with bind address 127.0.0.1:0 replaced by localhost:0; hosted native both true/true, exercising local OS resolver, connect, binary buffer API and shutdown.",
+      "tcp_source_sha256": "efb1039a2ca2fe1d90f03e09ac1bb9baae33bb406810e9a91bb58504232bee4a",
+      "limitation": "This host's static glibc can load the tested matching glibc shared libraries and resolve localhost. This does not guarantee arbitrary NSS/dlopen modules, dynamic libc versions, or all platforms; static CRT remains experimental and not adopted."
+    },
+    "recommendation": "Reject default replacement in this pass. The whole static monolith lowers process-entry latency, but it still loses multiple matched workloads and has platform compatibility caveats. Preserve only as a measured opt-in investigation."
   }
 }
