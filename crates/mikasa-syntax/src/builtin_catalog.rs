@@ -873,6 +873,36 @@ mod tests {
         let methods = &image.classes.get("Image").unwrap().methods;
         assert!(methods["create"].is_static);
         assert!(methods["resize"].signature.contains("resize"));
+        for method in [
+            "blur",
+            "gaussian",
+            "rotate",
+            "rotateWith",
+            "composite",
+            "compositeWith",
+            "mask",
+            "maskAt",
+            "maskAlpha",
+            "maskAlphaAt",
+            "brightness",
+            "contrast",
+            "opacity",
+            "sepia",
+            "threshold",
+            "pixelate",
+            "sharpen",
+            "tint",
+            "contain",
+            "containWith",
+            "cover",
+            "coverWith",
+            "saveBmp",
+            "saveWebp",
+            "saveGif",
+        ] {
+            assert!(!methods[method].is_static, "Image::{method}");
+            assert!(methods[method].signature.contains(method));
+        }
         assert!(image.missing_export("Iamge").unwrap().contains("Image"));
         assert!(get("@ws")
             .unwrap()
