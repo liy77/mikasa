@@ -61,7 +61,7 @@ view Page() {
             Code() {
               Text(".mika")
             }
-            Text(" file. Run it with the Astra VM, transpile it to Rust, or compile the supported subset to a native executable.")
+            Text(" file. Compile and run native code by default. Choose VM or Rust explicitly when needed. Built-in tools, one CLI.")
           }
           HStack(class: "hero-actions") {
             Link(href: "\x23start") {
@@ -165,7 +165,7 @@ view Page() {
                   Span(class: "prompt", aria_hhidden: "true") {
                     Text("\x24 ")
                   }
-                  Text("astra run main.mika\n")
+                  Text("mikasa run main.mika\n")
                   Span(class: "result") {
                     Text("42")
                   }
@@ -283,13 +283,16 @@ view Page() {
           }
         }
       }
+      Section(class: "shell cli-bench-section") {
+        VStack(id: "cli-bench-mount") {}
+      }
       Section(class: "shell band", aria_hlabelledby: "paths-title") {
         VStack(class: "band-copy") {
           Title(id: "paths-title") {
             Text("Backends")
           }
           Paragraph() {
-            Text("The same source can take three routes. Start in the VM. Use Rust when you need Cargo libraries. Use native output when the subset is enough.")
+            Text("One CLI, three routes. Native AOT is the default on supported hosts. Choose VM for interpretation or Rust for Cargo libraries.")
           }
           Link(class: "text-link", href: "./docs/backends/") {
             Text("Compare backends ↗")
@@ -312,7 +315,7 @@ view Page() {
               Text("Generate Rust and run through Cargo. Broadest language and library coverage.")
             }
             Code() {
-              Text("mikasa run main.mika")
+              Text("mikasa run --backend rust main.mika")
             }
           }
           ListItem() {
@@ -335,7 +338,7 @@ view Page() {
               Text(" artifact.")
             }
             Code() {
-              Text("astra run main.mika")
+              Text("mikasa run --backend vm main.mika")
             }
           }
           ListItem() {
@@ -354,7 +357,7 @@ view Page() {
               Text("Emit a standalone Linux or Windows x86-64 executable for the supported subset.")
             }
             Code() {
-              Text("astra build main.mika --native")
+              Text("mikasa build main.mika")
             }
           }
         }
@@ -513,7 +516,7 @@ view Page() {
               Text("Classes in one block")
             }
             Span() {
-              Text("Fields, the constructor, instance methods, and static methods live together. There is no inheritance and no garbage collector.")
+              Text("Fields, the constructor, instance methods, and static methods live together. Supported classes can use inheritance and interfaces; there is no garbage collector.")
             }
           }
           ListItem() {
@@ -522,7 +525,7 @@ view Page() {
             }
             Span() {
               Code() {
-                Text("astra run")
+                Text("mikasa run --backend vm")
               }
               Text(" interprets plain Mikasa. A packaged ")
               Code() {
@@ -537,7 +540,7 @@ view Page() {
             }
             Span() {
               Code() {
-                Text("mikasa run")
+                Text("mikasa run --backend rust")
               }
               Text(" transpiles to Rust and uses Cargo, so the program can reach Rust libraries.")
             }
@@ -549,7 +552,7 @@ view Page() {
             Span() {
               Text("For the supported subset, ")
               Code() {
-                Text("astra build --native")
+                Text("mikasa build")
               }
               Text(" writes a Linux or Windows x86-64 binary with no Rust subprocess and no embedded VM.")
             }
@@ -661,7 +664,7 @@ view Page() {
           }
         }
         Paragraph() {
-          Text("Native output rejects floating point, general filesystem and network libraries, and other features outside its subset. Classes need the Rust transpiler. Read ")
+          Text("Native accepts supported floating-point, class and library operations; managed services use an explicit broker. Unsupported features fail rather than changing backend silently. Read ")
           Link(href: "./docs/backends/") {
             Text("the backend guide")
           }

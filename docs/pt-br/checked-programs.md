@@ -47,7 +47,7 @@ func main() {
 
 ```sh
 astra run examples/mikasa/contracts-score.mika
-mikasa run --release examples/mikasa/contracts-score.mika
+mikasa run --backend rust --release examples/mikasa/contracts-score.mika
 ```
 
 `add_points(7, 5)` imprime `body entered` e retorna `12`. `add_points(7, 0)` retorna `7` antes do fim da função; mesmo assim, a pós-condição é conferida.
@@ -73,7 +73,7 @@ func main() {
 
 ```sh
 astra run examples/mikasa/contracts-score-bug.mika
-mikasa run --release examples/mikasa/contracts-score-bug.mika
+mikasa run --backend rust --release examples/mikasa/contracts-score-bug.mika
 ```
 
 No exemplo separado, um `- 1` colocado de propósito faz o corpo calcular `11` quando o contrato espera `12`. Você vê `body entered` antes do erro de `ensures`. Quem chamou a função não recebe `11`, e o que o corpo já imprimiu continua na saída.
@@ -199,10 +199,10 @@ view InventoryPreview() {
 
 ```sh
 mikasa check examples/mui/inventory/inventory.mui
-mikasa run examples/mui/inventory/inventory.mui
+mikasa run --backend rust examples/mui/inventory/inventory.mui
 ```
 
-`mikasa check` valida a sintaxe sem abrir uma janela. `mikasa run` precisa de um host `mui-dev` compatível; aponte `MUI_DEV_BIN` para o executável se não for encontrado. Os dois exemplos são independentes: `requires`, `ensures`, `invariant` e `mikasa verify` se aplicam ao Mikasa puro neste guia, não à `view` nem ao manipulador de clique. Um aplicativo com host próprio pode encaminhar ações ao modelo por meio de uma integração implementada à parte. Veja o [guia MocidaUI](mui.md) para configurar o host e o editor.
+`mikasa check` valida a sintaxe sem abrir uma janela. `mikasa run --backend rust` precisa de um host `mui-dev` compatível; aponte `MUI_DEV_BIN` para o executável se não for encontrado. Os dois exemplos são independentes: `requires`, `ensures`, `invariant` e `mikasa verify` se aplicam ao Mikasa puro neste guia, não à `view` nem ao manipulador de clique. Um aplicativo com host próprio pode encaminhar ações ao modelo por meio de uma integração implementada à parte. Veja o [guia MocidaUI](mui.md) para configurar o host e o editor.
 
 ## Backends e compatibilidade .ast
 
@@ -218,7 +218,7 @@ astra build examples/mikasa/contracts-combined.mika -o checked.ast
 astra run checked.ast
 ```
 
-Se um modo otimizado do Astra recusar o programa, use `astra run` comum ou `mikasa run` com o Cargo. Se um `.ast` não for reconhecido ou estiver com versão incompatível, gere-o de novo a partir do código-fonte com o Astra atual; não mude manualmente o cabeçalho. Se uma regra falhar, confira a função ou operação indicada, os valores de entrada e, no caso de `invariant`, o estado completo proposto.
+Se um modo otimizado do Astra recusar o programa, use `astra run` comum ou `mikasa run --backend rust` com o Cargo. Se um `.ast` não for reconhecido ou estiver com versão incompatível, gere-o de novo a partir do código-fonte com o Astra atual; não mude manualmente o cabeçalho. Se uma regra falhar, confira a função ou operação indicada, os valores de entrada e, no caso de `invariant`, o estado completo proposto.
 
 ## Mais informações
 

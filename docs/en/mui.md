@@ -16,7 +16,7 @@ Otherwise, a `.mika` file is transpiled or interpreted as plain Mikasa.
 
 | Command | Behavior |
 | --- | --- |
-| `mikasa run foo.mui` | Development rendering through `mui-dev`; the portable crate never links mocida. |
+| `mikasa run --backend rust foo.mui` | Development rendering through `mui-dev`; the portable crate never links mocida. |
 | `mikasa -c [-r] [-b] foo.mui` | M5 code generation creates a Cargo project in `<out>/mui/`. |
 
 Astra GUI (`astra-gui/`) is a **separate host**. It parses `astra.mika`, links mocida and `mui-runtime`, and injects signals from the backend.

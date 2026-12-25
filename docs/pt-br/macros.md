@@ -144,7 +144,7 @@ astra run examples/native/declarative_macros.mika
 astra run --owned examples/native/declarative_macros.mika
 astra jit examples/native/declarative_macros.mika
 astra build --native examples/native/declarative_macros.mika -o macros.exe
-mikasa build examples/native/declarative_macros.mika
+mikasa build --backend rust examples/native/declarative_macros.mika
 ```
 
 Execute o binário nativo produzido (use um nome sem `.exe` em Linux). JIT requer o recurso `jit`. A tradução Rust gera o projeto Cargo; compile/execute o Rust gerado como de costume. Não há substituição de backend quando a expansão ou compilação encontra um erro.

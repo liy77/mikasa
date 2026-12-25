@@ -144,7 +144,7 @@ astra run examples/native/declarative_macros.mika
 astra run --owned examples/native/declarative_macros.mika
 astra jit examples/native/declarative_macros.mika
 astra build --native examples/native/declarative_macros.mika -o macros.exe
-mikasa build examples/native/declarative_macros.mika
+mikasa build --backend rust examples/native/declarative_macros.mika
 ```
 
 Run the produced native binary (use a filename without `.exe` on Linux). JIT requires the `jit` feature. The Rust transpiler produces a Cargo project; build/run the generated Rust normally. No backend substitution occurs on expansion or compilation failure.

@@ -312,7 +312,7 @@ impl IoState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
-        if !(200..=228).contains(&op) {
+        if !(200..=229).contains(&op) {
             return Err(format!("unknown native I/O operation {op}"));
         }
         Ok(self.dispatch(op, args, bank).unwrap_or_else(|code| code))
@@ -541,6 +541,14 @@ impl IoState {
                 .map_err(error)?;
                 Ok(b)
             }
+            229 => {
+                let bytes = crate::stdlib::fs_portable::copy_exclusive(
+                    &string(bank, a, b)?,
+                    &string(bank, c, d)?,
+                )
+                .map_err(error)?;
+                i64::try_from(bytes).map_err(|_| LIMIT)
+            }
             227 | 228 => {
                 if [a, b, c, d] != [0; 4] {
                     return Err(INVALID);
@@ -611,6 +619,27 @@ mod tests {
         assert_eq!(call(&mut s, &mut bank, 205, [h3, 0, 0, 0]), 0);
         assert_eq!(call(&mut s, &mut bank, 210, [0, n1, 0, 0]), 0);
         assert_eq!(call(&mut s, &mut bank, 210, [1024, n2, 0, 0]), 0);
+    }
+
+    #[test]
+    fn copy_is_exclusive_and_preserves_existing_file() {
+        let dir = CaptureDir::create().unwrap();
+        let source = dir.0.join("source");
+        let target = dir.0.join("target");
+        fs::write(&source, b"original").unwrap();
+        let mut bank = [0; 4096];
+        let mut state = IoState::default();
+        let a = put(&mut bank, 0, source.to_str().unwrap().as_bytes());
+        let b = put(&mut bank, 1024, target.to_str().unwrap().as_bytes());
+        assert_eq!(call(&mut state, &mut bank, 229, [0, a, 1024, b]), 8);
+        assert_eq!(fs::read(&target).unwrap(), b"original");
+        fs::write(&target, b"keep").unwrap();
+        assert_eq!(call(&mut state, &mut bank, 229, [0, a, 1024, b]), EXISTS);
+        assert_eq!(call(&mut state, &mut bank, 229, [0, a, 0, a]), EXISTS);
+        assert_eq!(fs::read(&target).unwrap(), b"keep");
+        assert_eq!(fs::read(&source).unwrap(), b"original");
+        fs::remove_file(source).unwrap();
+        fs::remove_file(target).unwrap();
     }
 
     #[test]

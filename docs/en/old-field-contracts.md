@@ -41,6 +41,6 @@ field contracts cannot evaluate these new expressions.
 Try the [example](../../examples/mikasa/contracts-old-field.mika):
 
 ```sh
-mikasa run examples/mikasa/contracts-old-field.mika
+mikasa run --backend rust examples/mikasa/contracts-old-field.mika
 astra run examples/mikasa/contracts-old-field.mika
 ```

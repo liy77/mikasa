@@ -42,7 +42,7 @@ func main() {
 
 The common source checker resolves and lowers the hierarchy before execution, using the concrete receiver's override in the Rust transpiler, VM, checked VM, JIT and standalone PE/ELF AOT. These are **value classes** with static concrete receiver dispatch, not implicit upcasting, runtime trait-object dispatch, or garbage collection. Inheritance declarations and their interfaces must be in the same source file; generic inheritance, mutating `super.method` calls and generic interface-object storage are not implemented yet. AOT uses its existing supported record/return layouts.
 
-Run the [complete fixture](../../examples/mikasa/inheritance.mika) with `mikasa run`, `astra run`, `astra run --owned`, `astra jit` or build it with `astra native` and run the resulting executable.
+Run the [complete fixture](../../examples/mikasa/inheritance.mika) with `mikasa run --backend rust`, `astra run`, `astra run --owned`, `astra jit` or build it with `astra native` and run the resulting executable.
 
 
 ## Fields, constructor and methods
@@ -81,7 +81,7 @@ func main() {
 - A `static` method has no receiver. Call it using the class name, as in `Counter::zero()`.
 - Classes follow Rust's ownership rules after transpilation. A class containing a non-copyable value cannot be copied just because it is declared as a class.
 
-To run, create a project with `mikasa init`, save this example as `main.mika`, and use `mikasa run main.mika` with Cargo on your PATH. It prints `42` and then `0`. The [complete example](../../examples/mikasa/classes.mika) is also in the repository.
+To run, create a project with `mikasa init`, save this example as `main.mika`, and use `mikasa run --backend rust main.mika` with Cargo on your PATH. It prints `42` and then `0`. The [complete example](../../examples/mikasa/classes.mika) is also in the repository.
 
 For observed properties, see the [separate `willSet`/`didSet` example](../../examples/mikasa/observers.mika). For Rust source and dependency integration, see [the Cargo bridge](astra-cargo-bridge.md).
 

@@ -113,6 +113,29 @@ async fn echo(peer: SocketAddr, ca: Vec<u8>) -> Result<bool, Box<dyn Error>> {
   'examples/native/easy_quic_class_loopback.mika');
 
 export const libraryComparisons = new Map([
+  ['native-fs-classes',pair(
+    'Write and append a file, then inspect its byte length','Escrever, anexar e conferir tamanho em bytes',
+    `import { Fs } from @fs
+func main() {
+    println(Fs::writeText("hello.txt","hello") == 5)
+    println(Fs::appendText("hello.txt","!") == 1)
+    info = Fs::stat("hello.txt")
+    println(info.isFile() && info.size == 6)
+}`,
+    `use std::{fs, io::Write};
+fn main() -> std::io::Result<()> {
+    fs::write("hello.txt", b"hello")?;
+    println!("true");
+    let mut file = fs::OpenOptions::new()
+        .create(true).append(true).open("hello.txt")?;
+    file.write_all(b"!")?;
+    println!("true");
+    let info = fs::symlink_metadata("hello.txt")?;
+    println!("{}", info.is_file() && info.len() == 6);
+    Ok(())
+}`,
+    'Both perform actual filesystem writes in a disposable directory; failures are reported differently.','Ambos escrevem arquivos reais em diretório descartável; reportam erros de formas distintas.','Rust std','examples/native/fs_classes.mika')],
+
   ['quic',quic], ['native-quic-classes',quic],
   ['native-buffer',pair(
     'Signed little-endian bytes', 'Bytes little-endian com sinal',

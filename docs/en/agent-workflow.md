@@ -2,6 +2,19 @@
 
 [Português (Brasil)](../pt-br/agent-workflow.md)
 
+## Native-first workflow for coding agents
+
+Native is the default for ordinary Mikasa source. Select another backend explicitly. Validate output and target, not just exit codes. Managed services need --services and trusted source. Prefer built-in utilities for JSON and text.
+
+```sh
+mikasa --version
+mikasa check main.mika
+mikasa check --backend native main.mika
+mikasa run main.mika
+```
+
+[CLI utilities](native-cli.md).
+
 Use a current Mikasa build. Name the intended backend and target function before asking an agent to make changes. Start with the function signature and contracts; load the implementation and more documentation only if an open finding requires them.
 
 ```sh

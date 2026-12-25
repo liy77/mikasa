@@ -6,13 +6,13 @@
 
 ## Executable commands
 
-In addition to the libraries below, `astra jq`, `astra fd` and `astra du` are commands compiled into the Astra executable. They do not invoke the VM, a shell or the external tools of the same names. For the supported filters, limits and exit codes, see [`astra jq`](astra-jq.md).
+In addition to the libraries below, `mikasa jq`, `mikasa fd` and `mikasa du` are commands compiled into the Mikasa executable. They do not invoke the VM, a shell or the external tools of the same names. For the supported filters, limits and exit codes, see [`mikasa jq`](astra-jq.md).
 
 ```sh
-astra jq -r '.items[] | .name' events.json
-astra fd -i --max-depth 2 log ./dados
-astra fd --type dir --hidden cache .
-astra du ./dados
+mikasa jq -r '.items[] | .name' events.json
+mikasa fd -i --max-depth 2 log ./dados
+mikasa fd --type dir --hidden cache .
+mikasa du ./dados
 ```
 
 - **`fd`** looks for a literal substring in the name. Select files, directories or both with `--type`. Use `--hidden` to include dot-prefixed entries and `-0` for NUL-separated paths. Unix preserves original filename bytes. Results follow filesystem order.
@@ -34,7 +34,7 @@ cat arquivo.log | /tmp/mikasa-grep 'ALERTA'
 
 This is a literal byte search, not a regex engine. It supports a single file or stdin, `-i` for ASCII case-insensitive matching and `-v` to invert selection. It preserves selected lines byte for byte, including a missing final newline. Limits are 4 KiB per search pattern and 948 KiB per line including its line break. Exit codes 0, 1 and 2 mean match, no match and error respectively.
 
-The [pipeline test](../scripts/check-astra-data-pipeline.sh) passes JSONL through `astra jq` and this grep and checks every output line. On Linux x86-64 the test read 240,000 records (33,008,895 bytes) and verified 60,000 selected lines using both file input and stdin.
+The [pipeline test](../scripts/check-astra-data-pipeline.sh) passes JSONL through `mikasa jq` and this grep and checks every output line. On Linux x86-64 the test read 240,000 records (33,008,895 bytes) and verified 60,000 selected lines using both file input and stdin.
 
 <a id="csv-independente-escrito-em-mikasa"></a>
 

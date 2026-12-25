@@ -37,7 +37,7 @@ astra build examples/mikasa/rust-interop-cargo/main.mika -o score.ast
 astra run score.ast
 ```
 
-The example uses the local score-core dependency and prints 42 and 91. The same source runs with mikasa run main.mika from the example directory. There the transpiler has Cargo link the native Rust library as a local dependency; it does not launch the VM or use the bridge Wasm. Cargo resolves generated project dependencies under normal transpiler rules. The locked offline mode above applies to the Astra bridge.
+The example uses the local score-core dependency and prints 42 and 91. The same source runs with mikasa run --backend rust main.mika from the example directory. There the transpiler has Cargo link the native Rust library as a local dependency; it does not launch the VM or use the bridge Wasm. Cargo resolves generated project dependencies under normal transpiler rules. The locked offline mode above applies to the Astra bridge.
 
 <a id="import-de-arquivo-rust-avulso"></a>
 

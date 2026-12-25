@@ -22,6 +22,6 @@ func main() {
 ```
 
 ```sh
-mikasa run examples/mikasa/contracts.mika
+mikasa run --backend rust examples/mikasa/contracts.mika
 astra run examples/mikasa/contracts.mika
 ```

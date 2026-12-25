@@ -1,15 +1,15 @@
-# `astra jq`: streaming JSON in the Astra executable
+# `mikasa jq`: streaming JSON in the Astra executable
 
 [Português (Brasil)](../pt-br/astra-jq.md)
 
-`astra jq` runs inside the compiled Astra executable. It does not start jq, the VM, Cargo, rustc or a shell to read or filter data. It is neither a freestanding Mikasa program nor a complete jq implementation.
+`mikasa jq` runs inside the compiled Mikasa executable. It does not start jq, the VM, Cargo, rustc or a shell to read or filter data. It is neither a freestanding Mikasa program nor a complete jq implementation.
 
 ```sh
-astra jq -r '.items[] | .["display name"]' response.json
-astra jq -c '.[-1] | length' arrays.jsonl
-astra jq -r 'select(.level == "warn") | .message' events.jsonl
-astra jq -ce '.ok' checks.json
-astra jq -c '.status' first.json - second.json
+mikasa jq -r '.items[] | .["display name"]' response.json
+mikasa jq -c '.[-1] | length' arrays.jsonl
+mikasa jq -r 'select(.level == "warn") | .message' events.jsonl
+mikasa jq -ce '.ok' checks.json
+mikasa jq -c '.status' first.json - second.json
 ```
 
 Supported filters include identity (`.`), fields (`.name`, `.["display name"]`), integer indices (including negative ones), array and object iteration (`.[]`), `length` for strings, arrays, objects and null, and pipelines (`|`). `select(path == value)` and `select(path != value)` retain the entire document when the test passes. Paths use keys and indices without expansion; comparison values can be JSON strings, booleans or null. Missing fields and indices return null. Objects are iterated in sorted key order, not input order. General expressions, modules, variables, `--slurp` and full jq's other options are not supported.

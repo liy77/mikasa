@@ -78,7 +78,10 @@
 <a data-reference-nav href="/mikasa/docs/pt-br/architecture/">Arquitetura</a>
 </nav>
     </aside>
-    <article class="prose"><p class="eyebrow">Documentação</p><h1>Agentes de IA</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#install-skills">Instale em um projeto</a> <a href="#agent-workflow">Fluxo de trabalho</a> <a href="#skills">Orientações disponíveis</a> <a href="#use">Use no seu editor</a></nav><h2 id="agent-workflow">Um fluxo curto e somente de leitura</h2>
+    <article class="prose"><p class="eyebrow">Documentação</p><h1>Agentes de IA</h1><nav class="docs-toc" aria-label="Nesta página"><a href="#install-skills">Instale em um projeto</a> <a href="#agent-workflow">Fluxo de trabalho</a> <a href="#skills">Orientações disponíveis</a> <a href="#use">Use no seu editor</a></nav><h2 id="native-first">Fluxo nativo para agentes</h2><p>O nativo é o padrão de código Mikasa. Selecione outro backend explicitamente. Valide a saída e o alvo; não apenas o exit code. Serviços gerenciados exigem --services e código confiável. Consulte as ferramentas integradas para JSON e texto. <a href="../native-cli/">CLI</a></p><pre><code data-lang="shell">mikasa --version
+mikasa check main.mika
+mikasa check --backend native main.mika
+mikasa run main.mika</code></pre><h2 id="agent-workflow">Um fluxo curto e somente de leitura</h2>
       <p>Use uma compilação atual do Mikasa. Diga ao agente qual backend e qual função importam antes de pedir mudanças. Comece pela assinatura e pelos contratos; abra a implementação e outras referências só se um diagnóstico em aberto exigir.</p>
       <pre><code data-lang="shell">mikasa inspect examples/mikasa/contracts-combined.mika --function credit --format json
 mikasa verify examples/mikasa/verify_damage.mika --function damage_at --format json</code></pre>

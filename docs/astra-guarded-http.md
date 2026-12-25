@@ -119,5 +119,5 @@ program consumes status and UTF-8 body through the existing checked 1 MiB
 byte bank, then runs the selected branch. Multiline bodies and embedded NUL
 are preserved. The worker receives data only over the inherited pipe.
 
-Do not substitute ordinary `mikasa run`, unguarded `mikasa jit`, standalone
+Do not substitute ordinary `mikasa run --backend rust`, unguarded `mikasa jit`, standalone
 Astra AOT, or owned artifacts for these explicit profiles.

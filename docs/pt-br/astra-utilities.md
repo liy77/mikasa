@@ -4,16 +4,16 @@
 
 ## Comandos do executável
 
-Além das bibliotecas abaixo, `astra jq`, `astra fd` e `astra du` são
-comandos compilados no executável do Astra. Não executam a VM, um shell
+Além das bibliotecas abaixo, `mikasa jq`, `mikasa fd` e `mikasa du` são
+comandos compilados no executável do Mikasa. Não executam a VM, um shell
 ou as ferramentas externas de mesmo nome. Para o subconjunto de filtros,
-limites e códigos de retorno, veja [`astra jq`](astra-jq.md).
+limites e códigos de retorno, veja [`mikasa jq`](astra-jq.md).
 
 ```sh
-astra jq -r '.items[] | .name' events.json
-astra fd -i --max-depth 2 log ./dados
-astra fd --type dir --hidden cache .
-astra du ./dados
+mikasa jq -r '.items[] | .name' events.json
+mikasa fd -i --max-depth 2 log ./dados
+mikasa fd --type dir --hidden cache .
+mikasa du ./dados
 ```
 
 - **`fd`** procura uma substring literal no nome. Selecione arquivos,
@@ -49,7 +49,7 @@ de linha final. Os limites são 4 KiB por padrão de busca e 948 KiB por linha,
 incluindo a quebra de linha. Os códigos 0, 1 e 2 significam correspondência,
 ausência de correspondência e erro, respectivamente.
 O [teste de pipeline](../../scripts/check-astra-data-pipeline.sh) passa JSONL
-por `astra jq` e por esse `grep`, e confere cada linha de saída.
+por `mikasa jq` e por esse `grep`, e confere cada linha de saída.
 Na validação Linux x86-64, o teste leu 240.000 registros (33.008.895 bytes)
 e conferiu 60.000 linhas selecionadas, tanto por arquivo quanto por stdin.
 

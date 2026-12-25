@@ -71,7 +71,7 @@ cargo install --locked --path crates/mikasa-lsp --bin mikasa-lsp
 mikasa --version
 mikasa --help
 astra --help
-mikasa run examples/mikasa/loops.mika
+mikasa run --backend rust examples/mikasa/loops.mika
 astra run examples/mikasa/loops.mika
 ```
 

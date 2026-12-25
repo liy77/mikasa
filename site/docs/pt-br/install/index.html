@@ -102,7 +102,7 @@ cargo install --locked --path crates/mikasa-lsp --bin mikasa-lsp</code></pre>
 <p>A versão <code>v0.26.6</code> antecede <code>requires</code>, <code>ensures</code> e <code>ghost</code>. No checkout atualizado da branch <code>main</code> acima, compile os executáveis abaixo. Como referência, a revisão <a href="https://github.com/liy77/mikasa/commit/ed694ebcf24d6b0d74ca4fb19953e396e0eca8c3"><code>ed694eb</code></a> já tem uma implementação compatível, mas o checkout atual também inclui os exemplos novos do guia.</p>
 <pre><code data-lang="shell">cargo build --locked --release -p mikasa -p astra-vm</code></pre>
 <p>Use os executáveis em <code>target/release</code> deste checkout; no Windows, selecione <code>.exe</code>. Se usar o PATH, use <code>mikasa --version</code> e confirme a origem dos dois executáveis (no PowerShell, <code>Get-Command mikasa,astra -All</code>). Os exemplos novos do guia podem ser copiados para um projeto separado.</p>
-<h2 id="first-program">Execute o primeiro programa</h2><p>Crie um projeto, substitua main.mika pelo exemplo e execute com Astra. A saída esperada é 42.</p><pre><code data-lang="shell">mkdir hello-mikasa
+<h2 id="first-program">Execute o primeiro programa</h2><p>Crie um projeto, substitua main.mika pelo exemplo e execute com Mikasa. A saída esperada é 42.</p><pre><code data-lang="shell">mkdir hello-mikasa
 cd hello-mikasa
 mikasa init</code></pre>
 <pre id="first-source"><code data-lang="mikasa">#[needs()]
@@ -114,7 +114,7 @@ func int answer() {
 func main() {
     println(answer())
 }</code></pre>
-<pre><code data-lang="shell">astra run main.mika</code></pre>
+<pre><code data-lang="shell">mikasa run main.mika</code></pre>
 <h2 id="troubleshooting">Se algo der errado</h2><p>Se o terminal não encontrar o comando, confira o PATH e abra outra janela. Se faltar lson-src/Cargo.toml, execute git submodule update --init --recursive. Para rodar código comum na VM, Astra não precisa do Cargo.</p><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/releases">releases</a></li><li><a href="https://rustup.rs/">rustup.rs</a></li></ul><p id="copy-status" class="sr-only" role="status"></p>      <nav class="docs-pager" aria-label="Adjacent pages">
       <a href="/mikasa/docs/pt-br/whats-new/">Anterior: Novidades</a>
       <a href="/mikasa/docs/pt-br/language/">Próxima: Guia da linguagem</a>

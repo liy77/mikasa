@@ -11,7 +11,7 @@ astra jit main.mika
 astra native-services main.mika
 ```
 
-## API completa (operações 200–228)
+## API completa (operações 200–229)
 
 | Operação | Assinatura (retorna `int`) | Sucesso |
 |---|---|---|
@@ -44,6 +44,7 @@ astra native-services main.mika
 | 226 | `stderr_write(offset: int, length: int)` | Comprimento escrito |
 | 227 | `stdout_flush()` | 0 |
 | 228 | `stderr_flush()` | 0 |
+| 229 | `file_copy(source: int, source_length: int, target: int, target_length: int)` | Bytes copiados; destino não pode existir |
 
 ## Modos de arquivo, buffers e metadados
 

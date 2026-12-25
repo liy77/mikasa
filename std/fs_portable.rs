@@ -390,3 +390,21 @@ mod tests {
         assert_eq!(bounded_utf8("α".as_bytes(), 2).unwrap(), "α");
     }
 }
+
+// Open an exclusive destination to prevent same-file truncation and accidental
+// replacement, including aliases through hard links or symlinks. io::copy uses
+// efficient OS file transfer where available.
+pub(crate) fn copy_exclusive(source: &str, target: &str) -> io::Result<u64> {
+    let mut src = File::open(source)?;
+    if !src.metadata()?.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ));
+    }
+    let mut dst = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(target)?;
+    io::copy(&mut src, &mut dst)
+}

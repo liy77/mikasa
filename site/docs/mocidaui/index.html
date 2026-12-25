@@ -103,9 +103,9 @@
       <p>A <code>signal</code> holds reactive state. A handler updates that state, and text that reads it can update. The <a href="https://github.com/liy77/mikasa/blob/main/examples/mui/counter/counter.mui">complete counter example</a> also uses a conditional child and a second button.</p>
       <h2 id="host">Preview or build with a Mocida host</h2>
       <pre><code data-lang="shell">mikasa check examples/mui/counter/counter.mui
-mikasa run examples/mui/counter/counter.mui
-mikasa build --release examples/mui/counter/counter.mui</code></pre>
-      <p><code>check</code> verifies the source without rendering. For a preview, <code>mikasa run</code> looks for a suitable <code>mui-dev</code> host; set <code>MUI_DEV_BIN</code> to an executable if discovery does not find one. The release build generates Rust code and requires the Mocida/Rust build dependencies. The SDK command alone does not supply a renderer or a graphics runtime.</p>
+mikasa run --backend rust examples/mui/counter/counter.mui
+mikasa build --backend rust --release examples/mui/counter/counter.mui</code></pre>
+      <p><code>check</code> verifies the source without rendering. For a preview, <code>mikasa run --backend rust</code> looks for a suitable <code>mui-dev</code> host; set <code>MUI_DEV_BIN</code> to an executable if discovery does not find one. The release build generates Rust code and requires the Mocida/Rust build dependencies. The SDK command alone does not supply a renderer or a graphics runtime.</p>
       <p>Separately, when running a UI document, <code>astra run</code> can hand it off to an installed Astra GUI host. Set <code>ASTRA_GUI_BIN</code> to the host path when needed. The experimental <code>astra build --native</code> path is not a MocidaUI compiler.</p>
       <h2 id="editor">Edit MocidaUI in VS Code</h2>
       <p>The <a href="https://github.com/liy77/mikasa/tree/main/editors/vscode-mui">MUI extension</a> provides syntax highlighting, widget and prop completion, hover, diagnostics, and color swatches. Try it with <code>hello.mui</code>, <code>counter.mui</code>, or one of the <a href="https://github.com/liy77/mikasa/tree/main/examples/mui">included UI examples</a>.</p>

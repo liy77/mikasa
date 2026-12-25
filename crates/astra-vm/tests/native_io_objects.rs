@@ -97,3 +97,27 @@ func main() {
         );
     }
 }
+
+#[test]
+fn filesystem_facade_round_trips_real_files_and_exclusive_copy() {
+    for (source, count) in [
+        (include_str!("../../../examples/native/fs_classes.mika"), 13),
+        (include_str!("../../../examples/native/fs_bytes.mika"), 8),
+    ] {
+        for mode in modes() {
+            let dir = Scratch::new();
+            let out = dir.run(source, &mode);
+            assert!(out.status.success(), "{mode:?}: {out:?}");
+            assert_eq!(
+                String::from_utf8(out.stdout)
+                    .unwrap()
+                    .lines()
+                    .collect::<Vec<_>>(),
+                vec!["true"; count],
+                "{mode:?}"
+            );
+            assert!(!dir.0.join("fs-example").exists());
+            assert!(!dir.0.join("fs-bytes").exists());
+        }
+    }
+}

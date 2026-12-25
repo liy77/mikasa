@@ -27,7 +27,7 @@ Here, the explicit call destroys `second`, and leaving `main` destroys `first`. 
 astra run --owned examples/mikasa/resource-drop.mika
 astra native examples/mikasa/resource-drop.mika
 astra jit examples/mikasa/resource-drop.mika
-mikasa build examples/mikasa/resource-drop.mika
+mikasa build --backend rust examples/mikasa/resource-drop.mika
 ```
 
 The checked VM, AOT, and JIT represent resources in scalar locals and emit the cleanup call. Generated Rust uses Rust's actual `Drop`; the compiler does not automatically derive `Copy` or `Clone` when it sees the corresponding `impl Drop`. For the interoperability shown here, declare the struct and its impl in the same file. Without `--owned`, the dynamic VM rejects these programs rather than skipping cleanup.

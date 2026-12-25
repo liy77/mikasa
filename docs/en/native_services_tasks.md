@@ -44,14 +44,14 @@ async func main() {
 The complete example above is exercised by VM, JIT, hosted AOT and Rust transpiler tests. Use the same source in every backend:
 
 ```sh
-astra run examples/native/task_await_syntax.mika
+mikasa run --backend vm examples/native/task_await_syntax.mika
 astra run --owned examples/native/task_await_syntax.mika
-astra jit examples/native/task_await_syntax.mika
-astra native-services examples/native/task_await_syntax.mika
-mikasa build examples/native/task_await_syntax.mika
+mikasa run --backend jit examples/native/task_await_syntax.mika
+mikasa run --services examples/native/task_await_syntax.mika
+mikasa build --backend rust examples/native/task_await_syntax.mika
 ```
 
-It prints `true` six times. `mikasa build` emits Rust with the required dependencies; run the generated project with Cargo. Astra uses OS workers; the Rust backend automatically uses Tokio. On x86-64 PE/ELF hosted AOT, machine code accesses the native service host. For ELF via WSL the workers belong to the Windows host.
+It prints `true` six times. `mikasa build --backend rust` emits Rust with the required dependencies; run the generated project with Cargo. Astra uses OS workers; the Rust backend automatically uses Tokio. On x86-64 PE/ELF hosted AOT, machine code accesses the native service host. For ELF via WSL the workers belong to the Windows host.
 
 ## Compatibility and limits
 

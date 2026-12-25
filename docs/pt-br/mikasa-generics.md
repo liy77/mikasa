@@ -43,7 +43,7 @@ Experimente com [generics.mika](../../examples/mikasa/generics.mika):
 astra run examples/mikasa/generics.mika
 astra build --native examples/mikasa/generics.mika -o ./generics
 astra jit examples/mikasa/generics.mika
-mikasa build examples/mikasa/generics.mika
+mikasa build --backend rust examples/mikasa/generics.mika
 ```
 
 ## Aliases genéricos e vetores

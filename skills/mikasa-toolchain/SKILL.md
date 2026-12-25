@@ -5,7 +5,7 @@ description: Contribute to the Mikasa/Astra compiler, transpiler, VM, CLI, edito
 
 # Maintain the Mikasa toolchain
 
-Use the smallest fixture that reproduces the affected entry point. Check the checkout's `AGENTS.md` when present. Keep Astra VM, direct native, JIT and the Rust transpiler distinct.
+Use the smallest fixture that reproduces the affected entry point. Check the checkout's `AGENTS.md` when present. Keep Astra VM, direct native, JIT and the Rust transpiler distinct. `mikasa run` and `mikasa build` default to direct native. Use `--backend rust` for Rust emission tests and `--backend vm` for VM tests.
 
 | Layer | Start here |
 | --- | --- |

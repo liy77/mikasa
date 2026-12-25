@@ -763,6 +763,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             source: include_str!("../../../std/native_easy_io.mika"),
             exports: &[
                 "File",
+                "Fs",
+                "FileInfo",
                 "Process",
                 "file_open_path",
                 "file_read_into",
@@ -1279,6 +1281,7 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "file_sync",
             "file_set_len",
             "file_rename",
+            "file_copy",
             "process_output_len",
             "process_run_with_input",
             "stdin_read",
@@ -2075,7 +2078,10 @@ fn collect(
             // object from @fs as well as @io.
             if module == "fs" {
                 if let ImportKind::Items(names) = kind {
-                    if names.iter().any(|name| name == "File") {
+                    if names
+                        .iter()
+                        .any(|name| matches!(name.as_str(), "File" | "Fs" | "FileInfo"))
+                    {
                         if visited.owned_files.is_some() || visited.source_trace.is_some() {
                             return Err("native File class in an owned artifact or source lock requires explicit local copy".into());
                         }
@@ -2087,13 +2093,21 @@ fn collect(
                         merge_buffer_object(out, visited)?;
                         merge_source_library(
                             easy,
-                            &ImportKind::Items(vec!["File".into()]),
+                            &ImportKind::Items(
+                                names
+                                    .iter()
+                                    .filter(|name| {
+                                        matches!(name.as_str(), "File" | "Fs" | "FileInfo")
+                                    })
+                                    .cloned()
+                                    .collect(),
+                            ),
                             out,
                             visited,
                         )?;
                         let legacy = names
                             .iter()
-                            .filter(|name| *name != "File")
+                            .filter(|name| !matches!(name.as_str(), "File" | "Fs" | "FileInfo"))
                             .cloned()
                             .collect::<Vec<_>>();
                         if legacy.is_empty() {

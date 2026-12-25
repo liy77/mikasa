@@ -11,7 +11,7 @@ astra jit main.mika
 astra native-services main.mika
 ```
 
-## Complete API (opcodes 200–228)
+## Complete API (opcodes 200–229)
 
 | Opcode | Signature (returns `int`) | Success |
 |---|---|---|
@@ -44,6 +44,7 @@ astra native-services main.mika
 | 226 | `stderr_write(offset: int, length: int)` | Length written |
 | 227 | `stdout_flush()` | 0 |
 | 228 | `stderr_flush()` | 0 |
+| 229 | `file_copy(source: int, source_length: int, target: int, target_length: int)` | Bytes copied; destination must not exist |
 
 ## File modes, buffers and metadata
 

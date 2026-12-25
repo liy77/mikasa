@@ -20,6 +20,6 @@ func int credit(account: &mut Account, amount: int)
 ```
 
 ```sh
-mikasa run examples/mikasa/contracts-old-field.mika
+mikasa run --backend rust examples/mikasa/contracts-old-field.mika
 astra run examples/mikasa/contracts-old-field.mika
 ```

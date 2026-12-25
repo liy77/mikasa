@@ -85,7 +85,7 @@ func main() {
     println(fib(10))
 }</code></pre>
 <pre><code data-lang="shell">astra run examples/mikasa/rust-interop-wasm/main.mika</code></pre>
-<h2 id="cargo-package">Importe um pacote Cargo local</h2><p>O caminho é relativo ao arquivo que importa. Use uma biblioteca real com Cargo.toml, tipos rlib e cdylib e Cargo.lock válido. A VM compila com --offline --locked: as dependências precisam estar disponíveis localmente. Scripts de compilação e macros ainda podem executar código; use pacotes confiáveis.</p><p>O exemplo imprime 42 e 91. Para usar a integração nativa do backend Rust, coloque main.mika e bridge/ junto ao properties.kson, criado por mikasa init. Com Cargo no PATH, rode mikasa run main.mika. A VM exige dependências compatíveis com seu ambiente Wasm, sem serviços como WASI.</p><pre><code data-lang="mikasa">import { score, total } from "./bridge"
+<h2 id="cargo-package">Importe um pacote Cargo local</h2><p>O caminho é relativo ao arquivo que importa. Use uma biblioteca real com Cargo.toml, tipos rlib e cdylib e Cargo.lock válido. A VM compila com --offline --locked: as dependências precisam estar disponíveis localmente. Scripts de compilação e macros ainda podem executar código; use pacotes confiáveis.</p><p>O exemplo imprime 42 e 91. Para usar a integração nativa do backend Rust, coloque main.mika e bridge/ junto ao properties.kson, criado por mikasa init. Com Cargo no PATH, rode mikasa run --backend rust main.mika. A VM exige dependências compatíveis com seu ambiente Wasm, sem serviços como WASI.</p><pre><code data-lang="mikasa">import { score, total } from "./bridge"
 
 println(score(6))
 println(total(6, 7))</code></pre>

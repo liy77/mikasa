@@ -137,8 +137,8 @@ func main() {
     println(answer())
 }</code></pre>
       <button class="copy-button" type="button" hidden data-copy="#first-source">Copy Mikasa example</button>
-      <pre><code data-lang="shell">astra run main.mika</code></pre>
-      <p>Expected output: <code>42</code>. Use <code>mikasa run main.mika</code> to run through Cargo when Cargo is on <code>PATH</code>. For a VM artifact or standalone binary, see <a href="../backends/#run-and-build">run and build commands</a>.</p>
+      <pre><code data-lang="shell">mikasa run main.mika</code></pre>
+      <p>Expected output: <code>42</code>. Native AOT is the default on Windows/Linux x86-64; select <code>--backend vm</code> or <code>--backend rust</code> explicitly. For a VM artifact or standalone binary, see <a href="../backends/#run-and-build">run and build commands</a>.</p>
       <h2 id="troubleshooting">Troubleshooting</h2>
       <ul>
         <li><strong>Command not found:</strong> check <code>PATH</code> and reopen your terminal. In PowerShell, use <code>Get-Command mikasa -All</code>.</li>

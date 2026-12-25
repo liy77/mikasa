@@ -1,0 +1,21 @@
+import { Fs } from @fs
+import { Buffer } from @buffer
+
+func main() {
+    println(Fs::mkdir("fs-bytes",false) == 0)
+    source = Buffer::fromBytes([0,255,1,66])
+    println(Fs::writeBytes("fs-bytes/data.bin",source) == 4)
+    source.free()
+    data = Fs::readBytes("fs-bytes/data.bin",16)
+    println(data.valid() && data.length() == 4 && data.get(1) == 255)
+    data.free()
+    overflow = Fs::readBytes("fs-bytes/data.bin",3)
+    println(!overflow.valid())
+    names = Buffer::alloc(64)
+    println(Fs::listInto("fs-bytes",names) == 9)
+    println(names.get(0) == 100 && names.get(8) == 0)
+    names.free()
+    println(Fs::removeFile("fs-bytes/data.bin") == 0)
+    println(Fs::removeDir("fs-bytes") == 0)
+}
+

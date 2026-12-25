@@ -8,17 +8,17 @@ description: Check or build Mikasa as standalone Linux x86-64 ELF or Windows x86
 The installed Astra emits machine code without Cargo, rustc, an external linker or an embedded VM. Building Astra itself from source still needs Rust. Direct native is AOT, not JIT or a sandbox.
 
 ```sh
-astra check main.mika --native --target linux-x86_64
+mikasa check main.mika --backend native --target linux-x86_64
 astra watch main.mika --once --target linux-x86_64
-astra build main.mika --native --target linux-x86_64 -o app-linux
-astra build main.mika --native --target windows-x86_64 -o app.exe
+mikasa build main.mika --target linux-x86_64 -o app-linux
+mikasa build main.mika --target windows-x86_64 -o app.exe
 ```
 
-Use a fresh output path and run each target on a matching system. Plain `astra build` produces a VM artifact. Plain `astra check` delegates to the fast Mikasa source check; `astra check --no-miri` opts into the generated-Rust Cargo check. Always name `--native` for the direct-native boundary. Watch reuses native checks within the current process only and does not produce an executable.
+Use a fresh output path and run each target on a matching system. Plain `astra build` produces a VM artifact. Plain `astra check` delegates to the fast Mikasa source check; `astra check --no-miri` opts into the generated-Rust Cargo check. Mikasa run/build default to native. Astra remains an explicit compatibility entry point. Watch reuses native checks within the current process only and does not produce an executable.
 
 ## Check the actual subset
 
-- Use `astra check --native` on the target. VM file, network and collection APIs are not automatically available; neither are floats or Rust/Cargo/Wasm imports. Native has its own supported containers and byte streams. Astra's specialized native mode currently refuses the runtime function contracts and type invariants of ordinary Mikasa/Astra VM.
+- Use `astra check --native` on the target. VM file, network and collection APIs are not automatically available; arbitrary Rust/Cargo/Wasm imports remain unavailable. Documented floats are supported; managed services require an explicit broker. Native has its own supported containers and byte streams. Astra's specialized native mode currently refuses the runtime function contracts and type invariants of ordinary Mikasa/Astra VM.
 - `IntRange<min,max>` is inclusive; establish ranges at calls, returns and writes rather than weakening a requirement. `Pure<T>` and `IO<T>` control checked native effects, not OS permissions.
 - Native `&x` and `&mut x` are local, nonescaping loans. Conflicts are checked through the last reachable use; block exit ends any remaining loan. Add a semicolon after an alias declaration before a new statement beginning with `*`.
 - `#[config(target_os = "windows")]` and `#[config(backend = "native")]` use the chosen target before import resolution. Use `astra lock --target <target>` and `astra build --native --target <target> --locked` when active source inputs must match a lock.

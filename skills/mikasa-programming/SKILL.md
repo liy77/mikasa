@@ -1,11 +1,11 @@
 ---
 name: mikasa-programming
-description: Write, debug, and test plain Mikasa .mika programs on the Astra VM or Rust transpiler. Use for syntax, function contracts, local imports, VM utilities, deterministic tests, Cargo interop, or VM .ast artifacts. For direct native output, UI, or compiler work, use the matching skill.
+description: Write, debug, and test plain Mikasa .mika programs using the native-first CLI, VM or Rust backend. Use for syntax, function contracts, local imports, VM utilities, deterministic tests, Cargo interop, or VM .ast artifacts. For direct native output, UI, or compiler work, use the matching skill.
 ---
 
 # Program with Mikasa
 
-Pick the user's intended backend before changing code. A VM pass does not establish Rust or native parity.
+Default to native AOT on supported hosts; select VM or Rust explicitly if required. A VM pass does not establish Rust or native parity.
 
 ## Inspect before executing
 
@@ -18,12 +18,13 @@ Pick the user's intended backend before changing code. A VM pass does not establ
 | Intent | Command |
 | --- | --- |
 | Fast syntax/import checks for trusted source | `mikasa check main.mika` |
-| Run the VM without a Cargo build | `astra run main.mika` or `mikasa vm run main.mika` |
-| Package and replay on the VM | `astra build main.mika -o app.ast`, then `astra run app.ast` |
-| Generate Rust project for a CLI | `mikasa build main.mika`; inspect `dist/rust/` unless output was configured |
-| Build and run through Rust | `mikasa run main.mika` from an initialized project with Cargo on PATH |
+| Native AOT check/run | `mikasa check --backend native main.mika`, then `mikasa run main.mika` |
+| Run the VM without a Cargo build | `mikasa run --backend vm main.mika` |
+| Package and replay on the VM | `mikasa build --backend vm main.mika -o app.ast`, then `mikasa run app.ast` |
+| Generate Rust project for a CLI | `mikasa build --backend rust main.mika`; inspect `dist/rust/` unless output was configured |
+| Build and run through Rust | `mikasa run --backend rust main.mika` from an initialized project with Cargo on PATH |
 
-Without Cargo, `mikasa run` can fall back to the VM. Never report the Rust path as tested without checking which one ran. Use `mikasa init` only for new projects; preserve the existing configuration and module layout.
+Native is the source default, not a Cargo build. Use `mikasa run --services main.mika` for broker-backed native services; run trusted source only. Explain unsupported native features rather than switching backends silently. Use `mikasa init` only for new projects; preserve the existing configuration and module layout.
 
 - Write `func int add(a: int, b: int) { return a + b }`. Use `name = value` for a new binding and `mut name = value` for reassignment. Mikasa is not Rust syntax.
 - Keep runtime contracts and effect declarations honest. `#[needs()]` declares no tracked effects; `#[needs(io)]` permits text output in the checked effect model. See [backend details](references/backends.md) for configuration, effects, utilities, Cargo interop and virtual testing.

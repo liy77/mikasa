@@ -88,29 +88,30 @@
       </nav>
       <p class="eyebrow">Execution</p>
       <h1 id="backends">Choose a backend</h1>
-      <p class="lead">The same <code>.mika</code> file can target different tools, but each backend has a distinct purpose and supported subset.</p>
+      <p class="lead">One Mikasa CLI selects the backend. Ordinary run/build default to native AOT.</p>
       <nav class="docs-toc" aria-label="On this page"><a href="#comparison">Comparison</a> <a href="#run-and-build">Run and build</a> <a href="#limits">Native limits</a></nav>
       <h2 id="comparison">Compare the three paths</h2>
       <div class="table-scroll"><table>
         <thead><tr><th scope="col">Path</th><th scope="col">Use it for</th><th scope="col">Output and tools</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Mikasa Rust backend</th><td>Rust integration and broader language features</td><td>For CLI programs, <code>mikasa build</code> normally emits Rust under <code>dist/rust/</code>. Use <code>mikasa run</code> to build and execute it via Cargo, or <code>mikasa build --target</code> to request a target build.</td></tr>
-          <tr><th scope="row">Astra VM</th><td>Scripts, <a href="../libraries/">VM libraries</a>, and deterministic tests</td><td><code>astra run</code> interprets source without transpiling. <code>astra build</code> creates a portable <code>.ast</code> that still needs Astra to run.</td></tr>
-          <tr><th scope="row">Astra native AOT</th><td>Standalone programs in the supported subset</td><td><code>astra build --native</code> emits machine code directly: ELF for Linux x86-64 or PE for Windows x86-64.</td></tr>
+          <tr><th scope="row">Mikasa Rust backend</th><td>Rust integration and broader language features</td><td>For CLI programs, <code>mikasa build --backend rust</code> normally emits Rust under <code>dist/rust/</code>. Use <code>mikasa run --backend rust</code> to build and execute it via Cargo, or <code>mikasa build --backend rust --target</code> to request a target build.</td></tr>
+          <tr><th scope="row">Astra VM</th><td>Scripts, <a href="../libraries/">VM libraries</a>, and deterministic tests</td><td><code>mikasa run --backend vm</code> interprets source without transpiling. <code>mikasa build --backend vm</code> creates a portable <code>.ast</code> that still needs Astra to run.</td></tr>
+          <tr><th scope="row">Astra native AOT (default)</th><td>Standalone programs in the supported subset</td><td><code>mikasa build</code> emits machine code directly: ELF for Linux x86-64 or PE for Windows x86-64.</td></tr>
         </tbody>
       </table></div>
       <h2 id="run-and-build">Run and build</h2>
       <p>Use <code>main.mika</code> from <a href="../install/#first-program">the first program</a>. Run through the VM, or package and run a VM artifact:</p>
-      <pre><code data-lang="shell">astra run main.mika
-astra build main.mika -o hello.ast
-astra run hello.ast</code></pre>
-      <p>Use <code>mikasa run main.mika</code> in a project with <code>properties.kson</code> (run <code>mikasa init</code> in a new project) and Cargo installed to transpile, build, and run. When Cargo is absent from <code>PATH</code>, this command falls back to Astra for file execution; <code>mikasa vm run main.mika</code> explicitly asks for the VM.</p>
+      <pre><code data-lang="shell">mikasa run main.mika
+mikasa run --backend vm main.mika
+mikasa build --backend vm main.mika -o hello.ast
+mikasa run hello.ast</code></pre>
+      <p>Use <code>mikasa run --backend rust main.mika</code> in a project with <code>properties.kson</code> (run <code>mikasa init</code> in a new project) and Cargo installed to transpile, build, and run. When Cargo is absent from <code>PATH</code>, this command falls back to Astra for file execution; <code>mikasa vm run main.mika</code> explicitly asks for the VM.</p>
       <p>Native Linux x86-64:</p>
-      <pre><code data-lang="shell">astra check --native --target linux-x86_64 main.mika
-astra build --native --target linux-x86_64 main.mika -o hello
+      <pre><code data-lang="shell">mikasa check --backend native --target linux-x86_64 main.mika
+mikasa build --target linux-x86_64 main.mika -o hello
 ./hello</code></pre>
       <p>Native Windows x86-64, in PowerShell:</p>
-      <pre><code data-lang="shell">astra build --native --target windows-x86_64 main.mika -o hello.exe
+      <pre><code data-lang="shell">mikasa build --target windows-x86_64 main.mika -o hello.exe
 .\hello.exe</code></pre>
       <p>You can emit either target from a supported host, then run the output on a matching system. Choose a new output path; a native build will not overwrite an existing file.</p>
       <h2 id="limits">Native limits</h2>

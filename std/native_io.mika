@@ -114,3 +114,7 @@ func int stdout_flush() {
 func int stderr_flush() {
     return native_service(228,0,0,0,0)
 }
+
+func int file_copy(source: int, source_length: int, target: int, target_length: int) {
+    return native_service(229,source,source_length,target,target_length)
+}

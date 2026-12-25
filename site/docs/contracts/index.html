@@ -113,7 +113,7 @@ func main() {
 }</code></pre>
 <p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/contracts-score.mika">See the full source file: <code>contracts-score.mika</code></a></p>
 <pre><code data-lang="shell">astra run examples/mikasa/contracts-score.mika
-mikasa run --release examples/mikasa/contracts-score.mika</code></pre>
+mikasa run --backend rust --release examples/mikasa/contracts-score.mika</code></pre>
 <p><code>add_points(7, 5)</code> prints <code>body entered</code> and returns <code>12</code>. <code>add_points(7, 0)</code> returns early with <code>7</code>; the postcondition still runs.</p>
 <p>In a disposable copy, replace the first call with <code>add_points(7, -1)</code> and rerun it. The diagnostic says <code>requires</code> failed; this time there is no <code>body entered</code> and no score is returned.</p>
 <pre><code data-lang="mikasa">func int add_points_with_bug(score: int, earned: int)
@@ -130,7 +130,7 @@ func main() {
 }</code></pre>
 <p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/contracts-score-bug.mika">See the full source file: <code>contracts-score-bug.mika</code></a></p>
 <pre><code data-lang="shell">astra run examples/mikasa/contracts-score-bug.mika
-mikasa run --release examples/mikasa/contracts-score-bug.mika</code></pre>
+mikasa run --backend rust --release examples/mikasa/contracts-score-bug.mika</code></pre>
 <p>In the separate example, a deliberate <code>- 1</code> makes the body produce <code>11</code> when the contract expects <code>12</code>. You see <code>body entered</code> before the <code>ensures</code> error. The caller does not receive <code>11</code>, and the body's earlier output is not rolled back.</p>
 <p>This feature takes inspiration from <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts">Rattle</a>. Rattle's ghost material exists for formal proofs and is not executed as part of the program. A Mikasa ghost expression runs to supply its contracts, but is hidden from the body. The optional <a href="#verify"><code>mikasa verify</code></a> checks a separate, limited set of static integer obligations. It does not prove these postconditions, the entire program, or that all callers meet their requirements.</p>
 <p>Use the ordinary Astra VM or the Rust-transpiled path. Specialized Astra modes are listed in <a href="#compatibility">backend compatibility</a>.</p>
@@ -219,15 +219,15 @@ view InventoryPreview() {
 }</code></pre>
 <p><a href="https://github.com/liy77/mikasa/blob/main/examples/mui/inventory/inventory.mui">View source: <code>inventory.mui</code></a></p>
 <pre><code data-lang="shell">mikasa check examples/mui/inventory/inventory.mui
-mikasa run examples/mui/inventory/inventory.mui</code></pre>
+mikasa run --backend rust examples/mui/inventory/inventory.mui</code></pre>
 
-<p><code>mikasa check</code> validates the example's syntax without opening a window. <code>mikasa run</code> needs a compatible <code>mui-dev</code> host; point <code>MUI_DEV_BIN</code> at it if it isn't found. This is a pair of independent examples, not a live binding: <code>requires</code>, <code>ensures</code>, <code>invariant</code> and <code>mikasa verify</code> apply to the plain Mikasa source here, not to a <code>view</code> or button handler. A custom app host can forward actions to its model through a separately implemented integration. See the <a href="../mocidaui/">MocidaUI guide</a> for host and editor setup.</p>
+<p><code>mikasa check</code> validates the example's syntax without opening a window. <code>mikasa run --backend rust</code> needs a compatible <code>mui-dev</code> host; point <code>MUI_DEV_BIN</code> at it if it isn't found. This is a pair of independent examples, not a live binding: <code>requires</code>, <code>ensures</code>, <code>invariant</code> and <code>mikasa verify</code> apply to the plain Mikasa source here, not to a <code>view</code> or button handler. A custom app host can forward actions to its model through a separately implemented integration. See the <a href="../mocidaui/">MocidaUI guide</a> for host and editor setup.</p>
 <h2 id="compatibility">Backend and .ast compatibility</h2>
 <table><thead><tr><th scope="col">Path or format</th><th scope="col">What to expect</th></tr></thead><tbody><tr><th scope="row">Mikasa with Cargo</th><td>Runs function contracts, field snapshots and invariants through generated Rust.</td></tr><tr><th scope="row">Ordinary Astra VM</th><td>Executes those checks; reads legacy v1 and ordinary v2. Writes v4 for function contracts (including field snapshots) and v5 when type invariants are present. Rebuild with current Astra when an older reader cannot interpret the new syntax.</td></tr><tr><th scope="row">Astra <code>--owned</code> / format v3</th><td>This is checked-source packaging, not normal VM bytecode. It rejects these features.</td></tr><tr><th scope="row">Astra Native and JIT</th><td>The source preparation path rejects these runtime features rather than silently skipping them.</td></tr></tbody></table>
 <pre><code data-lang="shell">astra build examples/mikasa/contracts-combined.mika -o checked.ast
 astra run checked.ast</code></pre>
 
-<p>If an optimized Astra mode rejects the file, use ordinary <code>astra run</code> or <code>mikasa run</code> with Cargo. If a <code>.ast</code> is unsupported or has a feature/version mismatch, rebuild from the original source with current tools; do not change its version header. If a rule fails, check the reported function or operation, the entry values, and (for an invariant) the entire proposed value.</p>
+<p>If an optimized Astra mode rejects the file, use ordinary <code>astra run</code> or <code>mikasa run --backend rust</code> with Cargo. If a <code>.ast</code> is unsupported or has a feature/version mismatch, rebuild from the original source with current tools; do not change its version header. If a rule fails, check the reported function or operation, the entry values, and (for an invariant) the entire proposed value.</p>
 <p><a href="../agents/#agent-workflow">Scoped inspection workflow for agents</a>.</p>
 <h2 id="references">Reference documentation</h2>
 <ul><li><a href="https://github.com/liy77/mikasa/blob/main/docs/en/contracts.md">Function contract syntax</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/en/old-field-contracts.md">Mutable field snapshots</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/en/type-invariants.md">Type invariant syntax</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/en/mikasa-verify.md">Static verifier limits</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/en/mui.md">MocidaUI host and runtime</a></li></ul>

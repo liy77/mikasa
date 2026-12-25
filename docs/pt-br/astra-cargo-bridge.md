@@ -54,7 +54,7 @@ astra run score.ast
 ```
 
 O exemplo usa uma dependência local `score-core` e imprime `42` e `91`.
-O mesmo fonte também roda com `mikasa run main.mika` a partir da pasta do
+O mesmo fonte também roda com `mikasa run --backend rust main.mika` a partir da pasta do
 exemplo. Nesse caminho o transpiler faz o Cargo linkar a biblioteca Rust
 nativa como dependência local; ele não inicia a VM nem usa o Wasm da ponte.
 O Cargo resolve as dependências do projeto gerado segundo as regras usuais

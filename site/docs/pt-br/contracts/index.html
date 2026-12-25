@@ -113,7 +113,7 @@ func main() {
 }</code></pre>
 <p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/contracts-score.mika">Veja o arquivo completo: <code>contracts-score.mika</code></a></p>
 <pre><code data-lang="shell">astra run examples/mikasa/contracts-score.mika
-mikasa run --release examples/mikasa/contracts-score.mika</code></pre>
+mikasa run --backend rust --release examples/mikasa/contracts-score.mika</code></pre>
 <p><code>add_points(7, 5)</code> imprime <code>body entered</code> e retorna <code>12</code>. <code>add_points(7, 0)</code> retorna <code>7</code> antes do fim da função; mesmo assim, a pós-condição é conferida.</p>
 <p>Numa cópia descartável, troque a primeira chamada por <code>add_points(7, -1)</code> e rode de novo. O diagnóstico indica falha em <code>requires</code>. Dessa vez não aparece <code>body entered</code> e nenhum placar é devolvido.</p>
 <pre><code data-lang="mikasa">func int add_points_with_bug(score: int, earned: int)
@@ -130,7 +130,7 @@ func main() {
 }</code></pre>
 <p><a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/contracts-score-bug.mika">Veja o arquivo completo: <code>contracts-score-bug.mika</code></a></p>
 <pre><code data-lang="shell">astra run examples/mikasa/contracts-score-bug.mika
-mikasa run --release examples/mikasa/contracts-score-bug.mika</code></pre>
+mikasa run --backend rust --release examples/mikasa/contracts-score-bug.mika</code></pre>
 <p>No exemplo separado, um <code>- 1</code> colocado de propósito faz o corpo calcular <code>11</code> quando o contrato espera <code>12</code>. Você vê <code>body entered</code> antes do erro de <code>ensures</code>. Quem chamou a função não recebe <code>11</code>, e o que o corpo já imprimiu continua na saída.</p>
 <p>A ideia veio do <a href="https://github.com/anthropics/rattle/blob/main/rattle/docs/GUIDE.md#contracts">Rattle</a>. No Rattle, o material ghost serve às provas formais e não é executado como parte do programa. No Mikasa, a expressão ghost roda para alimentar os contratos, mas fica fora do alcance do corpo. O <a href="#verify"><code>mikasa verify</code></a> opcional analisa um conjunto separado e limitado de condições estáticas sobre inteiros. Não prova essas pós-condições, o programa todo nem que todos os chamadores respeitam as precondições.</p>
 <p>Use a VM comum do Astra ou o Rust gerado pelo Mikasa. As outras rotas estão listadas em <a href="#compatibility">compatibilidade de backends</a>.</p>
@@ -219,15 +219,15 @@ view InventoryPreview() {
 }</code></pre>
 <p><a href="https://github.com/liy77/mikasa/blob/main/examples/mui/inventory/inventory.mui">Veja o código-fonte: <code>inventory.mui</code></a></p>
 <pre><code data-lang="shell">mikasa check examples/mui/inventory/inventory.mui
-mikasa run examples/mui/inventory/inventory.mui</code></pre>
+mikasa run --backend rust examples/mui/inventory/inventory.mui</code></pre>
 
-<p><code>mikasa check</code> valida a sintaxe sem abrir uma janela. <code>mikasa run</code> precisa de um host <code>mui-dev</code> compatível; aponte <code>MUI_DEV_BIN</code> para o executável se não for encontrado. Os dois exemplos são independentes: <code>requires</code>, <code>ensures</code>, <code>invariant</code> e <code>mikasa verify</code> se aplicam ao Mikasa puro neste guia, não à <code>view</code> nem ao manipulador de clique. Um aplicativo com host próprio pode encaminhar ações ao modelo por meio de uma integração implementada à parte. Veja o <a href="../mocidaui/">guia MocidaUI</a> para configurar o host e o editor.</p>
+<p><code>mikasa check</code> valida a sintaxe sem abrir uma janela. <code>mikasa run --backend rust</code> precisa de um host <code>mui-dev</code> compatível; aponte <code>MUI_DEV_BIN</code> para o executável se não for encontrado. Os dois exemplos são independentes: <code>requires</code>, <code>ensures</code>, <code>invariant</code> e <code>mikasa verify</code> se aplicam ao Mikasa puro neste guia, não à <code>view</code> nem ao manipulador de clique. Um aplicativo com host próprio pode encaminhar ações ao modelo por meio de uma integração implementada à parte. Veja o <a href="../mocidaui/">guia MocidaUI</a> para configurar o host e o editor.</p>
 <h2 id="compatibility">Backends e compatibilidade .ast</h2>
 <table><thead><tr><th scope="col">Caminho ou formato</th><th scope="col">O que esperar</th></tr></thead><tbody><tr><th scope="row">Mikasa com Cargo</th><td>Executa contratos, capturas de campos e invariantes por meio do Rust gerado.</td></tr><tr><th scope="row">VM comum do Astra</th><td>Executa as verificações, lê v1 legado e v2 comum. Grava v4 para contratos de função (incluindo capturas de campos) e v5 quando houver invariantes. Use um Astra atualizado se o leitor antigo não reconhecer a sintaxe nova.</td></tr><tr><th scope="row">Astra <code>--owned</code> / formato v3</th><td>É um pacote de código-fonte com ownership verificado, não bytecode comum. Recusa esses recursos.</td></tr><tr><th scope="row">Astra Native e JIT</th><td>A preparação do código recusa esses recursos em vez de ignorar as verificações.</td></tr></tbody></table>
 <pre><code data-lang="shell">astra build examples/mikasa/contracts-combined.mika -o checked.ast
 astra run checked.ast</code></pre>
 
-<p>Se um modo otimizado do Astra recusar o programa, use <code>astra run</code> comum ou <code>mikasa run</code> com o Cargo. Se um <code>.ast</code> não for reconhecido ou estiver com versão incompatível, gere-o de novo a partir do código-fonte com o Astra atual; não mude manualmente o cabeçalho. Se uma regra falhar, confira a função ou operação indicada, os valores de entrada e, no caso de <code>invariant</code>, o estado completo proposto.</p>
+<p>Se um modo otimizado do Astra recusar o programa, use <code>astra run</code> comum ou <code>mikasa run --backend rust</code> com o Cargo. Se um <code>.ast</code> não for reconhecido ou estiver com versão incompatível, gere-o de novo a partir do código-fonte com o Astra atual; não mude manualmente o cabeçalho. Se uma regra falhar, confira a função ou operação indicada, os valores de entrada e, no caso de <code>invariant</code>, o estado completo proposto.</p>
 <p><a href="../agents/#agent-workflow">Fluxo de inspeção e verificação para agentes</a>.</p>
 <h2 id="references">Documentação de referência</h2>
 <ul><li><a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/contracts.md">Sintaxe dos contratos de função</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/old-field-contracts.md">Captura de campos mutáveis</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/type-invariants.md">Sintaxe das invariantes de tipos</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/mikasa-verify.md">Limites da verificação estática</a></li><li><a href="https://github.com/liy77/mikasa/blob/main/docs/pt-br/mui.md">Host e runtime da MocidaUI</a></li></ul>

@@ -42,7 +42,7 @@ func main() {
 
 O verificador compartilhado resolve e reduz a hierarquia antes da execução, usando o override do receptor concreto no transpiler Rust, VM, VM verificada, JIT e AOT PE/ELF independente. São **classes por valor**, com despacho estático pelo tipo concreto, não upcasting implícito, trait objects com despacho em runtime ou coleta de lixo. Declarações de herança e interfaces precisam estar no mesmo arquivo; herança genérica, chamadas mutáveis via `super.method` e armazenamento genérico de objetos de interface ainda não estão implementados. O AOT utiliza os layouts de registro/retorno já suportados.
 
-Execute o [exemplo completo](../../examples/mikasa/inheritance.mika) com `mikasa run`, `astra run`, `astra run --owned`, `astra jit` ou compile com `astra native` e execute o binário.
+Execute o [exemplo completo](../../examples/mikasa/inheritance.mika) com `mikasa run --backend rust`, `astra run`, `astra run --owned`, `astra jit` ou compile com `astra native` e execute o binário.
 
 
 ## Campos, construtor e métodos
@@ -81,7 +81,7 @@ func main() {
 - Um método `static` não recebe `self`; chame-o pelo nome da classe, como `Counter::zero()`.
 - Classes seguem as regras de ownership do Rust gerado. Um campo não copiável não passa a ser copiável por estar numa classe.
 
-Para rodar, crie um projeto com `mikasa init`, salve o exemplo como `main.mika` e rode `mikasa run main.mika` com Cargo no PATH. A saída é `42` e depois `0`. O [exemplo completo](../../examples/mikasa/classes.mika) também está no repositório.
+Para rodar, crie um projeto com `mikasa init`, salve o exemplo como `main.mika` e rode `mikasa run --backend rust main.mika` com Cargo no PATH. A saída é `42` e depois `0`. O [exemplo completo](../../examples/mikasa/classes.mika) também está no repositório.
 
 Para propriedades observáveis, veja o [exemplo de `willSet`/`didSet`](../../examples/mikasa/observers.mika). Para integração com código e dependências Rust, veja [a ponte Cargo](astra-cargo-bridge.md).
 

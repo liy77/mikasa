@@ -98,4 +98,4 @@ O processo nativo padrão é um PE no Windows e um ELF no Linux, ambos x86-64. N
 
 O processo temporário se comunica por um pipe; não é um executável HTTP independente. Ele não tem autorização, URL, acesso à rede, runtime Rust ou Wasmtime. O processo Mikasa que o lança faz a requisição autorizada. O processo nativo recebe o status e o corpo UTF-8 em um buffer verificado de até 1 MiB e executa o ramo correspondente. Preserva quebras de linha e bytes NUL.
 
-Não substitua os perfis explícitos por `mikasa run` comum, `mikasa jit` sem autorização, AOT independente ou artefatos de ownership.
+Não substitua os perfis explícitos por `mikasa run --backend rust` comum, `mikasa jit` sem autorização, AOT independente ou artefatos de ownership.

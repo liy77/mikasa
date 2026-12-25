@@ -214,7 +214,7 @@ fn build(module: &str) -> Library {
             ),
             (
                 "native_easy_io.mika",
-                Some(&["File"]),
+                Some(&["File", "Fs", "FileInfo"]),
                 "Managed native File class",
             ),
         ],

@@ -3,8 +3,7 @@
 <img src="./assets/mikasa.png" width="112" alt="Mikasa logo" />
 
 Mikasa is a programming language with concise, Rust-inspired syntax. Use
-**`mikasa`** to transpile to Rust or **`astra`** to interpret a program,
-package it for the VM, or compile a supported subset directly to machine code.
+**`mikasa`** to compile and run native machine code by default, choose VM or Rust explicitly, and use built-in command-line utilities. Astra powers the compiler and VM.
 
 [Language guide](https://liy77.github.io/mikasa/docs/language/) · [Guia em português](https://liy77.github.io/mikasa/docs/pt-br/) · [Benchmarks](#benchmarks) · [Agent skills](./skills/)
 
@@ -59,26 +58,26 @@ func main() {
 ```
 
 ```sh
-astra run main.mika                 # Interpret, no Rust build
-mikasa run main.mika                # Transpile and run via Cargo, with Cargo on PATH
-astra build main.mika -o hello.ast  # Package for the Astra VM
-astra run hello.ast                 # Run the packaged program
+mikasa run main.mika                      # Native AOT (default, Linux/Windows x86-64)
+mikasa run --backend vm main.mika         # Interpreter
+mikasa run --backend rust main.mika       # Rust/Cargo
+mikasa build --backend vm main.mika -o hello.ast
+mikasa run hello.ast                      # Replay the VM artifact
 ```
 
-Each run prints `42`. Without Cargo on `PATH`, `mikasa run` falls back to
-the Astra VM. To request the VM explicitly, use `mikasa vm run main.mika`.
+Each run prints `42`. Unsupported native targets and features fail rather than silently switching backends.
 
 To build and run a standalone executable on Linux x86-64:
 
 ```sh
-astra build main.mika --native --target linux-x86_64 -o hello
+mikasa build main.mika --target linux-x86_64 -o hello
 ./hello
 ```
 
 On Windows x86-64, use PowerShell:
 
 ```powershell
-astra build main.mika --native --target windows-x86_64 -o hello.exe
+mikasa build main.mika --target windows-x86_64 -o hello.exe
 .\hello.exe
 ```
 
@@ -89,6 +88,10 @@ existing files.
 For reproducible native builds, use [`astra lock`](./docs/astra-native-lock.md)
 to record the exact active sources, then build with `--locked`.
 
+## Built-in CLI utilities
+
+Use Mikasa as a native command-line toolbox for JSON, text and filesystem queries. See [CLI utilities](https://liy77.github.io/mikasa/docs/native-cli/) and [measured results](https://liy77.github.io/mikasa/docs/benchmarks/#cli-tools).
+
 ## Project defaults
 
 Keep the entry point, output directory and target in an optional `mikasa.toml`
@@ -98,9 +101,9 @@ instead of repeating flags. See the [project CLI and configuration guide](./docs
 
 | Path | What it does | Use it for |
 | --- | --- | --- |
-| **Rust transpiler** (`mikasa`) | Generates a Rust project. For command-line programs, `mikasa build main.mika` normally emits that project under `dist/rust`; `mikasa run` with Cargo builds and runs it. | Broad language coverage, Rust/Cargo library integration, and Rust toolchain checks. |
+| **Rust transpiler** (`--backend rust`) | Generates a Rust project. For command-line programs, `mikasa build --backend rust main.mika` normally emits that project under `dist/rust`; `mikasa run --backend rust` with Cargo builds and runs it. | Broad language coverage, Rust/Cargo library integration, and Rust toolchain checks. |
 | **Astra VM** (`astra run`) | Interprets Mikasa directly. `astra build` without `--native` packages the selected program as an `.ast`, which still requires Astra to run. | Quick editing and scripting, VM utilities, deterministic tests, and supported Rust/Wasm bridges. |
-| **Astra native AOT** (`astra build --native`) | Writes an x86-64 Linux ELF or Windows PE executable directly. It uses no Rust/Cargo subprocess, system linker, or embedded VM. | Standalone executables for the supported subset. |
+| **Astra native AOT (default)** (`mikasa build`) | Writes an x86-64 Linux ELF or Windows PE executable directly. It uses no Rust/Cargo subprocess, system linker, or embedded VM. | Standalone executables for the supported subset. |
 | **Astra JIT** (`astra jit` or `mikasa jit`, with the optional `jit` feature) | Compiles verified Mikasa to machine code in process using WebAssembly and Wasmtime/Cranelift. | Explicit JIT execution of the supported subset; repeat runs can reuse the compiled module. |
 
 The native backend handles checked `int` arithmetic, booleans, UTF-8
@@ -109,9 +112,7 @@ Linux x86-64 it also provides bounded byte-stream operations for programs
 like the freestanding [literal grep](./examples/native/grep.mika). It
 rejects unsupported programs rather than falling back to Rust. It is not
 a full Rust borrow checker or a replacement for
-the transpiler's library coverage. Floating point, Rust/Cargo/Wasm
-imports, and the VM's general filesystem and network libraries are not
-available in this backend. The Astra tool itself is implemented in Rust.
+the transpiler's library coverage. Direct AOT supports documented floating-point operations and native collections. Managed network and data services require an explicit broker; arbitrary Rust/Cargo/Wasm imports are not available. The Astra tool itself is implemented in Rust.
 
 See [JIT installation and use](./docs/astra-jit.md),
 [what each backend checks](./docs/astra-safety.md), and the reproducible

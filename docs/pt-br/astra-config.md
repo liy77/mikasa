@@ -35,7 +35,7 @@ de bytecode, a seleção é gravada no conteúdo do `.ast`; mover esse arquivo
 para outro sistema não reavalia as condições. Em `astra build --native`,
 a seleção segue `--target` (ou o alvo padrão do host). Um cruzamento
 Linux → Windows seleciona a implementação Windows durante o build.
-O transpiler `mikasa build` usa o alvo efetivo do build Rust, incluindo
+O transpiler `mikasa build --backend rust` usa o alvo efetivo do build Rust, incluindo
 `--target`. Para dependências com configuração Cargo personalizada que
 não aponta para um único alvo, especifique um alvo suportado explicitamente.
 Os diagnósticos do editor usam o alvo da máquina local e o backend `rust`.

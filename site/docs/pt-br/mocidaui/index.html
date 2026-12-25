@@ -87,9 +87,9 @@
         Button("+", onClick: { count = count + 1 })
     }
 }</code></pre>
-<h2 id="host">Visualize ou compile com um host Mocida</h2><p>check verifica a sintaxe sem renderizar. Para visualizar, mikasa run procura mui-dev; informe o executável via MUI_DEV_BIN se necessário. Astra também pode usar um host gráfico com ASTRA_GUI_BIN. O compilador nativo de Astra não compila MocidaUI.</p><pre><code data-lang="shell">mikasa check examples/mui/counter/counter.mui
-mikasa run examples/mui/counter/counter.mui
-mikasa build --release examples/mui/counter/counter.mui</code></pre>
+<h2 id="host">Visualize ou compile com um host Mocida</h2><p>check verifica a sintaxe sem renderizar. Para visualizar, mikasa run --backend rust procura mui-dev; informe o executável via MUI_DEV_BIN se necessário. Astra também pode usar um host gráfico com ASTRA_GUI_BIN. O compilador nativo de Astra não compila MocidaUI.</p><pre><code data-lang="shell">mikasa check examples/mui/counter/counter.mui
+mikasa run --backend rust examples/mui/counter/counter.mui
+mikasa build --backend rust --release examples/mui/counter/counter.mui</code></pre>
 <h2 id="editor">Edite no VS Code</h2><p>A extensão MUI oferece realce, sugestões de componentes e propriedades, diagnósticos e amostras de cores. Abra hello.mui ou counter.mui para experimentar.</p><h2>Referências</h2><ul><li><a href="https://github.com/liy77/mikasa/blob/main/examples/mui/counter/counter.mui">counter.mui</a></li><li><a href="https://github.com/liy77/mikasa/tree/main/editors/vscode-mui">vscode mui</a></li><li><a href="https://github.com/liy77/mikasa/tree/main/examples/mui">mui</a></li></ul><p><a href="../contracts/#mocidaui">Contratos e verificação</a>: Veja exemplos, backends compatíveis e limitações.</p>
       <nav class="docs-pager" aria-label="Adjacent pages">
       <a href="/mikasa/docs/pt-br/c-interop/">Anterior: C e C++</a>

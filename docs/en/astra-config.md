@@ -25,7 +25,7 @@ This neither installs libraries nor opens a DLL or .so directly. It selects amon
 | `backend = "vm"`, `backend = "native"`, `backend = "rust"` | Astra VM, Astra machine-code backend, or Mikasa transpiler. |
 | `all(...)`, `any(...)`, `not(...)` | AND, OR, negation. Negation takes exactly one condition. |
 
-The VM uses the platform running Astra. Bytecode builds with `astra build` record the selection in the .ast contents; moving the file does not reevaluate conditions. With `astra build --native`, selection follows --target or the host default. A Linux-to-Windows build selects the Windows implementation at build time. The `mikasa build` transpiler uses the effective Rust build target, including --target. For dependencies with custom Cargo configuration that does not identify a single target, specify a supported target explicitly. Editor diagnostics use the local machine's target and the rust backend.
+The VM uses the platform running Astra. Bytecode builds with `astra build` record the selection in the .ast contents; moving the file does not reevaluate conditions. With `astra build --native`, selection follows --target or the host default. A Linux-to-Windows build selects the Windows implementation at build time. The `mikasa build --backend rust` transpiler uses the effective Rust build target, including --target. For dependencies with custom Cargo configuration that does not identify a single target, specify a supported target explicitly. Editor diagnostics use the local machine's target and the rust backend.
 
 ```sh
 astra run examples/mikasa/config/main.mika

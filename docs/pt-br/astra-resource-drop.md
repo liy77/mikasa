@@ -34,7 +34,7 @@ exercita retorno antecipado e saídas de laço.
 astra run --owned examples/mikasa/resource-drop.mika
 astra native examples/mikasa/resource-drop.mika
 astra jit examples/mikasa/resource-drop.mika
-mikasa build examples/mikasa/resource-drop.mika
+mikasa build --backend rust examples/mikasa/resource-drop.mika
 ```
 
 A VM verificada, o AOT e o JIT representam o recurso em locais escalares

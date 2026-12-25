@@ -50,6 +50,6 @@ ownership format are unchanged.
 Try the [example](../examples/mikasa/contracts.mika):
 
 ```sh
-mikasa run examples/mikasa/contracts.mika
+mikasa run --backend rust examples/mikasa/contracts.mika
 astra run examples/mikasa/contracts.mika
 ```

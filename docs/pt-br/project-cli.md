@@ -13,9 +13,8 @@ mikasa init
 mikasa config init
 mikasa run
 mikasa check
-astra run
-astra build
-astra targets
+mikasa check --backend native
+mikasa build
 ```
 
 Use `mikasa config` para ver o arquivo encontrado e seus padrões. Use
@@ -24,18 +23,17 @@ toolchain. Os comandos de inspeção não instalam dependências.
 
 | Quero… | Comando |
 | --- | --- |
-| Executar com o transpilador para Rust | `mikasa run` com Cargo disponível |
-| Executar explicitamente na VM | `astra run` ou `mikasa vm run` |
-| Gerar Rust sem executar o programa | `mikasa build` |
+| Executar com o transpilador para Rust | `mikasa run --backend rust` com Cargo disponível |
+| Executar explicitamente na VM | `mikasa run --backend vm` |
+| Gerar Rust sem executar o programa | `mikasa build --backend rust` |
 | Verificar as fontes sem invocar Cargo | `mikasa check` |
-| Gerar um artefato portátil `.ast` | `astra build` |
-| Gerar um executável do subconjunto nativo | `astra native` |
+| Gerar um artefato portátil `.ast` | `mikasa build --backend vm` |
+| Gerar um executável do subconjunto nativo | `mikasa build` |
 | Travar as fontes de um build nativo para usar em CI | [`astra lock` e `astra native --locked`](astra-native-lock.md) |
 | Revalidar o subconjunto nativo ao salvar | `astra watch` |
 | Rodar um programa de teste na VM | `astra test` |
 
-Se o Cargo não estiver disponível, `mikasa run` pode cair para a VM, como
-antes. Para escolher a VM sem depender do que está no PATH, use `astra run`.
+O padrão de código-fonte é AOT nativo. Escolha a VM ou Rust explicitamente; Rust exige Cargo.
 
 ## Exemplo de mikasa.toml
 
@@ -58,11 +56,11 @@ watch_interval_ms = 250
   o projeto Rust gerado fica no subdiretório `rust/`. Inclua pastas
   de saída personalizadas no `.gitignore`.
 - `build.release` é um padrão do transpilador; não altera o backend
-  nem os recursos de linguagem do Astra. Use `mikasa run --debug`
+  nem os recursos de linguagem do Astra. Use `mikasa run --backend rust --debug`
   para substituir `release = true` nesta execução.
 - `build.target` é um destino Rust/Cargo. `astra.native_target` é
   separado e aceita `linux-x86_64` ou `windows-x86_64`.
-- Com um alvo Cargo definido, `mikasa run` compila para esse alvo sem executar
+- Com um alvo Cargo definido, `mikasa run --backend rust` compila para esse alvo sem executar
   o resultado, tal como no fluxo explícito de cross-compilação.
 - `astra.watch_interval_ms` aceita valores de 25 a 60.000.
 - A configuração do alvo nativo não converte um `astra build` simples
@@ -78,9 +76,9 @@ padrões silenciosamente. No Astra, `run FILE` e `test FILE` explícitos não
 precisam carregar configuração do projeto.
 
 ```sh
-mikasa run other.mika -- item --verbose
-astra run main.mika -- item --verbose
-astra native main.mika --target windows-x86_64 -o demo.exe
+mikasa run --backend rust other.mika -- item --verbose
+mikasa run --backend vm main.mika -- item --verbose
+mikasa build main.mika --target windows-x86_64 -o demo.exe
 ```
 
 O conteúdo depois de `--` vai para o seu programa, não é interpretado como

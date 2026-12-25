@@ -1,0 +1,20 @@
+import { Fs, FileInfo } from @fs
+
+func main() {
+    println(Fs::mkdir("fs-example",false) == 0)
+    println(Fs::writeText("fs-example/input.txt","hello") == 5)
+    println(Fs::appendText("fs-example/input.txt","!") == 1)
+    info = Fs::stat("fs-example/input.txt")
+    println(info.isFile() && info.size == 6)
+    directory = Fs::stat("fs-example")
+    println(directory.isDirectory())
+    println(Fs::copy("fs-example/input.txt","fs-example/copy.txt") == 6)
+    println(Fs::copy("fs-example/input.txt","fs-example/copy.txt") == -4)
+    println(Fs::rename("fs-example/copy.txt","fs-example/moved.txt") == 0)
+    println(Fs::exists("fs-example/moved.txt"))
+    println(Fs::removeFile("fs-example/input.txt") == 0)
+    println(Fs::removeFile("fs-example/moved.txt") == 0)
+    println(Fs::removeDir("fs-example") == 0)
+    println(!Fs::exists("fs-example"))
+}
+

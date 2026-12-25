@@ -37,7 +37,7 @@ A tabela fala das APIs nomeadas, não de alternativas parecidas. Um exemplo nati
 ### Verifique a compatibilidade na rota que vai usar
 
 - Use o mesmo código-fonte, entradas e saídas esperadas em cada rota solicitada. Inclua entradas inválidas, limites e permissões negadas. Um import incompatível deve ser recusado sem emitir um artefato nem trocar de backend silenciosamente.
-- Para o Rust gerado, confirme que a CLI gerou e compilou o projeto Rust; `mikasa run` pode cair na VM se não encontrar Cargo. A VM explícita é `astra run`. Para o nativo direto, use `astra build --native main.mika --target linux-x86_64 -o main` e execute o artefato no sistema-alvo. Gerar para outro sistema ou ler o cabeçalho do binário não equivale a executá-lo.
+- Para o Rust gerado, confirme que a CLI gerou e compilou o projeto Rust; `mikasa run --backend rust` exige Cargo e não troca automaticamente para a VM. A VM explícita é `astra run`. Para o nativo direto, use `astra build --native main.mika --target linux-x86_64 -o main` e execute o artefato no sistema-alvo. Gerar para outro sistema ou ler o cabeçalho do binário não equivale a executá-lo.
 - O SDK padrão publicado por tag não habilita o JIT. No Linux ou Windows x86-64, compile o Astra na mesma revisão do código com `--features jit` e rode `astra jit` com esse binário. O diagnóstico de recurso desativado não conta como teste do JIT. Consulte o [guia do JIT](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md) para saber o que esse perfil aceita.
 - Os testes do HTTP com autorização usam um servidor de loopback descartável, recusam antes de abrir um socket, aceitam só uma origem aprovada e conferem prazo, limite do corpo e recusa de redirecionamentos. Isso não autoriza requisições remotas. Os testes do provedor verificam a troca local e erros sem registrar chaves privadas, compartilhadas ou derivadas.
 
@@ -129,9 +129,9 @@ O módulo de texto em memória se chama `csv_text`. Entrada vazia gera zero regi
 
 ```sh
 astra run examples/mikasa/stdlib-typed-json.mika
-mikasa run examples/mikasa/stdlib-typed-json.mika
+mikasa run --backend rust examples/mikasa/stdlib-typed-json.mika
 astra run examples/mikasa/stdlib-csv.mika
-mikasa run examples/mikasa/stdlib-csv.mika
+mikasa run --backend rust examples/mikasa/stdlib-csv.mika
 ```
 
 ### Texto no AOT independente
@@ -268,7 +268,7 @@ O exemplo de caminhos só combina texto. Não cria, não lê e não substitui ne
 
 ```sh
 astra run examples/mikasa/stdlib-paths.mika
-mikasa run examples/mikasa/stdlib-paths.mika
+mikasa run --backend rust examples/mikasa/stdlib-paths.mika
 ```
 
 ### Leitura hospedada de um arquivo UTF-8
@@ -292,7 +292,7 @@ cargo test --locked -p astra-vm --features jit --test jit_hosted_file_cli
 
 Use `http_guarded.get_text(url, timeout_ms, max_bytes)` com `run-guarded` na VM comum do Astra. É um cliente separado do módulo legado `http`, não uma chave de permissões para todo o programa. Começa sem permissão; conceda só a origem que a requisição autorizada precisa.
 
-Use `astra run-guarded` para a VM. A rota separada `mikasa run-guarded-rust` só compila um subconjunto fechado de uma requisição literal com limites e usa o mesmo launcher para intermediar a chamada. Não equivale a `mikasa run` comum, transpilação Rust geral, AOT independente ou JIT comum do Astra, um executável HTTP independente ou uma sandbox do sistema. A autorização fica com o launcher; o exemplo compilado recebe apenas o resultado limitado. Use compilador e linker Rust confiáveis nessa rota.
+Use `astra run-guarded` para a VM. A rota separada `mikasa run-guarded-rust` só compila um subconjunto fechado de uma requisição literal com limites e usa o mesmo launcher para intermediar a chamada. Não equivale a `mikasa run --backend rust` comum, transpilação Rust geral, AOT independente ou JIT comum do Astra, um executável HTTP independente ou uma sandbox do sistema. A autorização fica com o launcher; o exemplo compilado recebe apenas o resultado limitado. Use compilador e linker Rust confiáveis nessa rota.
 
 Para a rota JIT, use `mikasa jit-guarded` com o recurso `jit` habilitado. Os perfis Rust e JIT aceitam o mesmo subconjunto fechado: uma chamada com URL e limites literais. O JIT compila para Wasm e roda código de máquina por Cranelift, com a autorização e a rede mantidas no processo host. Não usa interpretador, Cargo ou compilador Rust, e não muda `mikasa jit` comum nem o AOT independente. Omitir a autorização devolve `http_denied` sem conexão.
 

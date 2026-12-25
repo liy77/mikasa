@@ -2,6 +2,19 @@
 
 [English](../en/agent-workflow.md)
 
+## Fluxo nativo para agentes
+
+O nativo é o padrão de código Mikasa. Selecione outro backend explicitamente. Valide a saída e o alvo; não apenas o exit code. Serviços gerenciados exigem --services e código confiável. Consulte as ferramentas integradas para JSON e texto.
+
+```sh
+mikasa --version
+mikasa check main.mika
+mikasa check --backend native main.mika
+mikasa run main.mika
+```
+
+[Ferramentas da CLI](native-cli.md).
+
 Use uma compilação atual do Mikasa. Diga ao agente qual backend e qual função importam antes de pedir mudanças. Comece pela assinatura e pelos contratos; abra a implementação e outras referências só se um diagnóstico em aberto exigir.
 
 ```sh

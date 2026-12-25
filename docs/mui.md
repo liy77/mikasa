@@ -16,7 +16,7 @@ The toolchain has two entry points:
 
 | Command | Effect |
 | --- | --- |
-| `mikasa run foo.mui` | Renders for development via `mui-dev` without linking mocida into the portable crate |
+| `mikasa run --backend rust foo.mui` | Renders for development via `mui-dev` without linking mocida into the portable crate |
 | `mikasa -c [-r] [-b] foo.mui` | M5 code generation writes a Cargo project to `<out>/mui/` |
 
 Astra GUI (`astra-gui/`) is a **separate host**. It parses `astra.mika`, links mocida and `mui-runtime`, and injects backend signals.

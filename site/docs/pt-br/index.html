@@ -88,7 +88,7 @@
       </nav>
       <p class="eyebrow">Primeiros passos</p>
       <h1 id="inicio">Comece com Mikasa</h1>
-      <p class="lead">Mikasa é a linguagem. Astra é o interpretador e o compilador nativo experimental. Você consegue testar seu primeiro programa sem chamar Rust nem Cargo, depois de instalar o Astra.</p>
+      <p class="lead">Mikasa é a linguagem e a CLI. O padrão é o AOT nativo em Windows/Linux x86-64; VM e Rust são opções explícitas.</p>
       <nav class="docs-toc" aria-label="Nesta página"><a href="#instalar">Instalar</a> <a href="#programa">Primeiro programa</a> <a href="#executar">Executar e compilar</a> <a href="#sintaxe">Funções e variáveis</a> <a href="#defer">Defer e guard</a> <a href="#recursos">Recursos avançados</a></nav>
       <p><a href="./contracts/">Contratos e verificação</a>. Defina regras de execução para funções e tipos ou verifique operações simples sem rodar o programa.</p>
       <h2 id="vantagens">O que o Mikasa simplifica</h2>
@@ -100,7 +100,7 @@
         <li>Contratos e verificação cobrem um subconjunto documentado.</li>
         <li>As regras de ownership continuam valendo. Classes seguem as regras do Rust gerado.</li>
       </ul>
-      <p>A compilação nativa recusa o que está fora do subconjunto. Classes pedem o backend Rust. O benchmark mede tempo de compilação, não velocidade de execução.</p>
+      <p>A compilação nativa recusa o que está fora do subconjunto. Classes suportadas funcionam no nativo. Os benchmarks distinguem compilação e execução.</p>
       <h2 id="instalar">Instale as ferramentas</h2>
       <p>Para instalar a versão atual, use <a href="./install/#curl">o script via curl</a> ou <a href="./install/#agent">copie o pedido para um agente</a>. Para versões binárias anteriores, veja o <a href="./install/#release">download manual</a>.</p>
       <pre><code data-lang="shell">mikasa --version
@@ -121,15 +121,15 @@ func main() {
     println(resposta())
 }</code></pre>
       <h2 id="executar">Execute ou compile</h2>
-      <pre><code data-lang="shell">astra run main.mika</code></pre>
-      <p>O resultado é <code>42</code>. Para guardar um artefato que ainda roda na VM, use <code>astra build main.mika -o ola.ast</code> e depois <code>astra run ola.ast</code>.</p>
+      <pre><code data-lang="shell">mikasa run main.mika</code></pre>
+      <p>O resultado é <code>42</code>. Para guardar um artefato que ainda roda na VM, use <code>mikasa build --backend vm main.mika -o ola.ast</code> e depois <code>mikasa run ola.ast</code>.</p>
       <p>No Windows x86-64, abra o PowerShell para gerar um executável independente:</p>
-      <pre><code data-lang="shell">astra build --native --target windows-x86_64 main.mika -o ola.exe
+      <pre><code data-lang="shell">mikasa build --target windows-x86_64 main.mika -o ola.exe
 .\ola.exe</code></pre>
       <p>No Linux x86-64:</p>
-      <pre><code data-lang="shell">astra build --native --target linux-x86_64 main.mika -o ola
+      <pre><code data-lang="shell">mikasa build --target linux-x86_64 main.mika -o ola
 ./ola</code></pre>
-      <p>Use um novo caminho de saída: a compilação nativa não sobrescreve arquivos. O modo nativo aceita um subconjunto da linguagem. Para gerar Rust e compilar com Cargo, use <code>mikasa run main.mika</code> com Cargo no <code>PATH</code>.</p>
+      <p>Use um novo caminho de saída: a compilação nativa não sobrescreve arquivos. O modo nativo aceita um subconjunto da linguagem. Para gerar Rust e compilar com Cargo, use <code>mikasa run --backend rust main.mika</code> com Cargo no <code>PATH</code>.</p>
       <h2 id="sintaxe">Declare funções e variáveis</h2>
       <p>Em <code>func int dobro(valor: int)</code>, o primeiro <code>int</code> é o tipo de retorno e <code>valor: int</code> declara um parâmetro. Use <code>return</code> para devolver o resultado. Para uma função sem resultado, como <code>main</code>, omita o tipo de retorno.</p>
       <p><code>limite = 4</code> cria uma variável imutável, com tipo inferido. Escreva <code>mut total: int = 0</code> quando quiser indicar o tipo e permitir reatribuição. O intervalo <code>1..=limite</code> inclui o limite; <code>1..limite</code> não inclui. Para repetir sem índice, use <code>repeat 3 { ... }</code>.</p>
@@ -173,7 +173,7 @@ primeira limpeza
         <li><strong>Capacidades explícitas:</strong> <code>#[needs()]</code> não permite efeitos rastreados; <code>#[needs(io)]</code> permite operações de I/O rastreadas. A checagem inclui chamadas que a função faz. Não é isolamento do sistema.</li>
         <li><strong>Configuração por alvo:</strong> <code>#[config(target_os = "windows")]</code> ativa o próximo item apenas para Windows. Imports inativos não são resolvidos. Veja <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-config.md">configuração por plataforma e backend</a>.</li>
         <li><strong>Ownership e erros:</strong> mova um vetor, empreste com <code>&amp;</code> ou <code>&amp;mut</code> e propague erros com <code>?</code> em <code>Result</code>. As regras variam por backend. Consulte <a href="./ownership/">ownership</a>, <a href="./lifetimes/">lifetimes</a> e <a href="./result/">Result</a>.</li>
-        <li><strong>Vários caminhos de execução:</strong> comece na VM, escolha <code>--owned</code> para o subconjunto verificado ou use JIT, compilação nativa e integração Rust/Cargo conforme a necessidade. Veja <a href="./backends/">os backends</a> e <a href="./libraries/">as bibliotecas</a>.</li>
+        <li><strong>Vários caminhos de execução:</strong> comece no nativo; na VM, escolha <code>--owned</code> para o subconjunto verificado ou use JIT, compilação nativa e integração Rust/Cargo conforme a necessidade. Veja <a href="./backends/">os backends</a> e <a href="./libraries/">as bibliotecas</a>.</li>
       </ul>
       <h2 id="mapa">Mapa da documentação</h2>
       <ul>

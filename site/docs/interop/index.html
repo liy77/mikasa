@@ -112,7 +112,7 @@ println(total(6, 7))</code></pre>
       <pre><code data-lang="shell">astra run examples/mikasa/rust-interop-cargo/main.mika
 astra build examples/mikasa/rust-interop-cargo/main.mika -o score.ast
 astra run score.ast</code></pre>
-      <p>To use the Rust backend, place the same <code>main.mika</code> and <code>bridge/</code> next to a project’s <code>properties.kson</code> (created with <code>mikasa init</code> for a new project), then run <code>mikasa run main.mika</code> with Cargo on <code>PATH</code>. This links a native Rust library instead of running the Wasm bridge.</p>
+      <p>To use the Rust backend, place the same <code>main.mika</code> and <code>bridge/</code> next to a project’s <code>properties.kson</code> (created with <code>mikasa init</code> for a new project), then run <code>mikasa run --backend rust main.mika</code> with Cargo on <code>PATH</code>. This links a native Rust library instead of running the Wasm bridge.</p>
       <h2 id="artifacts">Run packaged Wasm without a Rust build</h2>
       <p>An <code>.ast</code> with embedded Wasm contains the bridge built at packaging time. Running that artifact needs Astra, but not the original Rust source or a Rust toolchain. See the <a href="https://github.com/liy77/mikasa/blob/main/docs/astra-cargo-bridge.md">Cargo bridge guide</a> for ABI details.</p>
           <nav class="docs-pager" aria-label="Adjacent pages">

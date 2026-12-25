@@ -1,17 +1,17 @@
-# `astra jq`: fluxo JSON no binário Astra
+# `mikasa jq`: fluxo JSON no binário Astra
 
 [English](../en/astra-jq.md)
 
-`astra jq` roda dentro do executável Astra já compilado. Não inicia o
+`mikasa jq` roda dentro do executável Astra já compilado. Não inicia o
 programa `jq`, a VM, Cargo, rustc ou um shell para ler ou filtrar os dados.
 Não é um programa Mikasa freestanding nem uma implementação completa de jq.
 
 ```sh
-astra jq -r '.items[] | .["display name"]' response.json
-astra jq -c '.[-1] | length' arrays.jsonl
-astra jq -r 'select(.level == "warn") | .message' events.jsonl
-astra jq -ce '.ok' checks.json
-astra jq -c '.status' first.json - second.json
+mikasa jq -r '.items[] | .["display name"]' response.json
+mikasa jq -c '.[-1] | length' arrays.jsonl
+mikasa jq -r 'select(.level == "warn") | .message' events.jsonl
+mikasa jq -ce '.ok' checks.json
+mikasa jq -c '.status' first.json - second.json
 ```
 
 O filtro aceita identidade (`.`), campos (`.name`, `.["display name"]`),
