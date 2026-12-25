@@ -18,8 +18,9 @@ export function validateReceipt(data) {
  }
  return data;
 }
-export function renderCliBenchmarks(data,{pt=false,home=false}={}) {
+export function renderCliBenchmarks(data,{pt=false,home=false,baseline=null}={}) {
  validateReceipt(data);
+ if(baseline) validateReceipt(baseline);
  const title=pt?'Ferramentas de terminal':'Native CLI benchmarks';
  const intro=pt?'Tempo real do processo completo, incluindo inicialização e E/S. Menor é melhor. Saída verificada byte a byte.':'Whole-process runtime, including startup and I/O. Lower is better. Byte-identical output verified.';
  const detail=pt?'Metodologia e resultados completos':'Methodology and full results';
@@ -28,22 +29,28 @@ export function renderCliBenchmarks(data,{pt=false,home=false}={}) {
   const measured=w.results.filter(r=>r.status==='ok');
   const scale=Math.max(...measured.map(r=>r.median_ms),1);
   let series='';
+  const winner=measured.reduce((best,r)=>!best||r.median_ms<best.median_ms?r:best,null);
   for(const r of w.results){
-   const name=esc(r.label)+' '+esc(r.version?.split('\n')[0]??'');
+   const version=r.version?.split('\n')[0]??'';
+   const name=esc(version.toLowerCase().startsWith(r.label.toLowerCase()+' ')?version:r.label+' '+version);
    if(r.status==='ok'){
-    series+='<li class="cli-bench-row'+(r.tool==='mikasa'?' is-mikasa':'')+'"><span class="cli-bench-label">'+name+'</span><strong>'+fmt(r.median_ms,pt)+' ms</strong><span class="cli-bench-track" aria-hidden="true"><i style="width:'+(100*r.median_ms/scale).toFixed(3)+'%"></i></span>'+(!home?'<span class="cli-bench-tail">p95 '+fmt(r.p95_ms,pt)+' ms</span>':'')+'</li>';
+    series+='<li class="cli-bench-row'+(r.tool==='mikasa'?' is-mikasa':'')+'"><span class="cli-bench-label">'+name+(r===winner?' <small class="cli-bench-winner">'+(pt?'Menor mediana':'Lowest median')+'</small>':'')+'</span><strong>'+fmt(r.median_ms,pt)+' ms</strong><span class="cli-bench-track" aria-hidden="true"><i style="width:'+(100*r.median_ms/scale).toFixed(3)+'%"></i></span>'+(!home?'<span class="cli-bench-tail">p95 '+fmt(r.p95_ms,pt)+' ms</span>':'')+'</li>';
    } else {
     series+='<li class="cli-bench-row is-missing"><span>'+name+'</span><small>'+(pt?'Sem medição':'Not measured')+'</small>'+(!home?'<span class="cli-bench-tail">'+esc(r.reason??r.status)+'</span>':'')+'</li>';
    }
   }
-  rows+='<figure class="cli-bench-card"><figcaption>'+esc(pt?(labelsPt[w.id]??w.name):w.name)+'</figcaption><p>'+fmt(w.input_bytes/1048576,pt)+' MiB · '+(pt?'mediana':'median')+'</p><ul>'+series+'</ul></figure>';
+  const prior=baseline?.workloads.find(b=>b.id===w.id&&b.input_sha256===w.input_sha256&&b.expected_output_sha256===w.expected_output_sha256)?.results.find(r=>r.tool==='mikasa'&&r.status==='ok');
+  const before=prior&&baseline.mikasa_revision!==data.mikasa_revision?'<p class="cli-bench-note">'+(pt?'Mikasa anterior: ':'Previous Mikasa: ')+fmt(prior.median_ms,pt)+' ms</p>':'';
+  rows+='<figure class="cli-bench-card"><figcaption>'+esc(pt?(labelsPt[w.id]??w.name):w.name)+'</figcaption><p>'+fmt(w.input_bytes/1048576,pt)+' MiB · '+(pt?'mediana':'median')+'</p><ul>'+series+'</ul>'+before+'</figure>';
  }
  const platform=esc(data.environment.platform);
  const cpu=esc(data.environment.cpu);
  const footer='<p class="cli-bench-note">'+cpu+' · '+platform+' · '+esc(data.environment.filesystem??'')+' · '+esc(data.mikasa_revision?.slice(0,10)??'')+' · '+data.methodology.samples+' '+(pt?'amostras após':'samples after')+' '+data.methodology.warmup+' '+(pt?'aquecimentos. Os resultados valem para estes filtros e entradas, não para todos os recursos de cada ferramenta.':'warm-ups. These results apply to these filters and inputs, not every feature of each tool.')+'</p>';
+ const workers=data.methodology.mikasa_jq_parallelism;
+ const workerText=workers?'<p class="cli-bench-note">'+(pt?'JSON: paralelismo padrão adaptativo, até ':'JSON: default adaptive parallel projection, up to ')+esc(workers.max_workers_per_full_batch)+(pt?' workers por lote. Ferramentas rivais usam os próprios padrões.':' workers per batch. Rival tools use their own defaults.')+'</p>':'';
  const link=home?'<a class="text-link" href="./docs/benchmarks/#cli-tools">'+detail+' →</a>':'';
- const commands=home?'': '<details class="cli-bench-method"><summary>'+(pt?'Comandos e hashes de validação':'Commands and validation hashes')+'</summary>'+data.workloads.map(w=>'<h3>'+esc(pt?(labelsPt[w.id]??w.name):w.name)+'</h3><p><code>SHA-256: '+esc(w.expected_output_sha256)+'</code></p><ul>'+w.results.map(r=>'<li><strong>'+esc(r.label)+'</strong>: <code>'+esc((r.argv??[]).map(a=>JSON.stringify(a)).join(' '))+'</code></li>').join('')+'</ul>').join('')+'</details><p><a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/cli-tools.json">'+(pt?'Dados brutos (JSON)':'Raw JSON receipt')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/scripts/bench_native_cli.py">'+(pt?'Script reproduzível':'Reproduction harness')+'</a></p>';
- return '<div class="cli-bench-content"><h2 id="cli-tools">'+title+'</h2><p>'+intro+'</p><div class="cli-bench-grid">'+rows+'</div>'+footer+link+commands+'</div>';
+ const commands=home?'': '<details class="cli-bench-method"><summary>'+(pt?'Comandos e hashes de validação':'Commands and validation hashes')+'</summary>'+data.workloads.map(w=>'<h3>'+esc(pt?(labelsPt[w.id]??w.name):w.name)+'</h3><p><code>SHA-256: '+esc(w.expected_output_sha256)+'</code></p><ul>'+w.results.map(r=>'<li><strong>'+esc(r.label)+'</strong>: <code>'+esc((r.argv??[]).map(a=>JSON.stringify(a)).join(' '))+'</code></li>').join('')+'</ul>').join('')+'</details><p><a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/cli-tools.json">'+(pt?'Dados brutos (JSON)':'Raw JSON receipt')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/docs/benchmarks/cli-tools-initial.json">'+(pt?'Medição anterior':'Previous receipt')+'</a> · <a href="https://github.com/liy77/mikasa/blob/main/scripts/bench_native_cli.py">'+(pt?'Script reproduzível':'Reproduction harness')+'</a></p>';
+ return '<div class="cli-bench-content"><h2 id="cli-tools">'+title+'</h2><p>'+intro+'</p><div class="cli-bench-grid">'+rows+'</div>'+footer+workerText+link+commands+'</div>';
 }
 
 export function renderBufferBenchmark(data,pt=false){
@@ -63,6 +70,8 @@ export async function renderCliBenchmarkPages(source,stage){
  let data;
  try{data=JSON.parse(await readFile(join(source,'..','docs','benchmarks','cli-tools.json'),'utf8'));}
  catch(e){if(e.code==='ENOENT')return;throw e;}
+ let baseline;
+ try{baseline=JSON.parse(await readFile(join(source,'..','docs','benchmarks','cli-tools-initial.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  let buffer;
  try{buffer=JSON.parse(await readFile(join(source,'..','docs','benchmarks','native-buffer-allocator.json'),'utf8'));}catch(e){if(e.code!=='ENOENT')throw e;}
  const pages=[['index.html',false,true],['docs/benchmarks/index.html',false,false],['docs/pt-br/benchmarks/index.html',true,false]];
@@ -70,7 +79,7 @@ export async function renderCliBenchmarkPages(source,stage){
   const p=join(stage,name);let html=await readFile(p,'utf8');
   const marker=home?/<div\b[^>]*id="cli-bench-mount"[^>]*>\s*<\/div>/:/<div id="cli-tools"><!-- Native CLI benchmark receipt --><\/div>/;
   if(!marker.test(html))throw Error('Missing benchmark mount '+name);
-  html=html.replace(marker,renderCliBenchmarks(data,{pt,home})+(buffer?renderBufferBenchmark(buffer,pt):''));
+  html=html.replace(marker,renderCliBenchmarks(data,{pt,home,baseline})+(buffer?renderBufferBenchmark(buffer,pt):''));
   // The article outline/navigation must link to the actual results.
   if(!home)html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1<a href="#cli-tools">'+(pt?'Ferramentas CLI':'CLI tools')+'</a> ');
   await writeFile(p,html);

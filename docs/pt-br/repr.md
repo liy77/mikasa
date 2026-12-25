@@ -19,7 +19,7 @@ O perfil usa o layout C little-endian x86-64 (bool tamanho/alinhamento 1, int as
 
 O compilador gera métodos automaticamente:
 
-```mika
+```mikasa
 #[repr(C)]
 struct Header {
     active: bool

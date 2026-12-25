@@ -1338,3 +1338,4 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
   }
   .docs-page .prose :is(h2,h3,h4)[id] { scroll-margin-block-start: calc(var(--docs-header-height, 6.6rem) + var(--guide-summary-height, 3.65rem) + 1rem); }
 }
+.cli-bench-winner {display:inline-block;font-size:.65rem;color:var(--ink);border:1px solid var(--line);border-radius:4px;padding:.12rem .32rem;margin-inline-start:.3rem;white-space:nowrap}
