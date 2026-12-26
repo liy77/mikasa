@@ -127,7 +127,7 @@ impl ServiceState {
             736..=744 => Ok(path::invoke(op, args, bank)),
             1250..=1261 => Ok(path::pathbuf_invoke(&mut self.paths, op, args, bank)),
             700..=735 | 745..=749 => self.system.invoke(op, args, bank),
-            1400..=1431 => self.system.invoke(op, args, bank),
+            1400..=1431 | 1433..=1434 => self.system.invoke(op, args, bank),
             1530..=1535 => Ok(kv::invoke(op, args, bank)),
             1500..=1512 => Ok(self.containers.invoke(op, args, bank)),
             1540..=1549 => Ok(self.http_server.invoke(op, args, bank)),

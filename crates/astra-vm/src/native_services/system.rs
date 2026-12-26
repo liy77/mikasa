@@ -63,6 +63,17 @@ impl SystemState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
+        if op == 1433 {
+            if args[2..] != [0, 0] || args[1] <= 0 || output(bank, args[0], args[1], &[]).is_err() {
+                return Ok(INVALID);
+            }
+            return Ok(crate::system_gallery::pick()
+                .and_then(|path| output(bank, args[0], args[1], path.as_bytes()))
+                .unwrap_or_else(|status| status));
+        }
+        if op == 1434 {
+            return Ok(if args == [0; 4] { crate::system_gallery::available() as i64 } else { INVALID });
+        }
         if op == 1430 || op == 1431 {
             let result = match op {
                 1430 if args[2..] == [0, 0] => {
@@ -172,6 +183,18 @@ mod tests {
 
     fn call(s: &mut SystemState, op: i64, args: [i64; 4], bank: &mut [u8]) -> i64 {
         s.invoke(op, args, bank).unwrap()
+    }
+
+    #[test]
+    fn image_picker_validates_output_before_showing_any_ui() {
+        let mut state = SystemState::default();
+        let mut bank = [0x55; 16];
+        for args in [[-1, 1, 0, 0], [0, 0, 0, 0], [15, 2, 0, 0], [0, 16, 1, 0]] {
+            assert_eq!(call(&mut state, 1433, args, &mut bank), INVALID);
+        }
+        assert_eq!(call(&mut state, 1434, [0, 1, 0, 0], &mut bank), INVALID);
+        assert!(matches!(call(&mut state, 1434, [0; 4], &mut bank), 0 | 1));
+        assert_eq!(bank, [0x55; 16]);
     }
 
     #[test]

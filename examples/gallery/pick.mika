@@ -1,0 +1,17 @@
+import { System } from @system
+import { Buffer } from @buffer
+
+func main() {
+    if System::hasImagePicker() {
+        out = Buffer::alloc(32768)
+        n = System::pickImageInto(out)
+        if n > 0 {
+            out.truncate(n)
+            println(out.toString())
+        } else {
+            println(n)
+        }
+        out.free()
+    }
+    return
+}

@@ -122,6 +122,13 @@ func FilesystemUsage __mika_filesystem_usage(path: &str) {
 
 class System {
     reserved: int
+    static bool hasImagePicker() { return native_service(1434,0,0,0,0) == 1 }
+    static int pickImageInto(output: Buffer) {
+        capacity = __mika_buffer_size(output)
+        return native_service(1433,__mika_buffer_base(output,capacity),capacity,0,0)
+    }
+    static str pickImage() { return __mika_system_text(1433) }
+    static str openGallery() { return __mika_system_text(1433) }
 
     // ABI identity describes the running host/broker, not a PE/ELF target alias.
     static int abiId() { return native_service(1400,0,0,0,0) }
