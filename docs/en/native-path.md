@@ -99,3 +99,7 @@ The same ordinary Mikasa API uses shared lexical code in Astra and generated
 Rust; no path operation accesses files. _Precise_ uses the actual Rust
 `std::path::{Path, PathBuf, Component, Components}` and its ordinary
 ownership rules instead.
+
+## Reusing output storage
+
+On the native backend, `PathBuf.writeInto(output)` and `PathBuf.componentInto(index, output)` write into a caller-owned Buffer. Use the returned byte count, or handle a negative status before reading. The buffer can be reused across calls.

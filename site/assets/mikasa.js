@@ -385,6 +385,10 @@ function createGuideSearchIndex(data) {
     }
   });
   const vocabulary=[...postings.keys()].sort();
+  // Normalize headings once instead of tokenizing every hit on each keypress.
+  const headlines=sections.map(section=>guideQuery(section[2]).join(' '));
+  const titles=pages.map(page=>guideQuery(page[1]).join(' '));
+  const modules=pages.map(page=>page[1].toLowerCase().match(/@\w+/g)??[]);
   const lowerBound=prefix=>{
     let lo=0,hi=vocabulary.length;
     while(lo<hi){const mid=(lo+hi)>>1;if(vocabulary[mid]<prefix)lo=mid+1;else hi=mid;}
@@ -416,11 +420,14 @@ function createGuideSearchIndex(data) {
         }
       }
       const phrase=terms.join(' ');
+      const moduleName=String(value).trim().match(/^@\w+/)?.[0].toLowerCase();
       const ordered=[...ranked.values()];
       for(const rank of ordered){
-        const section=sections[rank.id],page=pages[section[0]];
-        const headline=guideQuery(section[2]).join(' ');
-        const title=guideQuery(page[1]).join(' ');
+        const section=sections[rank.id];
+        const headline=headlines[rank.id];
+        const title=titles[section[0]];
+        // A qualified query should land in the module's own manual first.
+        if(moduleName && modules[section[0]].includes(moduleName))rank.score+=125;
         if(headline===phrase)rank.score+=100;
         else if(title===phrase)rank.score+=80;
         else if(terms.length>1&&(headline.includes(phrase)||title.includes(phrase)))rank.score+=32;

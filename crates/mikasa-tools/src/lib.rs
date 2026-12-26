@@ -4,6 +4,7 @@
 mod cli_text;
 mod fs_tools;
 mod jq;
+mod sed;
 
 use clap::{FromArgMatches, Subcommand};
 use std::process::ExitCode;
@@ -21,6 +22,8 @@ pub enum Tool {
     Grep(cli_text::Grep),
     /// Project fields of text records from files or stdin.
     Awk(cli_text::Awk),
+    /// Substitute, print or delete matching lines.
+    Sed(sed::Sed),
 }
 
 /// Shared direct-tool parser policy for both the SDK frontend and the full compiler.
@@ -38,7 +41,7 @@ fn policies_allow(is_terminal: bool, no_color: bool, dumb: bool, disabled: bool)
 }
 impl Tool {
     pub fn is_name(name: &str) -> bool {
-        matches!(name, "jq" | "fd" | "du" | "grep" | "rg" | "awk")
+        matches!(name, "jq" | "fd" | "du" | "grep" | "rg" | "awk" | "sed")
     }
 
     pub fn simple_direct(args: &[std::ffi::OsString]) -> Option<Self> {
@@ -83,6 +86,7 @@ impl Tool {
             Self::Du(tool) => tool.run(),
             Self::Grep(tool) => tool.run(),
             Self::Awk(tool) => tool.run(),
+            Self::Sed(tool) => tool.run(),
         }
     }
 }

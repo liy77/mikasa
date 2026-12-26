@@ -32,6 +32,7 @@ AOT independente ou API http_guarded restrita a uma origem. Veja a
 | addRoot(certificate: Buffer) | Adiciona CA raiz DER confiável |
 | send() | Novo HttpResponse independente com a resposta inteira |
 | start() | Retorna na hora; a resposta chega enquanto o programa segue |
+| sendToFile(path, limit) | Como send(), mas uma resposta 2xx vai para o arquivo, inteira ou nada; as outras ficam na resposta |
 | download(path) | Grava a resposta em arquivo; bodyLength() é o tamanho dele |
 | close() | Libera a requisição; 0 no sucesso |
 

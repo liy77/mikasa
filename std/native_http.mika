@@ -53,12 +53,12 @@ func int http_body_len(handle: int) {
 
 // Returns at once with an answer that is still arriving; http_close cancels it.
 func int http_start(handle: int) {
-    return native_service(664,handle,0,0,0)
+    return native_service(677,handle,0,0,0)
 }
 
 // 0: no answer yet. 1: the status is known. 2: body or its end can be read. Negative: failed.
 func int http_wait(handle: int, milliseconds: int) {
-    return native_service(665,handle,milliseconds,0,0)
+    return native_service(678,handle,milliseconds,0,0)
 }
 
 // 1: redirects may leave the origin. 2: system certificates too. 3: largest answer in bytes
@@ -71,7 +71,7 @@ func int http_append_body(handle: int, offset: int, length: int) {
     return native_service(667,handle,offset,length,0)
 }
 
-func int http_set_body_file(handle: int, path: int, path_len: int) {
+func int http_set_body_path(handle: int, path: int, path_len: int) {
     return native_service(668,handle,path,path_len,0)
 }
 

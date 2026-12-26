@@ -436,6 +436,11 @@ class Window {
         return __uikit_easy(self.handle,24,initial,signal,0,0,0)
     }
     int pollEvent(timeout: int) { return native_service(1231,self.handle,timeout,0,0) }
+    int tryPollEvent() { return self.pollEvent(0) }
+    int progressPercent(value: int, width: int, height: int) {
+        if value < 0 || value > 100 { return -3 }
+        return self.progress(value,100,width,height)
+    }
     int eventValue() { return native_service(1232,self.handle,0,0,0) }
     int droppedEvents() { return native_service(1233,self.handle,0,0,0) }
     int show() { return native_service(835,self.handle,0,0,0) }

@@ -49,6 +49,26 @@ func int http_set_body_buffer(handle: int, data: Buffer) {
     return native_service(652,handle,data_at,data_n,0)
 }
 
+// The body is read from the file while it goes out: no size limit.
+func int http_set_body_file(handle: int, path: &str) {
+    n = path.byte_len()
+    if n == 0 || n > 4096 { return -3 }
+    text = Buffer::from(path)
+    result = native_service(664,handle,__mika_buffer_base(text,n),n,0)
+    _released = native_service(753,text.handle,0,0,0)
+    return result
+}
+
+// A 2xx answer goes to the file, whole or not at all; any other stays in the response.
+func int http_send_to_file(handle: int, path: &str, limit: int) {
+    n = path.byte_len()
+    if n == 0 || n > 4096 { return -3 }
+    text = Buffer::from(path)
+    result = native_service(665,handle,__mika_buffer_base(text,n),n,limit)
+    _released = native_service(753,text.handle,0,0,0)
+    return result
+}
+
 func int http_read_body_into(handle: int, data: Buffer) {
     data_n = __mika_buffer_size(data)
     data_at = __mika_buffer_base(data,data_n)
@@ -148,6 +168,11 @@ class HttpRequest {
         if status_code < 0 { return status_code }
         return http_set_body_buffer(self.handle,data)
     }
+    int bodyFile(path: &str) {
+        status_code = __mika_http_check(self.handle,1)
+        if status_code < 0 { return status_code }
+        return http_set_body_file(self.handle,path)
+    }
     int bodyText(text: &str) {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
@@ -175,12 +200,6 @@ class HttpRequest {
         data_n = __mika_buffer_size(data)
         data_at = __mika_buffer_base(data,data_n)
         return native_service(667,self.handle,data_at,data_n,0)
-    }
-    // The file is read while it is sent, so its size does not matter.
-    int bodyFile(path: &str) {
-        status_code = __mika_http_check(self.handle,1)
-        if status_code < 0 { return status_code }
-        return __mika_http_text(self.handle,668,path)
     }
     int json(text: &str) {
         status_code = __mika_http_check(self.handle,1)
@@ -276,7 +295,7 @@ class HttpRequest {
         current = self.handle
         status_code = __mika_http_check(current,1)
         if status_code < 0 { return HttpResponse { handle: status_code } }
-        return HttpResponse { handle: native_service(664,current,0,0,0) }
+        return HttpResponse { handle: native_service(677,current,0,0,0) }
     }
     // Writes the answer to a file; bodyLength() is then the size of the file.
     HttpResponse download(path: &str) {
@@ -284,6 +303,13 @@ class HttpRequest {
         status_code = __mika_http_check(current,1)
         if status_code < 0 { return HttpResponse { handle: status_code } }
         return HttpResponse { handle: __mika_http_text(current,669,path) }
+    }
+    // The same, but the file takes its place only when it is complete, and has a largest size.
+    HttpResponse sendToFile(path: &str, limit: int) {
+        current = self.handle
+        status_code = __mika_http_check(current,1)
+        if status_code < 0 { return HttpResponse { handle: status_code } }
+        return HttpResponse { handle: http_send_to_file(current,path,limit) }
     }
     HttpResponse send() {
         current = self.handle
@@ -317,7 +343,7 @@ class HttpResponse {
     int wait(milliseconds: int) {
         status_code = __mika_http_check(self.handle,2)
         if status_code < 0 { return status_code }
-        return native_service(665,self.handle,milliseconds,0,0)
+        return native_service(678,self.handle,milliseconds,0,0)
     }
     // After start(): the next line without its end, as soon as it arrives; its size, or -15
     // after the last. The Buffer keeps its capacity, so one serves for all lines.

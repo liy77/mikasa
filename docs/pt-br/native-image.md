@@ -185,6 +185,8 @@ func main() {
 
 `fromRgba(width,height,data)` exige exatamente width*height*4 bytes em ordem de linhas. `decode(data)` decodifica PNG/JPEG/BMP/WebP/GIF/TIFF/QOI. `readRgba(output,offset)` e `writeRgba(input,offset)` transferem o tamanho exato do Buffer no deslocamento em bytes da imagem; uma operação fora dos limites falha antes de modificar. `encode(output,format)` usa PNG no formato 0, JPEG com qualidade 1–100, retorna bytes escritos e ajusta o tamanho do Buffer apenas no sucesso. Sem capacidade, o Buffer fica intacto. O pool de Buffer é menor que o limite de imagem; use transferências em blocos ou grave diretamente em disco.
 
+`openFit(path,side)` abre uma foto de qualquer tamanho usual de câmera, girada como foi tirada e com no máximo `side` de largura e altura.
+
 ## Bitmap: pixels raster em memória
 
 `Bitmap` é uma superfície mutável de pixels **RGBA8, top-down, alfa direto** (não pré-multiplicado). É diferente do arquivo **BMP**: BMP é um codec de disco; um Bitmap pode carregar ou gravar PNG, BMP, JPEG, WebP e os demais codecs raster suportados. O Bitmap interno tem quatro bytes por pixel, linhas contíguas sem padding e `stride() == width() * 4`. Os pixels compactados seguem `0xRRGGBBAA`.

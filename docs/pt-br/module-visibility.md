@@ -32,7 +32,10 @@ chamadas externas. Isso não substitui completamente o namespace plano do
 Astra: caminhos qualificados, nomes privados repetidos e inclusões textuais
 transitivas têm restrições específicas dos backends. Funções públicas ainda
 podem ficar visíveis transitivamente no namespace plano; esta implementação
-restringe declarações privadas, não todas as regras de namespace. As bibliotecas padrão
+restringe declarações privadas, não todas as regras de namespace. Uma função
+privada do arquivo de entrada pode ter o nome de uma função exportada por algum
+módulo, desde que a entrada não importe esse nome: cada arquivo continua
+chamando a sua. As bibliotecas padrão
 mantêm os catálogos explícitos de exportação.
 `import("arquivo.mika")` continua sendo inclusão textual de código, não
 uma interface de módulo nem uma fronteira de segurança. Visibilidade não

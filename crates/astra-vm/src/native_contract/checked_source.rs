@@ -8,7 +8,7 @@
 use super::{error, Check};
 use mikasa_syntax::{
     ast::Span,
-    contracts::{Clause, ClauseKind},
+    contracts::{measured, measured_parameters, Clause, ClauseKind},
     expr::{
         AssignOp, BinOp, Block, Expr, ExprKind as E, Literal, Pattern, Stmt, StrPart, Type, UnOp,
     },
@@ -796,6 +796,21 @@ fn lower_contracts(program: &mut Program, jit: bool) -> Check<()> {
                     span,
                 });
             }
+            if measured_parameters(&clauses).contains(param.name.as_str()) {
+                if !holds_vector(param.ty.as_ref()) {
+                    return Err(error(
+                        span,
+                        format!("contract length `{}.len()` needs a vector", param.name),
+                    ));
+                }
+                prefix.push(Stmt::Let {
+                    name: length_name(&param.name),
+                    mutable: false,
+                    ty: Some(Type::Int),
+                    value: Some(length_of(&param.name, span)),
+                    span,
+                });
+            }
             for field in field_snapshots(&clauses, &param.name) {
                 prefix.push(Stmt::Let {
                     name: old_field_name(&param.name, &field),
@@ -811,16 +826,20 @@ fn lower_contracts(program: &mut Program, jit: bool) -> Check<()> {
             match &clause.kind {
                 ClauseKind::Requires => {
                     reject_unsupported_contract(&clause.expr, jit)?;
-                    prefix.push(trap_unless(clause.expr.clone(), clause.span));
+                    let mut expr = clause.expr.clone();
+                    rewrite_lengths(&mut expr, "result");
+                    prefix.push(trap_unless(expr, clause.span));
                 }
                 ClauseKind::Ghost(ghost) => {
                     reject_unsupported_contract(&clause.expr, jit)?;
                     let ty = contract_type(&clause.expr).unwrap_or(Type::Int);
+                    let mut value = clause.expr.clone();
+                    rewrite_lengths(&mut value, "result");
                     prefix.push(Stmt::Let {
                         name: ghost.clone(),
                         mutable: false,
                         ty: Some(ty),
-                        value: Some(clause.expr.clone()),
+                        value: Some(value),
                         span: clause.span,
                     });
                     ghosts.insert(ghost.clone(), ());
@@ -835,7 +854,7 @@ fn lower_contracts(program: &mut Program, jit: bool) -> Check<()> {
             .collect();
         if !ensures.is_empty() {
             let result_ty = return_type.clone().unwrap_or(Type::Unit);
-            rewrite_ensures(body, &ensures, &result_ty, name)?;
+            rewrite_ensures(body, &ensures, &result_ty, name, true)?;
         }
         prefix.append(&mut body.stmts);
         body.stmts = prefix;
@@ -875,6 +894,7 @@ fn reject_unsupported_contract(expr: &Expr, jit: bool) -> Check<()> {
             optional: false,
             ..
         } => reject_unsupported_contract(base, jit),
+        E::Call { .. } if measured(expr).is_some() => Ok(()),
         E::Call { args, .. } if old_param(expr).is_some() || old_field(expr).is_some() => {
             for arg in args {
                 reject_unsupported_contract(arg, jit)?;
@@ -883,7 +903,7 @@ fn reject_unsupported_contract(expr: &Expr, jit: bool) -> Check<()> {
         }
         E::Call { .. } => Err(error(
             expr.span,
-            "native contracts allow only old(parameter) and old(parameter.field)",
+            "native contracts allow only vector.len(), old(parameter) and old(parameter.field)",
         )),
         E::Unary { expr, .. } => reject_unsupported_contract(expr, jit),
         E::Binary { lhs, rhs, .. } => {
@@ -951,14 +971,19 @@ fn old_param(expr: &Expr) -> Option<&str> {
     }
 }
 
+/// `yields` tells whether the block's last expression is the function's result: in a loop
+/// body, or a branch with code after it, that expression is only a statement.
 fn rewrite_ensures(
     block: &mut Block,
     ensures: &[Clause],
     result_ty: &Type,
     function: &str,
+    yields: bool,
 ) -> Check<()> {
     let mut out = Vec::new();
-    for mut stmt in std::mem::take(&mut block.stmts) {
+    let count = block.stmts.len();
+    for (index, mut stmt) in std::mem::take(&mut block.stmts).into_iter().enumerate() {
+        let last = yields && index + 1 == count && block.tail.is_none();
         match &mut stmt {
             Stmt::Return { value, span } => {
                 out.extend(ensured_return(
@@ -971,22 +996,24 @@ fn rewrite_ensures(
                 continue;
             }
             Stmt::If { then, els, .. } => {
-                rewrite_ensures(then, ensures, result_ty, function)?;
+                rewrite_ensures(then, ensures, result_ty, function, last)?;
                 if let Some(els) = els {
-                    rewrite_ensures_stmt(els, ensures, result_ty, function)?;
+                    rewrite_ensures_stmt(els, ensures, result_ty, function, last)?;
                 }
             }
+            Stmt::BlockStmt(body) => rewrite_ensures(body, ensures, result_ty, function, last)?,
             Stmt::While { body, .. }
             | Stmt::Loop { body, .. }
             | Stmt::For { body, .. }
-            | Stmt::BlockStmt(body)
             | Stmt::Defer { body, .. }
-            | Stmt::Guard { els: body, .. } => rewrite_ensures(body, ensures, result_ty, function)?,
+            | Stmt::Guard { els: body, .. } => {
+                rewrite_ensures(body, ensures, result_ty, function, false)?
+            }
             _ => {}
         }
         out.push(stmt);
     }
-    if let Some(tail) = block.tail.take() {
+    if let Some(tail) = block.tail.take_if(|_| yields) {
         let at = tail.span;
         let mut wrapped = ensured_return(Some(*tail), at, ensures, result_ty, function);
         if let Some(Stmt::Return { value, .. }) = wrapped.pop() {
@@ -1003,13 +1030,14 @@ fn rewrite_ensures_stmt(
     ensures: &[Clause],
     result_ty: &Type,
     function: &str,
+    yields: bool,
 ) -> Check<()> {
     let mut block = Block {
         stmts: vec![stmt.clone()],
         tail: None,
         span: stmt.span(),
     };
-    rewrite_ensures(&mut block, ensures, result_ty, function)?;
+    rewrite_ensures(&mut block, ensures, result_ty, function, yields)?;
     *stmt = if block.stmts.len() == 1 {
         block.stmts.pop().unwrap()
     } else {
@@ -1026,9 +1054,16 @@ fn ensured_return(
     _function: &str,
 ) -> Vec<Stmt> {
     let mut stmts = Vec::new();
-    if let Some(value) = value.clone() {
+    // A returned local is read where it is: a vector could not move to another name from
+    // inside a nested block, and a scalar needs no copy.
+    let local = match value.as_ref().map(|value| &value.kind) {
+        Some(E::Ident(name)) => Some(name.clone()),
+        _ => None,
+    };
+    let result = local.clone().unwrap_or_else(|| "__contract_result".into());
+    if let Some(value) = value.clone().filter(|_| local.is_none()) {
         stmts.push(Stmt::Let {
-            name: "__contract_result".into(),
+            name: result.clone(),
             mutable: false,
             ty: Some(result_ty.clone()),
             value: Some(value),
@@ -1037,30 +1072,78 @@ fn ensured_return(
     }
     for clause in ensures {
         let mut expr = clause.expr.clone();
-        rewrite_contract_names(&mut expr);
+        rewrite_lengths(&mut expr, &result);
+        rewrite_contract_names(&mut expr, &result);
         stmts.push(trap_unless(expr, clause.span));
     }
     stmts.push(Stmt::Return {
-        value: value.map(|_| ident("__contract_result", at)),
+        value: value.map(|_| ident(&result, at)),
         span: at,
     });
     stmts
 }
 
-fn rewrite_contract_names(expr: &mut Expr) {
+fn holds_vector(ty: Option<&Type>) -> bool {
+    match ty {
+        Some(Type::Vec(_)) => true,
+        Some(Type::Named(name, args)) => {
+            let name = name.trim_start_matches('&').trim_start();
+            let name = name.strip_prefix("mut ").unwrap_or(name).trim_start();
+            name == "Vec" && !args.is_empty() || name.starts_with("Vec<")
+        }
+        _ => false,
+    }
+}
+
+fn length_name(param: &str) -> String {
+    format!("__contract_length_{param}")
+}
+
+fn length_of(name: &str, span: Span) -> Expr {
+    Expr::new(
+        E::Call {
+            callee: Box::new(member(name, "len", span)),
+            args: Vec::new(),
+            turbofish: None,
+        },
+        span,
+    )
+}
+
+/// A parameter's length is the one on entry; the length of `result` is read from the result.
+fn rewrite_lengths(expr: &mut Expr, result: &str) {
+    if let Some(name) = measured(expr).map(str::to_string) {
+        *expr = if name == "result" {
+            length_of(result, expr.span)
+        } else {
+            ident(&length_name(&name), expr.span)
+        };
+        return;
+    }
     match &mut expr.kind {
-        E::Ident(name) if name == "result" => *name = "__contract_result".into(),
+        E::Unary { expr, .. } => rewrite_lengths(expr, result),
+        E::Binary { lhs, rhs, .. } => {
+            rewrite_lengths(lhs, result);
+            rewrite_lengths(rhs, result);
+        }
+        _ => {}
+    }
+}
+
+fn rewrite_contract_names(expr: &mut Expr, result: &str) {
+    match &mut expr.kind {
+        E::Ident(name) if name == "result" => *name = result.into(),
         E::Call { .. } => {
             if let Some(param) = old_param(expr).map(str::to_string) {
                 expr.kind = E::Ident(old_name(&param));
             }
         }
-        E::Unary { expr, .. } => rewrite_contract_names(expr),
+        E::Unary { expr, .. } => rewrite_contract_names(expr, result),
         E::Binary { lhs, rhs, .. } => {
-            rewrite_contract_names(lhs);
-            rewrite_contract_names(rhs);
+            rewrite_contract_names(lhs, result);
+            rewrite_contract_names(rhs, result);
         }
-        E::Member { base, .. } => rewrite_contract_names(base),
+        E::Member { base, .. } => rewrite_contract_names(base, result),
         _ => {}
     }
     if let Some((param, field)) =

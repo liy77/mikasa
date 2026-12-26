@@ -1,4 +1,4 @@
-//! Operations 650 to 676: `@http` for the VM, the JIT and hosted AOT. The requests themselves are
+//! Operations 650 to 678: `@http` for the VM, the JIT and hosted AOT. The requests themselves are
 //! made by the `mikasa-http` crate, which precise projects use too.
 use super::{put, range, BAD_HANDLE, INVALID, TOO_SMALL};
 use mikasa_http::{HttpRequest, HttpResponse, HttpStream, NO_HEADER};
@@ -150,11 +150,11 @@ impl HttpState {
                     None => BAD_HANDLE,
                 }
             }
-            664 => {
+            677 => {
                 let stream = request!().start();
                 self.insert(Handle::Stream(Box::new(stream), None))
             }
-            665 => match self.table.get_mut(&a) {
+            678 => match self.table.get_mut(&a) {
                 Some(Handle::Response(_)) => 2,
                 Some(Handle::Stream(_, Some(_))) => 2,
                 Some(Handle::Stream(s, None)) => s.wait(b),
@@ -171,12 +171,19 @@ impl HttpState {
                     _ => INVALID,
                 }
             }
-            668 | 669 | 671 => {
+            664 | 665 | 668 | 669 | 671 => {
                 let words = range(bank, b, c)?;
                 let words = valid!(text(bank, words));
                 let r = request!();
                 match op {
-                    668 => r.bodyFile(Path::new(words)),
+                    664 | 668 => r.bodyFile(Path::new(words)),
+                    665 => {
+                        let Ok(limit) = u64::try_from(d) else {
+                            return Ok(INVALID);
+                        };
+                        let response = r.sendToFile(Path::new(words), limit);
+                        self.answer(response)
+                    }
                     671 => r.proxy(words),
                     _ => {
                         let response = r.download(Path::new(words), |_, _| true);
@@ -311,6 +318,57 @@ mod tests {
         let mut body = vec![0; len];
         stream.read_exact(&mut body).unwrap();
         (headers, body)
+    }
+    #[test]
+    fn files_travel_whole_in_both_directions() {
+        // Larger than what a request or a response may hold in memory.
+        let big: Vec<u8> = (0..8 * 1024 * 1024 + 70_001).map(|i| (i % 253) as u8).collect();
+        let dir = std::env::temp_dir().join(format!("mika-http-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        std::fs::write(&from, &big).unwrap();
+        let (l, url) = listen();
+        let sent = big.clone();
+        let worker = thread::spawn(move || {
+            for status in ["200 OK", "200 OK", "404 Not Found"] {
+                let mut s = incoming(&l);
+                let (header, body) = request(&mut s);
+                assert!(header.starts_with("POST /up HTTP/1.1"));
+                assert!(body == sent);
+                let body: &[u8] = if status.starts_with("404") { b"gone" } else { &sent };
+                write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                let _ = s.write_all(body);
+            }
+        });
+        let mut h = Harness::new();
+        let q = h.request("POST", &format!("{url}/up"));
+        let put = |h: &mut Harness, p: &std::path::Path| {
+            let p = p.to_str().unwrap().as_bytes().to_vec();
+            h.bank[..p.len()].copy_from_slice(&p);
+            p.len() as i64
+        };
+        let n = put(&mut h, &dir.join("missing"));
+        assert!(h.op(664, q, 0, n, 0) < 0);
+        let n = put(&mut h, &from);
+        assert_eq!(h.op(664, q, 0, n, 0), 0);
+        let n = put(&mut h, &to);
+        let r = h.op(665, q, 0, n, 1 << 30);
+        assert!(r > 0, "send {r}");
+        assert_eq!(h.op(656, r, 0, 0, 0), 200);
+        assert_eq!(h.op(662, r, 0, 0, 0), big.len() as i64);
+        assert_eq!(h.op(658, r, 0, 16, 0), 0);
+        assert!(std::fs::read(&to).unwrap() == big);
+        // Too large for the caller, or not a success: the target stays as it was.
+        std::fs::write(&to, b"old").unwrap();
+        let n = put(&mut h, &to);
+        assert_eq!(h.op(665, q, 0, n, 1000), TOO_SMALL);
+        let r = h.op(665, q, 0, n, 1 << 30);
+        assert_eq!(h.op(656, r, 0, 0, 0), 404);
+        assert_eq!(h.op(658, r, 0, 16, 0), 4);
+        assert_eq!(std::fs::read(&to).unwrap(), b"old");
+        worker.join().unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
     #[test]
     fn real_http_binary_request_response_headers_and_status() {
@@ -514,10 +572,10 @@ mod tests {
         for _ in 0..3 {
             assert_eq!(h.op(667, q, 0, 1 << 20, 0), 0);
         }
-        let r = h.op(664, q, 0, 0, 0);
+        let r = h.op(677, q, 0, 0, 0);
         assert!(r > 0);
         assert_eq!(h.op(663, r, 0, 0, 0), 2);
-        while h.op(665, r, 1000, 0, 0) < 2 {}
+        while h.op(678, r, 1000, 0, 0) < 2 {}
         assert_eq!(h.op(656, r, 0, 0, 0), 200);
         assert_eq!(h.op(662, r, 0, 0, 0), NO_HEADER);
         assert_eq!(h.op(676, r, 0, 64, 0), 3);

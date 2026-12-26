@@ -67,7 +67,7 @@ use once_cell::sync::Lazy;
 static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
     astra_vm::cli_tools::Tool::augment_subcommands(ClapCommand::new("mikasa")
         .about("Mikasa native language toolchain. Start with mikasa init, then mikasa run.")
-        .after_help("Run/build default to native machine code. Use --backend vm or --backend rust explicitly. Tools: mikasa jq, awk, grep, fd, du. Project defaults: mikasa config init. Legacy -c -i FILE still works.")
+        .after_help("Run/build default to native machine code. Use --backend vm or --backend rust explicitly. Tools: mikasa jq, awk, grep, sed, fd, du. Project defaults: mikasa config init. Legacy -c -i FILE still works.")
         .arg(Arg::new("input").hide(true)
             .short('i')
             .long("input")

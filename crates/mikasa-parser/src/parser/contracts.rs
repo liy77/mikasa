@@ -301,6 +301,15 @@ fn collect_params(expr: &Expr, names: &mut BTreeSet<String>, params: &[String]) 
     }
 }
 
+fn reads_length(expr: &Expr) -> bool {
+    contracts::measured(expr).is_some()
+        || match &expr.kind {
+            ExprKind::Unary { expr, .. } => reads_length(expr),
+            ExprKind::Binary { lhs, rhs, .. } => reads_length(lhs) || reads_length(rhs),
+            _ => false,
+        }
+}
+
 impl Emission {
     fn new(
         clauses: &[Clause],
@@ -350,6 +359,22 @@ impl Emission {
             writeln!(prefix, "let {id} = {checked_scalar}({name});").unwrap();
             bindings.insert(name, id);
         }
+        // Only the standard vectors and slices have a length here, so no user `len` can run.
+        let length = new_ident();
+        let measured = contracts::measured_parameters(clauses);
+        if clauses.iter().any(|clause| reads_length(&clause.expr)) {
+            writeln!(
+                prefix,
+                "#[allow(non_camel_case_types, dead_code)] trait {length} {{ fn contract_length(&self) -> i64; }}\nimpl<T> {length} for ::std::vec::Vec<T> {{ fn contract_length(&self) -> i64 {{ self.len() as i64 }} }}\nimpl<T: {length} + ?Sized> {length} for &T {{ fn contract_length(&self) -> i64 {{ (**self).contract_length() }} }}\nimpl<T: {length} + ?Sized> {length} for &mut T {{ fn contract_length(&self) -> i64 {{ (**self).contract_length() }} }}"
+            )
+            .unwrap();
+        }
+        for name in measured {
+            let id = new_ident();
+            writeln!(prefix, "let {id} = {length}::contract_length(&{name});").unwrap();
+            bindings.insert(format!("{name}.len()"), id);
+        }
+        bindings.insert("result.len()".into(), format!("{length}::contract_length(&{slot})"));
         let mut fields = FieldBindings::default();
         for ((parameter, field), usage) in contracts::field_uses(clauses) {
             let structure = &roots[parameter];
@@ -494,6 +519,9 @@ fn emit_expr_with_fields(
             return fields.entry[&(parameter, field)].clone()
         }
         None => {}
+    }
+    if let Some(name) = contracts::measured(expr) {
+        return bindings[&format!("{name}.len()")].clone();
     }
     if let Some(place) = contracts::direct_field(expr) {
         return fields.current[&place].clone();

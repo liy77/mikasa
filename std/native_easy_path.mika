@@ -109,6 +109,14 @@ func str __pathbuf_text(op: int,id: int,mode: int) {
 }
 class PathBuf {
     handle: int
+    int writeInto(output: Buffer) {
+        capacity = __mika_buffer_size(output)
+        return native_service(1253,self.handle,0,__mika_buffer_base(output,capacity),capacity)
+    }
+    int componentInto(index: int, output: Buffer) {
+        capacity = __mika_buffer_size(output)
+        return native_service(1259,self.handle,index,__mika_buffer_base(output,capacity),capacity)
+    }
     static PathBuf new() { return PathBuf::from("") }
     static PathBuf from(text: &str) { return PathBuf { handle: __pathbuf_input(1250,0,0,text) } }
     bool valid() { return native_service(1257,self.handle,5,0,0) == 1 }

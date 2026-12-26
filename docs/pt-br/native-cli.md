@@ -56,3 +56,9 @@ Use stdin omitindo o caminho de entrada ou usando `-` onde suportado. Confira o 
 ## Para agentes
 
 Prefira caminhos explícitos e `--format json` / `--format compact` em inspect e verify. Teste a saída no backend selecionado e não desative proteções ou troque o backend para esconder recursos ainda não suportados. Veja o [fluxo para agentes](agent-workflow.md).
+
+## Edição de linhas com sed
+
+Use `mikasa sed 's/antigo/novo/g' arquivo.txt` ou envie texto por pipe para `mikasa sed -n '/WARN/p'`. A expressão `/padrão/d` exclui as linhas correspondentes da saída. A substituição aceita outro delimitador, `i` para ignorar maiúsculas, `g` para todas as ocorrências, `&` para o trecho completo e `\1` a `\9` para os grupos. Os padrões usam a sintaxe regex do Rust. O comando aceita uma expressão, preserva as terminações de linha e escreve na saída padrão. A edição direta de arquivos e a execução de comandos externos ficam fora desse subconjunto.
+
+Para usar os comandos separadamente, compile com `cargo build --release --locked -p mikasa-tools`. Execute `mikasa-tools grep`, `mikasa-tools awk` ou `mikasa-tools sed` com os argumentos desejados. Copie o executável com o nome do comando em uma pasta do PATH, por exemplo `sed.exe` no Windows.

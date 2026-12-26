@@ -221,6 +221,30 @@ func Buffer hkdf_sha256_each_buffer(salt: Buffer, items: Buffer, size: int, info
     return out
 }
 
+// Files of any size, a piece at a time: AES-256-CBC and the first 10 bytes of
+// HMAC-SHA256(iv || ciphertext) at the end. Sealing gives SHA-256 of the plain file and of the
+// sealed one (64 bytes); opening gives the plain one (32). Empty when it failed; then no target
+// file is left.
+func Buffer __mika_file_cipher(op: int, key: Buffer, iv: Buffer, mac: Buffer, source: &str, target: &str, size: int) {
+    k_n = __mika_buffer_size(key)
+    i_n = __mika_buffer_size(iv)
+    m_n = __mika_buffer_size(mac)
+    from = Buffer::from(source)
+    to = Buffer::from(target)
+    f_n = source.byte_len()
+    t_n = target.byte_len()
+    out = __mika_data_desc(op,__mika_buffer_words([__mika_buffer_base(key,k_n),k_n,__mika_buffer_base(iv,i_n),i_n,__mika_buffer_base(mac,m_n),m_n,__mika_buffer_base(from,f_n),f_n,__mika_buffer_base(to,t_n),t_n]),size)
+    _from = native_service(753,from.handle,0,0,0)
+    _to = native_service(753,to.handle,0,0,0)
+    return out
+}
+func Buffer seal_file_buffer(key: Buffer, iv: Buffer, mac: Buffer, source: &str, target: &str) {
+    return __mika_file_cipher(529,key,iv,mac,source,target,64)
+}
+func Buffer open_file_buffer(key: Buffer, iv: Buffer, mac: Buffer, source: &str, target: &str) {
+    return __mika_file_cipher(530,key,iv,mac,source,target,32)
+}
+
 // Decrypts AES-256-CBC records framed as [4-byte little-endian length][16-byte iv][data].
 // The result frames each plaintext the same way, with length 0 for a record that does not open.
 func Buffer aes_cbc_decrypt_each_buffer(key: Buffer, records: Buffer) {
@@ -232,12 +256,12 @@ func Buffer aes_cbc_decrypt_each_buffer(key: Buffer, records: Buffer) {
 // Starts a Signal session (X3DH) with every peer and seals `plain` for it. A peer is 161 bytes:
 // identity key, signed prekey, its signature, one-time prekey, and 1 or 0 for whether it has one.
 // Each record of the result is [4-byte little-endian length][ephemeral public key][root key]
-// [ratchet private key][SignalMessage], with length 0 for a peer whose signature is not valid.
+// [ratchet private key][next chain key][SignalMessage], with length 0 for a peer whose signature is not valid.
 func Buffer x3dh_seal_each_buffer(identity: Buffer, peers: Buffer, plain: Buffer) {
     i_n = __mika_buffer_size(identity)
     p_n = __mika_buffer_size(peers)
     d_n = __mika_buffer_size(plain)
-    return __mika_data_desc(528,__mika_buffer_words([__mika_buffer_base(identity,i_n),i_n,__mika_buffer_base(peers,p_n),p_n,__mika_buffer_base(plain,d_n),d_n]),p_n/161*(d_n+176))
+    return __mika_data_desc(528,__mika_buffer_words([__mika_buffer_base(identity,i_n),i_n,__mika_buffer_base(peers,p_n),p_n,__mika_buffer_base(plain,d_n),d_n]),p_n/161*(d_n+208))
 }
 
 func Buffer aes_ctr_buffer(key: Buffer, iv: Buffer, data: Buffer) {
@@ -354,6 +378,12 @@ class Crypto {
     }
     static Buffer aesCbcDecryptEach(key: Buffer, records: Buffer) {
         return aes_cbc_decrypt_each_buffer(key,records)
+    }
+    static Buffer sealFile(key: Buffer, iv: Buffer, mac: Buffer, source: &str, target: &str) {
+        return seal_file_buffer(key,iv,mac,source,target)
+    }
+    static Buffer openFile(key: Buffer, iv: Buffer, mac: Buffer, source: &str, target: &str) {
+        return open_file_buffer(key,iv,mac,source,target)
     }
     static Buffer x3dhSealEach(identity: Buffer, peers: Buffer, plain: Buffer) {
         return x3dh_seal_each_buffer(identity,peers,plain)

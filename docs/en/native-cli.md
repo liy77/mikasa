@@ -56,3 +56,9 @@ Use stdin by omitting the input path or passing `-` where supported. Always chec
 ## For agents
 
 Prefer explicit paths and `--format json` / `--format compact` on inspect and verify. Use the selected backend for actual output checks, and do not bypass safety checks or switch backend to hide unsupported functionality. See [agent workflow](agent-workflow.md).
+
+## Stream editing with sed
+
+Run `mikasa sed 's/old/new/g' file.txt` or pipe records to `mikasa sed -n '/WARN/p'`. Use `/pattern/d` to remove matching lines. Substitution accepts an alternate delimiter, `i` for case-insensitive matching, `g` for all matches, `&` for the entire match and `\1` through `\9` for captures. Patterns use Rust regex syntax. The editor accepts one expression, preserves line endings and writes to stdout. In-place editing and shell execution are unsupported.
+
+For standalone tools, build `cargo build --release --locked -p mikasa-tools`. Run `mikasa-tools grep`, `mikasa-tools awk` or `mikasa-tools sed` with the usual arguments. Copy the executable under the desired command name in a directory on PATH (for example `sed.exe` on Windows). Dispatch uses the executable name and needs no interpreter.

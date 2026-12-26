@@ -109,6 +109,7 @@ impl Images {
                 bank[r.start..r.start + encoded.len()].copy_from_slice(&encoded);
                 Ok(encoded.len() as i64)
             }
+            1226 => self.open_fit(path(bank, a[0], a[1])?, a[2]),
             1210 => self.blur(a[0], a[1]),
             1211 => self.gaussian(a[0], f64::from_bits(a[1] as u64)),
             1212 => self.rotate(a[0], f64::from_bits(a[1] as u64), a[2], a[3]),

@@ -39,11 +39,11 @@ All functions return `int`; operation numbers identify the service ABI, but pref
 | 660 | `func int http_add_root(handle: int, offset: int, length: int)` | Add DER CA root for request → 0 |
 | 661 | `func int http_final_url(handle: int, offset: int, capacity: int)` | Copy final response URL → byte count |
 | 662 | `func int http_body_len(handle: int)` | Retained response body length in bytes |
-| 664 | `func int http_start(handle: int)` | Send and return at once → handle of an answer still arriving; close cancels it |
-| 665 | `func int http_wait(handle: int, milliseconds: int)` | Wait for news → 0 no answer yet, 1 status known, 2 body or its end readable |
+| 677 | `func int http_start(handle: int)` | Send and return at once → handle of an answer still arriving; close cancels it |
+| 678 | `func int http_wait(handle: int, milliseconds: int)` | Wait for news → 0 no answer yet, 1 status known, 2 body or its end readable |
 | 666 | `func int http_set_option(handle: int, option: int, value: int)` | 1 cross-origin redirects, 2 system certificates, 3 largest answer in bytes (0: any), 4 gzip → 0 |
 | 667 | `func int http_append_body(handle: int, offset: int, length: int)` | Append to the request body → 0 |
-| 668 | `func int http_set_body_file(handle: int, path: int, path_len: int)` | Send a file as the body, read while it is sent → 0 |
+| 668 | `func int http_set_body_path(handle: int, path: int, path_len: int)` | Send a file as the body, read while it is sent → 0 |
 | 669 | `func int http_download(handle: int, path: int, path_len: int)` | Write the answer to a file → response handle |
 | 670 | `func int http_header_get(handle: int, name: int, name_len: int, descriptor: int)` | Copy one header; descriptor: occurrence, output offset, capacity → byte count or -15 |
 | 671 | `func int http_set_proxy(handle: int, url: int, url_len: int)` | Use a proxy; empty: the one of the system → 0 |
@@ -154,5 +154,7 @@ These helpers use text or managed objects from [@buffer](native_services_buffer.
 - `http_request_url(method: &str, url: &str) -> int`
 - `http_header_text(handle: int, name: &str, value: &str) -> int`
 - `http_set_body_buffer(handle: int, data: Buffer) -> int`
+- `http_set_body_file(handle: int, path: &str) -> int` (service 664)
+- `http_send_to_file(handle: int, path: &str, limit: int) -> int` (service 665)
 - `http_read_body_into(handle: int, data: Buffer) -> int`
 - `http_add_root_buffer(handle: int, data: Buffer) -> int`

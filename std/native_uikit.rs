@@ -3609,6 +3609,15 @@ impl Window {
     pub fn set_named_string(&self, name: impl AsRef<str>, value: impl AsRef<str>) -> i64 {
         with_ui(|ui| ui.signal_set_named_string(self.handle, name.as_ref(), value.as_ref()))
     }
+    pub fn progressPercent(&self, value: i64, width: i64, height: i64) -> i64 {
+        if !(0..=100).contains(&value) {
+            return -3;
+        }
+        self.progress(value, 100, width, height)
+    }
+    pub fn tryPollEvent(&self) -> i64 {
+        self.pollEvent(0)
+    }
     pub fn pollEvent(&self, timeout: i64) -> i64 {
         with_ui(|ui| ui.poll_event(self.handle, timeout))
     }

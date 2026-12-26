@@ -194,3 +194,14 @@ fn unsupported_generic_contract_is_rejected_even_if_never_called() {
         vm.errors
     );
 }
+
+#[test]
+fn lengths_go_through_a_sealed_trait() {
+    let rust = transpile(
+        "func Vec<int> same(v: Vec<int>)\n    requires { v.len() > 0 }\n    ensures { result.len() == v.len() }\n{ return v }\n",
+    );
+    assert!(!rust.contains("compile_error!"), "{rust}");
+    assert_eq!(rust.matches("::contract_length(&v)").count(), 1, "{rust}");
+    let rust = transpile("func int f(x: int)\n    requires { x.size() > 0 }\n{ return x }\n");
+    assert!(rust.contains("calls are not allowed"), "{rust}");
+}

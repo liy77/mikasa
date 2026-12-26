@@ -32,6 +32,7 @@ freestanding AOT, or the origin-restricted http_guarded API. See the
 | addRoot(certificate: Buffer) | Add trusted DER root CA |
 | send() | New independent HttpResponse with the whole answer |
 | start() | Returns at once; the answer arrives while the program goes on |
+| sendToFile(path, limit) | Like send(), but a 2xx answer goes to the file, whole or not at all; other answers stay in the response |
 | download(path) | Writes the answer to a file; bodyLength() is its size |
 | close() | Release request, 0 on success |
 

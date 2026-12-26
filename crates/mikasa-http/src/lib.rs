@@ -644,43 +644,74 @@ impl HttpRequest {
     pub fn download(
         &self,
         path: &Path,
+        progress: impl FnMut(u64, Option<u64>) -> bool,
+    ) -> HttpResponse {
+        self.save(path, None, u64::MAX, progress)
+    }
+
+    /// Like `send`, but a 2xx answer goes to the file, whole or not at all: a file that was
+    /// there stays as it was until the new one is complete. Any other answer is kept as usual.
+    pub fn sendToFile(&self, path: &Path, limit: u64) -> HttpResponse {
+        let mut part = path.as_os_str().to_owned();
+        part.push(format!(".{}.part", std::process::id()));
+        self.save(Path::new(&part), Some(path), limit, |_, _| true)
+    }
+
+    /// Writes to `path`, which takes the name `last` when it is complete.
+    fn save(
+        &self,
+        path: &Path,
+        last: Option<&Path>,
+        limit: u64,
         mut progress: impl FnMut(u64, Option<u64>) -> bool,
     ) -> HttpResponse {
         let mut stream = self.begin(Some(STALL));
         if !stream.status_ok() {
             return stream.collect(None);
         }
+        if stream.head.length.is_some_and(|n| n > limit) {
+            stream.stop(TOO_LARGE);
+            return HttpResponse {
+                head: stream.finished(),
+                ..HttpResponse::default()
+            };
+        }
         let mut done = 0u64;
-        let mut copy = || -> std::io::Result<bool> {
-            let mut file = std::fs::File::create(path)?;
+        let mut copy = || -> Result<(), i64> {
+            let mut file = std::fs::File::create(path).map_err(|e| io_status(&e))?;
             let mut told = Instant::now();
             loop {
                 // Also asked while nothing arrives, so that a stalled download can be stopped.
                 if told.elapsed() >= Duration::from_millis(100) {
                     told = Instant::now();
                     if !progress(done, stream.head.length) {
-                        return Ok(false);
+                        return Err(CANCELLED);
                     }
                 }
                 if !stream.chunk.is_empty() {
                     let chunk = std::mem::take(&mut stream.chunk);
-                    file.write_all(&chunk)?;
                     done += chunk.len() as u64;
+                    if done > limit {
+                        return Err(TOO_LARGE);
+                    }
+                    file.write_all(&chunk).map_err(|e| io_status(&e))?;
                 } else if stream.end.is_some() {
                     break;
                 } else {
                     stream.pump(Some(Duration::from_millis(100)));
                 }
             }
-            file.flush()?;
-            Ok(true)
+            file.flush().map_err(|e| io_status(&e))
         };
-        match copy() {
-            Ok(true) => {}
-            Ok(false) => stream.stop(CANCELLED),
-            Err(e) => stream.stop(io_status(&e)),
+        if let Err(status) = copy() {
+            stream.stop(status);
         }
-        let head = stream.finished();
+        let mut head = stream.finished();
+        if let Some(last) = last.filter(|_| head.ok()) {
+            if let Err(e) = std::fs::rename(path, last) {
+                head.status = io_status(&e);
+            }
+        }
         if head.ok() {
             progress(done, head.length);
         } else {

@@ -155,7 +155,7 @@ impl ServiceState {
             920..=939 => self.gpu.invoke(op, args, bank),
             940..=959 | 1432 => self.cpu.invoke(op, args, bank),
             960..=989 => self.tasks.invoke(op, args, bank),
-            1000..=1019 | 1210..=1225 | 1490..=1499 | 1550..=1553 => {
+            1000..=1019 | 1210..=1226 | 1490..=1499 | 1550..=1553 => {
                 self.images.invoke(op, args, bank)
             }
             1160..=1177 | 1554 => self.pdfs.invoke(op, args, bank),

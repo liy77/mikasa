@@ -33,7 +33,9 @@ Astra's flat module namespace: qualified paths, same-name private declarations
 and transitive text inclusions still have backend-specific restrictions. Public
 functions can still be visible transitively in the flat Astra namespace; this
 feature restricts private declarations rather than implementing every import
-namespace rule.
+namespace rule. A private function of the entry file may have the name of a
+function that some module exports, as long as the entry does not import that
+name: each file keeps calling its own.
 Bundled standard libraries keep their existing explicit export catalogs.
 `import("file.mika")` remains a textual source inclusion, not a separate
 module API or a security boundary. Visibility is not an OS sandbox.
