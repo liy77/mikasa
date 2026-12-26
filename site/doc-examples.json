@@ -1,0 +1,567 @@
+{
+  "format": 1,
+  "toolchainVersion": "mikasa v0.26.12 (build 2026-12-25, commit f8f6d7a)\nMikasa v0.26.12 (build 2026-12-25, commit f8f6d7a)",
+  "toolchainSha256": "cf91a9702e8a965815520cc60d1bb8d96cd979b2c5994d64093a0ac2ee098c4a",
+  "examples": [
+    {
+      "id": "deprecation-single",
+      "page": "deprecation",
+      "locale": "en",
+      "doc": "deprecation.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "ebebeead3369a3d10d1b4a4afcf6a18c52ed163ca60e5a046ab64402aa0685a3"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "1\n1\n2\n",
+      "stderr": "warning: main.mika:17:13: deprecated: a: Use b instead\nwarning: main.mika:18:16: deprecated: Test.old: Use new prop instead\nwarning: main.mika:19:15: deprecated: Test.old: Use new prop instead\n",
+      "exitCode": 0,
+      "verifiedAlso": [
+        "vm"
+      ]
+    },
+    {
+      "id": "deprecation-single",
+      "page": "deprecation",
+      "locale": "pt-br",
+      "doc": "deprecation.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "ebebeead3369a3d10d1b4a4afcf6a18c52ed163ca60e5a046ab64402aa0685a3"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "1\n1\n2\n",
+      "stderr": "warning: main.mika:17:13: deprecated: a: Use b instead\nwarning: main.mika:18:16: deprecated: Test.old: Use new prop instead\nwarning: main.mika:19:15: deprecated: Test.old: Use new prop instead\n",
+      "exitCode": 0,
+      "verifiedAlso": [
+        "vm"
+      ]
+    },
+    {
+      "id": "deprecation-import",
+      "page": "deprecation",
+      "locale": "en",
+      "doc": "deprecation.md",
+      "indices": [
+        1,
+        2
+      ],
+      "files": [
+        "helpers.mika",
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "00bd0aa9f7932f9bfdd11edeba322d5ff2ec037470bac9f7d26b9135cf7b3c6a",
+        "1ca48fdfb85b41c1da078b781362c225fafdde215d0d35fc40013051409c92ac"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "1\n2\n",
+      "stderr": "warning: main.mika:4:13: deprecated: legacy: Use next instead\n",
+      "exitCode": 0,
+      "verifiedAlso": [
+        "vm"
+      ]
+    },
+    {
+      "id": "deprecation-import",
+      "page": "deprecation",
+      "locale": "pt-br",
+      "doc": "deprecation.md",
+      "indices": [
+        1,
+        2
+      ],
+      "files": [
+        "helpers.mika",
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "00bd0aa9f7932f9bfdd11edeba322d5ff2ec037470bac9f7d26b9135cf7b3c6a",
+        "1ca48fdfb85b41c1da078b781362c225fafdde215d0d35fc40013051409c92ac"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "1\n2\n",
+      "stderr": "warning: main.mika:4:13: deprecated: legacy: Use next instead\n",
+      "exitCode": 0,
+      "verifiedAlso": [
+        "vm"
+      ]
+    },
+    {
+      "id": "generic-first",
+      "page": "generics",
+      "locale": "en",
+      "doc": "mikasa-generics.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "7ee09981f4703be0d21e7af6c3a31e5c511a0d53557565837213851817698fb7"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "42\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "generic-first",
+      "page": "generics",
+      "locale": "pt-br",
+      "doc": "mikasa-generics.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "7ee09981f4703be0d21e7af6c3a31e5c511a0d53557565837213851817698fb7"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "42\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "properties-clamp",
+      "page": "property-wrappers",
+      "locale": "en",
+      "doc": "property-wrappers.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "789273544fd08e3bc3f2863c3f06055f714359452a1cecd3d41773b57e2818c1"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "100\n0\n100\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "properties-clamp",
+      "page": "property-wrappers",
+      "locale": "pt-br",
+      "doc": "property-wrappers.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "789273544fd08e3bc3f2863c3f06055f714359452a1cecd3d41773b57e2818c1"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "100\n0\n100\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "checked-score",
+      "page": "checked",
+      "locale": "en",
+      "doc": "checked-programs.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "771b864c660c0a95d561788c014a9672df2a6c656286e8e1ce385abd9ac8b7a1"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "body entered\n12\nbody entered\n7\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "checked-score",
+      "page": "checked",
+      "locale": "pt-br",
+      "doc": "checked-programs.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "771b864c660c0a95d561788c014a9672df2a6c656286e8e1ce385abd9ac8b7a1"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "body entered\n12\nbody entered\n7\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "contracts-score",
+      "page": "contracts",
+      "locale": "en",
+      "doc": "checked-programs.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "771b864c660c0a95d561788c014a9672df2a6c656286e8e1ce385abd9ac8b7a1"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "body entered\n12\nbody entered\n7\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "contracts-score",
+      "page": "contracts",
+      "locale": "pt-br",
+      "doc": "checked-programs.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "771b864c660c0a95d561788c014a9672df2a6c656286e8e1ce385abd9ac8b7a1"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "body entered\n12\nbody entered\n7\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "type-inference",
+      "page": "types",
+      "locale": "en",
+      "doc": "types.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "e83fa4606509410c5e9155b3a0837f134c91f2be5f604c55cfb2c232cf68fcb4"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "Total: 43\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "type-inference",
+      "page": "types",
+      "locale": "pt-br",
+      "doc": "types.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "e83fa4606509410c5e9155b3a0837f134c91f2be5f604c55cfb2c232cf68fcb4"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "Total: 43\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "numeric-types",
+      "page": "types",
+      "locale": "en",
+      "doc": "types.md",
+      "indices": [
+        1
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "79cd0316d349c9278f0268e8c461948833584e1b28e329ad84f92103bacadb58"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "42\n5\ntrue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "numeric-types",
+      "page": "types",
+      "locale": "pt-br",
+      "doc": "types.md",
+      "indices": [
+        1
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "79cd0316d349c9278f0268e8c461948833584e1b28e329ad84f92103bacadb58"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "42\n5\ntrue\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "struct-repr",
+      "page": "repr",
+      "locale": "en",
+      "doc": "repr.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "dcd535133958d6d3f30d028dc032175789e5ea7f3fcb8e2ec59e7a87a9453bfc"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "24\n8\n8\n2\n1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "struct-repr",
+      "page": "repr",
+      "locale": "pt-br",
+      "doc": "repr.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "dcd535133958d6d3f30d028dc032175789e5ea7f3fcb8e2ec59e7a87a9453bfc"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "24\n8\n8\n2\n1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "capabilities-next",
+      "page": "capabilities",
+      "locale": "en",
+      "doc": "blood-inspiracao.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "e58e926436b3b0da6b8d190a45fe871d06613b6dc031eeaef2b858603fa4e032"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "42\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "capabilities-next",
+      "page": "capabilities",
+      "locale": "pt-br",
+      "doc": "blood-inspiracao.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "e58e926436b3b0da6b8d190a45fe871d06613b6dc031eeaef2b858603fa4e032"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "42\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "module-visibility",
+      "page": "module-visibility",
+      "locale": "en",
+      "doc": "module-visibility.md",
+      "indices": [
+        0,
+        1
+      ],
+      "files": [
+        "calculations.mika",
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "7fe301938eeadf98788cb054aa2fb7a45ee528a4f98e92781481d70b76183557",
+        "0d0f31552876ce1615f55c31ce84a092440a94cd9e0c2bebeb753e320524075e"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "42\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "module-visibility",
+      "page": "module-visibility",
+      "locale": "pt-br",
+      "doc": "module-visibility.md",
+      "indices": [
+        0,
+        1
+      ],
+      "files": [
+        "calculations.mika",
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "7fe301938eeadf98788cb054aa2fb7a45ee528a4f98e92781481d70b76183557",
+        "0d0f31552876ce1615f55c31ce84a092440a94cd9e0c2bebeb753e320524075e"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "42\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "native-map",
+      "page": "native-collections",
+      "locale": "en",
+      "doc": "native-collections.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "cca2c60cd01ae57c2a180db116b390bc6389aeecc234c567535e682101e3bf9d"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "true\n7\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "native-map",
+      "page": "native-collections",
+      "locale": "pt-br",
+      "doc": "native-collections.md",
+      "indices": [
+        0
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "cca2c60cd01ae57c2a180db116b390bc6389aeecc234c567535e682101e3bf9d"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "true\n7\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "wrapper-user",
+      "page": "property-wrappers",
+      "locale": "en",
+      "doc": "property-wrappers.md",
+      "indices": [
+        1
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "3be8d11fd35e35b1acc05c68fe87eaa94843e7e7363413e67db2759372450e0e"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "122\n0\n9\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "wrapper-user",
+      "page": "property-wrappers",
+      "locale": "pt-br",
+      "doc": "property-wrappers.md",
+      "indices": [
+        1
+      ],
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "3be8d11fd35e35b1acc05c68fe87eaa94843e7e7363413e67db2759372450e0e"
+      ],
+      "backend": "vm",
+      "command": "mikasa run --backend vm --no-services main.mika",
+      "stdout": "122\n0\n9\n",
+      "stderr": "",
+      "exitCode": 0
+    },
+    {
+      "id": "home-capability",
+      "page": "",
+      "locale": "en",
+      "files": [
+        "main.mika"
+      ],
+      "sourceHashes": [
+        "859b50421e702478d99f0afdf846e933807a6db76200091f7f6e24c41d8010dc"
+      ],
+      "backend": "native",
+      "command": "mikasa run --backend native --no-services main.mika",
+      "stdout": "42\n",
+      "stderr": "",
+      "exitCode": 0
+    }
+  ]
+}

@@ -21,6 +21,7 @@ async function fixture(t) {
   await cp(new URL('./effect-playground.mjs', import.meta.url), join(dir, 'effect-playground.mjs'));
   await cp(new URL('./uikit-playground.mjs', import.meta.url), join(dir, 'uikit-playground.mjs'));
   await cp(new URL('./social-preview.mjs', import.meta.url), join(dir, 'social-preview.mjs'));
+  await cp(new URL('./doc-examples.mjs', import.meta.url), join(dir, 'doc-examples.mjs'));
   await writeFile(join(dir, 'assets', 'site.css'), 'main { display: block; }');
   await writeFile(join(dir, 'index.html'), '<link href="assets/site.css"><a href="docs/#start">Docs</a>');
   await writeFile(join(dir, '404.html'), '<a href="/mikasa/">Home</a>');
