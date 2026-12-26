@@ -18,10 +18,21 @@ AOT independente ou API http_guarded restrita a uma origem. Veja a
 | header(name, value) | Acrescenta cabeçalho textual; 0 ou erro |
 | headerBytes(name, value: Buffer) | Acrescenta cabeçalho binário |
 | body(data: Buffer), bodyText(text) | Substitui corpo por cópia dos bytes |
-| timeout(milliseconds) | Prazo da requisição inteira de 1–86.400.000 ms |
-| redirects(limit) | Limite de redirecionamentos na mesma origem de 0–10 |
+| appendBody(data: Buffer) | Acrescenta ao fim do corpo, para um maior que o pool de Buffer |
+| bodyFile(path) | Envia um arquivo, lido durante o envio |
+| json(text) | Corpo e `Content-Type: application/json` |
+| formField(name, value) | Acrescenta campo de formulário urlencoded |
+| part(name, fileName, mediaType, data: Buffer) | Acrescenta parte de um corpo multipart/form-data |
+| bearer(key), query(name, value) | Cabeçalho Authorization; par codificado na URL |
+| timeout(milliseconds) | Prazo da requisição inteira; 0 remove |
+| compressed(), limit(bytes) | Respostas gzip, já abertas; maior resposta aceita (0: qualquer) |
+| crossOrigin(), systemRoots(), proxy(url) | Redirecionar para outra origem; certificados do sistema; proxy (vazio: o do sistema) |
+| connectAhead() | Conecta em segundo plano antes de a requisição estar pronta |
+| redirects(limit) | Limite de redirecionamentos na mesma origem; 0, o padrão, não segue nenhum |
 | addRoot(certificate: Buffer) | Adiciona CA raiz DER confiável |
-| send() | Novo HttpResponse independente |
+| send() | Novo HttpResponse independente com a resposta inteira |
+| start() | Retorna na hora; a resposta chega enquanto o programa segue |
+| download(path) | Grava a resposta em arquivo; bodyLength() é o tamanho dele |
 | close() | Libera a requisição; 0 no sucesso |
 
 Nomes duplicados de cabeçalhos são preservados; os cabeçalhos automáticos ou
@@ -38,6 +49,8 @@ identificador de resposta.
 | valid() | true enquanto a resposta estiver ativa (inclusive 4xx/5xx) |
 | status() | Código HTTP real ou erro negativo |
 | ok() | true para 2xx, false para erro/encerrado ou não-2xx |
+| wait(milliseconds) | Após start(): 0 sem resposta, 1 status conhecido, 2 corpo ou fim legível |
+| readLine(output: Buffer) | Após start(): tamanho da próxima linha, -15 depois da última; preserva capacidade |
 | bodyLength() | Comprimento total do corpo retido em bytes |
 | receive(output: Buffer) | Próximo trecho do corpo, trunca o Buffer no sucesso |
 | readInto(output: Buffer) | Próximo trecho do corpo, preserva capacidade |
@@ -50,11 +63,11 @@ identificador de resposta.
 Métodos de saída retornam quantidade de bytes, 0 no fim do corpo ou status
 negativo. Não redimensionam em erro do serviço. `header`/`headerAt` retornam
 -15 quando a ocorrência está ausente (diferente do identificador encerrado -2);
-capacidade insuficiente retorna -6. Esses auxiliares usam Buffer temporário de
-64 KiB para ler a tabela limitada de cabeçalhos. O corpo é retido pelo serviço
-até 8 MiB por resposta e 32 MiB no total; leia por partes, pois o pool de Buffer
-tem apenas 512 KiB. O corpo de requisição suporta até 1 MiB pela API bruta; a
-classe também está sujeita à capacidade restante do pool. Não há fechamento
+capacidade insuficiente retorna -6. Corpos, cabeçalhos e requisições abertas
+não têm limite fixo; o pool de Buffer tem 512 KiB, então leia respostas longas
+por partes e monte corpos longos com `appendBody` ou `bodyFile`. Após
+`start()`, `status()` é negativo quando a requisição falhou, `bodyLength()` é
+-15 enquanto o tamanho não é conhecido e `close()` cancela a requisição. Não há fechamento
 automático: feche requisição e resposta explicitamente. Cópias de classe
 compartilham o mesmo identificador; fechar uma invalida as demais. Construtores
 e chamadas de envio distintas alocam recursos independentes. A operação
@@ -98,3 +111,7 @@ func main() {
 ```
 
 Arquivo executável: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). Imprime `200`, `5`, `hello`.
+
+## Projetos precise
+
+`import {HttpRequest} from @http` também funciona com `syntax = "precise"`. Declare o motor no `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`. Os métodos são os mesmos, com tipos do Rust: fatias de bytes no lugar de Buffer, `Option` no lugar de -15 e sem `close()` (descartar a resposta a fecha). `sendLines(&cancel, |line| ...)` e `download(path, |done, total| ...)` avisam o progresso e podem parar a qualquer momento; `start()` devolve um `HttpStream`.

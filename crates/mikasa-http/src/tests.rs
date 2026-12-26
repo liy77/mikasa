@@ -1,0 +1,288 @@
+use super::*;
+use std::io::{BufRead, BufReader, Read};
+use std::net::{TcpListener, TcpStream};
+
+/// Reads one request: its head and its body.
+fn read_request(s: &mut BufReader<TcpStream>) -> Option<(String, Vec<u8>)> {
+    let mut head = String::new();
+    loop {
+        let mut line = String::new();
+        if s.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        if line == "\r\n" {
+            break;
+        }
+        head += &line;
+    }
+    let long = head
+        .lines()
+        .filter_map(|l| l.split_once(':'))
+        .find(|(k, _)| k.eq_ignore_ascii_case("content-length"))
+        .and_then(|(_, v)| v.trim().parse().ok())
+        .unwrap_or(0);
+    let mut body = vec![0; long];
+    s.read_exact(&mut body).ok()?;
+    Some((head, body))
+}
+
+fn answer(head: &str, status: &str, more: &str, body: &[u8]) -> Vec<u8> {
+    let mut a = format!(
+        "HTTP/1.1 {status}\r\nContent-Length: {}\r\n{more}\r\n",
+        body.len()
+    )
+    .into_bytes();
+    if !head.starts_with("HEAD") {
+        a.extend_from_slice(body);
+    }
+    a
+}
+
+fn serve(s: TcpStream) {
+    let mut out = s.try_clone().unwrap();
+    let mut s = BufReader::new(s);
+    while let Some((head, body)) = read_request(&mut s) {
+        let path = head.split_whitespace().nth(1).unwrap_or("").to_owned();
+        let said = match path.as_str() {
+            "/echo" => {
+                let mut said = head.clone().into_bytes();
+                said.extend_from_slice(&body);
+                answer(&head, "200 OK", "X-Kind: Echo\r\n", &said)
+            }
+            "/away" => answer(&head, "302 Found", "Location: /echo\r\n", b""),
+            "/bad" => answer(&head, "429 Slow", "", b"{\"error\":1}"),
+            "/big" => answer(&head, "200 OK", "", &vec![7u8; 900_000]),
+            "/cut" => {
+                let _ = out.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\nhalf");
+                return;
+            }
+            "/silent" => {
+                std::thread::sleep(Duration::from_secs(20));
+                return;
+            }
+            "/lines" => {
+                let _ = out.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n");
+                for n in 0..3 {
+                    let part = format!("data: {n}\r\n\n");
+                    let framed = format!("{:x}\r\n{part}\r\n", part.len());
+                    if out.write_all(framed.as_bytes()).is_err() {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(80));
+                }
+                b"0\r\n\r\n".to_vec()
+            }
+            _ => answer(&head, "404 Nothing", "", b""),
+        };
+        if out.write_all(&said).is_err() {
+            return;
+        }
+    }
+}
+
+/// A server that answers by path. Returns its address and how many connections it took.
+fn server() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", listener.local_addr().unwrap());
+    let taken = Arc::new(AtomicUsize::new(0));
+    let count = taken.clone();
+    std::thread::spawn(move || {
+        for s in listener.incoming().flatten() {
+            count.fetch_add(1, Ordering::SeqCst);
+            std::thread::spawn(move || serve(s));
+        }
+    });
+    (address, taken)
+}
+
+#[test]
+fn requests_share_one_connection() {
+    let (at, taken) = server();
+    for _ in 0..5 {
+        let mut q = HttpRequest::post(&format!("{at}/echo"));
+        assert_eq!(q.header("X-Two", "a:b"), 0);
+        assert_eq!(q.bodyText("{}"), 0);
+        let r = q.send();
+        assert!(r.ok(), "{}", r.status());
+        assert_eq!(r.header("x-kind"), Some("Echo"));
+        let said = r.text().to_lowercase();
+        assert!(said.contains("x-two: a:b") && said.ends_with("{}"));
+    }
+    assert_eq!(taken.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_connection_made_ahead_is_used() {
+    let (at, taken) = server();
+    HttpRequest::get(&format!("{at}/v1/chat?key=1")).connectAhead();
+    let start = Instant::now();
+    while taken.load(Ordering::SeqCst) == 0 && start.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(150));
+    assert!(HttpRequest::get(&format!("{at}/echo")).send().ok());
+    assert_eq!(taken.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn refusals_are_answers_and_redirects_are_opt_in() {
+    let (at, _) = server();
+    let r = HttpRequest::get(&format!("{at}/bad")).send();
+    assert_eq!((r.status(), r.text().as_str()), (429, "{\"error\":1}"));
+    let mut away = HttpRequest::get(&format!("{at}/away"));
+    assert_eq!(away.send().status(), 302);
+    assert_eq!(away.redirects(2), 0);
+    let r = away.send();
+    assert!(r.ok() && r.finalUrl().ends_with("/echo"));
+    let mut big = HttpRequest::get(&format!("{at}/big"));
+    big.limit(1000);
+    assert_eq!(big.send().status(), TOO_LARGE);
+    assert_eq!(
+        HttpRequest::get(&format!("{at}/big")).send().bodyLength(),
+        900_000
+    );
+}
+
+#[test]
+fn lines_arrive_one_by_one() {
+    let (at, _) = server();
+    let never = AtomicBool::new(false);
+    let start = Instant::now();
+    let mut seen = Vec::new();
+    let r = HttpRequest::get(&format!("{at}/lines")).sendLines(&never, |l| {
+        if !l.is_empty() {
+            seen.push((l.to_owned(), start.elapsed()));
+        }
+        true
+    });
+    assert!(r.ok());
+    let lines: Vec<&str> = seen.iter().map(|s| s.0.as_str()).collect();
+    assert_eq!(lines, ["data: 0", "data: 1", "data: 2"]);
+    assert!(seen[2].1 - seen[0].1 > Duration::from_millis(100));
+    let r = HttpRequest::get(&format!("{at}/bad")).sendLines(&never, |_| true);
+    assert_eq!((r.status(), r.text().as_str()), (429, "{\"error\":1}"));
+    let r = HttpRequest::get(&format!("{at}/lines")).sendLines(&never, |_| false);
+    assert_eq!(r.status(), CANCELLED);
+}
+
+#[test]
+fn a_silent_server_can_be_cancelled_and_times_out() {
+    let (at, _) = server();
+    let cancel = Arc::new(AtomicBool::new(false));
+    let flag = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(100));
+        flag.store(true, Ordering::SeqCst);
+    });
+    let mut q = HttpRequest::get(&format!("{at}/silent"));
+    let start = Instant::now();
+    assert_eq!(q.sendLines(&cancel, |_| true).status(), CANCELLED);
+    assert!(start.elapsed() < Duration::from_millis(400));
+    q.timeout(200);
+    assert_eq!(q.send().status(), TIMEOUT);
+    assert_eq!(
+        HttpRequest::get("http://127.0.0.1:1/").send().status(),
+        REFUSED
+    );
+    assert_eq!(HttpRequest::get("no address").send().status(), INVALID);
+}
+
+#[test]
+fn downloads_are_whole_or_not_there() {
+    let (at, _) = server();
+    let path = std::env::temp_dir().join(format!("mikasa-http-{}", std::process::id()));
+    let mut last = 0;
+    let r = HttpRequest::get(&format!("{at}/big")).download(&path, |n, total| {
+        assert_eq!(total, Some(900_000));
+        last = n;
+        true
+    });
+    assert!(r.ok() && last == 900_000);
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 900_000);
+    std::fs::remove_file(&path).unwrap();
+    let r = HttpRequest::get(&format!("{at}/cut")).download(&path, |_, _| true);
+    assert!(r.status() < 0 && !path.exists());
+    let r = HttpRequest::get(&format!("{at}/bad")).download(&path, |_, _| true);
+    assert!(r.status() == 429 && !path.exists());
+}
+
+#[test]
+fn many_answers_arrive_side_by_side() {
+    let (at, _) = server();
+    let start = Instant::now();
+    let mut open: Vec<HttpStream> = (0..100)
+        .map(|_| HttpRequest::get(&format!("{at}/lines")).start())
+        .collect();
+    assert!(start.elapsed() < Duration::from_millis(200));
+    for stream in &mut open {
+        assert_eq!(stream.status(), 200);
+        assert_eq!(stream.nextLine().as_deref(), Some("data: 0"));
+    }
+    for stream in open {
+        assert_eq!(stream.finish().text(), "\ndata: 1\r\n\ndata: 2\r\n\n");
+    }
+    // One takes 240 ms: together they take little more.
+    assert!(start.elapsed() < Duration::from_millis(1500));
+    let mut silent = HttpRequest::get(&format!("{at}/silent")).start();
+    assert_eq!(silent.wait(20), 0);
+    let mut stream = HttpRequest::get(&format!("{at}/big")).start();
+    while stream.wait(1000) < 2 {}
+    let (mut room, mut all) = (vec![0; 70_000], 0);
+    loop {
+        match stream.readInto(&mut room) {
+            0 => break,
+            n if n > 0 => all += n,
+            n => panic!("{n}"),
+        }
+    }
+    assert_eq!((all, stream.length()), (900_000, Some(900_000)));
+}
+
+#[test]
+fn large_bodies_files_forms_and_parts() {
+    let (at, _) = server();
+    let url = format!("{at}/echo");
+    let mut q = HttpRequest::post(&url);
+    for _ in 0..30 {
+        assert_eq!(q.appendBody(&[b'x'; 100_000]), 0);
+    }
+    let r = q.send();
+    assert!(r.bodyLength() > 3_000_000 && r.text().contains("content-length: 3000000"));
+
+    let path = std::env::temp_dir().join(format!("mikasa-http-up-{}", std::process::id()));
+    std::fs::write(&path, vec![b'y'; 700_000]).unwrap();
+    assert_eq!(q.bodyFile(&path), 0);
+    for _ in 0..2 {
+        let r = q.send();
+        assert!(r.text().contains("content-length: 700000") && r.text().ends_with("yyy"));
+    }
+    std::fs::remove_file(&path).unwrap();
+    assert!(q.bodyFile(&path) < 0);
+
+    let mut q = HttpRequest::post(&url);
+    assert_eq!(q.formField("a b", "1&2"), 0);
+    assert_eq!(q.formField("c", "\u{e9}"), 0);
+    let said = q.send().text();
+    assert!(said.contains("content-type: application/x-www-form-urlencoded"));
+    assert!(said.ends_with("a+b=1%262&c=%C3%A9"));
+
+    let mut q = HttpRequest::post(&url);
+    assert_eq!(q.part("note", "", "", b"hello"), 0);
+    assert_eq!(q.part("file", "a\"b.png", "image/png", &[1, 2]), 0);
+    let said = q.send().text();
+    let boundary = said
+        .split("boundary=")
+        .nth(1)
+        .and_then(|s| s.lines().next())
+        .unwrap()
+        .to_owned();
+    assert_eq!(said.matches(&format!("--{boundary}\r\n")).count(), 2);
+    assert!(
+        said.contains("filename=\"a%22b.png\"\r\nContent-Type: image/png\r\n\r\n\u{1}\u{2}\r\n")
+    );
+    assert!(said.ends_with(&format!("--{boundary}--\r\n")));
+
+    let mut q = HttpRequest::get(&format!("{at}/none"));
+    assert_eq!(q.query("q", "a b&c"), 0);
+    assert!(q.send().finalUrl().ends_with("/none?q=a+b%26c"));
+}

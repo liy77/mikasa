@@ -59,6 +59,13 @@ impl Response {
     }
 }
 
+// One agent for every request: it keeps connections open, so only the first request to a
+// host pays for DNS, TCP and TLS. Clones share the same pool.
+func ureq::Agent shared_agent() {
+    static AGENT: std::sync::OnceLock<ureq::Agent> = std::sync::OnceLock::new();
+    return AGENT.get_or_init(|| ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(30)).max_idle_connections_per_host(8).build()).clone()
+}
+
 // Core request driver. `method` is case-insensitive; `content_type`/`body`
 // may be empty for bodyless verbs. Always returns a Response (status 0 +
 // error text in `body` on a transport error).
@@ -67,7 +74,7 @@ func Response fetch(method: &str, url: &str, content_type: &str, body: &str) {
     if ct.is_empty() {
         ct.push_str("text/plain")
     }
-    mut agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(30)).build()
+    mut agent = shared_agent()
     mut upper = method.to_uppercase()
     if body.is_empty() {
         match agent.request(&upper, url).call() {
@@ -146,7 +153,7 @@ func bool ok(url: &str) {
 
 // Read one response header (case-insensitive name). "" if absent/error.
 func String get_header(url: &str, name: &str) {
-    mut agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(30)).build()
+    mut agent = shared_agent()
     match agent.get(url).call() {
         Ok(resp) => { return resp.header(name).unwrap_or("").to_string() },
         Err(_) => { return String::new() },
@@ -155,7 +162,7 @@ func String get_header(url: &str, name: &str) {
 
 // Stream `url` to a local file at `path`. Returns true on success.
 func bool download(url: &str, path: &str) {
-    mut agent = ureq::AgentBuilder::new().timeout(std::time::Duration::from_secs(30)).build()
+    mut agent = shared_agent()
     mut call_res = agent.get(url).call()
     if call_res.is_err() {
         return false

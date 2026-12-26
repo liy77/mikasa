@@ -5,6 +5,9 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 
 ## [Unreleased]
 
+### Added
+- `@http`: connection reuse, HTTP/2, `start`/`wait`/`readLine` for streamed and side by side requests, `download`, `bodyFile`, `appendBody`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connectAhead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
+
 ### Changed
 - Mikasa built-in libraries now use the reserved `@` namespace (`@std`, `@quic`, `@mqtt`, `@tcp`, `@udp`, `@io`, `@http` and more). Previous imports retain their behavior; `@http_legacy` and `@net_legacy` select the historical APIs.
 - Moved the Rust backend to `src/transpiler/` and grouped its build, source, package, diagnostics and UI code by responsibility.

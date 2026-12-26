@@ -1,5 +1,5 @@
 [workspace]
-members = [".", "crates/mikasa-syntax", "crates/mikasa-parser", "crates/mikasa-lsp", "crates/mui-syntax", "crates/mui-codegen", "crates/mui-lsp", "crates/astra-vm", "crates/mika-import", "crates/mikasa-tools", "crates/mikasa-frontend", "crates/mikasa-precise"]
+members = [".", "crates/mikasa-syntax", "crates/mikasa-parser", "crates/mikasa-lsp", "crates/mui-syntax", "crates/mui-codegen", "crates/mui-lsp", "crates/astra-vm", "crates/mika-import", "crates/mikasa-tools", "crates/mikasa-frontend", "crates/mikasa-precise", "crates/mikasa-http"]
 # `dist/rust` is the output dir for Mikasa-transpiled programs; it has its
 # own Cargo.toml that must NOT be a workspace member. The GUI apps
 # have separate manifests and update cycles.

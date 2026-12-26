@@ -1,0 +1,15 @@
+[package]
+name = "mikasa-http"
+version = "0.1.0"
+edition = "2021"
+description = "The engine of @http: one pooled HTTPS client for the VM, JIT, AOT and precise projects"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+reqwest = { version = "0.13.4", default-features = false, features = ["rustls-no-provider", "http2", "gzip", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+webpki-roots = "1"
+tokio = { version = "1.52.3", features = ["rt", "rt-multi-thread", "net", "time"] }
+bytes = "1"
+http-body = "1"

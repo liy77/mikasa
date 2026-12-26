@@ -1,234 +1,51 @@
-use super::{
-    cert, err, put, range, BAD_HANDLE, FAIL, INVALID, LIMIT, TIMEOUT, TLS_ERROR, TOO_SMALL,
-};
-use reqwest::{
-    header::{HeaderMap, HeaderName, HeaderValue},
-    Method, Url,
-};
-use rustls::RootCertStore;
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+//! Operations 650 to 676: `@http` for the VM, the JIT and hosted AOT. The requests themselves are
+//! made by the `mikasa-http` crate, which precise projects use too.
+use super::{put, range, BAD_HANDLE, INVALID, TOO_SMALL};
+use mikasa_http::{HttpRequest, HttpResponse, HttpStream, NO_HEADER};
+use std::{collections::HashMap, ops::Range, path::Path};
 
-const HTTP_ERROR: i64 = -13;
-const REDIRECT_ERROR: i64 = -14;
-const MAX_HANDLES: usize = 32;
-const MAX_REQUEST_BODY: usize = 1024 * 1024;
-const MAX_RESPONSE_BODY: usize = 8 * 1024 * 1024;
-const MAX_TOTAL_BODY: usize = 32 * 1024 * 1024;
-const MAX_HEADERS: usize = 64;
-const MAX_HEADER_BYTES: usize = 64 * 1024;
-const MAX_URL: usize = 4096;
-
-struct Request {
-    method: Method,
-    url: Url,
-    headers: HeaderMap,
-    body: Vec<u8>,
-    roots: RootCertStore,
-    timeout: Duration,
-    redirects: usize,
-}
-struct Response {
-    status: u16,
-    headers: Vec<u8>,
-    body: Vec<u8>,
-    cursor: usize,
-    url: String,
-}
 enum Handle {
-    Request(Box<Request>),
-    Response(Response),
+    Request(Box<HttpRequest>),
+    Response(Box<HttpResponse>),
+    /// Still arriving, with a line that did not fit in the buffer it was asked for.
+    Stream(Box<HttpStream>, Option<String>),
 }
 #[derive(Default)]
 pub(super) struct HttpState {
-    table: BTreeMap<i64, Handle>,
+    table: HashMap<i64, Handle>,
     next: i64,
 }
-fn valid_url(url: &Url) -> bool {
-    matches!(url.scheme(), "http" | "https")
-        && url.host().is_some()
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.fragment().is_none()
-        && url.as_str().len() <= MAX_URL
-        && url.port_or_known_default().is_some_and(|p| p != 0)
+fn text(bank: &[u8], r: Range<usize>) -> Result<&str, i64> {
+    std::str::from_utf8(&bank[r]).map_err(|_| INVALID)
 }
-fn nested_error(e: &(dyn std::error::Error + 'static), depth: usize) -> Option<i64> {
-    if depth == 0 {
-        return None;
-    }
-    if e.downcast_ref::<rustls::Error>().is_some() {
-        return Some(TLS_ERROR);
-    }
-    if let Some(io) = e.downcast_ref::<std::io::Error>() {
-        // Error::source may skip the inner custom error itself. Inspect
-        // get_ref too so rustls invalid-certificate errors are preserved.
-        if let Some(inner) = io.get_ref() {
-            if let Some(status) = nested_error(inner, depth - 1) {
-                return Some(status);
-            }
-        }
-        let status = err(io);
-        if status != FAIL {
-            return Some(status);
-        }
-    }
-    e.source()
-        .and_then(|source| nested_error(source, depth - 1))
-}
-fn reqwest_error(error: reqwest::Error) -> i64 {
-    if error.is_timeout() {
-        return TIMEOUT;
-    }
-    if error.is_redirect() {
-        return REDIRECT_ERROR;
-    }
-    if let Some(status) = nested_error(&error, 16) {
-        return status;
-    }
-    if error.is_builder() {
-        INVALID
-    } else {
-        HTTP_ERROR
-    }
-}
-fn serialize_headers(headers: &HeaderMap) -> Result<Vec<u8>, i64> {
-    let mut out = Vec::new();
-    for (name, value) in headers {
-        let name = name.as_str().as_bytes();
-        let value = value.as_bytes();
-        let n = u16::try_from(name.len()).map_err(|_| TOO_SMALL)?;
-        let v = u32::try_from(value.len()).map_err(|_| TOO_SMALL)?;
-        if out
-            .len()
-            .saturating_add(6)
-            .saturating_add(name.len())
-            .saturating_add(value.len())
-            > MAX_HEADER_BYTES
-        {
-            return Err(TOO_SMALL);
-        }
-        out.extend(n.to_le_bytes());
-        out.extend(v.to_le_bytes());
-        out.extend(name);
-        out.extend(value);
+/// Ranges of the bank written as pairs of little-endian i64 (offset, length).
+fn ranges<const N: usize>(bank: &[u8], at: i64) -> Result<[Range<usize>; N], String> {
+    let words = range(bank, at, 16 * N as i64)?;
+    let mut out = [const { 0..0 }; N];
+    for (slot, pair) in out.iter_mut().zip(bank[words].as_chunks::<16>().0) {
+        let (off, len) = pair.split_at(8);
+        *slot = range(
+            bank,
+            i64::from_le_bytes(off.try_into().unwrap()),
+            i64::from_le_bytes(len.try_into().unwrap()),
+        )?;
     }
     Ok(out)
 }
-fn allowed_header(name: &HeaderName) -> bool {
-    // Let reqwest own framing, destination, proxy and connection behavior.
-    !matches!(
-        name.as_str(),
-        "host"
-            | "content-length"
-            | "transfer-encoding"
-            | "connection"
-            | "upgrade"
-            | "te"
-            | "trailer"
-            | "keep-alive"
-    ) && !name.as_str().starts_with("proxy-")
-}
-fn send(request: &Request, max_response: usize) -> Result<Response, i64> {
-    // Embedders may invoke this synchronous service from an async task.
-    // Do not nest a Tokio runtime on that thread (which would panic).
-    if tokio::runtime::Handle::try_current().is_ok() {
-        std::thread::scope(|scope| {
-            std::thread::Builder::new()
-                .spawn_scoped(scope, || send_internal(request, max_response))
-                .map_err(|_| FAIL)?
-                .join()
-                .unwrap_or(Err(FAIL))
-        })
-    } else {
-        send_internal(request, max_response)
-    }
-}
-fn send_internal(request: &Request, max_response: usize) -> Result<Response, i64> {
-    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .map_err(|_| TLS_ERROR)?
-    .with_root_certificates(request.roots.clone())
-    .with_no_client_auth();
-    let redirects = request.redirects;
-    let origin = request.url.origin();
-    let policy = if redirects == 0 {
-        reqwest::redirect::Policy::none()
-    } else {
-        reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() > redirects {
-                attempt.error("redirect limit exceeded")
-            } else if !valid_url(attempt.url()) || attempt.url().origin() != origin {
-                // Same-origin only prevents leakage of arbitrary custom credentials.
-                attempt.error("cross-origin or invalid redirect")
-            } else {
-                attempt.follow()
-            }
-        })
-    };
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|_| FAIL)?;
-    runtime.block_on(async {
-        let client = reqwest::Client::builder()
-            .tls_backend_preconfigured(tls)
-            .no_proxy()
-            .retry(reqwest::retry::never())
-            .redirect(policy)
-            .timeout(request.timeout)
-            .connect_timeout(request.timeout)
-            .no_gzip()
-            .no_brotli()
-            .no_deflate()
-            .no_zstd()
-            .pool_max_idle_per_host(0)
-            .build()
-            .map_err(reqwest_error)?;
-        let mut response = client
-            .request(request.method.clone(), request.url.clone())
-            .headers(request.headers.clone())
-            .body(request.body.clone())
-            .send()
-            .await
-            .map_err(reqwest_error)?;
-        let status = response.status().as_u16();
-        let headers = serialize_headers(response.headers())?;
-        let url = response.url().as_str().to_owned();
-        if response
-            .content_length()
-            .is_some_and(|len| len > max_response as u64)
-        {
-            return Err(TOO_SMALL);
-        }
-        let mut body = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(reqwest_error)? {
-            if chunk.len() > max_response.saturating_sub(body.len()) {
-                return Err(TOO_SMALL);
-            }
-            body.extend_from_slice(&chunk);
-        }
-        Ok(Response {
-            status,
-            headers,
-            body,
-            cursor: 0,
-            url,
-        })
-    })
+fn length(n: Option<u64>) -> i64 {
+    n.map_or(NO_HEADER, |n| i64::try_from(n).unwrap_or(i64::MAX))
 }
 impl HttpState {
-    fn can_insert(&self) -> bool {
-        self.table.len() < MAX_HANDLES && self.next < i64::MAX
-    }
     fn insert(&mut self, h: Handle) -> i64 {
-        if !self.can_insert() {
-            return LIMIT;
-        }
         self.next += 1;
         self.table.insert(self.next, h);
         self.next
+    }
+    fn answer(&mut self, response: HttpResponse) -> i64 {
+        if !response.valid() {
+            return response.status();
+        }
+        self.insert(Handle::Response(Box::new(response)))
     }
     pub(super) fn invoke(
         &mut self,
@@ -245,172 +62,175 @@ impl HttpState {
                 }
             };
         }
-        let result = match op {
-            650 => {
-                let method = range(bank, a, b)?;
-                let url = range(bank, c, d)?;
-                if method.is_empty() || method.len() > 32 || url.is_empty() || url.len() > MAX_URL {
-                    return Ok(INVALID);
-                }
-                let method = valid!(Method::from_bytes(&bank[method]).map_err(|_| INVALID));
-                let url = valid!(std::str::from_utf8(&bank[url]).map_err(|_| INVALID));
-                if url
-                    .bytes()
-                    .any(|b| b.is_ascii_control() || b.is_ascii_whitespace())
-                {
-                    return Ok(INVALID);
-                }
-                let url = valid!(Url::parse(url).map_err(|_| INVALID));
-                if !valid_url(&url) {
-                    return Ok(INVALID);
-                }
-                self.insert(Handle::Request(Box::new(Request {
-                    method,
-                    url,
-                    headers: HeaderMap::new(),
-                    body: Vec::new(),
-                    roots: RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()),
-                    timeout: Duration::from_secs(30),
-                    redirects: 0,
-                })))
-            }
-            651 => {
-                let name = range(bank, b, c)?;
-                let desc = range(bank, d, 16)?;
-                let off = i64::from_le_bytes(bank[desc.start..desc.start + 8].try_into().unwrap());
-                let len = i64::from_le_bytes(bank[desc.start + 8..desc.end].try_into().unwrap());
-                let value = range(bank, off, len)?;
-                if name.is_empty() || name.len() > 256 || value.len() > 8192 {
-                    return Ok(INVALID);
-                }
-                let name = valid!(HeaderName::from_bytes(&bank[name]).map_err(|_| INVALID));
-                let value = valid!(HeaderValue::from_bytes(&bank[value]).map_err(|_| INVALID));
-                if !allowed_header(&name) {
-                    return Ok(INVALID);
-                }
+        macro_rules! request {
+            () => {
                 match self.table.get_mut(&a) {
-                    Some(Handle::Request(r)) => {
-                        if r.headers.len() >= MAX_HEADERS {
-                            return Ok(LIMIT);
-                        }
-                        let total: usize = r
-                            .headers
-                            .iter()
-                            .map(|(n, v)| 6 + n.as_str().len() + v.as_bytes().len())
-                            .sum();
-                        if total + 6 + name.as_str().len() + value.as_bytes().len()
-                            > MAX_HEADER_BYTES
-                        {
-                            return Ok(LIMIT);
-                        }
-                        r.headers.append(name, value);
-                        0
-                    }
-                    _ => BAD_HANDLE,
-                }
-            }
-            652 => {
-                let body = range(bank, b, c)?;
-                if body.len() > MAX_REQUEST_BODY {
-                    return Ok(TOO_SMALL);
-                }
-                match self.table.get_mut(&a) {
-                    Some(Handle::Request(r)) => {
-                        r.body = bank[body].to_vec();
-                        0
-                    }
-                    _ => BAD_HANDLE,
-                }
-            }
-            653 | 654 => {
-                match self.table.get_mut(&a) {
-                    Some(Handle::Request(r)) if op == 653 => {
-                        // HTTP always has a finite whole-request deadline.
-                        if !(1..=86_400_000).contains(&b) {
-                            return Ok(INVALID);
-                        }
-                        r.timeout = Duration::from_millis(b as u64);
-                        0
-                    }
-                    Some(Handle::Request(r)) => {
-                        if !(0..=10).contains(&b) {
-                            return Ok(INVALID);
-                        }
-                        r.redirects = b as usize;
-                        0
-                    }
-                    _ => BAD_HANDLE,
-                }
-            }
-            655 => {
-                if !self.can_insert() {
-                    return Ok(LIMIT);
-                }
-                let r = match self.table.get(&a) {
                     Some(Handle::Request(r)) => r,
                     _ => return Ok(BAD_HANDLE),
-                };
-                let allocated: usize = self
-                    .table
-                    .values()
-                    .map(|h| match h {
-                        Handle::Response(r) => r.body.len(),
-                        _ => 0,
-                    })
-                    .sum();
-                let budget = MAX_RESPONSE_BODY.min(MAX_TOTAL_BODY.saturating_sub(allocated));
-                if budget == 0 {
-                    return Ok(LIMIT);
                 }
-                let response = valid!(send(r, budget));
-                self.insert(Handle::Response(response))
+            };
+        }
+        let result = match op {
+            650 => {
+                let (method, url) = (range(bank, a, b)?, range(bank, c, d)?);
+                let method = valid!(text(bank, method));
+                let request = HttpRequest::create(method, valid!(text(bank, url)));
+                if !request.valid() {
+                    return Ok(request.status());
+                }
+                self.insert(Handle::Request(Box::new(request)))
             }
-            656 | 662 => match self.table.get(&a) {
-                Some(Handle::Response(r)) if op == 656 => i64::from(r.status),
-                Some(Handle::Response(r)) => r.body.len() as i64,
+            651 | 673 | 674 => {
+                let name = range(bank, b, c)?;
+                let [value] = ranges(bank, d)?;
+                let r = request!();
+                if op == 651 {
+                    return Ok(r.headerBytes(&bank[name], &bank[value]));
+                }
+                let (name, value) = (valid!(text(bank, name)), valid!(text(bank, value)));
+                if op == 673 {
+                    r.query(name, value)
+                } else {
+                    r.formField(name, value)
+                }
+            }
+            652 | 660 | 667 => {
+                let data = &bank[range(bank, b, c)?];
+                let r = request!();
+                match op {
+                    652 => r.body(data),
+                    660 => r.addRoot(data),
+                    _ => r.appendBody(data),
+                }
+            }
+            653 => request!().timeout(b),
+            654 => request!().redirects(b),
+            655 => {
+                let response = request!().send();
+                self.answer(response)
+            }
+            656 => match self.table.get_mut(&a) {
+                Some(Handle::Response(r)) => r.status(),
+                Some(Handle::Stream(s, _)) => s.status(),
                 _ => BAD_HANDLE,
             },
-            657 | 658 | 661 => {
+            657 | 661 => {
+                let out = range(bank, b, c)?;
+                let bytes = match self.table.get_mut(&a) {
+                    Some(Handle::Response(r)) if op == 657 => r.headerRecords(),
+                    Some(Handle::Response(r)) => r.finalUrl().as_bytes().to_vec(),
+                    Some(Handle::Stream(s, _)) if op == 657 => s.headerRecords(),
+                    Some(Handle::Stream(s, _)) => s.finalUrl().as_bytes().to_vec(),
+                    _ => return Ok(BAD_HANDLE),
+                };
+                put(bank, out, &bytes)
+            }
+            658 => {
                 let out = range(bank, b, c)?;
                 match self.table.get_mut(&a) {
-                    Some(Handle::Response(r)) if op == 657 => put(bank, out, &r.headers),
-                    Some(Handle::Response(r)) if op == 661 => put(bank, out, r.url.as_bytes()),
-                    Some(Handle::Response(r)) => {
-                        let n = out.len().min(r.body.len() - r.cursor);
-                        bank[out.start..out.start + n]
-                            .copy_from_slice(&r.body[r.cursor..r.cursor + n]);
-                        r.cursor += n;
-                        n as i64
-                    }
+                    Some(Handle::Response(r)) => r.readInto(&mut bank[out]),
+                    Some(Handle::Stream(s, _)) => s.readInto(&mut bank[out]),
                     _ => BAD_HANDLE,
                 }
             }
-            659 => {
-                if self.table.remove(&a).is_some() {
-                    0
-                } else {
-                    BAD_HANDLE
-                }
-            }
-            660 => {
-                let bytes = range(bank, b, c)?;
-                let certificate = valid!(cert(&bank[bytes]));
-                match self.table.get_mut(&a) {
-                    Some(Handle::Request(r)) if r.roots.len() < 512 => {
-                        r.roots.add(certificate).map(|_| 0).unwrap_or(TLS_ERROR)
-                    }
-                    Some(Handle::Request(_)) => LIMIT,
-                    _ => BAD_HANDLE,
-                }
-            }
+            // Closing an answer that is still arriving cancels it.
+            659 => self.table.remove(&a).map_or(BAD_HANDLE, |_| 0),
+            662 => match self.table.get_mut(&a) {
+                Some(Handle::Response(r)) => length(Some(r.bodyLength())),
+                Some(Handle::Stream(s, _)) => length(s.length()),
+                _ => BAD_HANDLE,
+            },
             663 => {
                 if [b, c, d] != [0; 3] {
                     return Ok(INVALID);
                 }
                 match self.table.get(&a) {
                     Some(Handle::Request(_)) => 1,
-                    Some(Handle::Response(_)) => 2,
+                    Some(_) => 2,
                     None => BAD_HANDLE,
+                }
+            }
+            664 => {
+                let stream = request!().start();
+                self.insert(Handle::Stream(Box::new(stream), None))
+            }
+            665 => match self.table.get_mut(&a) {
+                Some(Handle::Response(_)) => 2,
+                Some(Handle::Stream(_, Some(_))) => 2,
+                Some(Handle::Stream(s, None)) => s.wait(b),
+                _ => BAD_HANDLE,
+            },
+            666 => {
+                let r = request!();
+                match (b, usize::try_from(c)) {
+                    (1, _) => r.crossOrigin(),
+                    (2, _) => r.systemRoots(),
+                    (3, Ok(0)) => r.limit(usize::MAX),
+                    (3, Ok(bytes)) => r.limit(bytes),
+                    (4, _) => r.compressed(),
+                    _ => INVALID,
+                }
+            }
+            668 | 669 | 671 => {
+                let words = range(bank, b, c)?;
+                let words = valid!(text(bank, words));
+                let r = request!();
+                match op {
+                    668 => r.bodyFile(Path::new(words)),
+                    671 => r.proxy(words),
+                    _ => {
+                        let response = r.download(Path::new(words), |_, _| true);
+                        self.answer(response)
+                    }
+                }
+            }
+            670 => {
+                let name = range(bank, b, c)?;
+                // Occurrence, output offset, output size.
+                let words = range(bank, d, 24)?;
+                let mut word = [0i64; 3];
+                for (slot, bytes) in word.iter_mut().zip(bank[words].as_chunks::<8>().0) {
+                    *slot = i64::from_le_bytes(*bytes);
+                }
+                let out = range(bank, word[1], word[2])?;
+                let name = valid!(text(bank, name));
+                let nth = valid!(usize::try_from(word[0]).map_err(|_| INVALID));
+                let value = match self.table.get_mut(&a) {
+                    Some(Handle::Response(r)) => r.headerBytes(name, nth).map(<[u8]>::to_vec),
+                    Some(Handle::Stream(s, _)) => s.headerBytes(name, nth).map(<[u8]>::to_vec),
+                    _ => return Ok(BAD_HANDLE),
+                };
+                match value {
+                    Some(value) => put(bank, out, &value),
+                    None => NO_HEADER,
+                }
+            }
+            672 => {
+                request!().connectAhead();
+                0
+            }
+            675 => {
+                let [name, file, kind, data] = ranges(bank, b)?;
+                let r = request!();
+                let (name, file) = (valid!(text(bank, name)), valid!(text(bank, file)));
+                r.part(name, file, valid!(text(bank, kind)), &bank[data])
+            }
+            676 => {
+                let out = range(bank, b, c)?;
+                let Some(Handle::Stream(s, kept)) = self.table.get_mut(&a) else {
+                    return Ok(BAD_HANDLE);
+                };
+                match kept.take().or_else(|| s.nextLine()) {
+                    Some(line) if line.len() > out.len() => {
+                        *kept = Some(line);
+                        TOO_SMALL
+                    }
+                    Some(line) => put(bank, out, line.as_bytes()),
+                    // The end, or why there is no more.
+                    None => match s.status() {
+                        failed if failed < 0 => failed,
+                        _ => NO_HEADER,
+                    },
                 }
             }
             _ => return Err(format!("unknown HTTP operation {op}")),
@@ -421,7 +241,11 @@ impl HttpState {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{TIMEOUT, TLS_ERROR};
     use super::*;
+    use mikasa_http::REDIRECT_ERROR;
+    use std::sync::Arc;
+    use std::time::Duration;
     use std::{
         io::{Read, Write},
         net::{TcpListener, TcpStream},
@@ -620,6 +444,7 @@ mod tests {
             .unwrap();
         });
         let q = h.request("GET", &url);
+        assert_eq!(h.op(666, q, 3, 8 << 20, 0), 0);
         assert_eq!(h.op(655, q, 0, 0, 0), TOO_SMALL);
         worker.join().unwrap();
         assert_eq!(h.request("GET", "file:///etc/passwd"), INVALID);
@@ -663,6 +488,54 @@ mod tests {
         assert_eq!(h.op(656, r, 0, 0, 0), 200);
         assert_eq!(h.op(658, r, 0, 8, 0), 3);
         assert_eq!(&h.bank[..3], b"yes");
+        worker.join().unwrap();
+    }
+    #[test]
+    fn streams_lines_waits_and_large_uploads() {
+        let (l, url) = listen();
+        let worker = thread::spawn(move || {
+            let mut s = incoming(&l);
+            assert_eq!(request(&mut s).1.len(), 3 << 20);
+            s.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                .unwrap();
+            for line in ["one\r\n", "\n", "long line\n"] {
+                thread::sleep(Duration::from_millis(40));
+                write!(s, "{:x}\r\n{line}\r\n", line.len()).unwrap();
+            }
+            s.write_all(b"0\r\n\r\n").unwrap();
+            // The same connection serves the next request.
+            assert!(request(&mut s).0.starts_with("GET /next?q=a+b "));
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok")
+                .unwrap();
+        });
+        let mut h = Harness::new();
+        h.bank = vec![1; 1 << 20];
+        let q = h.request("POST", &url);
+        for _ in 0..3 {
+            assert_eq!(h.op(667, q, 0, 1 << 20, 0), 0);
+        }
+        let r = h.op(664, q, 0, 0, 0);
+        assert!(r > 0);
+        assert_eq!(h.op(663, r, 0, 0, 0), 2);
+        while h.op(665, r, 1000, 0, 0) < 2 {}
+        assert_eq!(h.op(656, r, 0, 0, 0), 200);
+        assert_eq!(h.op(662, r, 0, 0, 0), NO_HEADER);
+        assert_eq!(h.op(676, r, 0, 64, 0), 3);
+        assert_eq!(&h.bank[..3], b"one");
+        assert_eq!(h.op(676, r, 0, 64, 0), 0);
+        assert_eq!(h.op(676, r, 0, 4, 0), TOO_SMALL);
+        assert_eq!(h.op(676, r, 0, 64, 0), 9);
+        assert_eq!(&h.bank[..9], b"long line");
+        assert_eq!(h.op(676, r, 0, 64, 0), NO_HEADER);
+        assert_eq!(h.op(659, r, 0, 0, 0), 0);
+        let q = h.request("GET", &format!("{url}/next"));
+        h.bank[0] = b'q';
+        h.bank[1..4].copy_from_slice(b"a b");
+        h.bank[1024..1032].copy_from_slice(&1i64.to_le_bytes());
+        h.bank[1032..1040].copy_from_slice(&3i64.to_le_bytes());
+        assert_eq!(h.op(673, q, 0, 1, 1024), 0);
+        let r = h.op(655, q, 0, 0, 0);
+        assert_eq!(h.op(658, r, 0, 8, 0), 2);
         worker.join().unwrap();
     }
 }

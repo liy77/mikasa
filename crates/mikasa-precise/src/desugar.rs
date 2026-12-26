@@ -607,6 +607,11 @@ impl<'a> Translator<'a> {
                 "mui_runtime::native",
                 Some(&["desktop_glass", "SignalBridge"]),
             ),
+            // The engine of @http (crates/mikasa-http); Cargo must provide it too.
+            "http" => (
+                "mikasa_http",
+                Some(&["HttpRequest", "HttpResponse", "HttpStream"]),
+            ),
             name => match library(name) {
                 Some(path) => (path, None),
                 None => {

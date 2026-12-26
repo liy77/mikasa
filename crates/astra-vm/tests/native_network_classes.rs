@@ -177,3 +177,108 @@ fn managed_network_classes_real_loopback_and_independent_handles() {
         t.join().unwrap();
     }
 }
+
+/// Answers any number of requests on any number of connections, until the test ends.
+fn http_server(l: TcpListener) {
+    l.set_nonblocking(false).unwrap();
+    for s in l.incoming().flatten() {
+        thread::spawn(move || {
+            let mut s = s;
+            loop {
+                let (mut head, mut byte) = (Vec::new(), [0]);
+                while !head.ends_with(b"\r\n\r\n") {
+                    if s.read_exact(&mut byte).is_err() {
+                        return;
+                    }
+                    head.push(byte[0]);
+                }
+                let head = String::from_utf8(head).unwrap().to_ascii_lowercase();
+                let long = head
+                    .split("content-length: ")
+                    .nth(1)
+                    .and_then(|n| n.split("\r\n").next())
+                    .map_or(0, |n| n.parse().unwrap());
+                let mut body = vec![0; long];
+                s.read_exact(&mut body).unwrap();
+                let path = head.split(' ').nth(1).unwrap();
+                let done = if head.starts_with("head") {
+                    s.write_all(b"HTTP/1.1 404 No\r\nContent-Length: 0\r\n\r\n")
+                } else if path == "/lines" {
+                    assert!(head.contains("authorization: bearer key\r\n"));
+                    s.write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+                        .unwrap();
+                    for n in 0..3 {
+                        thread::sleep(Duration::from_millis(30));
+                        if write!(s, "8\r\ndata: {n}\n\r\n").is_err() {
+                            return;
+                        }
+                    }
+                    s.write_all(b"0\r\n\r\n")
+                } else if path == "/silent" {
+                    let _ = s.read(&mut byte);
+                    return;
+                } else if path == "/big" {
+                    s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 12000000\r\n\r\n")
+                        .unwrap();
+                    s.write_all(&vec![7; 12_000_000])
+                } else {
+                    assert_eq!(path, "/echo?page=1+2");
+                    let text = String::from_utf8(body).unwrap();
+                    let shown = if text.contains("\r\n") {
+                        assert!(
+                            head.contains("content-type: multipart/form-data; boundary=mikasa-")
+                        );
+                        assert!(text.contains("name=\"file\"; filename=\"a.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--"));
+                        "parts"
+                    } else {
+                        &text
+                    };
+                    write!(
+                        s,
+                        "HTTP/1.1 200 OK\r\nX-Body: {shown}\r\nContent-Length: 0\r\n\r\n"
+                    )
+                };
+                if done.is_err() {
+                    return;
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn http_streams_forms_uploads_and_downloads_in_every_engine() {
+    let path = std::env::temp_dir().join(format!("astra-http-stream-{}", std::process::id()));
+    fs::create_dir(&path).unwrap();
+    let _cleanup = Scratch(path.clone());
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}", server.local_addr().unwrap());
+    thread::spawn(move || http_server(server));
+    let modes: &[&[&str]] = &[
+        &["run"],
+        &["run", "--owned"],
+        &["native-services", "--timeout-seconds", "25"],
+        #[cfg(feature = "jit")]
+        &["jit"],
+    ];
+    thread::scope(|scope| {
+        for (index, mode) in modes.iter().enumerate() {
+            let (dir, address) = (path.join(index.to_string()), &address);
+            scope.spawn(move || {
+                fs::create_dir(&dir).unwrap();
+                let source = include_str!("../../../examples/native/http_streaming.mika");
+                fs::write(dir.join("main.mika"), source).unwrap();
+                fs::write(dir.join("http.addr"), address).unwrap();
+                let output = run_bounded(mode, &dir);
+                let stdout = String::from_utf8_lossy(&output.stdout).replace("\r\n", "\n");
+                assert_eq!(
+                    stdout,
+                    "true\n".repeat(source.matches("println(").count()),
+                    "mode={mode:?}; stderr={}",
+                    String::from_utf8_lossy(&output.stderr)
+                );
+                assert_eq!(fs::metadata(dir.join("big.bin")).unwrap().len(), 12_000_000);
+            });
+        }
+    });
+}
