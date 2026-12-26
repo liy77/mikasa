@@ -8,8 +8,8 @@ pub(crate) mod host;
 pub(crate) mod pair;
 
 pub(crate) const PAGE_BYTES: u32 = 4096;
-pub(crate) const MAX_VECTOR_BYTES: u32 = 8 * 1024 * 1024;
-pub(crate) const MAX_HEAP_BYTES: u32 = 64 * 1024 * 1024;
+pub(crate) const MAX_VECTOR_BYTES: u32 = 256 * 1024 * 1024;
+pub(crate) const MAX_HEAP_BYTES: u32 = 768 * 1024 * 1024;
 pub(crate) const HEADER_BYTES: u32 = 16;
 pub(crate) const ELEMENT_BYTES: u32 = 8;
 

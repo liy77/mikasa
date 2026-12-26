@@ -11,7 +11,7 @@ astra jit main.mika
 astra native-services main.mika
 ```
 
-## API completa (operações 200–229)
+## API completa (operações 200–230)
 
 | Operação | Assinatura (retorna `int`) | Sucesso |
 |---|---|---|
@@ -45,6 +45,7 @@ astra native-services main.mika
 | 227 | `stdout_flush()` | 0 |
 | 228 | `stderr_flush()` | 0 |
 | 229 | `file_copy(source: int, source_length: int, target: int, target_length: int)` | Bytes copiados; destino não pode existir |
+| 230 | `stdin_pending()` | Bytes que `stdin_read` consegue ler sem bloquear; 0 quando nada espera. Um pipe fechado informa 1 para a próxima leitura ver o fim |
 
 ## Modos de arquivo, buffers e metadados
 
@@ -253,6 +254,7 @@ Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native
 - `dir_create_path(path: &str, recursive: int) -> int`
 - `stdout_write_from(data: Buffer) -> int`
 - `stdin_read_into(data: Buffer) -> int`
+- `stdin_pending() -> int`
 - `env_get_into(key: &str, data: Buffer) -> int`
 - `env_set_text(key: &str, value: &str) -> int`
 - `write_file_buffer(path: &str, data: Buffer) -> int`

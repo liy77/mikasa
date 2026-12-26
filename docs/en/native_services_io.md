@@ -11,7 +11,7 @@ astra jit main.mika
 astra native-services main.mika
 ```
 
-## Complete API (opcodes 200–229)
+## Complete API (opcodes 200–230)
 
 | Opcode | Signature (returns `int`) | Success |
 |---|---|---|
@@ -45,6 +45,7 @@ astra native-services main.mika
 | 227 | `stdout_flush()` | 0 |
 | 228 | `stderr_flush()` | 0 |
 | 229 | `file_copy(source: int, source_length: int, target: int, target_length: int)` | Bytes copied; destination must not exist |
+| 230 | `stdin_pending()` | Bytes `stdin_read` can take without blocking; 0 when nothing waits. A closed pipe reports 1 so the next read sees EOF |
 
 ## File modes, buffers and metadata
 
@@ -242,6 +243,7 @@ These helpers use text or managed objects from [@buffer](native_services_buffer.
 - `dir_create_path(path: &str, recursive: int) -> int`
 - `stdout_write_from(data: Buffer) -> int`
 - `stdin_read_into(data: Buffer) -> int`
+- `stdin_pending() -> int`
 - `env_get_into(key: &str, data: Buffer) -> int`
 - `env_set_text(key: &str, value: &str) -> int`
 - `write_file_buffer(path: &str, data: Buffer) -> int`

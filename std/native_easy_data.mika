@@ -205,6 +205,41 @@ func Buffer pbkdf2_sha256_buffer(password: Buffer, salt: Buffer, iterations: int
     return __mika_data_desc(521,__mika_buffer_words([__mika_buffer_base(password,p_n),p_n,__mika_buffer_base(salt,s_n),s_n,__mika_buffer_base(rounds,4),4]),length)
 }
 
+// HKDF-SHA256 of every `size`-byte item in `items`, `length` bytes each, one after another.
+// One request to the runtime however many items there are.
+func Buffer hkdf_sha256_each_buffer(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) {
+    s_n = __mika_buffer_size(salt)
+    i_n = __mika_buffer_size(items)
+    f_n = __mika_buffer_size(info)
+    width = __mika_buffer_words([size])
+    mut total = 0
+    if size > 0 {
+        total = i_n/size*length
+    }
+    out = __mika_data_desc(526,__mika_buffer_words([__mika_buffer_base(salt,s_n),s_n,__mika_buffer_base(items,i_n),i_n,__mika_buffer_base(info,f_n),f_n,__mika_buffer_base(width,8),8]),total)
+    _released = native_service(753,width.handle,0,0,0)
+    return out
+}
+
+// Decrypts AES-256-CBC records framed as [4-byte little-endian length][16-byte iv][data].
+// The result frames each plaintext the same way, with length 0 for a record that does not open.
+func Buffer aes_cbc_decrypt_each_buffer(key: Buffer, records: Buffer) {
+    k_n = __mika_buffer_size(key)
+    r_n = __mika_buffer_size(records)
+    return __mika_data_desc(527,__mika_buffer_words([__mika_buffer_base(key,k_n),k_n,__mika_buffer_base(records,r_n),r_n]),r_n)
+}
+
+// Starts a Signal session (X3DH) with every peer and seals `plain` for it. A peer is 161 bytes:
+// identity key, signed prekey, its signature, one-time prekey, and 1 or 0 for whether it has one.
+// Each record of the result is [4-byte little-endian length][ephemeral public key][root key]
+// [ratchet private key][SignalMessage], with length 0 for a peer whose signature is not valid.
+func Buffer x3dh_seal_each_buffer(identity: Buffer, peers: Buffer, plain: Buffer) {
+    i_n = __mika_buffer_size(identity)
+    p_n = __mika_buffer_size(peers)
+    d_n = __mika_buffer_size(plain)
+    return __mika_data_desc(528,__mika_buffer_words([__mika_buffer_base(identity,i_n),i_n,__mika_buffer_base(peers,p_n),p_n,__mika_buffer_base(plain,d_n),d_n]),p_n/161*(d_n+176))
+}
+
 func Buffer aes_ctr_buffer(key: Buffer, iv: Buffer, data: Buffer) {
     k_n = __mika_buffer_size(key)
     v_n = __mika_buffer_size(iv)
@@ -313,6 +348,15 @@ class Crypto {
     }
     static int aesCbcDecryptInPlace(key: Buffer, iv: Buffer, data: Buffer) {
         return aes_cbc_decrypt_in_place(key,iv,data)
+    }
+    static Buffer hkdfSha256Each(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) {
+        return hkdf_sha256_each_buffer(salt,items,size,info,length)
+    }
+    static Buffer aesCbcDecryptEach(key: Buffer, records: Buffer) {
+        return aes_cbc_decrypt_each_buffer(key,records)
+    }
+    static Buffer x3dhSealEach(identity: Buffer, peers: Buffer, plain: Buffer) {
+        return x3dh_seal_each_buffer(identity,peers,plain)
     }
 }
 

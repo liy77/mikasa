@@ -118,6 +118,10 @@ struct Local {
 struct Loop {
     next: Label,
     done: Label,
+    /// Locals that existed before the loop; storing text in one of them keeps
+    /// this loop's text alive across iterations.
+    outer: usize,
+    keeps_text: bool,
 }
 
 #[derive(Default)]
@@ -128,6 +132,10 @@ struct Frame<'ast> {
     value_depth: usize,
     loops: Vec<Loop>,
     result: Option<Ty>,
+    /// Text arena position at entry, restored on return.
+    text_mark: Option<Slot>,
+    /// The function hands vectors back, so packed text may outlive it.
+    text_kept: bool,
 }
 
 impl<'ast> Frame<'ast> {
@@ -140,6 +148,20 @@ impl<'ast> Frame<'ast> {
         self.peak = 0;
         self.value_depth = 0;
         self.result = Some(result);
+        self.text_mark = None;
+        self.text_kept = false;
+    }
+
+    /// Records a store into a visible local, for text reclamation.
+    fn note_store(&mut self, name: &str, ty: Ty) {
+        if ty != Ty::Str {
+            return;
+        }
+        if let Some(index) = self.locals.iter().rposition(|(n, _)| *n == name) {
+            for l in &mut self.loops {
+                l.keeps_text |= index < l.outer;
+            }
+        }
     }
 
     fn slot(&mut self) -> NativeResult<Slot> {
@@ -242,7 +264,8 @@ impl<'ast> Compiler<'ast> {
             }
             threads.emit(&mut self.code, &self.rt, target);
         }
-        self.rt.emit(&mut self.code);
+        // Threads share the text arena, so nothing is reclaimed when a program has them.
+        self.rt.emit(&mut self.code, self.threads.is_none());
         let stream = self
             .rt
             .stream_entry(&mut self.code, entry, start, start_pos);
@@ -305,10 +328,19 @@ impl<'ast> Compiler<'ast> {
             }
             self.frame.define(&p.name, ty, false, slot);
         }
+        // Text made during a call that cannot return it is unreachable afterwards,
+        // unless it was packed into a vector the caller can still see.
+        self.frame.text_kept = result.is_vec()
+            || (0..params.len()).any(|i| self.layout.arg_types[arg_start + i].is_vec());
+        if result != Ty::Str {
+            let slot = self.frame.slot()?;
+            self.text_mark(slot);
+            self.frame.text_mark = Some(slot);
+        }
         let (tail, exits) = self.block_as(body, Some(result))?;
         if !exits {
             tail.expect(result, "function tail")?;
-            self.code.ret();
+            self.return_releasing_text();
         }
         self.code.frame_size(patch, self.frame.peak);
         Ok(())
@@ -369,6 +401,7 @@ impl<'ast> Compiler<'ast> {
                         return Err(format!("assignment to immutable `{name}`"));
                     }
                     got.expect(local.ty, "reassignment")?;
+                    self.frame.note_store(name, local.ty);
                     local.slot
                 } else {
                     let slot = self.frame.slot()?;
@@ -395,7 +428,7 @@ impl<'ast> Compiler<'ast> {
                 if let Some(ty) = self.frame.result {
                     got.expect(ty, "return value")?;
                 }
-                self.code.ret();
+                self.return_releasing_text();
                 return Ok(true);
             }
             Stmt::Expr(e) => {
@@ -539,22 +572,36 @@ impl<'ast> Compiler<'ast> {
         let head = self.code.label();
         let next = self.code.label();
         let done = self.code.label();
+        let check = self.code.label();
+        let scope = self.frame.mark();
+        let text = self.frame.slot()?;
+        self.text_mark(text);
         if cond.is_some() {
-            self.code.jump(next); // First iteration still checks the condition.
-            self.code.bind(head);
-        } else {
-            self.code.bind(next);
+            self.code.jump(check); // First iteration still checks the condition.
         }
-        self.frame.loops.push(Loop { next, done });
+        self.code.bind(head);
+        let outer = self.frame.locals.len();
+        self.frame.loops.push(Loop {
+            next,
+            done,
+            outer,
+            keeps_text: false,
+        });
         self.block(body)?;
+        let keeps = self.frame.loops.last().is_some_and(|l| l.keeps_text);
+        self.code.bind(next);
+        if !keeps {
+            self.text_release(text, true);
+        }
         if let Some(test) = cond {
-            self.code.bind(next);
+            self.code.bind(check);
             self.branch_on(test, true, head)?;
         } else {
-            self.code.jump(next);
+            self.code.jump(head);
         }
         self.frame.loops.pop();
         self.code.bind(done);
+        self.frame.restore(scope);
         Ok(())
     }
 
@@ -597,11 +644,22 @@ impl<'ast> Compiler<'ast> {
             },
             done,
         );
+        let text = self.frame.slot()?;
+        self.text_mark(text);
         self.code.bind(head);
-        self.frame.loops.push(Loop { next, done });
+        let outer = self.frame.locals.len();
+        self.frame.loops.push(Loop {
+            next,
+            done,
+            outer,
+            keeps_text: false,
+        });
         self.block(body)?;
-        self.frame.loops.pop();
+        let keeps = self.frame.loops.pop().is_some_and(|l| l.keeps_text);
         self.code.bind(next);
+        if !keeps {
+            self.text_release(text, true);
+        }
         // Inclusive MAX is always the last value. Stop on overflow before
         // comparing the incremented counter or exposing it to the body.
         self.code
@@ -617,6 +675,29 @@ impl<'ast> Compiler<'ast> {
         self.code.bind(done);
         self.frame.restore(scope);
         Ok(())
+    }
+
+    fn text_mark(&mut self, slot: Slot) {
+        self.code.call(self.rt.text_mark);
+        self.code.store(slot);
+    }
+
+    fn text_release(&mut self, slot: Slot, kept: bool) {
+        self.code.load(slot);
+        self.code.call(if kept {
+            self.rt.text_release_kept
+        } else {
+            self.rt.text_release
+        });
+    }
+
+    fn return_releasing_text(&mut self) {
+        if let Some(slot) = self.frame.text_mark {
+            self.code.emit(&[0x50]); // push rax (the result)
+            self.text_release(slot, self.frame.text_kept);
+            self.code.emit(&[0x58]); // pop rax
+        }
+        self.code.ret();
     }
 
     fn place(&self, target: &Expr) -> NativeResult<Local> {
@@ -735,6 +816,9 @@ impl<'ast> Compiler<'ast> {
                         self.integer(op)?;
                     }
                 }
+                if let ExprKind::Ident(name) = &target.kind {
+                    self.frame.note_store(name, local.ty);
+                }
                 self.code.store(local.slot);
                 Ok(Ty::Unit)
             }
@@ -804,6 +888,9 @@ impl<'ast> Compiler<'ast> {
                             if pack { Ty::Str } else { Ty::Int },
                             "internal text conversion",
                         )?;
+                        if pack {
+                            self.code.call(self.rt.text_pin);
+                        }
                         return Ok(if pack { Ty::Int } else { Ty::Str });
                     }
                     NATIVE_TEXT_FROM_BYTES | NATIVE_CSV_FROM_BYTES => {

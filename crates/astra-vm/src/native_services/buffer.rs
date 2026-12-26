@@ -1,10 +1,10 @@
 //! Managed regions in the upper half of the existing byte bank.
 //! IDs are monotonic and never reused; copied object values refer to the same
 //! allocation and freeing any copy invalidates all copies.
-use super::BANK_SIZE;
+use super::{BANK_FLOOR, BANK_SIZE};
 use std::{collections::BTreeMap, ops::Range};
 
-const START: usize = BANK_SIZE / 2;
+const START: usize = BANK_FLOOR;
 const MAX_LIVE: usize = 4096;
 pub(super) struct Buffers {
     next: i64,
@@ -14,6 +14,8 @@ pub(super) struct Buffers {
     // rebuilding and sorting the live allocations on each allocation.
     holes: BTreeMap<usize, usize>,
     frontier: usize,
+    // Region zeroed by the last allocation or release.
+    touched: (usize, usize),
 }
 impl Default for Buffers {
     fn default() -> Self {
@@ -22,10 +24,20 @@ impl Default for Buffers {
             ranges: BTreeMap::new(),
             holes: BTreeMap::new(),
             frontier: START,
+            touched: (0, 0),
         }
     }
 }
 impl Buffers {
+    /// Bytes of the bank that hold the direct area and every live allocation.
+    pub(super) fn touched(&self) -> (usize, usize) {
+        self.touched
+    }
+
+    pub(super) fn extent(&self) -> usize {
+        self.frontier
+    }
+
     fn allocation(&self, id: i64) -> Result<&Range<usize>, String> {
         self.ranges
             .get(&id)
@@ -101,6 +113,7 @@ impl Buffers {
                 }
                 self.next = id;
                 bank[start..end].fill(0);
+                self.touched = (start, end - start);
                 self.ranges.insert(id, start..end);
                 Ok(id)
             }
@@ -123,6 +136,7 @@ impl Buffers {
                     .remove(&a)
                     .ok_or("Buffer: invalid or freed handle")?;
                 bank[region.clone()].fill(0);
+                self.touched = (region.start, region.len());
                 self.release(region);
                 Ok(0)
             }

@@ -100,7 +100,7 @@ enum Cmd {
         #[arg(long)]
         wsl: bool,
         /// Maximum child execution time in seconds.
-        #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u64).range(1..=3600))]
+        #[arg(long, default_value_t = 120, value_parser = clap::value_parser!(u64).range(0..=3600))]
         timeout_seconds: u64,
     },
     /// Execute checked JSON on Windows PE or Linux ELF with a typed broker.

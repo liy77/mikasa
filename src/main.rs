@@ -146,9 +146,9 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                     .help("Run checked native services in Ubuntu WSL on Windows"),
                 Arg::new("no-wsl").long("no-wsl").action(clap::ArgAction::SetTrue)
                     .help("Disable configured WSL for this run"),
-                Arg::new("timeout-seconds").long("timeout-seconds")
-                    .value_parser(clap::value_parser!(u64).range(1..=3600))
-                    .help("Native service execution timeout (default: 120 seconds)"),
+                Arg::new("timeout-seconds").long("timeout-seconds").requires("services")
+                    .value_parser(clap::value_parser!(u64).range(0..=3600))
+                    .help("Native service execution timeout; 0 runs until the program ends (default: 120 seconds)"),
                 Arg::new("listen")
                     .long("listen")
                     .num_args(0..=1)
@@ -440,7 +440,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .arg(Arg::new("wsl").long("wsl").action(clap::ArgAction::SetTrue)
                     .help("On Windows, execute the Linux x86-64 image in WSL"))
                 .arg(Arg::new("timeout-seconds").long("timeout-seconds").value_name("SECONDS")
-                    .value_parser(clap::value_parser!(u64).range(1..=3600)).default_value("120")))
+                    .value_parser(clap::value_parser!(u64).range(0..=3600)).default_value("120")))
             .subcommand(native_lock_command())
         )
         .subcommand(native_lock_command())

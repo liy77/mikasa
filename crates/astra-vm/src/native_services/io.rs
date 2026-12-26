@@ -321,7 +321,7 @@ impl IoState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
-        if !(200..=229).contains(&op) {
+        if !(200..=230).contains(&op) {
             return Err(format!("unknown native I/O operation {op}"));
         }
         Ok(self.dispatch(op, args, bank).unwrap_or_else(|code| code))
@@ -549,6 +549,14 @@ impl IoState {
                 }
                 .map_err(error)?;
                 Ok(b)
+            }
+            // Bytes a read of stdin can take without waiting: a resident tool
+            // checks this between steps so a newer request interrupts the old one.
+            230 => {
+                if [a, b, c, d] != [0; 4] {
+                    return Err(INVALID);
+                }
+                Ok(crate::stdin_peek::pending())
             }
             229 => {
                 let bytes = crate::stdlib::fs_portable::copy_exclusive(

@@ -54,6 +54,11 @@ pub(super) struct Runtime {
     atomic_error: Option<Label>,
     pub stack_error: Label,
     pub number: Label,
+    pub text_mark: Label,
+    pub text_release: Label,
+    /// Release that is skipped when text was packed into a value since the mark.
+    pub text_release_kept: Label,
+    pub text_pin: Label,
     float_number: Option<Label>,
     write: Label,
     raw_write: Label,
@@ -75,6 +80,10 @@ impl Runtime {
             atomic_error: None,
             stack_error: c.label(),
             number: c.label(),
+            text_mark: c.label(),
+            text_release: c.label(),
+            text_release_kept: c.label(),
+            text_pin: c.label(),
             float_number: None,
             write: c.label(),
             raw_write: c.label(),
@@ -263,7 +272,60 @@ impl Runtime {
         *self.atomic_error.get_or_insert_with(|| c.label())
     }
 
-    pub fn emit(&self, c: &mut Code) {
+    pub fn emit(&self, c: &mut Code, reclaim_text: bool) {
+        let arena = self
+            .strings
+            .as_ref()
+            .and_then(Strings::arena_label)
+            .filter(|_| reclaim_text);
+        // RAX = arena position (mark), or the position to restore (release).
+        c.bind(self.text_mark);
+        if let Some(data) = arena {
+            c.emit(&[0x4c, 0x8d, 0x1d]); // lea r11,[rip+data]
+            c.relative(data);
+            c.emit(&[0x41, 0x8b, 0x03]); // mov eax,[r11]
+        }
+        c.emit(&[0xc3]);
+        // Results, enums and structs keep text as packed handles inside
+        // vectors. `pinned` (the word after the arena bytes) is the highest
+        // position a packed handle may point below.
+        let pinned = self
+            .strings
+            .as_ref()
+            .and_then(Strings::pin_offset)
+            .unwrap_or(0);
+        c.bind(self.text_release);
+        if let Some(data) = arena {
+            c.emit(&[0x4c, 0x8d, 0x1d]);
+            c.relative(data);
+            c.emit(&[0x41, 0x89, 0x03]); // mov [r11],eax
+            c.emit(&[0x41, 0x39, 0x83]); // cmp [r11+pinned],eax
+            c.emit(&pinned.to_le_bytes());
+            c.emit(&[0x76, 0x07]); // jbe done
+            c.emit(&[0x41, 0x89, 0x83]); // mov [r11+pinned],eax
+            c.emit(&pinned.to_le_bytes());
+        }
+        c.emit(&[0xc3]);
+        c.bind(self.text_release_kept);
+        if let Some(data) = arena {
+            c.emit(&[0x4c, 0x8d, 0x1d]);
+            c.relative(data);
+            c.emit(&[0x41, 0x39, 0x83]); // cmp [r11+pinned],eax
+            c.emit(&pinned.to_le_bytes());
+            c.emit(&[0x77, 0x03]); // ja keep
+            c.emit(&[0x41, 0x89, 0x03]); // mov [r11],eax
+        }
+        c.emit(&[0xc3]);
+        // RAX (the value being packed) is preserved.
+        c.bind(self.text_pin);
+        if let Some(data) = arena {
+            c.emit(&[0x4c, 0x8d, 0x1d]);
+            c.relative(data);
+            c.emit(&[0x45, 0x8b, 0x13]); // mov r10d,[r11]
+            c.emit(&[0x45, 0x89, 0x93]); // mov [r11+pinned],r10d
+            c.emit(&pinned.to_le_bytes());
+        }
+        c.emit(&[0xc3]);
         for (label, message) in [
             (
                 self.arithmetic_error,

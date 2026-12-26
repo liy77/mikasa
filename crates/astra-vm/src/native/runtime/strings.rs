@@ -46,7 +46,7 @@ impl Strings {
     }
 
     pub fn data(&self) -> Option<(Label, u32)> {
-        self.arena.map(|label| (label, 4 + self.limit()))
+        self.arena.map(|label| (label, 8 + self.limit()))
     }
 
     fn limit(&self) -> u32 {
@@ -60,6 +60,11 @@ impl Strings {
     pub fn allow_file_text(&mut self, c: &mut Code) {
         self.arena.get_or_insert_with(|| c.label());
         self.capacity = FS_CAPACITY;
+    }
+
+    /// Offset from the arena label of the word after its bytes.
+    pub fn pin_offset(&self) -> Option<u32> {
+        self.arena.map(|_| 4 + self.limit())
     }
 
     pub fn arena_label(&self) -> Option<Label> {
