@@ -63,12 +63,14 @@ try {
    assert.equal(await js('document.querySelector("[data-effect-sound]").getAttribute("aria-pressed")'),'true');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("role")'),'combobox');
    await js('document.querySelector(".effect-picker-button").focus()');
+   assert.equal(await js('(()=>{const input=document.querySelector(".effect-library input");input.value="allPure";input.dispatchEvent(new Event("input"));return document.querySelectorAll(".effect-matches button").length})()'),1);
+   await js('(()=>{const input=document.querySelector(".effect-library input");input.value="";input.dispatchEvent(new Event("input"))})()');
    const press=async key=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40})[key]});await call('Input.dispatchKeyEvent',{type:'keyUp',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40})[key]});};
    await press('Enter');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'true');
    assert.ok(await js('document.querySelectorAll(".effect-picker-option > svg").length')>=30);
    assert.equal(await js('document.querySelectorAll(".effect-picker-group").length'),7);
-   assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),44);
+   assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),47);
    assert.ok(await js('document.querySelector(".effect-picker-list").scrollHeight>document.querySelector(".effect-picker-list").clientHeight'));
    assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));
    for(const name of ['Effect::die','Effect::succeed','Effect::promise','Effect::sleep','Effect::sync','Effect::all','Effect::allPure','Effect::tryPromise','map','flatMap','orElse']){

@@ -82,3 +82,7 @@ Atributo inexistente retorna JSON `null`, diferente de falha da operação. Resu
 Uma falha ao iniciar preserva o erro no objeto Browser para inspeção e fechamento. Se `newPage` falhar, consulte o erro do Browser. Se uma ação da Page falhar, consulte `page.error()`; resultados de consultas possuem erro próprio. Um timeout ou conexão fechada não é motivo para repetir um clique que altera estado sem conferir o efeito anterior.
 
 Os diagnósticos de timeout de navegação incluem a etapa do CDP (por exemplo `Page.navigate`, loader do frame principal ou `document.readyState`) e o tempo em milissegundos. A navegação pode ter chegado ao servidor mesmo após o prazo expirar; consulte a página ou o erro antes de decidir se inicia outra navegação.
+
+## Controles e consultas do DOM
+
+Page e Locator oferecem `hover`, `focus` e `scrollIntoView` com prazo em milissegundos. Em Page, passe primeiro o seletor CSS. Consulte `count`, `allTextContents`, `inputValue` e `isVisible` para obter um BrowserValue imediato. Leia `.json()` e chame `.close()` em cada resultado. Sem correspondência, os valores são 0, [], null e false, respectivamente. A visibilidade verifica dimensões e visibility, sem testar sobreposição ou opacidade. Para conteúdo dinâmico, use `waitForSelector` antes. A leitura em lote usa um comando do navegador e mantém o limite de 64 KiB.

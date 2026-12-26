@@ -702,7 +702,7 @@ mod __mikasa_browser_host {
                 .cloned()
                 .unwrap_or(Value::Null))
         }
-        fn click(&mut self, session: &str, selector: &str, deadline: Instant) -> Result<()> {
+        fn pointer(&mut self, session: &str, selector: &str, hover: bool, deadline: Instant) -> Result<()> {
             let node = self.query(session, selector, deadline)?;
             self.call(
                 Some(session),
@@ -720,11 +720,10 @@ mod __mikasa_browser_host {
                 .as_array()
                 .filter(|v| v.len() == 8)
                 .ok_or(err(PROTOCOL, "Element has no clickable box"))?;
-            let numbers = content
-                .iter()
-                .map(Value::as_f64)
-                .collect::<Option<Vec<_>>>()
-                .ok_or(err(PROTOCOL, "Invalid DOM box"))?;
+            let mut numbers = [0.0; 8];
+            for (dst, value) in numbers.iter_mut().zip(content) {
+                *dst = value.as_f64().ok_or(err(PROTOCOL, "Invalid DOM box"))?;
+            }
             let x = (numbers[0] + numbers[2] + numbers[4] + numbers[6]) / 4.0;
             let y = (numbers[1] + numbers[3] + numbers[5] + numbers[7]) / 4.0;
             if !x.is_finite()
@@ -735,6 +734,10 @@ mod __mikasa_browser_host {
                 || model["model"]["height"].as_f64().unwrap_or(0.0) <= 0.0
             {
                 return Err(err(PROTOCOL, "Element has no visible click point"));
+            }
+            if hover {
+                self.call(Some(session), "Input.dispatchMouseEvent", json!({"type":"mouseMoved","x":x,"y":y}), deadline)?;
+                return Ok(());
             }
             self.call(
                 Some(session),
@@ -1098,7 +1101,7 @@ mod __mikasa_browser_host {
                 .get(&page)
                 .cloned()
                 .ok_or(err(BAD_HANDLE, "Page closed"))?;
-            if matches!(op, 1..=4 | 10 | 11) && (selector.is_empty() || selector.len() > 4096) {
+            if matches!(op, 1..=4 | 6..=8 | 10 | 11 | 15..=18) && (selector.is_empty() || selector.len() > 4096) {
                 return Err(err(INVALID, "Invalid CSS selector"));
             }
             let Some(browser) = self.browsers.get_mut(&p.browser) else {
@@ -1117,8 +1120,8 @@ mod __mikasa_browser_host {
                     cdp.query(session, &selector, deadline)?;
                     Ok(Value::Null)
                 }
-                2 => {
-                    cdp.click(session, &selector, deadline)?;
+                2 | 6 => {
+                    cdp.pointer(session, &selector, op == 6, deadline)?;
                     Ok(Value::Null)
                 }
                 3 | 4 => {
@@ -1129,11 +1132,28 @@ mod __mikasa_browser_host {
                     cdp.screenshot(session, a, deadline)?;
                     Ok(Value::Null)
                 }
+                7 | 8 => {
+                    let node = cdp.query(session, &selector, deadline)?;
+                    let method = if op == 7 { "DOM.focus" } else { "DOM.scrollIntoViewIfNeeded" };
+                    cdp.call(Some(session), method, json!({"nodeId":node}), deadline)?;
+                    Ok(Value::Null)
+                }
                 10 => cdp.element_value(session, &selector, None, deadline),
                 11 => cdp.element_value(session, &selector, Some(b), deadline),
                 12 => cdp.evaluate(session, "document.title", deadline),
                 13 => cdp.evaluate(session, a, deadline),
                 14 => cdp.evaluate(session, "location.href", deadline),
+                15..=18 => {
+                    // A single round trip, with CSS encoded as data. No retained DOM handles.
+                    let css = json!(selector);
+                    let expr = match op {
+                        15 => format!("document.querySelectorAll({css}).length"),
+                        16 => format!("Array.from(document.querySelectorAll({css}), e => e.textContent)"),
+                        17 => format!("document.querySelector({css})?.value ?? null"),
+                        _ => format!("(e => !!e && e.getClientRects().length > 0 && getComputedStyle(e).visibility === 'visible' && e.getBoundingClientRect().width > 0 && e.getBoundingClientRect().height > 0)(document.querySelector({css}))"),
+                    };
+                    cdp.evaluate(session, &expr, deadline)
+                }
                 _ => Err(err(INVALID, "Unknown page operation")),
             })();
             if let Some(p) = self.pages.get_mut(&page) {
@@ -1151,14 +1171,14 @@ mod __mikasa_browser_host {
             result
         }
         pub fn action(&mut self, id: i64, op: i64, a: &str, b: &str, ms: i64) -> i64 {
-            if !(0..=5).contains(&op) {
+            if !(0..=8).contains(&op) {
                 return INVALID;
             }
             self.operation(id, op, a, b, ms)
                 .map_or_else(|(c, _)| c, |_| 0)
         }
         pub fn value(&mut self, id: i64, op: i64, a: &str, b: &str, ms: i64) -> i64 {
-            if !(10..=14).contains(&op) {
+            if !(10..=18).contains(&op) {
                 return INVALID;
             }
             if self.values.len() >= 1024 {
