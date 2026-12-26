@@ -47,6 +47,9 @@ Expected: SHA-256 of abc in lowercase hex (ba7816bf…15ad).
 | `Crypto::aesCtr(key: Buffer, iv: Buffer, data: Buffer) -> Buffer` | owned AES-256-CTR output (encrypts and decrypts) |
 | `Crypto::aesCbcEncrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | owned AES-256-CBC ciphertext with PKCS#7 padding |
 | `Crypto::aesCbcDecryptInPlace(key: Buffer, iv: Buffer, data: Buffer) -> int` | decrypts `data` into itself and strips the padding; returns the plaintext length, or a negative error leaving `data` unchanged |
+| `Crypto::hkdfSha256Each(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) -> Buffer` | HKDF-SHA256 of every `size`-byte item, `length` bytes each, in one request |
+| `Crypto::aesCbcDecryptEach(key: Buffer, records: Buffer) -> Buffer` | opens records framed as 4-byte little-endian length, iv and data; plaintexts come back framed the same way, length 0 when one does not open |
+| `Crypto::x3dhSealEach(identity: Buffer, peers: Buffer, plain: Buffer) -> Buffer` | starts a Signal session (X3DH) with each 161-byte peer and seals `plain` for it; length 0 when the signature is not valid |
 | `Binary::hexEncode(input: Buffer) -> Buffer` | owned lowercase hex Buffer |
 | `Binary::base64Encode(input: Buffer) -> Buffer` | owned canonical padded Base64 Buffer |
 | `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | decoded byte count or negative status |
@@ -77,6 +80,9 @@ Static helpers returning Buffer allocate a new independent Buffer, which the cal
 | 523 | `aes_cbc_encrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | padded length |
 | 524 | `aes_cbc_decrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | plaintext length |
 | 525 | `zlib_decompress_range(descriptor: int, length: int, output: int, capacity: int) -> int` | inflated bytes written from the offset |
+| 526 | `hkdf_sha256_each(descriptor: int, length: int, output: int, capacity: int) -> int` | derived bytes of every item |
+| 527 | `aes_cbc_decrypt_each(descriptor: int, length: int, output: int, capacity: int) -> int` | framed plaintext bytes |
+| 528 | `x3dh_seal_each(descriptor: int, length: int, output: int, capacity: int) -> int` | framed record bytes |
 | 510 | `x25519(descriptor: int, length: int, output: int, capacity: int) -> int` | 32 shared-secret bytes |
 | 511 | `aes_gcm_seal(descriptor: int, length: int, output: int, capacity: int) -> int` | data length + 16 bytes |
 | 512 | `aes_gcm_open(descriptor: int, length: int, output: int, capacity: int) -> int` | data length − 16 bytes |
@@ -93,6 +99,9 @@ Static helpers returning Buffer allocate a new independent Buffer, which the cal
 | 523 | `aes_cbc_encrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | padded length |
 | 524 | `aes_cbc_decrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | plaintext length |
 | 525 | `zlib_decompress_range(descriptor: int, length: int, output: int, capacity: int) -> int` | inflated bytes written from the offset |
+| 526 | `hkdf_sha256_each(descriptor: int, length: int, output: int, capacity: int) -> int` | derived bytes of every item |
+| 527 | `aes_cbc_decrypt_each(descriptor: int, length: int, output: int, capacity: int) -> int` | framed plaintext bytes |
+| 528 | `x3dh_seal_each(descriptor: int, length: int, output: int, capacity: int) -> int` | framed record bytes |
 
 Except random generation, HMAC and the descriptor ops 510–515 and 517–519, 521–522, the arguments describe the input byte range (offset, length) and output byte range (output, capacity). The result is the actual number of bytes written, or a negative status. It can be zero for an empty decoded payload. Input and output ranges are checked before use; output is first computed independently and overlapping input/output ranges are safe. Only the returned number of bytes is written; bytes after that are unchanged.
 
@@ -131,6 +140,9 @@ Ops 510–515 and 517–519, 521–522 take a descriptor of little-endian i64 `(
 | 522 `aes_ctr` | key (32), iv (16), data | AES-256 in CTR mode with a 128-bit big-endian counter starting at `iv`. Any data length; the same call encrypts and decrypts. |
 | 523 / 524 `aes_cbc_encrypt` / `aes_cbc_decrypt` | key (32), iv (16), data | AES-256-CBC with PKCS#7 padding (Signal messages, WhatsApp media). Decrypt needs whole 16-byte blocks and valid padding; the output range may be the data range itself. |
 | 525 `zlib_decompress_range` | zlib data, offset (8 bytes, little-endian) | Inflates and keeps only the output from `offset`, up to the output capacity; 0 past the end. Reads a result larger than the 512 KiB Buffer pool in pieces: `Binary::zlibDecompressRangeInto(input, offset, output)`. |
+| 526 `hkdf_sha256_each` | salt, items, info, item size (8 bytes, little-endian) | HKDF-SHA256 of each item; the output range is split evenly between them. |
+| 527 `aes_cbc_decrypt_each` | key (32), framed records | AES-256-CBC with PKCS#7 padding per record: 4-byte little-endian length, iv, data. Output uses the same frame; length 0 marks a record that does not open. |
+| 528 `x3dh_seal_each` | identity private key (32), peers, plaintext | per peer: identity key, signed prekey, signature (64), one-time prekey and a byte that says if there is one; the output is a 4-byte little-endian length, ephemeral public key, root key, ratchet private key and the SignalMessage |
 
 SHA-1 and AES-IGE exist for protocols that require them, such as MTProto; do not choose them for new designs. `modPow` is not constant-time, so use it only on public values or protocol exponents generated for one session.
 
@@ -243,6 +255,9 @@ These helpers use text or managed objects from [@buffer](native_services_buffer.
 - `mod_pow_buffer(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer`
 - `gunzip_into(input: Buffer, output: Buffer) -> int`
 - `pbkdf2_sha256_buffer(password: Buffer, salt: Buffer, iterations: int, length: int) -> Buffer`
+- `hkdf_sha256_each_buffer(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) -> Buffer`
+- `aes_cbc_decrypt_each_buffer(key: Buffer, records: Buffer) -> Buffer`
+- `x3dh_seal_each_buffer(identity: Buffer, peers: Buffer, plain: Buffer) -> Buffer`
 - `aes_ctr_buffer(key: Buffer, iv: Buffer, data: Buffer) -> Buffer`
 
 ```mika

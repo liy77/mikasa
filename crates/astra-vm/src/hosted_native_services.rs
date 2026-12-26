@@ -3,7 +3,7 @@
 //! compiler first. The launcher does not interpret the source, load arbitrary
 //! executable files, run a shell, or expose any public listening endpoint.
 use crate::native::{StreamOp, Target};
-use crate::native_services::ServiceState;
+use crate::native_services::{scalar_only, ServiceState, BANK_FLOOR};
 use std::{
     fs,
     io::{self, Read, Write},
@@ -56,7 +56,11 @@ fn broker(
     mut from_guest: impl Read,
     mut to_guest: impl Write,
     mut output: impl Write,
-    mut invoke: impl FnMut(i64, [i64; 4], &mut [u8]) -> Result<i64, String>,
+    mut invoke: impl FnMut(
+        i64,
+        [i64; 4],
+        &mut [u8],
+    ) -> Result<(i64, usize, (usize, usize)), String>,
 ) -> Result<(), String> {
     send(&mut to_guest, &HELLO)?;
     to_guest.flush().map_err(|e| e.to_string())?;
@@ -64,6 +68,8 @@ fn broker(
         return Err("missing or incorrect native service guest handshake".into());
     }
     let mut bank = vec![0u8; BANK_LEN];
+    // Bytes the guest sends with its next call.
+    let mut live = BANK_FLOOR;
     while let Some(magic) = read_magic(&mut from_guest)? {
         match magic {
             OUTPUT => {
@@ -110,12 +116,23 @@ fn broker(
                     *arg = word(&mut from_guest)?;
                 }
                 from_guest
-                    .read_exact(&mut bank)
+                    .read_exact(&mut bank[..if scalar_only(op) { 0 } else { live }])
                     .map_err(|_| "truncated native service byte bank")?;
-                let value = invoke(op, args, &mut bank)?;
+                let (value, extent, touched) = invoke(op, args, &mut bank)?;
+                let next = extent.clamp(BANK_FLOOR, BANK_LEN);
+                // A region freed by this call still has to reach the guest zeroed.
+                let (at, following) = if scalar_only(op) {
+                    touched
+                } else {
+                    (0, next.max(live))
+                };
                 send(&mut to_guest, &RESPONSE)?;
                 send(&mut to_guest, &value.to_le_bytes())?;
-                send(&mut to_guest, &bank)?;
+                send(&mut to_guest, &(at as u64).to_le_bytes())?;
+                send(&mut to_guest, &(following as u64).to_le_bytes())?;
+                send(&mut to_guest, &(next as u64).to_le_bytes())?;
+                send(&mut to_guest, &bank[at..at + following])?;
+                live = next;
                 to_guest.flush().map_err(|e| e.to_string())?;
             }
             _ => return Err("unknown native service frame/version".into()),
@@ -220,8 +237,8 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
             "native-services requires an explicit .mika source, not a prebuilt binary".into(),
         );
     }
-    if !(1..=3600).contains(&timeout) {
-        return Err("native service timeout must be 1..3600 seconds".into());
+    if timeout > 3600 {
+        return Err("native service timeout must be 0 (none) or 1..3600 seconds".into());
     }
     if wsl && !cfg!(all(windows, target_arch = "x86_64")) {
         return Err("--wsl is only available on Windows x64".into());
@@ -266,7 +283,9 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
         .stdout
         .take()
         .ok_or("native service stdout pipe missing")?;
-    let deadline = Instant::now() + Duration::from_secs(timeout + if wsl { 2 } else { 0 });
+    // Zero is for long-lived services (a chat connection): ten years stands for no limit.
+    let limit = if timeout == 0 { 315_360_000 } else { timeout };
+    let deadline = Instant::now() + Duration::from_secs(limit + if wsl { 2 } else { 0 });
     let (send_result, result) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let mut state = ServiceState::default();
@@ -289,11 +308,12 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
                     .saturating_sub(Duration::from_millis(300))
                     .as_millis();
                 if remaining == 0 {
-                    return Ok(-8);
+                    return Ok((-8, state.bank_extent(), (0, 0)));
                 }
                 args[idx] = args[idx].min(remaining.min(60_000) as i64);
             }
-            state.invoke(op, args, bank)
+            let value = state.invoke(op, args, bank)?;
+            Ok((value, state.bank_extent(), state.bank_touched(op)))
         });
         let _ = send_result.send(value);
     });
@@ -342,12 +362,12 @@ mod tests {
             for word in [op, 0, 0, 0, 0] {
                 input.extend(word.to_le_bytes());
             }
-            input.resize(input.len() + BANK_LEN, 0);
+            input.resize(input.len() + BANK_FLOOR, 0);
             let mut calls = 0;
             broker(input.as_slice(), Vec::new(), Vec::new(), |actual, _, _| {
                 assert_eq!(actual, op);
                 calls += 1;
-                Ok(0)
+                Ok((0, BANK_FLOOR, (0, 0)))
             })
             .unwrap();
             assert_eq!(calls, 1);
@@ -364,7 +384,7 @@ mod tests {
         for word in [500i64, 1, 2, 3, 4] {
             input.extend(word.to_le_bytes());
         }
-        input.extend(vec![7; BANK_LEN]);
+        input.extend(vec![7; BANK_FLOOR]);
         let mut to_guest = Vec::new();
         let mut output = Vec::new();
         broker(
@@ -376,7 +396,7 @@ mod tests {
                 assert_eq!(args, [1, 2, 3, 4]);
                 assert_eq!(bank[0], 7);
                 bank[0] = 42;
-                Ok(99)
+                Ok((99, BANK_FLOOR, (0, 0)))
             },
         )
         .unwrap();
@@ -384,7 +404,7 @@ mod tests {
         assert_eq!(&to_guest[..8], &HELLO);
         assert_eq!(&to_guest[8..16], &RESPONSE);
         assert_eq!(&to_guest[16..24], &99i64.to_le_bytes());
-        assert_eq!(to_guest[24], 42);
+        assert_eq!(to_guest[48], 42);
         for invalid in [
             b"bad".as_slice(),
             b"MKSVA001bad".as_slice(),

@@ -39,7 +39,16 @@ mod uikit;
 mod ws;
 mod zip;
 
-pub(crate) const BANK_SIZE: usize = 1 << 20;
+pub(crate) const BANK_SIZE: usize = 1 << 25;
+/// Low part of the bank that the guest addresses directly; it always crosses the
+/// service pipe. Managed buffers start here and travel only while allocated.
+pub(crate) const BANK_FLOOR: usize = 1 << 20;
+/// Operations that never read the guest's bank: stdin_pending and buffer
+/// new/size/base/free. They answer with just the region they changed. The guest
+/// stub in native/runtime/stream/service.rs tests for the same set.
+pub(crate) fn scalar_only(op: i64) -> bool {
+    op == 230 || (750..=753).contains(&op)
+}
 
 #[derive(Default)]
 pub(crate) struct ServiceState {
@@ -72,6 +81,19 @@ pub(crate) struct ServiceState {
 }
 
 impl ServiceState {
+    /// How much of the bank is in use; the service pipe transfers only that.
+    pub(crate) fn bank_touched(&self, op: i64) -> (usize, usize) {
+        if op == 750 || op == 753 {
+            self.buffers.touched()
+        } else {
+            (0, 0)
+        }
+    }
+
+    pub(crate) fn bank_extent(&self) -> usize {
+        self.buffers.extent()
+    }
+
     pub(crate) fn disable_cpu_affinity(&mut self) {
         self.cpu.disable_affinity();
     }

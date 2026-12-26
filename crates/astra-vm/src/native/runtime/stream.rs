@@ -66,7 +66,7 @@ impl StreamOp {
         Self::UdpClose,
         Self::Service,
     ];
-    pub(crate) const CAPACITY: u32 = 1 << 20;
+    pub(crate) const CAPACITY: u32 = 1 << 25;
 
     pub(crate) fn named(name: &str) -> Option<Self> {
         // Keep the lookup cheap on an ordinary scalar function call.
@@ -337,7 +337,12 @@ impl Stream {
         } else {
             0
         };
-        (self.data, u32::from(BANK) + StreamOp::CAPACITY + extra)
+        // The last eight bytes remember how much of the bank the next service call sends.
+        (self.data, u32::from(BANK) + StreamOp::CAPACITY + extra + 16)
+    }
+
+    fn service_length_offset(&self) -> u32 {
+        self.data().1 - 8
     }
 
     pub(super) fn emit_entry(&self, c: &mut Code, start: Label, target: Target) {

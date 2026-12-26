@@ -50,6 +50,11 @@ func int stdin_read_into(data: Buffer) {
     return native_service(224,data_at,data_n,0,0)
 }
 
+// Bytes stdin can hand over right now without blocking; 0 when nothing waits.
+func int stdin_pending() {
+    return native_service(230,0,0,0,0)
+}
+
 func int env_get_into(key: &str, data: Buffer) {
     name = Buffer::from(key)
     name_n = __mika_buffer_size(name)

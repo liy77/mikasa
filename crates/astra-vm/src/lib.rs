@@ -32,6 +32,7 @@ mod native_ir;
 mod native_lock;
 pub mod native_rust_import;
 mod native_services;
+mod stdin_peek;
 mod native_sync;
 mod native_time;
 mod owned_artifact;
