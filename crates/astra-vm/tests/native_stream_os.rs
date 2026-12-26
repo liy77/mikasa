@@ -12,6 +12,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+// Independent assertion of the standalone raw-bank ABI. Hosted services use
+// a smaller direct prefix plus their live managed allocations instead.
+const RAW_BANK_CAPACITY: usize = 32 * 1024 * 1024;
+
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
@@ -98,8 +102,8 @@ fn real_buffer_stdio_env_and_child_process() {
             "{COPY}{}",
             r#"
 func main() {
-    native_buffer_fill(1048570, 6, 90)
-    native_move(4, 1048570, 6)
+    native_buffer_fill(BANK_LAST_SIX, 6, 90)
+    native_move(4, BANK_LAST_SIX, 6)
     native_write(4, 6)
     println("")
     count = native_read(0, 4)
@@ -114,7 +118,7 @@ func main() {
     native_write(100, bytes)
     println("")
     empty = put_text("ASTRA_IO_EMPTY", 0)
-    println(native_env_get(0, empty, 1048576, 0))
+    println(native_env_get(0, empty, BANK_END, 0))
     missing = put_text("ASTRA_IO_MISSING", 0)
     println(native_env_get(0, missing, 100, 32))
     key = put_text("ASTRA_IO_CHILD", 0)
@@ -125,6 +129,8 @@ func main() {
     println(native_process_run(100, bad_len) < 0)
 }
 "#
+            .replace("BANK_LAST_SIX", &(RAW_BANK_CAPACITY - 6).to_string())
+            .replace("BANK_END", &RAW_BANK_CAPACITY.to_string())
         ),
     );
     let nonexistent = dir.0.join("missing-executable");
@@ -244,13 +250,28 @@ func main() {
 #[test]
 fn bounds_fail_before_memory_access_and_effects_are_checked() {
     let dir = Scratch::new();
+    let end = RAW_BANK_CAPACITY;
+    let last = end - 1;
+    // The final byte is valid, and an empty range at the end is valid too.
+    let exe = dir.build(
+        "last-byte",
+        &format!("func main() {{ native_buffer_fill({last}, 1, 90); println(native_byte_get({last})); native_buffer_fill({end}, 0, 0) }}"),
+    );
+    let out = output(&exe, &[], b"");
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(out.stdout, b"90\n");
+    assert!(out.stderr.is_empty(), "{out:?}");
     for (i, call) in [
-        "native_buffer_fill(1048576, 1, 0)",
-        "native_env_get(-1, 1, 0, 1)",
-        "native_env_get(0, 1, 1048576, 1)",
-        "native_process_run(1048576, 1)",
-        "native_tcp_send(1048576, 1)",
-        "native_udp_recv(0, -1)",
+        format!("native_buffer_fill({end}, 1, 0)"),
+        format!("native_buffer_fill({last}, 2, 0)"),
+        "native_env_get(-1, 1, 0, 1)".into(),
+        format!("native_env_get(0, 1, {end}, 1)"),
+        format!("native_env_get(0, 1, {last}, 2)"),
+        format!("native_process_run({end}, 1)"),
+        format!("native_process_run({last}, 2)"),
+        format!("native_tcp_send({end}, 1)"),
+        format!("native_tcp_send({last}, 2)"),
+        "native_udp_recv(0, -1)".into(),
     ]
     .iter()
     .enumerate()
@@ -260,8 +281,12 @@ fn bounds_fail_before_memory_access_and_effects_are_checked() {
             &format!("func main() {{ println({call}) }}"),
         );
         let out = output(&exe, &[], b"");
-        assert_eq!(out.status.code(), Some(2), "{out:?}");
-        assert!(String::from_utf8_lossy(&out.stderr).contains("range out of bounds"));
+        assert_eq!(out.status.code(), Some(2), "{call}: {out:?}");
+        assert!(out.stdout.is_empty(), "{call}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("range out of bounds"),
+            "{call}: {out:?}"
+        );
     }
     for (i, text) in [
         "func Pure<int> bad() { return native_tcp_connect(2130706433, 1) }\nfunc main() {}",
