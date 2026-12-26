@@ -50,3 +50,61 @@ func int http_final_url(handle: int, offset: int, capacity: int) {
 func int http_body_len(handle: int) {
     return native_service(662,handle,0,0,0)
 }
+
+// Returns at once with an answer that is still arriving; http_close cancels it.
+func int http_start(handle: int) {
+    return native_service(677,handle,0,0,0)
+}
+
+// 0: no answer yet. 1: the status is known. 2: body or its end can be read. Negative: failed.
+func int http_wait(handle: int, milliseconds: int) {
+    return native_service(678,handle,milliseconds,0,0)
+}
+
+// 1: redirects may leave the origin. 2: system certificates too. 3: largest answer in bytes
+// (0: any). 4: gzip answers, unpacked.
+func int http_set_option(handle: int, option: int, value: int) {
+    return native_service(666,handle,option,value,0)
+}
+
+func int http_append_body(handle: int, offset: int, length: int) {
+    return native_service(667,handle,offset,length,0)
+}
+
+func int http_set_body_path(handle: int, path: int, path_len: int) {
+    return native_service(668,handle,path,path_len,0)
+}
+
+func int http_download(handle: int, path: int, path_len: int) {
+    return native_service(669,handle,path,path_len,0)
+}
+
+// Descriptor: occurrence, output offset, output capacity (three i64).
+func int http_header_get(handle: int, name: int, name_len: int, descriptor: int) {
+    return native_service(670,handle,name,name_len,descriptor)
+}
+
+func int http_set_proxy(handle: int, url: int, url_len: int) {
+    return native_service(671,handle,url,url_len,0)
+}
+
+func int http_connect_ahead(handle: int) {
+    return native_service(672,handle,0,0,0)
+}
+
+func int http_add_query(handle: int, name: int, name_len: int, descriptor: int) {
+    return native_service(673,handle,name,name_len,descriptor)
+}
+
+func int http_add_form_field(handle: int, name: int, name_len: int, descriptor: int) {
+    return native_service(674,handle,name,name_len,descriptor)
+}
+
+// Descriptor: offset and length of name, file name, media type and data (eight i64).
+func int http_add_part(handle: int, descriptor: int) {
+    return native_service(675,handle,descriptor,0,0)
+}
+
+func int http_read_line(handle: int, offset: int, capacity: int) {
+    return native_service(676,handle,offset,capacity,0)
+}

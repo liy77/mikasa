@@ -1,0 +1,97 @@
+// Streaming, side by side requests, forms, uploads and downloads with @http.
+// The address of a local server is in http.addr (see tests/native_network_classes.rs).
+import { Buffer } from @buffer
+import { File } from @io
+import { HttpRequest, HttpResponse } from @http
+
+// The address in http.addr with a path behind it.
+func str address(path: &str) {
+    data = Buffer::alloc(256)
+    file = File::openRead("http.addr")
+    count = file.readInto(data)
+    file.close()
+    data.write(path,count)
+    data.truncate(count + path.byte_len())
+    text = data.toString()
+    data.free()
+    return text
+}
+
+// The first bytes of a Buffer as text.
+func str start(data: Buffer, count: int) {
+    if count < 0 { return "" }
+    piece = data.slice(0,count)
+    text = piece.toString()
+    piece.free()
+    return text
+}
+
+// A header of the answer, or an empty text.
+func str header(answer: HttpResponse, name: &str) {
+    data = Buffer::alloc(4096)
+    count = answer.header(name,data)
+    text = start(data,count)
+    data.free()
+    return text
+}
+
+func void main() {
+    line = Buffer::alloc(4096)
+
+    // Two answers arrive together; neither send waits for the other.
+    events = HttpRequest::get(address("/lines"))
+    println(events.bearer("key") == 0 && events.connectAhead() == 0)
+    first = events.start()
+    second = events.start()
+    println(first.valid() && second.valid())
+    println(start(line,first.readLine(line)) == "data: 0")
+    println(start(line,second.readLine(line)) == "data: 0")
+    println(first.status() == 200 && first.bodyLength() == -15)
+    mut lines = 1
+    while first.readLine(line) >= 0 { lines += 1 }
+    println(lines == 3 && first.readLine(line) == -15)
+    println(second.close() == 0 && first.close() == 0 && events.close() == 0)
+
+    // Wait without blocking, then give up.
+    silent = HttpRequest::get(address("/silent"))
+    pending = silent.start()
+    println(pending.wait(20) == 0)
+    println(pending.close() == 0 && silent.close() == 0)
+
+    form = HttpRequest::post(address("/echo"))
+    println(form.query("page","1 2") == 0 && form.formField("name","a&b") == 0 && form.formField("n","2") == 0)
+    said = form.send()
+    println(said.ok() && said.status() == 200)
+    println(header(said,"x-body") == "name=a%26b&n=2")
+    said.close()
+    data = Buffer::from("hello")
+    println(form.json("[1]") == 0 && form.appendBody(data) == 0)
+    reply = form.send()
+    println(header(reply,"X-Body") == "[1]hello")
+    reply.close()
+    println(form.part("file","a.txt","text/plain",data) == 0)
+    parts = form.send()
+    println(parts.ok())
+    parts.close()
+    println(form.bodyFile("http.addr") == 0 && form.bodyFile("missing") < 0)
+    file = form.send()
+    println(header(file,"x-body") == address(""))
+    file.close()
+    form.close()
+    data.free()
+
+    big = HttpRequest::get(address("/big"))
+    saved = big.download("big.bin")
+    println(saved.ok() && saved.bodyLength() == 12000000)
+    saved.close()
+    println(big.limit(1000) == 0)
+    refused = big.send()
+    println(refused.status() == -6 && !refused.valid())
+    println(big.limit(0) == 0 && big.compressed() == 0 && big.systemRoots() == 0)
+    whole = big.send()
+    println(whole.bodyLength() == 12000000)
+    whole.close()
+    big.close()
+    line.free()
+    return
+}

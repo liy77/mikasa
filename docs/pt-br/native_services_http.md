@@ -4,9 +4,9 @@
 
 [English](../en/native_services_http.md)
 
-`@http` é um cliente HTTP(S) síncrono real, baseado em reqwest, runtime Tokio interno e rustls com ring. Fornece métodos de requisição, cabeçalhos duplicados, corpos binários, status de resposta, redirecionamentos limitados de mesma origem e HTTPS verificado. É um serviço irrestrito de rede do host, distinto da API `http_guarded` com restrição de origem, cuja política não foi alterada.
+`@http` é um cliente HTTP/1.1 e HTTP/2 baseado em reqwest, um runtime Tokio compartilhado e rustls com ring ([crates/mikasa-http](../../crates/mikasa-http/src/lib.rs)). VM, JIT, AOT hospedado e projetos precise usam o mesmo motor. Ele mantém conexões abertas entre requisições, executa quantas requisições você quiser lado a lado, transmite respostas e envios aos poucos, grava downloads em arquivo e verifica HTTPS. É um serviço irrestrito de rede do host, distinto da API `http_guarded` com restrição de origem, cuja política não foi alterada.
 
-Importe funções nomeadas de `@http` e auxiliares de `@buffer`. O banco verificado de 1.048.576 bytes é privado de cada execução. Deslocamentos e comprimentos são quantidades de bytes i64 com sinal. Textos usam UTF-8 sem NUL; valores de cabeçalhos e corpos podem conter bytes binários. Handles são inteiros positivos opacos, não descritores do sistema. Confira resultados negativos e feche requisições e respostas separadamente; IDs não são reutilizados. Até 32 handles HTTP simultâneos por execução, separados dos handles TLS.
+Importe funções nomeadas de `@http` e auxiliares de `@buffer`. O banco verificado de 1.048.576 bytes é privado de cada execução. Deslocamentos e comprimentos são quantidades de bytes i64 com sinal. Textos usam UTF-8 sem NUL; valores de cabeçalhos e corpos podem conter bytes binários. Handles são inteiros positivos opacos, não descritores do sistema. Confira resultados negativos e feche requisições e respostas separadamente; IDs não são reutilizados. Não há número fixo de handles abertos; são separados dos handles TLS.
 
 ## Execução
 
@@ -39,10 +39,23 @@ Todas as funções retornam `int`; o número da operação identifica o ABI, mas
 | 660 | `func int http_add_root(handle: int, offset: int, length: int)` | Adiciona CA raiz DER à requisição → 0 |
 | 661 | `func int http_final_url(handle: int, offset: int, capacity: int)` | Copia URL final da resposta → quantidade de bytes |
 | 662 | `func int http_body_len(handle: int)` | Comprimento do corpo retido em bytes |
+| 677 | `func int http_start(handle: int)` | Envia e retorna na hora → handle de resposta ainda chegando; fechar cancela |
+| 678 | `func int http_wait(handle: int, milliseconds: int)` | Espera novidade → 0 sem resposta, 1 status conhecido, 2 corpo ou fim legível |
+| 666 | `func int http_set_option(handle: int, option: int, value: int)` | 1 redirecionar entre origens, 2 certificados do sistema, 3 maior resposta em bytes (0: qualquer), 4 gzip → 0 |
+| 667 | `func int http_append_body(handle: int, offset: int, length: int)` | Acrescenta ao corpo da requisição → 0 |
+| 668 | `func int http_set_body_path(handle: int, path: int, path_len: int)` | Envia um arquivo como corpo, lido durante o envio → 0 |
+| 669 | `func int http_download(handle: int, path: int, path_len: int)` | Grava a resposta em arquivo → handle de resposta |
+| 670 | `func int http_header_get(handle: int, name: int, name_len: int, descriptor: int)` | Copia um cabeçalho; descritor: ocorrência, deslocamento de saída, capacidade → bytes ou -15 |
+| 671 | `func int http_set_proxy(handle: int, url: int, url_len: int)` | Usa um proxy; vazio: o do sistema → 0 |
+| 672 | `func int http_connect_ahead(handle: int)` | Conecta ao host em segundo plano → 0 |
+| 673 | `func int http_add_query(handle: int, name: int, name_len: int, descriptor: int)` | Acrescenta um par codificado à URL → 0 |
+| 674 | `func int http_add_form_field(handle: int, name: int, name_len: int, descriptor: int)` | Acrescenta um campo de formulário → 0 |
+| 675 | `func int http_add_part(handle: int, descriptor: int)` | Acrescenta uma parte multipart; descritor: posição e tamanho de nome, arquivo, tipo, dados → 0 |
+| 676 | `func int http_read_line(handle: int, offset: int, capacity: int)` | Próxima linha de resposta ainda chegando → bytes, -15 depois da última |
 
 ## Construção de requisições e descritores
 
-O método deve ser token HTTP válido, de 1 a 32 bytes. URLs devem ser HTTP(S) com host/porta válidos, até 4 KiB, sem fragmentos, credenciais embutidas ou espaços. `http_append_header` acrescenta e preserva nomes duplicados; o parser HTTP padrão valida nomes e valores. O cliente controla Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive e cabeçalhos de proxy; valores fornecidos pelo chamador são rejeitados. O descritor de valor de 16 bytes para `http_append_header` consiste em dois campos i64 com sinal em little-endian, codificados com `buffer_write_i64`:
+O método deve ser token HTTP válido. URLs devem ser HTTP(S) com host/porta válidos, sem fragmentos, credenciais embutidas ou espaços. `http_append_header` acrescenta e preserva nomes duplicados; o parser HTTP padrão valida nomes e valores. O cliente controla Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive e cabeçalhos de proxy; valores fornecidos pelo chamador são rejeitados. O descritor de valor de 16 bytes para `http_append_header` consiste em dois campos i64 com sinal em little-endian, codificados com `buffer_write_i64`:
 
 | Posição | Campo |
 | ---: | --- |
@@ -57,7 +70,7 @@ O método deve ser token HTTP válido, de 1 a 32 bytes. URLs devem ser HTTP(S) c
 | +2 | u32 little-endian: comprimento em bytes do valor |
 | +6 | Bytes do nome, seguidos dos bytes brutos do valor |
 
-`http_headers` e `http_final_url` só copiam quando a saída completa cabe e podem ser relidos. Limites: 64 cabeçalhos de requisição, 64 KiB de cabeçalhos serializados, nomes de até 256 bytes, valores de até 8 KiB. `http_set_body` substitui o corpo por cópia dos bytes do banco, até 1 MiB.
+`http_headers` e `http_final_url` só copiam quando a saída completa cabe e podem ser relidos; `http_header_get` copia um único cabeçalho. Cabeçalhos, endereços e corpos não têm limite fixo. `http_set_body` substitui o corpo por cópia dos bytes do banco. Para um corpo maior que o banco, chame `http_append_body` quantas vezes precisar ou envie um arquivo com `http_set_body_file`.
 
 ## Exemplo: GET local com HttpRequest e HttpResponse
 
@@ -101,9 +114,15 @@ Use também [fixture de classes HTTP/TLS/QUIC](../../examples/native/network_cla
 
 ## HTTPS, redirecionamentos e prazos
 
-HTTPS usa âncoras WebPKI incluídas; `http_add_root` acrescenta certificados CA DER confiáveis (até 512 âncoras totais). Validação de cadeia, validade e identidade DNS/IP permanece ativa. Não há callback inseguro. Redirecionamentos desativados por padrão (3xx retornado como recebido); configure 1 a 10 para permitir somente redirecionamentos com mesma origem exata. Origem inclui esquema, host e porta. Mudar de origem ou rebaixar HTTPS falha, evitando vazamento de cabeçalhos de autorização personalizados; uma requisição explícita separada pode mirar outro destino autorizado. Não usa proxy do ambiente, tentativas automáticas, pool persistente nem descompressão automática.
+HTTPS usa âncoras WebPKI incluídas; `http_add_root` acrescenta certificados CA DER confiáveis e a opção 2, os do sistema. Validação de cadeia, validade e identidade DNS/IP permanece ativa. Não há callback inseguro. Redirecionamentos vêm desativados (3xx retornado como recebido); `http_set_redirect_limit` permite os que ficam exatamente na mesma origem (esquema, host e porta), o que protege cabeçalhos de autorização. A opção 1 permite sair da origem: use só em requisições sem chave. Não há tentativas automáticas. Um proxy só é usado depois de `http_set_proxy`, e gzip só depois da opção 4.
 
-Timeout total padrão de 30 segundos; faixa válida de 1 a 86.400.000 ms, nunca infinito. Cobre conexão, redirecionamentos e download integral do corpo. `http_send` mantém configuração reutilizável e retorna handle distinto de resposta que possui cabeçalhos, URL, corpo e cursor. Status 4xx/5xx são dados de status, não erros de transporte. Leituras do corpo avançam o cursor; zero significa EOF ou capacidade zero. Limite do corpo da resposta: 8 MiB por resposta e 32 MiB totais de corpos retidos. Exceder tamanho falha (inclusive respostas chunked) em vez de truncar; leia em blocos dentro do banco. Entidades comprimidas são devolvidas como recebidas.
+A requisição inteira tem 30 segundos por padrão, com conexão, redirecionamentos e corpo; `http_set_timeout` muda isso e 0 remove o prazo. Só conectar nunca passa de 15 segundos, e um download que não traz nada por 60 segundos parou (-4). Status 4xx/5xx são dados de status, não erros de transporte. Leituras do corpo avançam o cursor; zero significa EOF ou capacidade zero. Respostas de qualquer tamanho são aceitas; use a opção 3 com servidores não confiáveis, e uma resposta maior falha com -6 em vez de ser cortada.
+
+## Conexões, streaming e requisições lado a lado
+
+As requisições compartilham um pool de conexões por processo: só a primeira a cada host paga DNS, TCP e TLS. `http_connect_ahead` paga isso antes, em segundo plano. Requisições com certificados, proxy ou redirecionamento diferentes nunca dividem uma conexão, e uma conexão sem uso fecha depois de 55 segundos.
+
+`http_send` espera a resposta inteira. `http_start` retorna na hora, e quantas respostas você quiser podem chegar juntas: consulte com `http_wait`, leia com `http_body_read` (espera ao menos um byte) ou `http_read_line` (server-sent events, NDJSON). `http_status` espera o status; é negativo quando a requisição falhou. `http_close` cancela uma resposta que ainda está chegando. A rede pausa quando há 4 MiB de uma resposta esperando leitura. Veja o [exemplo de streaming](../../examples/native/http_streaming.mika).
 
 ## Códigos de erro e limites
 
@@ -122,10 +141,11 @@ Timeout total padrão de 30 segundos; faixa válida de 1 a 86.400.000 ms, nunca 
 | -12 | Falha de verificação/protocolo TLS |
 | -13 | Outra falha de transporte/protocolo HTTP |
 | -14 | Redirecionamento inválido/excessivo |
+| -15 | Cabeçalho ausente, tamanho desconhecido ou fim das linhas |
 
 Intervalos inválidos do banco causam erro fatal separadamente. Falha de `http_send` não cria handle de resposta. Status HTTP positivo como 404 não é erro negativo. Os [testes locais do runtime](../../crates/astra-vm/src/native_services/http_client.rs) exercitam HTTP(S) real, POST binário, cabeçalhos duplicados de resposta, 201/404, redirecionamentos de mesma origem e rejeição entre origens, limites de corpo e prazo, rejeição de HTTPS não confiável e validação bem-sucedida com CA explícita. Não precisam de host externo.
 
-Suporta HTTP/1.1 com os recursos atuais das dependências do repositório. Não há servidor HTTP, promessa de HTTP/2 ou HTTP/3, proxy configurável, armazenamento de cookies, upload por streaming/callbacks de corpo, upgrade WebSocket ou túnel, mTLS nem compressão transparente. Relacionados: [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
+Não há servidor HTTP, HTTP/3, armazenamento de cookies, upgrade WebSocket ou túnel, nem mTLS. Relacionados: [WebSocket](native_services_ws.md), [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
 
 ## API de alto nível
 

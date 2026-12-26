@@ -18,12 +18,22 @@ freestanding AOT, or the origin-restricted http_guarded API. See the
 | header(name, value) | Append a text header; 0 or error |
 | headerBytes(name, value: Buffer) | Append a binary header |
 | body(data: Buffer), bodyText(text) | Replace body with copied bytes |
-| bodyFile(path) | Sends a file as the body, read while it goes out (no size limit) |
-| sendToFile(path, limit) | Like send(), but a 2xx answer goes to the file, whole or not at all; other answers stay in the response |
-| timeout(milliseconds) | Set whole-request deadline; 1–86,400,000 ms |
-| redirects(limit) | Same-origin redirect limit 0–10 |
+| appendBody(data: Buffer) | Add to the end of the body, for one larger than the Buffer pool |
+| bodyFile(path) | Send a file, read while it is sent |
+| json(text) | Body and `Content-Type: application/json` |
+| formField(name, value) | Add a field of a urlencoded form |
+| part(name, fileName, mediaType, data: Buffer) | Add a part of a multipart/form-data body |
+| bearer(key), query(name, value) | Authorization header; encoded query pair |
+| timeout(milliseconds) | Set whole-request deadline; 0 removes it |
+| compressed(), limit(bytes) | Gzip answers, unpacked; largest answer accepted (0: any) |
+| crossOrigin(), systemRoots(), proxy(url) | Redirects may leave the origin; system certificates; proxy (empty: the system's) |
+| connectAhead() | Connect in the background before the request is ready |
+| redirects(limit) | Same-origin redirect limit; 0, the default, follows none |
 | addRoot(certificate: Buffer) | Add trusted DER root CA |
-| send() | New independent HttpResponse |
+| send() | New independent HttpResponse with the whole answer |
+| start() | Returns at once; the answer arrives while the program goes on |
+| sendToFile(path, limit) | Like send(), but a 2xx answer goes to the file, whole or not at all; other answers stay in the response |
+| download(path) | Writes the answer to a file; bodyLength() is its size |
 | close() | Release request, 0 on success |
 
 Duplicate header names are preserved, and forbidden hop-by-hop/automatic
@@ -39,6 +49,8 @@ request can be reused; sending produces a separate response handle.
 | valid() | True while response handle is live (including 4xx/5xx) |
 | status() | Real HTTP status code, or negative service error |
 | ok() | True for 2xx, false for failed/stale or non-2xx |
+| wait(milliseconds) | After start(): 0 no answer yet, 1 status known, 2 body or its end readable |
+| readLine(output: Buffer) | After start(): size of the next line, -15 after the last; keeps capacity |
 | bodyLength() | Retained full body length in bytes |
 | receive(output: Buffer) | Next body chunk, truncate buffer on success |
 | readInto(output: Buffer) | Next body chunk, preserve Buffer capacity |
@@ -51,12 +63,11 @@ request can be reused; sending produces a separate response handle.
 Output methods return byte count, 0 EOF for body reads, or negative status.
 They do not resize on a service error. `header`/ `headerAt` return -15 when
 a header occurrence is absent (distinct from stale handle -2); insufficient
-capacity returns -6. These class helpers use a temporary 64 KiB Buffer to
-read the bounded header table. Response bodies are retained by the service
-up to 8 MiB per response and 32 MiB total; read chunks, because the managed
-Buffer pool is shared across all live allocations (31 MiB total). Request bodies support up to 1 MiB through the
-raw API; the class has the managed pool's remaining capacity as an additional
-bound. No automatic close: close both request and response explicitly.
+capacity returns -6. Bodies, headers and open requests have no fixed limit;
+the managed Buffer pool has 31 MiB, so read long answers in parts and build
+long bodies with `appendBody` or `bodyFile`. After `start()`, `status()` is
+negative when the request failed, `bodyLength()` is -15 while the size is not
+known, and `close()` cancels the request. No automatic close: close both request and response explicitly.
 Copied class values alias the same handle; closing one invalidates aliases.
 Different constructors and send calls allocate independent resources.
 Internal read-only operation 663 distinguishes request (1), response (2) and
@@ -99,6 +110,10 @@ func main() {
 ```
 
 Runnable file: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). Prints `200`, `5`, `hello`.
+
+## Precise projects
+
+`import {HttpRequest} from @http` also works with `syntax = "precise"`. Add the engine to `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`. The methods are the same with Rust types: byte slices in place of Buffer, `Option` in place of -15, no `close()` (dropping an answer closes it). `sendLines(&cancel, |line| ...)` and `download(path, |done, total| ...)` report progress and can be stopped at any moment, `start()` returns an `HttpStream`.
 
 ## HTTP/1.1 server (Native AOT with services)
 

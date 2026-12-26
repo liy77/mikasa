@@ -4,9 +4,9 @@
 
 [Português (Brasil)](../pt-br/native_services_http.md)
 
-`@http` is a real synchronous HTTP(S) client built on reqwest, an internal Tokio runtime and rustls with ring. It provides request methods, duplicate headers, binary bodies, response status, bounded same-origin redirects and verified HTTPS. It is an unrestricted host network service, distinct from the origin-restricted `http_guarded` API, whose policy is unchanged.
+`@http` is an HTTP/1.1 and HTTP/2 client built on reqwest, one shared Tokio runtime and rustls with ring ([crates/mikasa-http](../../crates/mikasa-http/src/lib.rs)). The VM, the JIT, hosted AOT and precise projects use the same engine. It keeps connections open between requests, runs any number of requests side by side, streams answers and uploads, writes downloads to files, and verifies HTTPS. It is an unrestricted host network service, distinct from the origin-restricted `http_guarded` API, whose policy is unchanged.
 
-Import named functions from `@http` and helpers from `@buffer`. The checked 1,048,576-byte bank is private to each execution. Offsets and lengths are signed i64 byte counts. Text is UTF-8 without NUL; header values and bodies may contain binary bytes. Handles are positive opaque integers, not OS descriptors. Check negative results, close requests and responses separately; IDs are never reused. At most 32 HTTP handles can be open per execution, separate from TLS handles.
+Import named functions from `@http` and helpers from `@buffer`. The checked 1,048,576-byte bank is private to each execution. Offsets and lengths are signed i64 byte counts. Text is UTF-8 without NUL; header values and bodies may contain binary bytes. Handles are positive opaque integers, not OS descriptors. Check negative results, close requests and responses separately; IDs are never reused. There is no fixed number of open handles; they are separate from TLS handles.
 
 ## Execution
 
@@ -39,10 +39,23 @@ All functions return `int`; operation numbers identify the service ABI, but pref
 | 660 | `func int http_add_root(handle: int, offset: int, length: int)` | Add DER CA root for request → 0 |
 | 661 | `func int http_final_url(handle: int, offset: int, capacity: int)` | Copy final response URL → byte count |
 | 662 | `func int http_body_len(handle: int)` | Retained response body length in bytes |
+| 677 | `func int http_start(handle: int)` | Send and return at once → handle of an answer still arriving; close cancels it |
+| 678 | `func int http_wait(handle: int, milliseconds: int)` | Wait for news → 0 no answer yet, 1 status known, 2 body or its end readable |
+| 666 | `func int http_set_option(handle: int, option: int, value: int)` | 1 cross-origin redirects, 2 system certificates, 3 largest answer in bytes (0: any), 4 gzip → 0 |
+| 667 | `func int http_append_body(handle: int, offset: int, length: int)` | Append to the request body → 0 |
+| 668 | `func int http_set_body_path(handle: int, path: int, path_len: int)` | Send a file as the body, read while it is sent → 0 |
+| 669 | `func int http_download(handle: int, path: int, path_len: int)` | Write the answer to a file → response handle |
+| 670 | `func int http_header_get(handle: int, name: int, name_len: int, descriptor: int)` | Copy one header; descriptor: occurrence, output offset, capacity → byte count or -15 |
+| 671 | `func int http_set_proxy(handle: int, url: int, url_len: int)` | Use a proxy; empty: the one of the system → 0 |
+| 672 | `func int http_connect_ahead(handle: int)` | Connect to the host in the background → 0 |
+| 673 | `func int http_add_query(handle: int, name: int, name_len: int, descriptor: int)` | Add an encoded query pair → 0 |
+| 674 | `func int http_add_form_field(handle: int, name: int, name_len: int, descriptor: int)` | Add a urlencoded form field → 0 |
+| 675 | `func int http_add_part(handle: int, descriptor: int)` | Add a multipart part; descriptor: offset and length of name, file name, media type, data → 0 |
+| 676 | `func int http_read_line(handle: int, offset: int, capacity: int)` | Next line of an answer still arriving → byte count, -15 after the last |
 
 ## Request construction and descriptors
 
-The method must be a valid HTTP token, 1–32 bytes. URLs must be HTTP(S), with valid host/port, up to 4 KiB, without fragments, embedded credentials or whitespace. `http_append_header` appends and preserves duplicate names; the standard HTTP parser validates names and values. The client controls Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive and proxy headers; caller values are rejected. The 16-byte value descriptor for `http_append_header` consists of two signed little-endian i64 fields, encoded with `buffer_write_i64`:
+The method must be a valid HTTP token. URLs must be HTTP(S), with valid host/port, without fragments, embedded credentials or whitespace. `http_append_header` appends and preserves duplicate names; the standard HTTP parser validates names and values. The client controls Host, Content-Length, Transfer-Encoding, Connection, Upgrade, TE, Trailer, Keep-Alive and proxy headers; caller values are rejected. The 16-byte value descriptor for `http_append_header` consists of two signed little-endian i64 fields, encoded with `buffer_write_i64`:
 
 | Offset | Field |
 | ---: | --- |
@@ -57,7 +70,7 @@ The method must be a valid HTTP token, 1–32 bytes. URLs must be HTTP(S), with 
 | +2 | u32 little-endian value byte length |
 | +6 | Name bytes, then raw value bytes |
 
-`http_headers` and `http_final_url` only copy if the complete output fits and can be reread. Request limit: 64 headers, 64 KiB serialized header bytes, names ≤256 bytes, values ≤8 KiB. `http_set_body` replaces body with a copy of the bank bytes, at most 1 MiB.
+`http_headers` and `http_final_url` only copy if the complete output fits and can be reread; `http_header_get` copies a single header. Headers, addresses and bodies have no fixed limit. `http_set_body` replaces the body with a copy of the bank bytes. For a body larger than the bank, call `http_append_body` as often as needed or send a file with `http_set_body_file`.
 
 ## Example: local GET with HttpRequest and HttpResponse
 
@@ -101,9 +114,15 @@ See also the [HTTP/TLS/QUIC class fixture](../../examples/native/network_classes
 
 ## HTTPS, redirects and deadlines
 
-HTTPS uses bundled WebPKI trust anchors; `http_add_root` adds trusted DER CA certificates (up to 512 anchors total). TLS chain, validity and DNS/IP identity verification are always on. No insecure callback. Redirects disabled by default (3xx returned as-is); configure 1..10 to allow exact same-origin redirects. Origin includes scheme, host and port. Cross-origin or HTTPS downgrade fails, protecting arbitrary custom authorization headers; a separate explicit request may target a different authorized destination. No ambient proxy, automatic retries, persistent pool or automatic decompression.
+HTTPS uses bundled WebPKI trust anchors; `http_add_root` adds trusted DER CA certificates and option 2 those of the system. TLS chain, validity and DNS/IP identity verification are always on. No insecure callback. Redirects are disabled by default (3xx returned as-is); `http_set_redirect_limit` allows them inside the exact same origin (scheme, host and port), which protects custom authorization headers. Option 1 lets them leave the origin: use it only for requests without a key. No automatic retries. A proxy is used only after `http_set_proxy`, and gzip only after option 4.
 
-Default whole-request timeout 30 seconds; valid range 1..86,400,000 ms, never infinite. Covers connection, redirects and full body download. `http_send` leaves request configuration reusable and returns a separate response handle that owns headers, URL, body and cursor. 4xx/5xx are status data, not transport errors. Body reads advance the cursor; zero means EOF or zero capacity. Response body limit 8 MiB per response, 32 MiB retained bodies total. Oversize fails (including chunked responses) rather than silently truncating; read in chunks within the bank. Compressed entity bytes are returned as received.
+The whole request has 30 seconds by default, connection, redirects and body included; `http_set_timeout` changes it and 0 removes it. Connecting alone never takes more than 15 seconds, and a download that brings nothing for 60 seconds has stalled (-4). 4xx/5xx are status data, not transport errors. Body reads advance the cursor; zero means EOF or zero capacity. Answers of any size are accepted; set option 3 for servers that are not trusted, and a larger answer then fails with -6 instead of being cut.
+
+## Connections, streaming and side by side requests
+
+Requests share one connection pool per process, so only the first one to a host pays for DNS, TCP and TLS. `http_connect_ahead` pays for it early, in the background. Requests with different certificates, proxy or redirect settings never share a connection, and an unused one closes after 55 seconds.
+
+`http_send` waits for the whole answer. `http_start` returns at once, and any number of answers can arrive together: ask with `http_wait`, read with `http_body_read` (it waits for at least one byte) or `http_read_line` (server-sent events, NDJSON). `http_status` waits for the status; it is negative when the request failed. `http_close` cancels an answer that is still arriving. The network pauses when 4 MiB of an answer wait to be read. See the [streaming example](../../examples/native/http_streaming.mika).
 
 ## Error codes and limits
 
@@ -122,10 +141,11 @@ Default whole-request timeout 30 seconds; valid range 1..86,400,000 ms, never in
 | -12 | TLS verification/protocol failure |
 | -13 | Other HTTP transport/protocol failure |
 | -14 | Invalid/excessive redirect |
+| -15 | No such header, unknown length, or no more lines |
 
 Invalid bank ranges trap separately. Failed `http_send` does not mint a response handle. A positive HTTP status such as 404 is not a negative failure. [Local runtime tests](../../crates/astra-vm/src/native_services/http_client.rs) exercise real HTTP(S), binary POST, duplicate response headers, 201/404, same-origin redirects and cross-origin rejection, body and timeout limits, rejection of untrusted HTTPS and successful explicit CA validation. No external host required.
 
-Supported HTTP/1.1 with the repository's current dependency features. No HTTP server, claim of HTTP/2 or HTTP/3, configurable proxy, cookie jar, streaming upload/body callbacks, WebSocket or tunnel upgrade, mTLS or transparent compression. Related: [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
+No HTTP server, HTTP/3, cookie jar, WebSocket or tunnel upgrade, or mTLS. Related: [WebSocket](native_services_ws.md), [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
 
 ## High-level API
 
