@@ -27,6 +27,7 @@ const outcomeChoices=[
   [11,'asValue','transform'],[12,'mapAdd','transform'],[13,'mapMultiply','transform'],[27,'map','transform'],[19,'isFailure','transform'],[20,'isDefect','transform'],[33,'EffectResult.ok','transform'],[32,'withCleanup','transform'],
   [14,'Effect::sync','pure'],[29,'Effect::trySync','pure'],[24,'Effect::succeedPlan','pure'],[25,'Effect::failPlan','pure'],[26,'Effect::diePlan','pure'],[15,'Effect::allPure','pure'],[18,'Effect::all','pure'],[31,'Effect::all2','pure'],[34,'plan.runPure','pure'],[35,'plan.run','pure'],[36,'EffectPair.ok','pure'],
   [16,'Effect::sleep','browser'],[17,'Effect::promise','browser'],[30,'Effect::tryPromise','browser'],[21,'plan.timeout','browser'],[22,'plan.retry','native'],[23,'plan.ensuring','native'],
+  [37,'plan.retryWithin','native'],[38,'RetryPolicy::fixed','native'],[39,'RetryPolicy::immediate','native'],
   [40,'EffectList::create','resource'],[41,'list.valid','resource'],[42,'list.count','resource'],[43,'list.push','resource'],[44,'list.at','resource'],[45,'list.close','resource'],[46,'EffectBatch.ok','resource'],[47,'batch.valueAt','resource'],[48,'batch.close','resource'],
 ];
 const operationNotes={
@@ -53,6 +54,9 @@ const operationNotes={
   34:['Execute a bounded deferred integer plan via runPure, without host tasks.','Execute um plano inteiro adiado e limitado via runPure, sem tarefas do host.'],
   35:['For this pure calculation, the browser runs the exact runPure subset. The native program calls the full run method.','Neste cálculo puro, o navegador executa o subconjunto exato runPure. O programa nativo chama o método run completo.'],
   36:['Inspect the actual ok flag of an ordered pair of pure plans.','Inspecione o sinal ok real de um par ordenado de planos puros.'],
+  37:['Share a single monotonic deadline between retries and backoffs in native Mikasa. Copy and run locally; this browser build does not implement retryWithin.','Compartilhe um único prazo monotônico entre tentativas e esperas no Mikasa nativo. Copie e execute localmente; esta versão do navegador não implementa retryWithin.'],
+  38:['Create a constant-delay retry policy. The new fixed constructor is shown as native code only in this browser build.','Crie uma política de retentativas com atraso constante. Nesta versão do navegador, o novo construtor fixed aparece somente como código nativo.'],
+  39:['Create a retry policy with no delay. The new immediate constructor is shown as native code only in this browser build.','Crie uma política de retentativas sem atraso. Nesta versão do navegador, o novo construtor immediate aparece somente como código nativo.'],
 };
 const browserAsync=new Set(outcomeChoices.filter(choice=>choice[2]==='browser').map(choice=>choice[0]));
 const nativeOnly=new Set(outcomeChoices.filter(choice=>choice[2]==='native'||choice[2]==='resource').map(choice=>choice[0]));
@@ -129,6 +133,7 @@ operationIcons[40]='<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M1
 operationIcons[41]=operationIcons[6];operationIcons[42]='<path d="M4 6h16M4 12h16M4 18h16M7 4v4m6 2v4m4 2v4"/>';
 operationIcons[43]=operationIcons[12];operationIcons[44]='<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h5"/><circle cx="17" cy="16" r="1.5"/>';
 operationIcons[45]=operationIcons[5];operationIcons[46]=operationIcons[6];operationIcons[47]=operationIcons[44];operationIcons[48]=operationIcons[5];
+for(const id of [37,38,39])operationIcons[id]=operationIcons[22];
 operationIcons[50]=operationIcons[22];operationIcons[51]=operationIcons[6];operationIcons[52]=operationIcons[22];operationIcons[53]=operationIcons[21];
 operationIcons[60]=operationIcons[21];operationIcons[61]=operationIcons[6];operationIcons[62]=operationIcons[17];operationIcons[63]=operationIcons[19];
 const sourceIcons={0:operationIcons[5],1:skull};
@@ -301,6 +306,12 @@ export function exampleCode(tab,s){
     }else if(m===22){
       imports='Effect, RetryPolicy';
       body=['policy = RetryPolicy::exponential('+s.attempts+', '+s.initial+', '+s.maximum+')','plan = '+plan(s.operation,s.left,s.right),'result = plan.retry(policy)'];
+    }else if(m===37){
+      imports='Effect, RetryPolicy';
+      body=['policy = RetryPolicy::exponential('+s.attempts+', '+s.initial+', '+s.maximum+')','plan = '+plan(s.operation,s.left,s.right),'result = plan.retryWithin(policy, '+s.timeout+')'];
+    }else if(m===38||m===39){
+      imports='RetryPolicy';
+      body=['policy = '+(m===38?'RetryPolicy::fixed('+s.attempts+', '+s.initial+')':'RetryPolicy::immediate('+s.attempts+')'),'println(policy.valid())','println(policy.delayMs(1))'];
     }else if(m===23){
       body=['plan = '+plan(s.operation,s.left,s.right),'cleanup = '+(s.cleanup===0?'Effect::succeedPlan(0)':'Effect::failPlan('+s.cleanup+')'),'result = plan.ensuring(cleanup)'];
     }else if(m>=40&&m<=48){
@@ -321,7 +332,7 @@ export function exampleCode(tab,s){
         body.push('println(list.close())');
       }
     }
-    if(![15,18,31,36].includes(m)&&!(m>=40&&m<=48))body.push(...outputs);
+    if(![15,18,31,36,38,39].includes(m)&&!(m>=40&&m<=48))body.push(...outputs);
   }else if(tab==='cleanup'){
     body=[`first = Effect::fromStatus(${s.status}, ${s.value})`,`closed = first.withCleanup(${s.cleanup})`,`cleaned = closed.withCleanup(${s.cleanupAgain})`];
     body.push(s.mode===3?`result = cleaned.recover(Effect::succeed(${s.nextValue}))`:"result = cleaned","println(result.status)","println(result.cleanupStatus)","println(result.ok())");
@@ -349,7 +360,7 @@ export function exampleCode(tab,s){
 // CLI integration tests. Entries are the same selections rendered by the UI.
 export function exampleCatalog(){
   return [['outcome',inputs.modeOutcome],['cleanup',inputs.modeCleanup],['retry',inputs.modeRetry],['deadline',inputs.modeDeadline]]
-    .flatMap(([tab,spec])=>spec.choices.map(([mode,title])=>({tab,mode,title,state:{...initial[tab],mode}})));
+    .flatMap(([tab,spec])=>spec.choices.map(([mode,title])=>({tab,mode,title,engine:tab==='outcome'&&nativeOnly.has(mode)?'native':tab==='outcome'&&browserAsync.has(mode)?'browser':'wasm',state:{...initial[tab],mode}})));
 }
 
 function create(tag,attrs={},text=''){
@@ -566,12 +577,14 @@ export async function mount(root){
       if([1,2,8,9,10,28].includes(mode))add('nextStatus','nextValue');
       if([11,12,13,27].includes(mode))add('nextValue');
       if(mode===27)add('mapOperation');
-      if([14,15,18,22,23,29,31,34,35,36,43,44,46,47,48].includes(mode))add('operation','left','right');
+      if([14,15,18,22,23,29,31,34,35,36,37,43,44,46,47,48].includes(mode))add('operation','left','right');
       if([15,18,31,36,43,44,46,47,48].includes(mode))add('operation2','left2','right2');
       if([16,21].includes(mode))add('duration');
-      if([17,21,30].includes(mode))add('timeout');
+      if([17,21,30,37].includes(mode))add('timeout');
       if([17,30].includes(mode))add('value','status');
-      if(mode===22)add('attempts','initial','maximum');
+      if([22,37].includes(mode))add('attempts','initial','maximum');
+      if(mode===38)add('attempts','initial');
+      if(mode===39)add('attempts');
       if(mode===23||mode===32)add('cleanup');
       if([44,47].includes(mode))add('index');
       for(const wrapper of options.querySelectorAll('[data-field]'))wrapper.hidden=!visible.has(wrapper.dataset.field);

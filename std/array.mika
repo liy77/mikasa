@@ -64,3 +64,27 @@ class Array {
     static MikaArrayInts repeat(value: int, length: int) { return array_repeat_owned(value,length) }
     static MikaArrayBools repeatBool(value: bool, length: int) { return array_repeat_bool(value,length) }
 }
+
+func Result<Vec<int>,int> array_fill_ints(values: Vec<int>, fill: int) {
+    if values.len() > 65536 { return Err(2) }
+    mut out = values
+    mut i: usize = 0
+    while i < out.len() { out[i] = fill; i += 1 }
+    return Ok(out)
+}
+func Result<Vec<int>,int> array_reverse_ints(values: Vec<int>) {
+    if values.len() > 65536 { return Err(2) }
+    mut out = values
+    mut i: usize = 0
+    mut j = out.len()
+    while i < j {
+        j -= 1
+        if i < j {
+            x = out[i]
+            out[i] = out[j]
+            out[j] = x
+        }
+        i += 1
+    }
+    return Ok(out)
+}

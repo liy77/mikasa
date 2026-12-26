@@ -10,9 +10,9 @@ test('playground exposes all browser-supported Image methods and explicitly excl
  const imageClass=source.slice(start,next<0?undefined:next);
  assert.ok(imageClass.startsWith('\nclass Image {'),'Image class exists');
  const expected=[...imageClass.matchAll(/^    (?:static )?(?:Image|ImageInfo|Bitmap|int|bool|str|Buffer|void) (\w+)\(/gm)].map(match=>match[1]);
- const nativeOnly=new Set(['inspect','renderSvg','openSvg','saveWith','encodeWith','convert','fromBitmap','toBitmap']);
+ const nativeOnly=new Set(['inspect','renderSvg','openSvg','saveWith','encodeWith','convert','fromBitmap','toBitmap','gamma','levels','channel','equalizeRgb']);
  const markup=await readFile(new URL('./image-playground.mjs',import.meta.url),'utf8');
- assert.ok(markup.includes('Advanced typed codecs')&&markup.includes('Codecs tipados avançados')&&markup.includes('Bitmap'),'native-only scope disclosed in both languages');
+ assert.ok(markup.includes('Advanced typed codecs')&&markup.includes('Codecs tipados avançados')&&markup.includes('Bitmap')&&markup.includes('gamma, levels, channel and equalizeRgb')&&markup.includes('gamma, levels, channel e equalizeRgb'),'native-only scope disclosed in both languages');
  const registry=editor.match(/export const methods = \[([\s\S]*?)^\];/m)?.[1];
  assert.ok(registry,'method registry exists');
  const actual=new Set([...registry.matchAll(/\['(\w+)','(?:input|effect|layer|inspect|mutate|binary|export)'/g)].map(match=>match[1]));

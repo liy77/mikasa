@@ -101,3 +101,13 @@ func main() {
 ## Backends and bounds
 
 Managed outcome/plan APIs work in Astra VM, owned VM, optional JIT, service-backed native PE/ELF and Rust. The browser lab executes the same pure core compiled to WebAssembly. `sleep` and `plan.timeout` use actual Web timers; `promise` and `tryPromise` settle a real Web Promise and construct terminal outcomes in WASM. This is a browser host adapter, not execution of the OS/Tokio Task registry. `all` and `all2` preview the exact two pure input plans through `allPure`; native `all` supports a list of up to 64 plans. Native `plan.retry` and `plan.ensuring` examples remain executable locally with `mikasa run --services`. Browser controls are not a general Mikasa compiler. Run the full 40-check example `examples/native/effect_advanced.mika` using `mikasa run --services main.mika`, `mikasa run --backend vm main.mika`, or `mikasa build --backend rust main.mika`. Host-side collections use bounded managed resources; release them and any caller-owned tasks. For real worker concurrency see [Async / await, tasks and promises](native_services_tasks.md). There are no generic dependency environments, arbitrary lazy callbacks, automatic fiber interruption or TypeScript runtime compatibility claims.
+
+### One shared retry budget
+
+`RetryPolicy::fixed(attempts,delayMs)` uses a constant backoff and
+`RetryPolicy::immediate(attempts)` uses zero delay. With
+`plan.retryWithin(policy,budgetMs)`, attempts and backoffs share one
+monotonic deadline (0–60000 ms). No new attempt starts after expiry
+(status -8), and a backoff that consumes the remaining budget is refused.
+Defects and cleanup failures remain non-retryable. Pure operation timing
+is cooperative, not process preemption.

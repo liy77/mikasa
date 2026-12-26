@@ -46,3 +46,49 @@ func Result<Vec<int>,int> resize_bytes(data: &Vec<int>, size: int) {
     }
     return Ok(out)
 }
+
+// Validated byte sequence transfer. Input is immutable and may have aliases.
+func Result<Vec<int>,int> clone_bytes(data: &Vec<int>) {
+    len_usize = data.len()
+    len = len_usize as i64
+    return resize_bytes(data,len)
+}
+
+func Result<Vec<int>,int> concat_bytes(left: &Vec<int>, right: &Vec<int>) {
+    left_len = left.len()
+    right_len = right.len()
+    a = left_len as i64
+    b = right_len as i64
+    if a > 65536 || b > 65536-a { return Err(1) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < a {
+        v = left[i as usize]
+        if v < 0 || v > 255 { return Err(2) }
+        out.push(v)
+        i += 1
+    }
+    i = 0
+    while i < b {
+        v = right[i as usize]
+        if v < 0 || v > 255 { return Err(2) }
+        out.push(v)
+        i += 1
+    }
+    return Ok(out)
+}
+
+func Result<Vec<int>,int> slice_bytes(data: &Vec<int>, offset: int, count: int) {
+    len_usize = data.len()
+    len = len_usize as i64
+    if len > 65536 || offset < 0 || count < 0 || count > len || offset > len-count { return Err(1) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < len {
+        v = data[i as usize]
+        if v < 0 || v > 255 { return Err(2) }
+        if i >= offset && i-offset < count { out.push(v) }
+        i += 1
+    }
+    return Ok(out)
+}

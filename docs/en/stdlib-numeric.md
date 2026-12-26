@@ -106,3 +106,29 @@ retrieval, unbounded trigonometric reduction or additional functions such as pow
 floating-point contracts and invariants. The optional JIT and VM retain
 their existing f64-based float lane; f32 precision is specifically provided
 by the standalone AOT path.
+
+## Expanded integer operators
+
+`@num` includes `wrapping_add`, `wrapping_sub`, `wrapping_neg`,
+`wrapping_mul` with signed two's-complement 64-bit wrapping; no unchecked
+overflow is required. `checked_div_euclid` and `checked_rem_euclid` use
+nonnegative remainders, rejecting zero divisor (2) and MIN/-1 (1).
+`@bits` provides `leading_zeros`, `trailing_zeros` (64 for zero),
+`rotate_left`, `rotate_right` (distances modulo 64, including negative
+distances) and `swap_bytes`. `@cmp` adds `in_range` (inclusive;
+inverted intervals return false), `compare_bool`. `@convert` adds
+`try_i64`, `try_nonnegative_int`, `try_nonzero_int`, keeping the signed
+int representation. `@primitive` adds `int_is_zero`, `int_is_odd`,
+`int_bytes`, `bool_and`, `bool_or`.
+
+```mika
+import { wrapping_add } from @num
+import { rotate_right } from @bits
+func main() {
+    println(wrapping_add(9223372036854775807,1))
+    println(rotate_right(1,1))
+}
+```
+
+Expected output: `-9223372036854775808` twice. See the
+[conformance example](../../examples/mikasa/portable-text-numeric-expanded.mika).

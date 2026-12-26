@@ -2,7 +2,7 @@
 
 [English](../en/native_services_data.md)
 
-`@data` expõe algoritmos binários reais pelo [gateway nativo compartilhado](native-services.md), usando o mesmo [banco de bytes de 1 MiB](native_services_buffer.md) dos outros serviços. Utiliza implementações de produção de SHA-2, HMAC, HKDF e AES-GCM do AWS-LC, X25519 e XEdDSA do curve25519-dalek, aleatoriedade segura apoiada pelo sistema operacional e zlib do miniz. São as primitivas usadas por protocolos no estilo Signal e Noise (por exemplo o handshake do WhatsApp Web); não é uma API genérica do Rust.
+`@data` expõe algoritmos binários reais pelo [gateway nativo compartilhado](native-services.md), usando o mesmo [banco de bytes verificado](native_services_buffer.md) dos outros serviços. Utiliza implementações de produção de SHA-2, HMAC, HKDF e AES-GCM do AWS-LC, X25519 e XEdDSA do curve25519-dalek, aleatoriedade segura apoiada pelo sistema operacional e zlib do miniz. São as primitivas usadas por protocolos no estilo Signal e Noise (por exemplo o handshake do WhatsApp Web); não é uma API genérica do Rust.
 
 ## Classes Crypto e Binary (recomendadas)
 
@@ -36,7 +36,7 @@ Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
 | `Crypto::hkdfSha256(salt: Buffer, ikm: Buffer, info: Buffer, length: int) -> Buffer` | Buffer próprio com `length` bytes derivados (1..8160) |
 | `Crypto::aesGcmSeal(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado seguido da etiqueta de 16 bytes |
 | `Crypto::aesGcmOpen(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer` | Buffer próprio com o texto claro; vazio se a autenticação falhar |
-| `Crypto::aesGcmOpenInPlace(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) -> int` | decifra `data` nele mesmo e o trunca; retorna o tamanho do texto claro, ou um erro negativo deixando `data` intacto. Uma mensagem grande ocupa só o próprio tamanho no pool de 512 KiB |
+| `Crypto::aesGcmOpenInPlace(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) -> int` | decifra `data` nele mesmo e o trunca; retorna o tamanho do texto claro, ou um erro negativo deixando `data` intacto. Uma mensagem grande ocupa só o próprio tamanho no pool de 31 MiB |
 | `Crypto::xeddsaSign(privateKey: Buffer, message: Buffer) -> Buffer` | Buffer próprio com a assinatura XEdDSA de 64 bytes |
 | `Crypto::xeddsaVerify(publicKey: Buffer, message: Buffer, signature: Buffer) -> bool` | `true` apenas para assinatura válida |
 | `Crypto::sha1(input: Buffer) -> Buffer` | Buffer próprio com o digest SHA-1 de 20 bytes (só para protocolos legados) |
@@ -47,6 +47,9 @@ Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
 | `Crypto::aesCtr(key: Buffer, iv: Buffer, data: Buffer) -> Buffer` | Buffer próprio com a saída AES-256-CTR (cifra e decifra) |
 | `Crypto::aesCbcEncrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado AES-256-CBC com padding PKCS#7 |
 | `Crypto::aesCbcDecryptInPlace(key: Buffer, iv: Buffer, data: Buffer) -> int` | decifra `data` nele mesmo e remove o padding; retorna o tamanho do texto claro, ou um erro negativo deixando `data` intacto |
+| `Crypto::hkdfSha256Each(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) -> Buffer` | HKDF-SHA256 de cada item de `size` bytes, `length` bytes cada, em um único pedido |
+| `Crypto::aesCbcDecryptEach(key: Buffer, records: Buffer) -> Buffer` | abre registros com tamanho de 4 bytes little-endian, iv e dados; os textos claros voltam no mesmo formato, tamanho 0 quando um não abre |
+| `Crypto::x3dhSealEach(identity: Buffer, peers: Buffer, plain: Buffer) -> Buffer` | inicia uma sessão Signal (X3DH) com cada peer de 161 bytes e cifra `plain` para ele; tamanho 0 quando a assinatura não é válida |
 | `Binary::hexEncode(input: Buffer) -> Buffer` | Buffer próprio de hexadecimal minúsculo |
 | `Binary::base64Encode(input: Buffer) -> Buffer` | Buffer próprio de Base64 canônico preenchido |
 | `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
@@ -77,6 +80,9 @@ Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o
 | 523 | `aes_cbc_encrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho com padding |
 | 524 | `aes_cbc_decrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho do texto claro |
 | 525 | `zlib_decompress_range(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes descompactados escritos a partir do offset |
+| 526 | `hkdf_sha256_each(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes derivados de todos os itens |
+| 527 | `aes_cbc_decrypt_each(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes de texto claro com os tamanhos |
+| 528 | `x3dh_seal_each(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes dos registros com tamanho |
 | 510 | `x25519(descriptor: int, length: int, output: int, capacity: int) -> int` | 32 bytes do segredo compartilhado |
 | 511 | `aes_gcm_seal(descriptor: int, length: int, output: int, capacity: int) -> int` | comprimento dos dados + 16 bytes |
 | 512 | `aes_gcm_open(descriptor: int, length: int, output: int, capacity: int) -> int` | comprimento dos dados − 16 bytes |
@@ -93,6 +99,9 @@ Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o
 | 523 | `aes_cbc_encrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho com padding |
 | 524 | `aes_cbc_decrypt(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho do texto claro |
 | 525 | `zlib_decompress_range(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes descompactados escritos a partir do offset |
+| 526 | `hkdf_sha256_each(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes derivados de todos os itens |
+| 527 | `aes_cbc_decrypt_each(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes de texto claro com os tamanhos |
+| 528 | `x3dh_seal_each(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes dos registros com tamanho |
 
 Exceto para geração aleatória, HMAC e as operações com descritor 510–515, 517–519 e 521–522, os argumentos descrevem o intervalo de bytes de entrada (offset, length) e o intervalo de saída (output, capacity). O retorno é o número real de bytes gravados ou um código negativo. Pode ser zero para uma carga decodificada vazia. Os intervalos de entrada e saída são verificados antes do uso; a saída é calculada separadamente primeiro, garantindo segurança mesmo com sobreposição entre entrada e saída. Apenas o número de bytes devolvido é gravado; os bytes seguintes permanecem inalterados.
 
@@ -130,7 +139,10 @@ As operações 510–515, 517–519 e 521–522 recebem um descritor de pares `(
 | 521 `pbkdf2_sha256` | password, salt, iterations (4 bytes, big-endian) | De 1 a 10.000.000 iterações; preenche todo o intervalo de saída (1..1024 bytes). |
 | 522 `aes_ctr` | key (32), iv (16), data | AES-256 em modo CTR com contador big-endian de 128 bits começando em `iv`. Qualquer tamanho de dados; a mesma chamada cifra e decifra. |
 | 523 / 524 `aes_cbc_encrypt` / `aes_cbc_decrypt` | key (32), iv (16), data | AES-256-CBC com padding PKCS#7 (mensagens Signal, mídia do WhatsApp). Decifrar exige blocos inteiros de 16 bytes e padding válido; o intervalo de saída pode ser o próprio intervalo dos dados. |
-| 525 `zlib_decompress_range` | dados zlib, offset (8 bytes, little-endian) | Descompacta e guarda só a saída a partir de `offset`, até a capacidade da saída; 0 depois do fim. Lê em partes um resultado maior que o pool de Buffer de 512 KiB: `Binary::zlibDecompressRangeInto(input, offset, output)`. |
+| 525 `zlib_decompress_range` | dados zlib, offset (8 bytes, little-endian) | Descompacta e guarda só a saída a partir de `offset`, até a capacidade da saída; 0 depois do fim. Lê em partes um resultado maior que o pool de Buffer de 31 MiB: `Binary::zlibDecompressRangeInto(input, offset, output)`. |
+| 526 `hkdf_sha256_each` | salt, itens, info, tamanho do item (8 bytes, little-endian) | HKDF-SHA256 de cada item; o intervalo de saída é dividido igualmente entre eles. |
+| 527 `aes_cbc_decrypt_each` | chave (32), registros | AES-256-CBC com padding PKCS#7 por registro: tamanho de 4 bytes little-endian, iv, dados. A saída usa o mesmo formato; tamanho 0 marca um registro que não abre. |
+| 528 `x3dh_seal_each` | chave de identidade privada (32), peers, texto | por peer: chave de identidade, prekey assinada, assinatura (64), prekey de uso único e um byte que diz se ela existe; a saída é tamanho de 4 bytes little-endian, chave efêmera pública, root key, chave privada do ratchet e a SignalMessage |
 
 SHA-1 e AES-IGE existem para protocolos que os exigem, como o MTProto; não os escolha para projetos novos. `modPow` não é de tempo constante: use-o só com valores públicos ou expoentes de protocolo gerados para uma sessão.
 
@@ -167,7 +179,7 @@ Arquivo executável: [data_curve_aead.mika](../../examples/native/data_curve_aea
 
 **hex_encode** grava números hexadecimais ASCII minúsculos; **hex_decode** aceita dígitos hexadecimais maiúsculos ou minúsculos, exige comprimento de entrada par e rejeita separadores, prefixos e espaços em branco. **base64_encode** grava Base64 ASCII padrão com preenchimento, usando o alfabeto RFC 4648 A-Z, a-z, 0-9, + e /. **base64_decode** aceita apenas a forma canônica com preenchimento: comprimento múltiplo de quatro, alfabeto válido, preenchimento final quando necessário e bits não utilizados dos últimos sextetos iguais a zero. Rejeita variantes seguras para URL, espaços em branco e preenchimento não canônico.
 
-**zlib_compress** grava um único fluxo DEFLATE encapsulado em zlib (não gzip, ZIP nem DEFLATE puro). A compactação utiliza nível 1; a saída compactada pode exceder o tamanho da entrada e não precisa coincidir byte por byte com outro codificador. **zlib_decompress** impõe a capacidade do destino antes de gravar e verifica todo o quadro; rejeita dados truncados, malformados ou seguidos de bytes excedentes. O banco de 1 MiB limita os intervalos codificados e decodificados, e o chamador precisa informar uma capacidade real de saída mesmo para dados altamente compactáveis. A API não possui estado de fluxo incremental nem nível de compactação configurável.
+**zlib_compress** grava um único fluxo DEFLATE encapsulado em zlib (não gzip, ZIP nem DEFLATE puro). A compactação utiliza nível 1; a saída compactada pode exceder o tamanho da entrada e não precisa coincidir byte por byte com outro codificador. **zlib_decompress** impõe a capacidade do destino antes de gravar e verifica todo o quadro; rejeita dados truncados, malformados ou seguidos de bytes excedentes. A área direta e a extensão gerenciada ativa limitam os intervalos codificados e decodificados, e o chamador precisa informar uma capacidade real de saída mesmo para dados altamente compactáveis. A API não possui estado de fluxo incremental nem nível de compactação configurável.
 
 ## Erros
 
@@ -243,6 +255,9 @@ Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native
 - `mod_pow_buffer(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer`
 - `gunzip_into(input: Buffer, output: Buffer) -> int`
 - `pbkdf2_sha256_buffer(password: Buffer, salt: Buffer, iterations: int, length: int) -> Buffer`
+- `hkdf_sha256_each_buffer(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) -> Buffer`
+- `aes_cbc_decrypt_each_buffer(key: Buffer, records: Buffer) -> Buffer`
+- `x3dh_seal_each_buffer(identity: Buffer, peers: Buffer, plain: Buffer) -> Buffer`
 - `aes_ctr_buffer(key: Buffer, iv: Buffer, data: Buffer) -> Buffer`
 
 ```mika

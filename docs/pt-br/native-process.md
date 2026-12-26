@@ -90,3 +90,15 @@ Códigos: -1 entrada inválida, -2 executável/caminho ausente, -3 permissão, -
 Limites: 32 builders, 16 filhos, 256 argumentos e overrides, 64 KiB de metadados, 64 KiB de stdin, 8 MiB de saída total por filho. A saída fica em arquivos privados do host, com monitoramento de tamanho e leitura final limitada em memória; um produtor muito rápido pode exceder brevemente o limite em disco antes do encerramento. Descendentes que herdam handles estão fora do contrato de vida do filho direto. No Rust, handles pertencem à thread de criação; copiar um handle cria um alias do recurso. Execute somente executáveis confiáveis.
 
 Não é uma sandbox nem shell. A API anterior de manifesto separado por NUL continua em [@io](native_services_io.md).
+
+### Captura binária completa com limite explícito
+
+`child.stdoutCapture(limit)` e `child.stderrCapture(limit)` devolvem um
+`ProcessCapture` independente do filho. O limite solicitado aceita de zero
+até 8 MiB, respeitando o limite combinado existente de captura do processo.
+`status` vale zero se a captura está disponível, −9 se exceder o limite,
+ou outro código de erro; saída vazia válida não é confundida com falha.
+Use `valid()`, `length()`, `bytes()` (cópia em Vec<int>) e `close()`.
+O resultado sobrevive ao fechamento do filho, mas fechar a própria captura
+invalida aliases. `child.running()` identifica um filho ativo e
+`child.success()` exige término com código zero. Nenhum shell é adicionado.

@@ -73,6 +73,37 @@ impl EffectPlan {
         }
         result
     }
+    pub fn retryWithin(&self, policy: RetryPolicy, budget_ms: i64) -> EffectResult {
+        if !policy.valid() || !(0..=60000).contains(&budget_ms) {
+            return Effect::fail(-3);
+        }
+        let deadline = Deadline::after(budget_ms);
+        if !deadline.valid() {
+            return Effect::fail(-3);
+        }
+        for attempt in 1..=64 {
+            let remaining = deadline.remainingMs();
+            if remaining <= 0 {
+                return Effect::fail(-8);
+            }
+            let result = self.timeout(remaining);
+            if !policy.shouldRetry(attempt, result) {
+                return result;
+            }
+            let delay = policy.delayMs(attempt);
+            let next_budget = deadline.remainingMs();
+            if next_budget <= 0 || delay >= next_budget {
+                return Effect::fail(-8);
+            }
+            if delay > 0 {
+                let waited = Effect::sleep(delay).timeout(next_budget);
+                if !waited.ok() {
+                    return waited;
+                }
+            }
+        }
+        Effect::die(-3)
+    }
     pub fn ensuring(&self, cleanup: EffectPlan) -> EffectResult {
         let result = self.run();
         let done = cleanup.run();

@@ -226,32 +226,39 @@ async fn wait_async(handle: i64, timeout_ms: i64) -> TaskResult {
         Err(_) => TaskResult::status(0),
     }
 }
-fn pair(first: Task, second: Task, timeout_ms: i64, race: bool) -> i64 {
+fn many(handles: &[i64], timeout_ms: i64, race: bool) -> i64 {
+    if handles.is_empty() || handles.len() > MAX_HANDLES {
+        return INVALID;
+    }
     let Some(timeout) = duration(timeout_ms) else {
         return INVALID;
     };
     wait_until(timeout, |reg| {
-        let a = get(reg, first.handle).status;
-        let b = get(reg, second.handle).status;
-        if a < 0 {
-            return Some(a);
-        }
-        if b < 0 {
-            return Some(b);
+        // Validate every ID before choosing an outcome (also after waking).
+        let mut first = None;
+        let mut all = true;
+        for (index, &handle) in handles.iter().enumerate() {
+            let status = get(reg, handle).status;
+            if status < 0 {
+                return Some(status);
+            }
+            if status == 0 {
+                all = false;
+            } else if first.is_none() {
+                first = Some(index as i64 + 1);
+            }
         }
         if race {
-            if a != 0 {
-                Some(1)
-            } else if b != 0 {
-                Some(2)
-            } else {
-                None
-            }
+            first
         } else {
-            (a != 0 && b != 0).then_some(1)
+            all.then_some(1)
         }
     })
     .unwrap_or(0)
+}
+
+fn pair(first: Task, second: Task, timeout_ms: i64, race: bool) -> i64 {
+    many(&[first.handle, second.handle], timeout_ms, race)
 }
 
 /// A positive process-local number is a copyable alias, not ownership.
@@ -312,6 +319,15 @@ impl Task {
     }
     pub fn all(first: Task, second: Task, timeout_ms: i64) -> i64 {
         pair(first, second, timeout_ms, false)
+    }
+    pub fn raceMany(handles: Vec<i64>, timeout_ms: i64) -> i64 {
+        many(&handles, timeout_ms, true)
+    }
+    pub fn allMany(handles: Vec<i64>, timeout_ms: i64) -> i64 {
+        many(&handles, timeout_ms, false)
+    }
+    pub fn id(&self) -> i64 {
+        self.handle
     }
     pub fn setWorkerLimit(limit: i64) -> i64 {
         if !(1..=MAX_WORKERS as i64).contains(&limit) {

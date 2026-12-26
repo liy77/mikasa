@@ -295,3 +295,36 @@ func<T> Vec<T> iterator_collect_equal(values:&Vec<T>, needle:T) {
     }
     return output
 }
+
+// Generic scalar filtering and indexed traversal, specialized to the actual
+// checked lane at compile time. No callback, no runtime type erasure.
+func<T> Vec<T> iterator_collect_not_equal(values: &Vec<T>, needle: T) {
+    mut out: Vec<T> = []
+    mut i: usize = 0
+    while i < values.len() {
+        if values[i] != needle { out.push(values[i]) }
+        i += 1
+    }
+    return out
+}
+func<T> void iterator_reset(cursor: &mut ScalarIterator<T>) {
+    fill = cursor[0].1
+    cursor[0] = (0,fill)
+}
+func<T> void iterator_skip(cursor: &mut ScalarIterator<T>, count: int) {
+    if count > 0 {
+        remaining = iterator_remaining::<T>(cursor)
+        mut advance = count
+        if advance > remaining { advance = remaining }
+        fill = cursor[0].1
+        cursor[0] = (cursor[0].0 + advance,fill)
+    }
+}
+func<T> bool deque_is_empty(queue: &VecDeque<T>) {
+    return deque_len::<T>(queue) == 0
+}
+func<T> void deque_clear(queue: &mut VecDeque<T>) {
+    fill = queue[0].1
+    queue[0] = (0,fill)
+    queue[1] = (0,fill)
+}

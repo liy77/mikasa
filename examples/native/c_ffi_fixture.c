@@ -1,4 +1,4 @@
-// Scalar-only C fixture for @c examples. No runtime, pointers, or side effects.
+// Scalar-only C fixture for @c examples. No runtime or pointers; includes test state.
 #if defined(_WIN32)
 #define EXPORT __declspec(dllexport)
 #if defined(MIKA_FIXTURE_NO_CRT)
@@ -26,3 +26,10 @@ EXPORT double mika_f64_2(double a,double b) { return a + b; }
 EXPORT double mika_f64_3(double a,double b,double c) { return a + b + c; }
 // A stateful C export proves that declarative dynamic links retain the library.
 EXPORT int mika_state_step(int value) { static int state = 0; state += value; return state; }
+// State changes are serialized by the shared registry in this example.
+static int mixed_state = 0;
+EXPORT void mika_void_reset(void) { mixed_state = 0; }
+EXPORT void mika_void_set(int value) { mixed_state = value; }
+EXPORT int mika_void_get(void) { return mixed_state; }
+EXPORT double mika_f64_i32(double value,int offset) { return value + offset; }
+EXPORT double mika_i32_f64(int offset,double value) { return offset - value; }

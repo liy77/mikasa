@@ -34,6 +34,43 @@ class EventText {
     }
 }
 
+// Managed binary event. Reads return independent vectors; close releases both
+// buffers and invalidates copied message handles.
+class EventBinary {
+    status: int
+    source: int
+    code: int
+    name_length: int
+    name_handle: int
+    data_handle: int
+    bool valid() {
+        name = Buffer { handle: self.name_handle }
+        data = Buffer { handle: self.data_handle }
+        return self.status >= 0 && name.valid() && data.valid()
+    }
+    str name() {
+        b = Buffer { handle: self.name_handle }
+        if !b.valid() { return "" }
+        return b.toString()
+    }
+    Vec<int> bytes() {
+        empty: Vec<int> = []
+        b = Buffer { handle: self.data_handle }
+        if !b.valid() { return empty }
+        return b.toBytes()
+    }
+    int close() {
+        name = Buffer { handle: self.name_handle }
+        data = Buffer { handle: self.data_handle }
+        if name.valid() { name.free() }
+        if data.valid() { data.free() }
+        return 0
+    }
+}
+func EventBinary __mika_event_binary_error(status: int) {
+    return EventBinary { status: status, source: 0, code: 0, name_length: 0, name_handle: 0, data_handle: 0 }
+}
+
 func EventText __mika_event_text_error(status: int, source: int, code: int, name_length: int) {
     return EventText { status: status, source: source, code: code, name_length: name_length, name_handle: 0, text_handle: 0 }
 }
@@ -72,9 +109,18 @@ class EventEmitter {
         if status_code < 0 { return status_code }
         n = name.byte_len()
         if n == 0 || n > 128 { return -3 }
-        value = Buffer::from(name)
+        if !payload.valid() { return -7 }
+        value = Buffer::alloc(n)
+        desc = Buffer::alloc(16)
+        if !value.valid() || !desc.valid() {
+            if value.valid() { value.free() }
+            if desc.valid() { desc.free() }
+            return -9
+        }
+        _written = value.write(name,0)
         size = __mika_buffer_size(payload)
-        desc = __mika_buffer_words([__mika_buffer_base(payload,size),size])
+        desc.writeInt64LE(0,__mika_buffer_base(payload,size))
+        desc.writeInt64LE(8,size)
         result = native_service(902,self.handle,__mika_buffer_base(value,n),n,__mika_buffer_base(desc,16))
         desc.free()
         value.free()
@@ -85,6 +131,23 @@ class EventEmitter {
         if status_code < 0 { return status_code }
         if payload.byte_len() > 524288 { return -3 }
         data = Buffer::from(payload)
+        result = self.emit(name,data)
+        data.free()
+        return result
+    }
+    int emitBytes(name: &str, payload: Vec<int>) {
+        status_code = self.status()
+        if status_code < 0 { return status_code }
+        n = payload.len()
+        if n > 524288 { return -3 }
+        for i in 0..n {
+            if payload[i] < 0 || payload[i] > 255 { return -3 }
+        }
+        data = Buffer::alloc(n)
+        if !data.valid() { return -9 }
+        start = __mika_buffer_base(data,n)
+        if start < 0 { data.free() return -9 }
+        for i in 0..n { native_byte_set(start+i,payload[i]) }
         result = self.emit(name,data)
         data.free()
         return result
@@ -111,9 +174,13 @@ class EventSubscription {
     Event receive(data: Buffer, name: Buffer) {
         status_code = __mika_event_status(self.handle,2)
         if status_code < 0 { return Event { status: status_code, source: 0, code: 0, name_length: 0 } }
+        if !name.valid() || !data.valid() { return Event { status: -7, source: 0, code: 0, name_length: 0 } }
         name_n = __mika_buffer_size(name)
         data_n = __mika_buffer_size(data)
-        desc = __mika_buffer_words([__mika_buffer_base(name,name_n),name_n,0,0,0])
+        desc = Buffer::alloc(40)
+        if !desc.valid() { return Event { status: -9, source: 0, code: 0, name_length: 0 } }
+        desc.writeInt64LE(0,__mika_buffer_base(name,name_n))
+        desc.writeInt64LE(8,name_n)
         result = native_service(903,self.handle,__mika_buffer_base(data,data_n),data_n,__mika_buffer_base(desc,40))
         mut source = 0
         mut code = 0
@@ -153,6 +220,27 @@ class EventSubscription {
             return __mika_event_text_error(-13,event.source,event.code,event.name_length)
         }
         return EventText { status: event.status, source: event.source, code: event.code, name_length: event.name_length, name_handle: name.handle, text_handle: data.handle }
+    }
+    EventBinary receiveBytes() {
+        status_code = self.status()
+        if status_code < 0 { return __mika_event_binary_error(status_code) }
+        n = self.pendingLength()
+        if n < 0 { return __mika_event_binary_error(n) }
+        data = Buffer::alloc(n)
+        name = Buffer::alloc(128)
+        if !data.valid() || !name.valid() {
+            if data.valid() { data.free() }
+            if name.valid() { name.free() }
+            return __mika_event_binary_error(-9)
+        }
+        event = self.receive(data,name)
+        if event.status < 0 || !name.isUtf8() {
+            data.free()
+            name.free()
+            if event.status < 0 { return __mika_event_binary_error(event.status) }
+            return __mika_event_binary_error(-13)
+        }
+        return EventBinary { status: event.status, source: event.source, code: event.code, name_length: event.name_length, name_handle: name.handle, data_handle: data.handle }
     }
     EventText next() { return self.receiveText() }
     str nextText() {

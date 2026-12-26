@@ -458,6 +458,74 @@ fn xeddsa_sign(private: &[u8], msg: &[u8]) -> Option<Vec<u8>> {
     Some(sig)
 }
 
+fn random32() -> Option<[u8; 32]> {
+    let mut k = [0u8; 32];
+    aws_lc_rs::rand::fill(&mut k).ok()?;
+    Some(k)
+}
+
+fn x25519_public(private: [u8; 32]) -> [u8; 32] {
+    curve25519_dalek::montgomery::MontgomeryPoint::mul_base_clamped(private).to_bytes()
+}
+
+fn x25519_shared(private: [u8; 32], public: [u8; 32]) -> [u8; 32] {
+    curve25519_dalek::montgomery::MontgomeryPoint(public)
+        .mul_clamped(private)
+        .to_bytes()
+}
+
+const PEER: usize = 161;
+
+/// X3DH as the initiator, the first sending chain, and its first message.
+fn x3dh_seal(identity: [u8; 32], peer: &[u8], plain: &[u8]) -> Option<Vec<u8>> {
+    use aws_lc_rs::hmac::{sign, Key, HMAC_SHA256};
+    let key = |at: usize| <[u8; 32]>::try_from(peer.get(at..at + 32)?).ok();
+    let typed = |k: &[u8; 32]| [&[5u8][..], k].concat();
+    let (their_identity, signed) = (key(0)?, key(32)?);
+    if !xeddsa_verify(&their_identity, &typed(&signed), peer.get(64..128)?) {
+        return None;
+    }
+    let base = random32()?;
+    let mut secret = vec![0xffu8; 32];
+    secret.extend(x25519_shared(identity, signed));
+    secret.extend(x25519_shared(base, their_identity));
+    secret.extend(x25519_shared(base, signed));
+    if peer.get(160) == Some(&1) {
+        secret.extend(x25519_shared(base, key(128)?));
+    }
+    let master = hkdf_sha256(&[0; 32], &secret, b"WhisperText", 64)?;
+    let ratchet = random32()?;
+    let step = hkdf_sha256(
+        &master[..32],
+        &x25519_shared(ratchet, signed),
+        b"WhisperRatchet",
+        64,
+    )?;
+    let seed = sign(&Key::new(HMAC_SHA256, &step[32..]), &[1]);
+    let keys = hkdf_sha256(&[0; 32], seed.as_ref(), b"WhisperMessageKeys", 80)?;
+    let sealed = aes_cbc(true, &keys[..32], &keys[64..], plain)?;
+    let mut message = vec![0x33, 0x0a, 33];
+    message.extend(typed(&x25519_public(ratchet)));
+    message.extend([0x10, 0, 0x18, 0, 0x22]);
+    let mut n = sealed.len();
+    while n > 127 {
+        message.push(n as u8 | 0x80);
+        n >>= 7;
+    }
+    message.push(n as u8);
+    message.extend(sealed);
+    let mut signed_part = typed(&x25519_public(identity));
+    signed_part.extend(typed(&their_identity));
+    signed_part.extend(&message);
+    let mac = sign(&Key::new(HMAC_SHA256, &keys[32..64]), &signed_part);
+    let mut out = x25519_public(base).to_vec();
+    out.extend(&step[..32]);
+    out.extend(ratchet);
+    out.extend(message);
+    out.extend(&mac.as_ref()[..8]);
+    Some(out)
+}
+
 fn xeddsa_verify(public: &[u8], msg: &[u8], sig: &[u8]) -> bool {
     use curve25519_dalek::edwards::{CompressedEdwardsY, EdwardsPoint};
     use curve25519_dalek::montgomery::MontgomeryPoint;
@@ -505,7 +573,17 @@ fn xeddsa_verify(public: &[u8], msg: &[u8], sig: &[u8]) -> bool {
 /// [key, 16-byte counter block, data] -> data-length bytes. 523/524 AES-256-CBC
 /// PKCS#7 encrypt/decrypt [key, 16-byte iv, data]; the output may overlap data.
 /// 525 zlib range [zlib data, 8-byte little-endian skip] -> up to capacity
-/// inflated bytes starting at skip; 0 past the end.
+/// inflated bytes starting at skip; 0 past the end. 526 HKDF-SHA256 of each item
+/// [salt, items, info, 8-byte little-endian item size]: the output range is split
+/// evenly between the items. 527 AES-256-CBC decrypt of each record [key, records],
+/// a record being a 4-byte little-endian length, the iv and the data; the output
+/// is each plaintext behind its own 4-byte length, 0 when it does not open.
+/// 528 X3DH: starts a Signal session with each peer and seals one plaintext for it
+/// [identity private key, peers, plain], a peer being 161 bytes: identity key, signed
+/// prekey, its signature, one-time prekey and a byte that says if there is one. The
+/// output is one record per peer behind a 4-byte length: ephemeral public key, root key
+/// and ratchet private key (32 each), then the SignalMessage; length 0 when the
+/// signature is not valid.
 pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
     if op == 502 {
         if args[2] != 0 || args[3] != 0 {
@@ -685,6 +763,70 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
                 Some(v) => v,
                 None => return Ok(BAD_DATA),
             }
+        }
+        526 => {
+            let Some([salt, items, info, size]) = descriptor::<4>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let size = <[u8; 8]>::try_from(size.as_slice()).map_or(0, u64::from_le_bytes) as usize;
+            if size == 0 || items.is_empty() || !items.len().is_multiple_of(size) {
+                return Ok(BAD_DATA);
+            }
+            let count = items.len() / size;
+            if !dest.len().is_multiple_of(count) {
+                return Ok(BAD_DATA);
+            }
+            let mut out = Vec::with_capacity(dest.len());
+            for item in items.chunks_exact(size) {
+                match hkdf_sha256(&salt, item, &info, dest.len() / count) {
+                    Some(v) => out.extend(v),
+                    None => return Ok(BAD_DATA),
+                }
+            }
+            out
+        }
+        527 => {
+            let Some([key, records]) = descriptor::<2>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let mut out = Vec::with_capacity(records.len());
+            let mut rest = records.as_slice();
+            while let Some((head, tail)) = rest.split_first_chunk::<4>() {
+                let len = u32::from_le_bytes(*head) as usize;
+                if len > tail.len() {
+                    return Ok(BAD_DATA);
+                }
+                let (record, next) = tail.split_at(len);
+                let plain = record
+                    .split_at_checked(16)
+                    .and_then(|(iv, data)| aes_cbc(false, &key, iv, data))
+                    .unwrap_or_default();
+                out.extend((plain.len() as u32).to_le_bytes());
+                out.extend(plain);
+                rest = next;
+            }
+            if !rest.is_empty() {
+                return Ok(BAD_DATA);
+            }
+            out
+        }
+        528 => {
+            let Some([identity, peers, plain]) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let Ok(identity) = <[u8; 32]>::try_from(identity) else {
+                return Ok(BAD_DATA);
+            };
+            if peers.is_empty() || !peers.len().is_multiple_of(PEER) {
+                return Ok(BAD_DATA);
+            }
+            let mut out = Vec::new();
+            for peer in peers.as_chunks::<PEER>().0 {
+                let record = x3dh_seal(identity, peer, &plain).unwrap_or_default();
+                out.extend((record.len() as u32).to_le_bytes());
+                out.extend(record);
+            }
+            out
         }
         525 => {
             let Some([data, skip]) = descriptor::<2>(bank, input)? else {
@@ -898,6 +1040,127 @@ mod tests {
     }
 
     /// NIST SP 800-38A F.2.5 first block, then PKCS#7 round trip in place.
+    #[test]
+    fn batches_match_one_by_one() {
+        let mut bank = vec![0; 4096];
+        for (i, b) in bank[0..64].iter_mut().enumerate() {
+            *b = i as u8;
+        }
+        bank[100..104].copy_from_slice(b"info");
+        bank[110..118].copy_from_slice(&32u64.to_le_bytes());
+        let n = put_descriptor(&mut bank, 200, &[(120, 32), (0, 64), (100, 4), (110, 8)]);
+        assert_eq!(invoke(526, [200, n, 500, 256], &mut bank).unwrap(), 256);
+        for i in 0..2 {
+            let one = hkdf_sha256(&[0; 32], &bank[i * 32..i * 32 + 32], b"info", 128).unwrap();
+            assert_eq!(bank[500 + i * 128..628 + i * 128].to_vec(), one);
+        }
+        // 64 bytes do not split into items of 24.
+        bank[110..118].copy_from_slice(&24u64.to_le_bytes());
+        assert_eq!(
+            invoke(526, [200, n, 500, 256], &mut bank).unwrap(),
+            BAD_DATA
+        );
+
+        let key = [7u8; 32];
+        let mut records = Vec::new();
+        for text in [&b"first"[..], b"a second one, longer than a block"] {
+            let mut record = vec![9u8; 16];
+            record.extend(aes_cbc(true, &key, &[9; 16], text).unwrap());
+            records.extend((record.len() as u32).to_le_bytes());
+            records.extend(record);
+        }
+        // A record that does not open leaves an empty plaintext and the rest go on.
+        records.extend([3, 0, 0, 0, 1, 2, 3]);
+        bank[1000..1032].copy_from_slice(&key);
+        bank[1100..1100 + records.len()].copy_from_slice(&records);
+        let n = put_descriptor(&mut bank, 200, &[(1000, 32), (1100, records.len() as i64)]);
+        let wrote = invoke(527, [200, n, 2000, 500], &mut bank).unwrap() as usize;
+        let mut want = vec![5, 0, 0, 0];
+        want.extend(b"first");
+        want.extend([33, 0, 0, 0]);
+        want.extend(b"a second one, longer than a block");
+        want.extend([0; 4]);
+        assert_eq!(bank[2000..2000 + wrote].to_vec(), want);
+        assert_eq!(
+            invoke(527, [200, n, 2000, 10], &mut bank).unwrap(),
+            TOO_SMALL
+        );
+    }
+
+    #[test]
+    fn x3dh_seal_each_opens_on_the_other_side() {
+        use aws_lc_rs::hmac::{sign, Key, HMAC_SHA256};
+        let (me, them, signed, once) = ([1u8; 32], [2u8; 32], [3u8; 32], [4u8; 32]);
+        let typed = |k: [u8; 32]| [&[5u8][..], &x25519_public(k)].concat();
+        let mut peer = x25519_public(them).to_vec();
+        peer.extend(x25519_public(signed));
+        peer.extend(xeddsa_sign(&them, &typed(signed)).unwrap());
+        peer.extend(x25519_public(once));
+        peer.push(1);
+        assert_eq!(peer.len(), PEER);
+        let mut forged = peer.clone();
+        forged[70] ^= 1;
+        let mut without = peer.clone();
+        without[160] = 0;
+        let peers = [peer, forged, without].concat();
+        let plain = [b'x'; 150];
+        let mut bank = vec![0; 8192];
+        bank[..32].copy_from_slice(&me);
+        bank[100..100 + peers.len()].copy_from_slice(&peers);
+        bank[1000..1150].copy_from_slice(&plain);
+        let n = put_descriptor(
+            &mut bank,
+            1200,
+            &[(0, 32), (100, peers.len() as i64), (1000, 150)],
+        );
+        let wrote = invoke(528, [1200, n, 2000, 4000], &mut bank).unwrap() as usize;
+        assert_eq!(
+            invoke(528, [1200, n, 2000, 50], &mut bank).unwrap(),
+            TOO_SMALL
+        );
+        let out = bank[2000..2000 + wrote].to_vec();
+        let (mut rest, mut records) = (&out[..], Vec::new());
+        while let Some((head, tail)) = rest.split_first_chunk::<4>() {
+            let (record, next) = tail.split_at(u32::from_le_bytes(*head) as usize);
+            records.push(record);
+            rest = next;
+        }
+        assert_eq!(records.len(), 3);
+        assert!(records[1].is_empty(), "a forged signature is refused");
+        for (record, one_time) in [(records[0], true), (records[2], false)] {
+            let base: [u8; 32] = record[..32].try_into().unwrap();
+            let message = &record[96..];
+            let mut secret = vec![0xffu8; 32];
+            secret.extend(x25519_shared(signed, x25519_public(me)));
+            secret.extend(x25519_shared(them, base));
+            secret.extend(x25519_shared(signed, base));
+            if one_time {
+                secret.extend(x25519_shared(once, base));
+            }
+            let master = hkdf_sha256(&[0; 32], &secret, b"WhisperText", 64).unwrap();
+            let ratchet: [u8; 32] = message[4..36].try_into().unwrap();
+            let shared = x25519_shared(signed, ratchet);
+            let step = hkdf_sha256(&master[..32], &shared, b"WhisperRatchet", 64).unwrap();
+            assert_eq!(&step[..32], &record[32..64]);
+            let private: [u8; 32] = record[64..96].try_into().unwrap();
+            assert_eq!(x25519_public(private), ratchet);
+            let seed = sign(&Key::new(HMAC_SHA256, &step[32..]), &[1]);
+            let keys = hkdf_sha256(&[0; 32], seed.as_ref(), b"WhisperMessageKeys", 80).unwrap();
+            let (body, mac) = message.split_at(message.len() - 8);
+            let covered = [&typed(me), &typed(them), body].concat();
+            assert_eq!(
+                &sign(&Key::new(HMAC_SHA256, &keys[32..64]), &covered).as_ref()[..8],
+                mac
+            );
+            // 150 bytes seal into 160, whose length takes two varint bytes.
+            assert_eq!(body[36..43], [0x10, 0, 0x18, 0, 0x22, 0xa0, 0x01]);
+            assert_eq!(
+                aes_cbc(false, &keys[..32], &keys[64..], &body[43..]).unwrap(),
+                plain
+            );
+        }
+    }
+
     #[test]
     fn aes_cbc_vector_and_in_place_decrypt() {
         let key =

@@ -24,8 +24,12 @@ func int __command_env(handle: int, key: &str, value: &str) {
     return result
 }
 func int __child_copy(handle: int, stream: int, offset: int, output: Buffer) {
+    if !output.valid() { return -6 }
     n = __mika_buffer_size(output)
-    desc = __mika_buffer_words([__mika_buffer_base(output,n),n])
+    desc = Buffer::alloc(16)
+    if !desc.valid() { return -9 }
+    desc.writeInt64LE(0,__mika_buffer_base(output,n))
+    desc.writeInt64LE(8,n)
     result = native_service(1095,handle,stream,offset,__mika_buffer_base(desc,16))
     desc.free()
     return result
@@ -52,6 +56,65 @@ func str __child_text(handle: int, stream: int) {
     text = data.toString()
     data.free()
     return text
+}
+
+// Checked owned binary capture. The status is separate from empty bytes.
+class ProcessCapture {
+    status: int
+    handle: int
+    bool valid() {
+        data = Buffer { handle: self.handle }
+        return self.status == 0 && data.valid()
+    }
+    int length() {
+        if self.status != 0 { return self.status }
+        if !self.valid() { return -6 }
+        data = Buffer { handle: self.handle }
+        return data.length()
+    }
+    Vec<int> bytes() {
+        empty: Vec<int> = []
+        if !self.valid() { return empty }
+        data = Buffer { handle: self.handle }
+        return data.toBytes()
+    }
+    int close() {
+        if self.status != 0 { return self.status }
+        if !self.valid() { return -6 }
+        data = Buffer { handle: self.handle }
+        data.free()
+        return 0
+    }
+}
+func ProcessCapture __child_capture_error(status: int) {
+    return ProcessCapture { status: status, handle: 0 }
+}
+func ProcessCapture __child_capture(handle: int, stream: int, limit: int) {
+    if limit < 0 || limit > 8388608 { return __child_capture_error(-1) }
+    size = native_service(1094,handle,stream,0,0)
+    if size < 0 { return __child_capture_error(size) }
+    if size > limit { return __child_capture_error(-9) }
+    data = Buffer::alloc(size)
+    if !data.valid() { return __child_capture_error(-9) }
+    if size == 0 { return ProcessCapture { status: 0, handle: data.handle } }
+    mut capacity = size
+    if capacity > 65536 { capacity = 65536 }
+    chunk = Buffer::alloc(capacity)
+    if !chunk.valid() { data.free() return __child_capture_error(-9) }
+    mut offset = 0
+    while offset < size {
+        n = __child_copy(handle,stream,offset,chunk)
+        if n <= 0 || n > size-offset {
+            data.free()
+            chunk.free()
+            if n < 0 { return __child_capture_error(n) }
+            return __child_capture_error(-5)
+        }
+        chunk.copyTo(data,offset,0,n)
+        offset += n
+    }
+    chunk.free()
+    return ProcessCapture { status: 0, handle: data.handle }
 }
 
 class Command {
@@ -99,8 +162,11 @@ class Command {
         n = values.len()
         if n > 65536 { __command_fail(self.handle,-9); return Command { handle: self.handle } }
         for i in 0..n { if values[i] < 0 || values[i] > 255 { __command_fail(self.handle,-1); return Command { handle: self.handle } } }
-        data = Buffer::fromBytes(values)
+        data = Buffer::alloc(n)
         if !data.valid() { __command_fail(self.handle,-9); return Command { handle: self.handle } }
+        start = __mika_buffer_base(data,n)
+        if start < 0 { data.free() __command_fail(self.handle,-9) return Command { handle: self.handle } }
+        for i in 0..n { native_byte_set(start+i,values[i]) }
         native_service(1086,self.handle,__mika_buffer_base(data,n),n,0)
         data.free()
         return Command { handle: self.handle }
@@ -114,6 +180,8 @@ class Child {
     bool valid() { return native_service(1098,self.handle,0,0,0) == 1 }
     int pid() { return native_service(1089,self.handle,0,0,0) }
     bool done() { return native_service(1092,self.handle,0,0,0) == 1 }
+    bool running() { return self.valid() && !self.done() }
+    bool success() { return self.valid() && self.done() && self.status() == 0 }
     int status() {
         if self.handle < 0 { return self.handle }
         return native_service(1093,self.handle,0,0,0)
@@ -124,6 +192,8 @@ class Child {
     int stderrLen() { return native_service(1094,self.handle,1,0,0) }
     Vec<int> stdoutChunk(offset: int,count: int) { return __child_chunk(self.handle,0,offset,count) }
     Vec<int> stderrChunk(offset: int,count: int) { return __child_chunk(self.handle,1,offset,count) }
+    ProcessCapture stdoutCapture(limit: int) { return __child_capture(self.handle,0,limit) }
+    ProcessCapture stderrCapture(limit: int) { return __child_capture(self.handle,1,limit) }
     str stdout() { return __child_text(self.handle,0) }
     str stderr() { return __child_text(self.handle,1) }
     int close() { return native_service(1096,self.handle,0,0,0) }

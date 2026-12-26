@@ -238,3 +238,11 @@ func main() {
 `setRestartPolicy(name, policy, maxRetries, timeoutMs)` accepts "no", "always", "unless-stopped", or "on-failure". Only on-failure permits a nonzero retry count, 1–1,000. Zero omits the retry count. Both mutation APIs return the existing ContainerResult, including actual exit code/diagnostic output; status 0 is acknowledgement, not proof of cgroup enforcement. Restart policy can cause a future restart; resource updates may disrupt a running application. These methods are not an isolation boundary.
 
 The typed snapshots have a 65,536-byte JSON limit; oversized, malformed or multi-container responses fail, and process errors preserve their status. Standard 1–60,000 ms timeout and bounded process output apply. Consult the upstream [Docker stats](https://docs.docker.com/reference/cli/docker/container/stats/), [Docker update](https://docs.docker.com/reference/cli/docker/container/update/), [Podman stats](https://docs.podman.io/en/stable/markdown/podman-stats.1.html) and [Podman update](https://docs.podman.io/en/stable/markdown/podman-update.1.html) documentation for platform-specific behavior. The tests use a real subprocess with known JSON and exact argument validation, not a daemon.
+
+### Additional engine operations
+
+`pause(name,timeoutMs)` and `unpause(name,timeoutMs)` suspend and resume an
+existing container. `networks(timeoutMs)` and `volumes(timeoutMs)` list
+engine networks and volumes. All are real calls to the configured CLI,
+without a shell; subject names follow `--`. Close the returned result.
+Structured metrics also accept Podman's `net_io` and `block_io` fields.

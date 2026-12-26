@@ -18,9 +18,11 @@ mod effect;
 mod events;
 mod formats;
 mod gpu;
+mod http_server;
 mod image;
 mod io;
 mod js;
+mod kv;
 mod math;
 mod mqtt;
 mod net;
@@ -39,7 +41,16 @@ mod uikit;
 mod ws;
 mod zip;
 
-pub(crate) const BANK_SIZE: usize = 1 << 20;
+pub(crate) const BANK_SIZE: usize = 1 << 25;
+/// Low part of the bank that the guest addresses directly; it always crosses the
+/// service pipe. Managed buffers start here and travel only while allocated.
+pub(crate) const BANK_FLOOR: usize = 1 << 20;
+/// Operations that never read the guest's bank: stdin_pending and buffer
+/// new/size/base/free. They answer with just the region they changed. The guest
+/// stub in native/runtime/stream/service.rs tests for the same set.
+pub(crate) fn scalar_only(op: i64) -> bool {
+    op == 230 || (750..=753).contains(&op)
+}
 
 #[derive(Default)]
 pub(crate) struct ServiceState {
@@ -62,6 +73,7 @@ pub(crate) struct ServiceState {
     process: process::ProcessRegistry,
     pubsub: pubsub::PubsubState,
     io: io::IoState,
+    http_server: http_server::HttpServerState,
     js: js::JsState,
     mqtt: mqtt::MqttState,
     quic: quic::QuicState,
@@ -72,6 +84,19 @@ pub(crate) struct ServiceState {
 }
 
 impl ServiceState {
+    /// How much of the bank is in use; the service pipe transfers only that.
+    pub(crate) fn bank_touched(&self, op: i64) -> (usize, usize) {
+        if op == 750 || op == 753 {
+            self.buffers.touched()
+        } else {
+            (0, 0)
+        }
+    }
+
+    pub(crate) fn bank_extent(&self) -> usize {
+        self.buffers.extent()
+    }
+
     pub(crate) fn disable_cpu_affinity(&mut self) {
         self.cpu.disable_affinity();
     }
@@ -84,6 +109,14 @@ impl ServiceState {
         if bank.len() != BANK_SIZE {
             return Err("native services: invalid bank size".into());
         }
+        // Managed allocation/release can zero the inactive suffix. All other
+        // service calls must see exactly the live prefix transferred by the
+        // hosted guest, including in VM and JIT. Unallocated upper offsets
+        // must never read stale host data or silently lose writes in AOT.
+        if (750..=759).contains(&op) {
+            return self.buffers.invoke(op, args, bank);
+        }
+        let bank = &mut bank[..self.bank_extent()];
         match op {
             100..=199 => self.net.invoke(op, args, bank),
             200..=299 => self.io.invoke(op, args, bank),
@@ -94,9 +127,10 @@ impl ServiceState {
             736..=744 => Ok(path::invoke(op, args, bank)),
             1250..=1261 => Ok(path::pathbuf_invoke(&mut self.paths, op, args, bank)),
             700..=735 | 745..=749 => self.system.invoke(op, args, bank),
-            1400..=1429 => self.system.invoke(op, args, bank),
+            1400..=1431 => self.system.invoke(op, args, bank),
+            1530..=1535 => Ok(kv::invoke(op, args, bank)),
             1500..=1512 => Ok(self.containers.invoke(op, args, bank)),
-            750..=759 => self.buffers.invoke(op, args, bank),
+            1540..=1549 => Ok(self.http_server.invoke(op, args, bank)),
             760..=779 => {
                 let result = self.ws.invoke(op, args, bank)?;
                 self.events.ws_result(op, args, result, bank);
@@ -119,11 +153,13 @@ impl ServiceState {
             }
             900..=919 => self.events.invoke(op, args, bank),
             920..=939 => self.gpu.invoke(op, args, bank),
-            940..=959 => self.cpu.invoke(op, args, bank),
+            940..=959 | 1432 => self.cpu.invoke(op, args, bank),
             960..=989 => self.tasks.invoke(op, args, bank),
-            1000..=1019 | 1210..=1225 | 1490..=1499 => self.images.invoke(op, args, bank),
-            1160..=1177 => self.pdfs.invoke(op, args, bank),
-            1040..=1059 => self.c.invoke(op, args, bank),
+            1000..=1019 | 1210..=1225 | 1490..=1499 | 1550..=1553 => {
+                self.images.invoke(op, args, bank)
+            }
+            1160..=1177 | 1554 => self.pdfs.invoke(op, args, bank),
+            1040..=1059 | 1450..=1453 => self.c.invoke(op, args, bank),
             1060..=1070 => self.js.invoke(op, args, bank),
             1080..=1099 => process::process(&mut self.process, op, args, bank),
             1100..=1109 | 1240..=1246 => process::terminal(op, args, bank),
@@ -132,7 +168,7 @@ impl ServiceState {
             1147 => Ok(effect::effect_now()),
             1148..=1152 => self.schema.invoke(op, args, bank),
             1180..=1187 => self.browsers.invoke(op, args, bank),
-            1290..=1298 => Ok(self.shared_int.invoke(op, args, bank)),
+            1290..=1299 => Ok(self.shared_int.invoke(op, args, bank)),
             _ => Err("native services: unknown operation".into()),
         }
     }

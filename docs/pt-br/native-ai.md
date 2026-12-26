@@ -64,3 +64,15 @@ func main() {
 `nextText()` espera um delta textual real; `nextEvent()` recebe um evento JSON, `lastEvent()` acessa o último e `done()` indica encerramento. Ambas as leituras avançam a mesma sequência. EOF antes do marcador `[DONE]` é erro, não sucesso. `close()` encerra a resposta aberta. Trata-se de streaming HTTP bloqueante, com chamadas serializadas em um runtime, não uma implementação completa de corrotinas ou de todos os provedores do AI SDK. Os timeouts abrangem conexão e requisição; a resolução DNS depende do sistema operacional e pode não ser interrompida pelo timeout.
 
 Limites: entrada 128 KiB, JSON de resposta 256 KiB, evento SSE 32 KiB, tráfego total de stream 8 MiB, até 64 recursos ativos. Feche os handles terminados. O exemplo [loopback](../../examples/native/ai.mika) é exercitado com servidor de teste real e não exige credenciais ou API paga. Referência da abordagem: [AI SDK Core](https://ai-sdk.dev/docs/ai-sdk-core/overview).
+
+
+## Contagem de tokens informada pelo provedor
+
+`AiResult.promptTokens()`, `completionTokens()`, `totalTokens()` leem
+os campos inteiros correspondentes do objeto `usage` do provedor. Retornam
+-1 quando o campo falta, é negativo, não inteiro, excede i64, o resultado
+falhou ou o handle foi fechado. Zero é uma contagem válida informada pelo
+provedor. Os métodos não estimam tokens, somam contagens, calculam custo,
+consomem eventos SSE nem fazem nova requisição. Não há inferência de uso
+a partir de respostas parciais de streaming. `usageJson()` continua
+disponível para o objeto original do provedor.

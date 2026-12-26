@@ -93,3 +93,29 @@ JSON tipadas de float, reducao trigonometrica sem limite, funcoes adicionais com
 contratos e invariantes genericos de ponto flutuante. O JIT opcional e a VM
 mantem seu lane existente baseado em f64; a precisao f32 e fornecida
 especificamente no AOT independente.
+
+## Operações inteiras ampliadas
+
+`@num` inclui `wrapping_add`, `wrapping_sub`, `wrapping_neg`,
+`wrapping_mul` com aritmética modular signed de 64 bits em complemento
+de dois, sem depender de overflow não verificado. `checked_div_euclid`
+e `checked_rem_euclid` usam resto não negativo, rejeitando divisor zero
+(2) e MIN/-1 (1). `@bits` oferece `leading_zeros`, `trailing_zeros`
+(64 para zero), `rotate_left`, `rotate_right` (distâncias módulo 64,
+inclusive negativas) e `swap_bytes`. `@cmp` inclui `in_range`
+(intervalo inclusivo; invertido retorna false), `compare_bool`.
+`@convert` inclui `try_i64`, `try_nonnegative_int`,
+`try_nonzero_int` mantendo a representação int signed. `@primitive`
+inclui `int_is_zero`, `int_is_odd`, `int_bytes`, `bool_and`, `bool_or`.
+
+```mika
+import { wrapping_add } from @num
+import { rotate_right } from @bits
+func main() {
+    println(wrapping_add(9223372036854775807,1))
+    println(rotate_right(1,1))
+}
+```
+
+Saída esperada: `-9223372036854775808` duas vezes. Veja o
+[exemplo de conformidade](../../examples/mikasa/portable-text-numeric-expanded.mika).

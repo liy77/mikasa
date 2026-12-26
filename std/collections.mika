@@ -84,3 +84,41 @@ func Vec<int> dedup_ints(values: Vec<int>) {
     }
     return out
 }
+
+// Upper bound: first item greater than needle, in O(log n).
+func usize upper_bound_ints(values: &Vec<int>, needle: int) {
+    mut lo: usize = 0
+    mut hi = values.len()
+    while lo < hi {
+        mid = lo + (hi - lo) / 2
+        if values[mid] <= needle { lo = mid + 1 }
+        else { hi = mid }
+    }
+    return lo
+}
+func usize count_sorted_ints(values: &Vec<int>, needle: int) {
+    return upper_bound_ints(values,needle) - lower_bound_ints(values,needle)
+}
+func bool is_sorted_ints(values: &Vec<int>) {
+    mut i: usize = 1
+    while i < values.len() {
+        if values[i-1] > values[i] { return false }
+        i += 1
+    }
+    return true
+}
+// Merge sorted inputs in linear time; output size is checked before allocation.
+func Result<Vec<int>,int> merge_sorted_ints(a: &Vec<int>, b: &Vec<int>) {
+    if a.len() > 65536 || b.len() > 65536 { return Err(2) }
+    if a.len() + b.len() > 65536 { return Err(2) }
+    mut i: usize = 0
+    mut j: usize = 0
+    mut out: Vec<int> = []
+    while i < a.len() && j < b.len() {
+        if a[i] <= b[j] { out.push(a[i]); i += 1 }
+        else { out.push(b[j]); j += 1 }
+    }
+    while i < a.len() { out.push(a[i]); i += 1 }
+    while j < b.len() { out.push(b[j]); j += 1 }
+    return Ok(out)
+}

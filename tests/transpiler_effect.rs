@@ -78,4 +78,30 @@ fn effect_plans_and_tasks_share_real_rust_runtime() {
         String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
         "true\n"
     );
+    fs::write(
+        f.0.join("main.mika"),
+        include_str!("../examples/native/effect_retry_budget.mika"),
+    )
+    .unwrap();
+    let out = Command::new(cli)
+        .current_dir(&f.0)
+        .env("CARGO_NET_OFFLINE", "true")
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let out = Command::new("cargo")
+        .current_dir(&rust)
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "true\n".repeat(8)
+    );
 }

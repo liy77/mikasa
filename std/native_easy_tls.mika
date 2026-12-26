@@ -60,9 +60,16 @@ func int __mika_tls_config_server(op: int, cert: Buffer, private: Buffer) {
     return native_service(op,cert_at,cert_n,key_at,key_n)
 }
 
+func int __mika_tls_range(data: Buffer, index: int, count: int) {
+    if !data.valid() { return -2 }
+    length = data.length()
+    if index < 0 || count < 0 || index > length || count > length-index { return -3 }
+    return native_service(752,data.handle,index,count,0)
+}
 func int __mika_tls_output(handle: int, kind: int, op: int, data: Buffer, trim: bool) {
     status_code = __mika_tls_check(handle,kind)
     if status_code < 0 { return status_code }
+    if !data.valid() { return -2 }
     capacity = __mika_buffer_size(data)
     at = __mika_buffer_base(data,capacity)
     count = native_service(op,handle,at,capacity,0)
@@ -168,17 +175,37 @@ class TlsStream {
     int status() { return __mika_tls_check(self.handle,4) }
     bool valid() { return __mika_tls_check(self.handle,4) == 0 }
     int receive(data: Buffer) { return __mika_tls_output(self.handle,4,607,data,true) }
-    int readInto(data: Buffer) { return __mika_tls_output(self.handle,4,607,data,false) }
-    int write(data: Buffer) {
+    int readInto(data: Buffer) {
+        if !data.valid() { return -2 }
+        return self.readIntoAt(data,0,data.length())
+    }
+    int readIntoAt(data: Buffer, index: int, count: int) {
         status_code = __mika_tls_check(self.handle,4)
         if status_code < 0 { return status_code }
-        return tls_write_from(self.handle,data)
+        at = __mika_tls_range(data,index,count)
+        if at < 0 { return at }
+        return native_service(607,self.handle,at,count,0)
+    }
+    int write(data: Buffer) {
+        if !data.valid() { return -2 }
+        return self.writeFromAt(data,0,data.length())
+    }
+    int writeFromAt(data: Buffer, index: int, count: int) {
+        status_code = __mika_tls_check(self.handle,4)
+        if status_code < 0 { return status_code }
+        at = __mika_tls_range(data,index,count)
+        if at < 0 { return at }
+        return native_service(608,self.handle,at,count,0)
     }
     int writeAll(data: Buffer) {
+        if !data.valid() { return -2 }
+        return self.writeAllFromAt(data,0,data.length())
+    }
+    int writeAllFromAt(data: Buffer, index: int, size: int) {
         status_code = __mika_tls_check(self.handle,4)
         if status_code < 0 { return status_code }
-        size = __mika_buffer_size(data)
-        at = __mika_buffer_base(data,size)
+        at = __mika_tls_range(data,index,size)
+        if at < 0 { return at }
         mut sent = 0
         while sent < size {
             count = native_service(608,self.handle,at+sent,size-sent,0)

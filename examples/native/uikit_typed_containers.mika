@@ -1,0 +1,25 @@
+import { Window, Grid, Scroll, ListView, TabBar, TabItem, Text, VStack, Align, Color } from @uikit
+
+func main() {
+    app = Window::new("Typed containers",480,320)
+    println(app.valid())
+    println(app.layout(Grid::new(2,8,32)) == -3)
+    println(app.layout(VStack::new(8,12,Align::stretch())) == 0)
+    println(app.begin(Grid::new(2,8,32)) == 0)
+    println(app.widget(Text::new("Grid",16,Color::white())) == 0)
+    println(app.end() == 0)
+    println(app.begin(Scroll::new(320,100,4)) == 0)
+    println(app.widget(Text::new("Scroll",16,Color::white())) == 0)
+    println(app.end() == 0)
+    println(app.begin(ListView::new(300,100,24)) == 0)
+    println(app.widget(Text::new("Row",16,Color::white())) == 0)
+    println(app.end() == 0)
+    println(app.widget(TabItem::new("Invalid outside tabs")) == -7)
+    println(app.begin(TabBar::new(300,45,0,101)) == 0)
+    println(app.widget(TabItem::new("One")) == 0)
+    item = TabItem::new("Two")
+    println(item.valid())
+    println(app.widget(item) == 0)
+    println(app.end() == 0)
+    println(app.close() == 0)
+}

@@ -352,3 +352,53 @@ astra native-hosted-pqc --allow-ml-kem768 --trace examples/mikasa/ml-kem-768-hos
 The hosted modes also accept a subset of the ordinary `fs.read_text_bounded`, `fs.list_sorted` and `fs.write_text_atomic` spellings. The literal relative leaf in source must match the last component of the separately granted absolute path. The same source can run on the VM, but AOT still authorizes access through the Astra launcher. It does not grant ambient filesystem access.
 
 Use `astra native-hosted-list FILE.mika --allow-list ABSOLUTE_DIRECTORY` for names or `astra native-hosted-write FILE.mika --allow-write ABSOLUTE_FILE` for atomic replacement. The host grants the path; the source does not select it. Failures are not treated as empty lists or a successful write. See [examples and limits](../portable-files.md#hosted-aot-directory-listing-and-replacement).
+
+### Standalone Unicode codecs and CSV shape
+
+The following named `@portable_data` helpers do not require the host broker.
+Unicode conversions return `Result<Vec<int>,int>`: UTF-8 byte vectors, UTF-16
+code-unit vectors (not endian-dependent binary strings), or Unicode scalar
+vectors as indicated. They preserve NUL and supplementary-plane codepoints.
+No BOM is inserted or removed. They do not implement Unicode normalization
+or grapheme segmentation.
+
+| Function | Result on success |
+| --- | --- |
+| `portable_utf8_to_scalars(text)` | Unicode scalar values |
+| `portable_scalars_to_utf8(&scalars)` | UTF-8 byte values |
+| `portable_utf8_to_utf16(text)` | UTF-16 code units, including surrogate pairs |
+| `portable_utf16_to_scalars(&units)` | Unicode scalar values |
+| `portable_utf16_to_utf8(&units)` | UTF-8 byte values |
+| `portable_csv_column_counts(text)` | Number of fields in each record |
+| `portable_csv_is_rectangular(text)` | True if all records have the same number of fields (including empty input) |
+
+Unicode errors are -1 for input/output above 65,536 bytes/items, -2 for
+invalid scalar values or malformed UTF-16 code units. A UTF-8 input is a
+language string; to validate unknown bytes use the existing strict
+`utf8_from_bytes` operation. CSV uses the same 256 KiB, 4,096-record and
+16,384-field boundaries and syntax-byte error offsets as `portable_csv_row_count`.
+CSV shape validates the entire document without creating nested record
+strings or silently accepting malformed quotes.
+
+```mika
+import { portable_utf8_to_scalars, portable_csv_column_counts } from @portable_data
+func main() {
+    match portable_utf8_to_scalars("é🦀") {
+        Ok(values) => println(values[1]),
+        Err(code) => println(code),
+    }
+    match portable_csv_column_counts("a,b\n1,2") {
+        Ok(columns) => println(columns[1]),
+        Err(code) => println(code),
+    }
+}
+```
+
+Output: `129408`, then `2`. Full example:
+[portable_unicode_csv.mika](https://github.com/liy77/mikasa/blob/main/examples/native/portable_unicode_csv.mika).
+
+The full fixture executed 22 assertions on ordinary VM, ownership-checked
+VM, standalone Linux ELF (empty PATH), and generated Rust. Both x86-64
+artifacts were emitted: ELF 30,088 bytes (29.38 KiB), PE 31,232 bytes
+(30.50 KiB). This is executable file size, not RAM or timing; the PE was
+not executed in this Linux verification.

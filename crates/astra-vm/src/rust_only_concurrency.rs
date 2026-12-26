@@ -46,12 +46,22 @@ pub(crate) enum NativeAtomicOp {
     LoadAcquire,
     StoreRelaxed,
     StoreRelease,
+    FetchAnd,
+    FetchOr,
+    FetchXor,
+    FetchNand,
+    FetchMin,
+    FetchMax,
+    CompareExchangeValue,
+    FenceAcquire,
+    FenceRelease,
+    FenceAcqRel,
 }
 
 impl NativeAtomicOp {
     pub(crate) const CELLS: i64 = 64;
     pub(crate) const BANK_SIZE: u32 = Self::CELLS as u32 * 8;
-    pub(crate) const ALL: [Self; 11] = [
+    pub(crate) const ALL: [Self; 21] = [
         Self::Load,
         Self::Store,
         Self::Swap,
@@ -63,6 +73,16 @@ impl NativeAtomicOp {
         Self::LoadAcquire,
         Self::StoreRelaxed,
         Self::StoreRelease,
+        Self::FetchAnd,
+        Self::FetchOr,
+        Self::FetchXor,
+        Self::FetchNand,
+        Self::FetchMin,
+        Self::FetchMax,
+        Self::CompareExchangeValue,
+        Self::FenceAcquire,
+        Self::FenceRelease,
+        Self::FenceAcqRel,
     ];
 
     pub(crate) fn export(self) -> &'static str {
@@ -78,6 +98,16 @@ impl NativeAtomicOp {
             Self::LoadAcquire => "atomic_load_acquire",
             Self::StoreRelaxed => "atomic_store_relaxed",
             Self::StoreRelease => "atomic_store_release",
+            Self::FetchAnd => "atomic_fetch_and",
+            Self::FetchOr => "atomic_fetch_or",
+            Self::FetchXor => "atomic_fetch_xor",
+            Self::FetchNand => "atomic_fetch_nand",
+            Self::FetchMin => "atomic_fetch_min",
+            Self::FetchMax => "atomic_fetch_max",
+            Self::CompareExchangeValue => "atomic_compare_exchange_value",
+            Self::FenceAcquire => "atomic_fence_acquire",
+            Self::FenceRelease => "atomic_fence_release",
+            Self::FenceAcqRel => "atomic_fence_acq_rel",
         }
     }
 
@@ -94,6 +124,16 @@ impl NativeAtomicOp {
             Self::LoadAcquire => "<native atomic load acquire>",
             Self::StoreRelaxed => "<native atomic store relaxed>",
             Self::StoreRelease => "<native atomic store release>",
+            Self::FetchAnd => "<native atomic fetch and>",
+            Self::FetchOr => "<native atomic fetch or>",
+            Self::FetchXor => "<native atomic fetch xor>",
+            Self::FetchNand => "<native atomic fetch nand>",
+            Self::FetchMin => "<native atomic fetch min>",
+            Self::FetchMax => "<native atomic fetch max>",
+            Self::CompareExchangeValue => "<native atomic compare exchange value>",
+            Self::FenceAcquire => "<native atomic fence acquire>",
+            Self::FenceRelease => "<native atomic fence release>",
+            Self::FenceAcqRel => "<native atomic fence acq rel>",
         }
     }
 
@@ -109,8 +149,8 @@ impl NativeAtomicOp {
     pub(crate) fn params(self) -> &'static [&'static str] {
         match self {
             Self::Load | Self::LoadRelaxed | Self::LoadAcquire => &["index"],
-            Self::Fence => &[],
-            Self::CompareExchange => &["index", "expected", "value"],
+            Self::Fence | Self::FenceAcquire | Self::FenceRelease | Self::FenceAcqRel => &[],
+            Self::CompareExchange | Self::CompareExchangeValue => &["index", "expected", "value"],
             _ => &["index", "value"],
         }
     }
@@ -125,8 +165,11 @@ impl NativeAtomicOp {
         match self {
             Self::Load | Self::LoadRelaxed | Self::LoadAcquire => (&[Int], Int),
             Self::Store | Self::StoreRelaxed | Self::StoreRelease => (&[Int, Int], Unit),
-            Self::Fence => (&[], Unit),
+            Self::Fence | Self::FenceAcquire | Self::FenceRelease | Self::FenceAcqRel => {
+                (&[], Unit)
+            }
             Self::CompareExchange => (&[Int, Int, Int], Bool),
+            Self::CompareExchangeValue => (&[Int, Int, Int], Int),
             _ => (&[Int, Int], Int),
         }
     }

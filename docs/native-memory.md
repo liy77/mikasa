@@ -69,3 +69,25 @@ func main() {
 The [regression example](../examples/mikasa/native-memory.mika) tests
 bounds, byte validation, maximum and empty allocations, alignment, overflow,
 both overlap directions and signed little-endian limits.
+
+## Layout composition and byte-order operations
+
+The expanded standalone API composes checked logical layouts without
+exposing physical addresses. A vector can be copied, joined or sliced,
+and signed 8/16/32/64-bit or unsigned 8/16/32-bit values read and written
+in either byte order. Invalid widths/ranges return Err(1), non-byte elements
+Err(2), invalid alignment Err(3), and values that do not fit Err(4).
+Unsigned 64-bit values are deliberately excluded from the signed int result.
+
+| Module | Additional functions |
+| --- | --- |
+| @mem | layout_extend_offset, layout_extend_size, layout_max_alignment, align_down, ranges_overlap |
+| @alloc | clone_bytes, concat_bytes, slice_bytes |
+| @ptr | read_signed(data,offset,width,big_endian), read_unsigned, write_signed(data,offset,width,value,big_endian), write_unsigned, fill_range_bytes |
+
+For example, read_signed(&bytes,0,2,true) interprets two bytes as a
+big-endian signed integer. Writes return a new checked byte vector;
+the original stays unchanged. Layout extent excludes trailing padding;
+call align_up on the extent with the maximum alignment if required.
+
+See [extended standalone regression](../examples/mikasa/native-memory-extended.mika).

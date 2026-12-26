@@ -431,3 +431,34 @@ Códigos: -1 entrada inválida; -2 caminho/runtime indisponível; -5 I/O ou
 protocolo; -7 handle fechado; -8 timeout; -9 capacidade/limite; -10 codificação;
 -12 exceção JavaScript; -13 divergência de tipo. Execuções avulsas também
 preservam o código de saída real do subprocesso.
+
+
+## Métodos de conveniência para runtime e valores
+
+`JavaScript::node()`, `JavaScript::bun()` e `JavaScript::deno()` usam o
+runtime explicitamente indicado no PATH; não instalam software nem selecionam
+outro runtime silenciosamente. `JsResult.ok()` indica uma execução capturada
+válida com status de saída zero. `JsModule.call0(name,timeout)` e
+`call0Int(name,timeout)` passam uma lista vazia de argumentos pelo protocolo
+verificado de módulos persistentes.
+
+Use `JsValue.isUndefined()`, `isNull()`, `isBool()`, `isNumber()`,
+`isString()`, `isArray()`, `isObject()`, `isBigInt()`, `isBytes()`
+para distinguir resultados sem memorizar os códigos dos tipos. Todos os
+predicados retornam false para valores fechados ou com falha. `fitsInt()`
+verifica a representação signed exata de 64 bits, inclusive BigInts
+representáveis; é distinto do tipo Number do JavaScript. Esses helpers não
+interpolam texto do chamador num programa JavaScript.
+
+```mika
+import { JavaScript } from @js
+func main() {
+    js = JavaScript::node()
+    if !js.valid() { return }
+    result = js.eval("console.log(42)",5000)
+    println(result.ok())
+    println(result.stdoutText())
+    _r = result.close()
+    _j = js.close()
+}
+```

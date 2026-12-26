@@ -14,3 +14,33 @@ func int error_status_kind(status: int) {
     if status < 0 { return -1 }
     return 1
 }
+
+// Explicit, typed error context. A zero code always denotes success.
+// Domain IDs and details are application-defined; use caller-owned text
+// separately (standalone AOT records do not yet support dynamic strings).
+class ErrorInfo {
+    code: int
+    domain: int
+    detail: int
+    static ErrorInfo new(code: int, domain: int, detail: int) {
+        return ErrorInfo { code: code, domain: domain, detail: detail }
+    }
+    bool isError() { return self.code != 0 }
+    bool isSuccess() { return self.code == 0 }
+    int kind() {
+        if self.code < 0 { return -1 }
+        if self.code > 0 { return 1 }
+        return 0
+    }
+    bool matches(domain: int, code: int) { return self.domain == domain && self.code == code }
+}
+
+// Retain the first failure when cleanup also returns a status.
+func int error_first(primary: int, cleanup: int) {
+    if primary != 0 { return primary }
+    return cleanup
+}
+func Result<int,int> error_require_int(condition: bool, value: int, code: int) {
+    if condition { return Ok(value) }
+    return Err(code)
+}

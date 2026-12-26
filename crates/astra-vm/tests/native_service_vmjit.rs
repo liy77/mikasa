@@ -54,17 +54,17 @@ fn printed(out: Output) -> String {
 
 const BANK: &str = r#"
 func main() {
-    println(native_byte_get(1048575))
+    println(native_byte_get(33554431))
     native_buffer_fill(0,4,65)
     native_byte_set(1,66)
     native_move(2,0,4)
-    native_buffer_fill(1048576,0,255)
-    native_move(1048576,1048576,0)
+    native_buffer_fill(33554432,0,255)
+    native_move(33554432,33554432,0)
     println(native_byte_get(2))
     println(native_byte_get(3))
     println(native_byte_get(5))
-    native_byte_set(1048575,255)
-    println(native_byte_get(1048575))
+    native_byte_set(33554431,255)
+    println(native_byte_get(33554431))
 }
 "#;
 
@@ -115,11 +115,11 @@ func main() {
 fn byte_bank_traps_preserve_bounds_and_types() {
     for call in [
         "native_byte_get(-1)",
-        "native_byte_get(1048576)",
+        "native_byte_get(33554432)",
         "native_byte_set(0,256)",
         "native_byte_set(0,-1)",
-        "native_move(0,1048575,2)",
-        "native_buffer_fill(1048575,9223372036854775807,1)",
+        "native_move(0,33554431,2)",
+        "native_buffer_fill(33554431,9223372036854775807,1)",
         "native_buffer_fill(0,-1,1)",
         "native_byte_set(true,1)",
         "native_service(100,0,0,0)",
@@ -143,6 +143,29 @@ fn pure_functions_cannot_access_gateway() {
             "{out:?}"
         );
     }
+}
+
+#[cfg(all(
+    feature = "jit",
+    target_arch = "x86_64",
+    any(target_os = "linux", windows)
+))]
+#[test]
+fn jit_service_fuel_charges_live_bytes_and_large_allocation_before_dispatch() {
+    let small = Fixture::new("func main() { println(native_service(750,4,0,0,0)) }");
+    assert_eq!(
+        printed(small.run(&["jit", "main.mika", "--fuel", "2000000"])),
+        "1\n"
+    );
+    let large = Fixture::new("func main() { println(native_service(750,2097152,0,0,0)) }");
+    let refused = large.run(&["jit", "main.mika", "--fuel", "2000000"]);
+    assert!(!refused.status.success(), "{refused:?}");
+    assert!(refused.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("fuel exhausted"));
+    assert_eq!(
+        printed(large.run(&["jit", "main.mika", "--fuel", "3000000"])),
+        "1\n"
+    );
 }
 
 #[test]

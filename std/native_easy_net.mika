@@ -83,6 +83,27 @@ func int socket_peer_into(handle: int, data: Buffer) {
     return native_service(108,handle,data_at,data_n,0)
 }
 
+// Checked buffer subranges avoid allocating/copying a temporary slice.
+func int __mika_net_range(data: Buffer, index: int, count: int) {
+    if !data.valid() { return -2 }
+    length = data.length()
+    if index < 0 || count < 0 || index > length || count > length-index { return -3 }
+    return native_service(752,data.handle,index,count,0)
+}
+func int __mika_net_transfer(op: int, handle: int, data: Buffer, index: int, count: int) {
+    at = __mika_net_range(data,index,count)
+    if at < 0 { return at }
+    return native_service(op,handle,at,count,0)
+}
+
+func int __mika_net_transfer_all(op: int, handle: int, data: Buffer) {
+    if !data.valid() { return -2 }
+    n = data.length()
+    at = native_service(752,data.handle,0,n,0)
+    if at < 0 { return at }
+    return native_service(op,handle,at,n,0)
+}
+
 func int __mika_net_status(handle: int, kind: int) {
     if handle < 0 { return handle }
     return native_service(199,handle,kind,0,0)
@@ -129,20 +150,24 @@ class TcpSocket {
     str peerAddress() { return __mika_net_address(self.handle,108) }
     int addressInto(output: Buffer) { return socket_local_into(self.handle,output) }
     int peerAddressInto(output: Buffer) { return socket_peer_into(self.handle,output) }
-    int readInto(data: Buffer) { return tcp_read_into(self.handle,data) }
-    int readExactInto(data: Buffer) { return tcp_read_exact_into(self.handle,data) }
-    int write(data: Buffer) { return tcp_write_from(self.handle,data) }
-    int writeAll(data: Buffer) { return tcp_write_all_from(self.handle,data) }
+    int readInto(data: Buffer) { return __mika_net_transfer_all(103,self.handle,data) }
+    int readIntoAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(103,self.handle,data,index,count) }
+    int readExactInto(data: Buffer) { return __mika_net_transfer_all(129,self.handle,data) }
+    int readExactIntoAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(129,self.handle,data,index,count) }
+    int write(data: Buffer) { return __mika_net_transfer_all(104,self.handle,data) }
+    int writeFromAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(104,self.handle,data,index,count) }
+    int writeAll(data: Buffer) { return __mika_net_transfer_all(128,self.handle,data) }
+    int writeAllFromAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(128,self.handle,data,index,count) }
     int writeText(text: &str) {
-        data = Buffer::from(text)
+        data = Buffer::alloc(text.byte_len())
+        if !data.valid() { return -11 }
+        data.write(text,0)
         result = tcp_write_all_from(self.handle,data)
         data.free()
         return result
     }
-    int peek(data: Buffer) {
-        n = __mika_buffer_size(data)
-        return native_service(120,self.handle,__mika_buffer_base(data,n),n,0)
-    }
+    int peek(data: Buffer) { return __mika_net_transfer_all(120,self.handle,data) }
+    int peekIntoAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(120,self.handle,data,index,count) }
     int readTimeout(ms: int) { return native_service(109,self.handle,ms,0,0) }
     int writeTimeout(ms: int) { return native_service(110,self.handle,ms,0,0) }
     int getReadTimeout() { return native_service(141,self.handle,0,0,0) }
@@ -170,14 +195,18 @@ class UdpSocket {
     int addressInto(output: Buffer) { return socket_local_into(self.handle,output) }
     int peerAddressInto(output: Buffer) { return socket_peer_into(self.handle,output) }
     int connect(address: &str) { return udp_connect_to(self.handle,address) }
-    int send(data: Buffer) { return udp_send_from(self.handle,data) }
+    int send(data: Buffer) { return __mika_net_transfer_all(114,self.handle,data) }
+    int sendFromAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(114,self.handle,data,index,count) }
     int sendText(text: &str) {
-        data = Buffer::from(text)
+        data = Buffer::alloc(text.byte_len())
+        if !data.valid() { return -11 }
+        data.write(text,0)
         result = udp_send_from(self.handle,data)
         data.free()
         return result
     }
-    int receiveInto(data: Buffer) { return udp_receive_into(self.handle,data) }
+    int receiveInto(data: Buffer) { return __mika_net_transfer_all(115,self.handle,data) }
+    int receiveIntoAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(115,self.handle,data,index,count) }
     int sendTo(data: Buffer, address: &str) {
         addr = Buffer::from(address)
         n = __mika_buffer_size(addr)
@@ -197,10 +226,8 @@ class UdpSocket {
         desc.free()
         return result
     }
-    int peek(data: Buffer) {
-        n = __mika_buffer_size(data)
-        return native_service(121,self.handle,__mika_buffer_base(data,n),n,0)
-    }
+    int peek(data: Buffer) { return __mika_net_transfer_all(121,self.handle,data) }
+    int peekIntoAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(121,self.handle,data,index,count) }
     int readTimeout(ms: int) { return native_service(109,self.handle,ms,0,0) }
     int writeTimeout(ms: int) { return native_service(110,self.handle,ms,0,0) }
     int getReadTimeout() { return native_service(141,self.handle,0,0,0) }

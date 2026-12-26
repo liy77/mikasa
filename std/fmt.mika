@@ -420,6 +420,94 @@ func Result<Vec<int>,int> fmt_float_scientific_bytes(value: f64, precision: int,
 }
 
 // Short, infallible common cases. Advanced options return Result above.
+// Integer-only formatting template. {} consumes the next value; {{ and }}
+// are literal braces. No dynamic evaluation, arbitrary format specifiers,
+// or partial output on error. Error 1: syntax/arity; 2: capacity.
+func Result<Vec<int>,int> fmt_template_ints_bytes(template: &str, values: Vec<int>) {
+    size = template.byte_len()
+    if size > 65536 || values.len() > 65536 { return Err(2) }
+    mut out: Vec<int> = []
+    mut i = 0
+    mut index: usize = 0
+    while i < size {
+        b = template.byte_at(i)
+        if b == 123 || b == 125 {
+            if i+1 >= size { return Err(1) }
+            next = template.byte_at(i+1)
+            if next == b {
+                if out.len() >= 65536 { return Err(2) }
+                out.push(b)
+            } else if b == 123 && next == 125 {
+                if index >= values.len() { return Err(1) }
+                digits = fmt_int_bytes(values[index])
+                if digits.len() > 65536-out.len() { return Err(2) }
+                for j in 0..digits.len() { out.push(digits[j]) }
+                index += 1
+            } else { return Err(1) }
+            i += 2
+        } else {
+            if out.len() >= 65536 { return Err(2) }
+            out.push(b)
+            i += 1
+        }
+    }
+    if index != values.len() { return Err(1) }
+    return Ok(out)
+}
+
+// Render a nonnegative byte count in B/KiB/MiB/GiB/TiB/PiB/EiB (or
+// B/kB/MB/GB/TB/PB/EB). All arithmetic is integer; half-up rounding
+// to one decimal is exact even when the input exceeds f64 precision.
+// Multiplication by 10 is decomposed into modular additions so i64::MAX
+// cannot overflow. A rounded 1024.0 KiB is promoted to 1.0 MiB.
+func Result<Vec<int>,int> fmt_byte_size_bytes(value: int, binary: bool) {
+    if value < 0 { return Err(1) }
+    mut base = 1000
+    if binary { base = 1024 }
+    mut unit = 0
+    mut divisor = 1
+    while unit < 6 && value/divisor >= base {
+        divisor *= base
+        unit += 1
+    }
+    mut whole = value/divisor
+    remainder = value%divisor
+    mut digit = 0
+    mut rem = 0
+    if unit > 0 {
+        for k in 0..10 {
+            if rem >= divisor-remainder {
+                rem -= divisor-remainder
+                digit += 1
+            } else {
+                rem += remainder
+            }
+        }
+        if rem >= divisor-rem { digit += 1 }
+        if digit == 10 { digit=0; whole+=1 }
+        if whole == base && unit < 6 { whole=1; digit=0; unit+=1 }
+    }
+    mut out = fmt_int_bytes(whole)
+    if unit > 0 {
+        out.push(46)
+        out.push(48+digit)
+    }
+    out.push(32)
+    if unit > 0 {
+        mut prefix = 107
+        if binary { prefix=75 }
+        if unit == 2 { prefix=77 }
+        if unit == 3 { prefix=71 }
+        if unit == 4 { prefix=84 }
+        if unit == 5 { prefix=80 }
+        if unit == 6 { prefix=69 }
+        out.push(prefix)
+        if binary { out.push(105) }
+    }
+    out.push(66)
+    return Ok(out)
+}
+
 class Fmt {
     reserved: int
     static Vec<int> integer(value: int) { return fmt_int_bytes(value) }
@@ -429,4 +517,11 @@ class Fmt {
     static Vec<int> octal(value: int) { return fmt_octal_bytes(value) }
     static Vec<int> grouped(value: int) { return fmt_grouped_bytes(value) }
     static Vec<int> decimal(value: f64) { return fmt_float_fixed_core(value,2) }
+    static Result<Vec<int>,int> fixed(value: f64, precision: int) { return fmt_float_fixed_bytes(value,precision) }
+    static Result<Vec<int>,int> scientific(value: f64, precision: int, upper: bool) { return fmt_float_scientific_bytes(value,precision,upper) }
+    static Result<Vec<int>,int> align(text: &str, width: int, fill: int, direction: int) { return fmt_align_bytes(text,width,fill,direction) }
+    static Result<Vec<int>,int> truncate(text: &str, maximum: int, ellipsis: bool) { return fmt_truncate_bytes(text,maximum,ellipsis) }
+    static Result<Vec<int>,int> quote(text: &str) { return fmt_quote_bytes(text) }
+    static Result<Vec<int>,int> template(template: &str, values: Vec<int>) { return fmt_template_ints_bytes(template,values) }
+    static Result<Vec<int>,int> byteSize(value: int, binary: bool) { return fmt_byte_size_bytes(value,binary) }
 }

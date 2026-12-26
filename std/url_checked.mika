@@ -1,0 +1,82 @@
+// Strict RFC 3986 percent codec on raw bytes. No lossy UTF-8 replacement.
+func bool __url_checked_unreserved(b:int) {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 45 || b == 46 || b == 95 || b == 126
+}
+func int __url_checked_hex(n:int) {
+    if n < 10 { return 48+n }
+    return 55+n
+}
+func int __url_checked_unhex(b:int) {
+    if b >= 48 && b <= 57 { return b-48 }
+    if b >= 65 && b <= 70 { return b-55 }
+    if b >= 97 && b <= 102 { return b-87 }
+    return -1
+}
+func Result<Vec<int>,int> url_percent_encode_bytes(input: &Vec<int>, form: bool) {
+    len = input.len()
+    if len > 65536 { return Err(1) }
+    // Validate before building a potentially longer output.
+    for i in 0..len {
+        b = input[i]
+        if b < 0 || b > 255 { return Err(2) }
+    }
+    mut output: Vec<int> = []
+    for i in 0..len {
+        b = input[i]
+        if __url_checked_unreserved(b) { output.push(b) }
+        else if form && b == 32 { output.push(43) }
+        else {
+            output.push(37)
+            output.push(__url_checked_hex(b/16))
+            output.push(__url_checked_hex(b%16))
+        }
+    }
+    return Ok(output)
+}
+func Result<Vec<int>,int> url_percent_decode_bytes(input: &Vec<int>, form: bool) {
+    len = input.len()
+    // Worst-case percent encoding of 65536 bytes.
+    if len > 196608 { return Err(1) }
+    mut output: Vec<int> = []
+    mut i = 0
+    while i < len {
+        b = input[i]
+        if b < 0 || b > 255 { return Err(2) }
+        if b == 37 {
+            if len-i < 3 { return Err(3) }
+            high = input[i+1]
+            low = input[i+2]
+            if high < 0 || high > 255 || low < 0 || low > 255 { return Err(2) }
+            hi = __url_checked_unhex(high)
+            lo = __url_checked_unhex(low)
+            if hi < 0 || lo < 0 { return Err(3) }
+            output.push(hi*16+lo)
+            i += 3
+        } else {
+            if form && b == 43 { output.push(32) } else { output.push(b) }
+            i += 1
+        }
+        if output.len() > 65536 { return Err(1) }
+    }
+    return Ok(output)
+}
+func Result<Vec<int>,int> url_percent_encode(text: &str, form: bool) {
+    n = text.byte_len()
+    if n > 65536 { return Err(1) }
+    mut input: Vec<int> = []
+    for i in 0..n { input.push(text.byte_at(i)) }
+    match url_percent_encode_bytes(&input,form) {
+        Ok(value) => { return Ok(value) }
+        Err(code) => { return Err(code) }
+    }
+}
+func Result<Vec<int>,int> url_percent_decode(text: &str, form: bool) {
+    n = text.byte_len()
+    if n > 196608 { return Err(1) }
+    mut input: Vec<int> = []
+    for i in 0..n { input.push(text.byte_at(i)) }
+    match url_percent_decode_bytes(&input,form) {
+        Ok(value) => { return Ok(value) }
+        Err(code) => { return Err(code) }
+    }
+}

@@ -68,3 +68,47 @@ func Result<int,int> toggle_bit(value: int, index: int) {
     if bits_has_bit(value, index) { return clear_bit(value, index) }
     return set_bit(value, index)
 }
+
+func int leading_zeros(value: int) {
+    if value < 0 { return 0 }
+    if value == 0 { return 64 }
+    mut n = value
+    mut count = 64
+    while n > 0 { n /= 2; count -= 1 }
+    return count
+}
+func int trailing_zeros(value: int) {
+    if value == 0 { return 64 }
+    mut n = value
+    mut count = 0
+    while n % 2 == 0 { n /= 2; count += 1 }
+    return count
+}
+func int rotate_left(value: int, distance: int) {
+    mut n = distance % 64
+    if n < 0 { n += 64 }
+    mut out = value
+    for i in 0..n {
+        sign = out < 0
+        if sign { out -= (-9223372036854775807 - 1) }
+        if out >= 4611686018427387904 {
+            out = (out - 4611686018427387904)*2 + (-9223372036854775807 - 1)
+        } else { out *= 2 }
+        if sign { out += 1 }
+    }
+    return out
+}
+func int rotate_right(value: int, distance: int) {
+    return rotate_left(value,-(distance % 64))
+}
+func int swap_bytes(value: int) {
+    mut rest = value
+    mut out = 0
+    for i in 0..8 {
+        mut b = rest % 256
+        if b < 0 { b += 256 }
+        rest = (rest - b) / 256
+        out = rotate_left(out,8) + b
+    }
+    return out
+}

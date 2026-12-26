@@ -1365,6 +1365,84 @@ impl Images {
         }
         self.insert(out)
     }
+    // One LUT setup and a single linear scan; alpha is unchanged.
+    fn rgb_lut(&mut self, id: i64, tables: &[[u8; 256]; 3]) -> Result<i64, i64> {
+        let img = self.get(id)?;
+        self.reserve(img.as_raw().len())?;
+        let mut out = img.clone();
+        for p in out.pixels_mut() {
+            for (c, table) in p.0[..3].iter_mut().zip(tables) {
+                *c = table[usize::from(*c)];
+            }
+        }
+        self.insert(out)
+    }
+    pub(crate) fn gamma(&mut self, id: i64, gamma: f64) -> Result<i64, i64> {
+        if !(0.1..=10.0).contains(&gamma) {
+            return Err(INVALID);
+        }
+        let mut table = [0; 256];
+        let reciprocal = gamma.recip();
+        for (i, value) in table.iter_mut().enumerate() {
+            *value = byte(255.0 * (i as f64 / 255.0).powf(reciprocal));
+        }
+        self.rgb_lut(id, &[table; 3])
+    }
+    pub(crate) fn levels(&mut self, id: i64, low: i64, high: i64) -> Result<i64, i64> {
+        if !(0..=255).contains(&low) || !(0..=255).contains(&high) || high <= low {
+            return Err(INVALID);
+        }
+        let span = high - low;
+        let mut table = [0; 256];
+        for (i, value) in table.iter_mut().enumerate() {
+            *value = (((i as i64 - low).clamp(0, span) * 255 + span / 2) / span) as u8;
+        }
+        self.rgb_lut(id, &[table; 3])
+    }
+    pub(crate) fn channel(&mut self, id: i64, channel: i64) -> Result<i64, i64> {
+        if !(0..=4).contains(&channel) {
+            return Err(INVALID);
+        }
+        let img = self.get(id)?;
+        self.reserve(img.as_raw().len())?;
+        let mut out = img.clone();
+        for p in out.pixels_mut() {
+            let v = if channel == 4 {
+                luma(p.0)
+            } else {
+                p[channel as usize]
+            };
+            p.0 = [v, v, v, 255];
+        }
+        self.insert(out)
+    }
+    pub(crate) fn equalize_rgb(&mut self, id: i64) -> Result<i64, i64> {
+        let img = self.get(id)?;
+        // u64 is sufficient even at the maximum allowed image dimensions.
+        let mut bins = [[0u64; 256]; 3];
+        for p in img.pixels() {
+            for c in 0..3 {
+                bins[c][usize::from(p[c])] += 1;
+            }
+        }
+        let total = u64::from(img.width()) * u64::from(img.height());
+        let mut tables = [[0u8; 256]; 3];
+        for (histogram, table) in bins.iter().zip(&mut tables) {
+            let first = histogram.iter().copied().find(|v| *v != 0).unwrap_or(0);
+            let span = total - first;
+            let mut accum = 0u64;
+            for (i, (count, value)) in histogram.iter().zip(table).enumerate() {
+                accum += count;
+                *value = if span == 0 {
+                    // Constant channels retain their original value.
+                    i as u8
+                } else {
+                    ((accum.saturating_sub(first) * 255 + span / 2) / span) as u8
+                };
+            }
+        }
+        self.rgb_lut(id, &tables)
+    }
     pub(crate) fn sepia(&mut self, id: i64) -> Result<i64, i64> {
         let img = self.get(id)?;
         self.reserve(img.as_raw().len())?;
@@ -1929,6 +2007,18 @@ impl Image {
     }
     pub fn opacity(&self, amount: f64) -> Self {
         Self::from_handle(access(|s| s.adjust(self.handle, 2, amount)))
+    }
+    pub fn gamma(&self, gamma: f64) -> Self {
+        Self::from_handle(access(|s| s.gamma(self.handle, gamma)))
+    }
+    pub fn levels(&self, low: i64, high: i64) -> Self {
+        Self::from_handle(access(|s| s.levels(self.handle, low, high)))
+    }
+    pub fn channel(&self, channel: i64) -> Self {
+        Self::from_handle(access(|s| s.channel(self.handle, channel)))
+    }
+    pub fn equalizeRgb(&self) -> Self {
+        Self::from_handle(access(|s| s.equalize_rgb(self.handle)))
     }
     pub fn sepia(&self) -> Self {
         Self::from_handle(access(|s| s.sepia(self.handle)))

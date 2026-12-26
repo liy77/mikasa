@@ -128,7 +128,7 @@ Todos argumentos e retornos são int com sinal (i64). `task_wait` escreve um i64
 
 ## Limites, cancelamento e erros
 
-Cada execução possui até 64 identificadores registrados (tarefas + promessas) e 16 jobs ativos, padrão 8. Os detalhes de threads a seguir referem-se ao Astra. Workers são criados no envio, aguardados ao fechar ou recolhidos ao terminar. Saturação retorna -11 imediatamente: sem fila oculta ilimitada. Cada thread usa pilha solicitada de 256 KiB; workers nunca recebem ponteiros brutos nem acesso ao banco de bytes ativo. O hash copia a entrada (banco de no máximo 1 MiB) antes de enviar, portanto modificar/liberar Buffer original não muda resultado em progresso. Workers de timer dormem em variável de condição e acordam imediatamente com cancelamento; trabalhos de CPU verificam cancelamento a cada 4096 iterações. Cancelar altera estado terminal imediatamente; fechar também aguarda a thread. Sem matar à força, executar processos ou acessar memória compartilhada insegura.
+Cada execução possui até 64 identificadores registrados (tarefas + promessas) e 16 jobs ativos, padrão 8. Os detalhes de threads a seguir referem-se ao Astra. Workers são criados no envio, aguardados ao fechar ou recolhidos ao terminar. Saturação retorna -11 imediatamente: sem fila oculta ilimitada. Cada thread usa pilha solicitada de 256 KiB; workers nunca recebem ponteiros brutos nem acesso ao banco de bytes ativo. O hash copia a entrada (intervalo ativo verificado do banco) antes de enviar, portanto modificar/liberar Buffer original não muda resultado em progresso. Workers de timer dormem em variável de condição e acordam imediatamente com cancelamento; trabalhos de CPU verificam cancelamento a cada 4096 iterações. Cancelar altera estado terminal imediatamente; fechar também aguarda a thread. Sem matar à força, executar processos ou acessar memória compartilhada insegura.
 
 | Erro | Significado |
 | ---: | --- |
@@ -139,3 +139,7 @@ Cada execução possui até 64 identificadores registrados (tarefas + promessas)
 | -11 | Limite de identificadores/threads atingido |
 
 Intervalos inválidos do banco causam trap antes do acesso. Todo timeout é 0..60000 ms; 0 é observação sem bloquear. Espera de promessa pode atingir timeout quando nenhum código a resolve. O runtime de tarefas nunca chama função de usuário; a biblioteca nativa [sync](concurrency.md) possui APIs separadas de workers nomeados onde há suporte.
+
+### Esperar grupos de tarefas
+
+`Task::raceMany([a.id(),b.id(),c.id()], timeout_ms)` aceita de 1 a 64 IDs de Task ou Promise convertida com `task()`. Retorna o índice de 1 a N do primeiro estado terminal observado na ordem da lista, 0 em timeout, ou código negativo de erro. `Task::allMany(ids, timeout_ms)` retorna 1 quando todos estão terminais (incluindo cancelamento/rejeição), 0 em timeout. Todos os IDs são verificados antes de selecionar um resultado. IDs são aliases, não propriedade: não há cancelamento ou fechamento implícito. [Exemplo](../../examples/native/task_groups.mika).

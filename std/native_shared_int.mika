@@ -24,6 +24,7 @@ class RcInt {
     static RcInt new(value: int) { return RcInt { handle: native_service(1290,1,value,0,0) } }
     int status() { return __mika_shared_int_status(self.handle,1) }
     bool valid() { return self.status() == 0 }
+    WeakInt downgrade() { return WeakInt { handle: native_service(1299,self.handle,0,0,0) } }
     RcInt retain() { return RcInt { handle: native_service(1293,self.handle,0,0,0) } }
     int strongCount() { return native_service(1294,self.handle,0,0,0) }
     IntAccess read() { return __mika_shared_int_read(self.handle,1) }
@@ -68,4 +69,17 @@ class RefCellInt {
     IntBorrow borrow() { return IntBorrow { handle: native_service(1296,self.handle,0,0,0) } }
     IntBorrow borrowMut() { return IntBorrow { handle: native_service(1296,self.handle,1,0,0) } }
     int close() { return native_service(1295,self.handle,3,0,0) }
+}
+
+// Non-owning token. Upgrade returns an invalid RcInt with status -2 after
+// the last strong owner closes. Weak copies do not preserve the value.
+class WeakInt {
+    handle: int
+    int status() { return __mika_shared_int_status(self.handle,5) }
+    bool valid() { return self.status() == 0 }
+    int strongCount() { return native_service(1299,self.handle,2,0,0) }
+    bool alive() { return self.strongCount() > 0 }
+    RcInt upgrade() { return RcInt { handle: native_service(1299,self.handle,1,0,0) } }
+    WeakInt retain() { return WeakInt { handle: native_service(1299,self.handle,3,0,0) } }
+    int close() { return native_service(1295,self.handle,5,0,0) }
 }

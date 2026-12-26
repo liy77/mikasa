@@ -101,3 +101,13 @@ func main() {
 ## Backends e limites
 
 APIs gerenciadas de resultado/plano funcionam em Astra VM, VM com ownership, JIT opcional, nativo PE/ELF com serviços e Rust. O laboratório executa o mesmo núcleo puro compilado para WebAssembly. `sleep` e `plan.timeout` utilizam temporizadores reais da Web; `promise` e `tryPromise` resolvem ou rejeitam uma Promise real da Web e constroem o resultado final no WASM. É um adaptador para o host do navegador, não a execução do registro de tarefas do SO/Tokio. `all` e `all2` executam os dois planos puros informados por meio de `allPure`; no nativo, `all` aceita uma lista de até 64 planos. Os exemplos nativos de `plan.retry` e `plan.ensuring` podem ser executados localmente com `mikasa run --services`. O navegador não é um compilador Mikasa geral. Execute o exemplo completo de 40 verificações `examples/native/effect_advanced.mika` com `mikasa run --services main.mika`, `mikasa run --backend vm main.mika` ou `mikasa build --backend rust main.mika`. Coleções host usam recursos gerenciados limitados; libere-as e tarefas pertencentes ao chamador. Para concorrência real consulte [Async / await, tarefas e promises](native_services_tasks.md). Não há ambientes genéricos de dependências, callbacks lazy arbitrários, interrupção automática de fibers ou compatibilidade com runtime TypeScript.
+
+### Orçamento único para tentativas
+
+`RetryPolicy::fixed(attempts,delayMs)` usa um intervalo constante;
+`RetryPolicy::immediate(attempts)` não espera entre tentativas.
+`plan.retryWithin(policy,budgetMs)` usa um prazo monotônico compartilhado
+para tentativas e esperas, de 0 a 60000 ms. Não inicia outra tentativa quando
+o prazo expira (status -8) nem uma espera que consuma o orçamento restante.
+Defeitos e falhas de limpeza continuam não recuperáveis. A verificação
+do tempo de operações puras é cooperativa, não preempção do processo.

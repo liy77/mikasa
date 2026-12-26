@@ -267,3 +267,41 @@ Os argumentos bits são padrões IEEE f64 em i64; descritores têm quatro i64 li
 ## Desempenho
 
 O motor de imagem usa código Rust compilado compartilhado entre os backends e filtros reais image-rs. O desfoque box usa somas deslizantes em dois passes O(pixels), sem custo proporcional ao raio por pixel. O gaussiano é mais caro; use blur quando preferir rapidez. O código nativo do programa atravessa a ABI uma vez por operação em bloco; prefira redimensionar, recortar, preencher e transferir blocos em vez de chamadas por pixel em grandes imagens. Ainda não há ganho medido desta biblioteca contra outra implementação; compare dimensões, filtro, formato de entrada/saída e tempo reais antes de afirmar superioridade.
+
+### Ajustes de tonalidade e extração de canais
+
+As operações criam uma imagem independente: pixels e handle da imagem original
+não mudam. Estes quatro métodos estão no SDK nativo; o playground WebAssembly atual não os expõe. Usam o motor nativo de imagem compartilhado pelo AOT com serviços,
+VM, VM com ownership, JIT e backend Rust gerado. Valide o novo handle e feche-o
+quando terminar.
+
+| Método | Comportamento |
+| --- | --- |
+| `image.gamma(gamma)` | Valor finito de 0,1–10,0; mapeia RGB com `round(255 * (canal / 255)^(1/gamma))`. Valores acima de 1 clareiam tons médios. |
+| `image.levels(low,high)` | Limites inteiros de 0–255, low < high. Mapeia linearmente o intervalo para 0–255, saturando valores externos. |
+| `image.channel(channel)` | 0 vermelho, 1 verde, 2 azul, 3 alfa, 4 luma; retorna imagem cinza opaca para inspeção. |
+| `image.equalizeRgb()` | Equalização do histograma de cada canal; canais constantes permanecem iguais, e valores RGB de pixels transparentes participam. |
+
+Gamma, levels e equalização preservam exatamente o canal alfa. Gamma e levels
+pré-calculam tabelas de 256 entradas; equalização usa três histogramas e tabelas
+limitadas, seguidos por uma passagem linear nos pixels. Não há cálculos
+transcendentais a cada pixel nem alocações repetidas do tamanho da imagem.
+Os limites existentes de recursos continuam válidos. Argumentos inválidos
+retornam status negativo, sem imagem parcialmente processada.
+
+```mika
+import { Image } from @image
+func main() {
+    source = Image::open("input.png")
+    if !source.valid() { return }
+    corrected = source.gamma(1.4)
+    if corrected.valid() {
+        println(corrected.savePng("corrected.png"))
+        _close = corrected.close()
+    }
+    _close = source.close()
+}
+```
+
+O [exemplo de conformidade de imagem e PDF](../../examples/native/image_pdf_advanced.mika)
+contém verificações exatas dos pixels e das operações vetoriais do documento.

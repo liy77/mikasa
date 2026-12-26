@@ -96,3 +96,36 @@ fn effect_collection_capacity_and_closed_handles_are_checked() {
         );
     }
 }
+
+#[test]
+fn retry_policy_respects_one_global_budget() {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/native/effect_retry_budget.mika");
+    let mut modes: Vec<&[&str]> = vec![&["run"], &["run", "--owned"]];
+    if cfg!(all(
+        target_arch = "x86_64",
+        any(target_os = "windows", target_os = "linux")
+    )) {
+        modes.push(&["native-services"]);
+        if cfg!(feature = "jit") {
+            modes.push(&["jit"]);
+        }
+    }
+    for args in modes {
+        let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .args(args)
+            .arg(&source)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+            "true\n".repeat(8),
+            "{args:?}"
+        );
+    }
+}

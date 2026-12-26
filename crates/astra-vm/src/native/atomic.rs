@@ -10,8 +10,15 @@ impl<'ast> Compiler<'ast> {
         if args.len() != params.len() {
             return Err("invalid private native atomic arity".into());
         }
-        if op == Op::Fence {
-            self.code.emit(&[0x0f, 0xae, 0xf0]); // MFENCE
+        if matches!(
+            op,
+            Op::Fence | Op::FenceAcquire | Op::FenceRelease | Op::FenceAcqRel
+        ) {
+            // On x86-64, acquire/release fences require only compiler ordering.
+            // This direct emitter preserves instruction order.
+            if op == Op::Fence {
+                self.code.emit(&[0x0f, 0xae, 0xf0]); // MFENCE
+            }
             self.code.constant(0);
             return Ok(result);
         }
@@ -76,13 +83,44 @@ impl<'ast> Compiler<'ast> {
                 // RAX receives the previous value; memory gets wrapping sum.
                 self.code.emit(&[0xf0, 0x48, 0x0f, 0xc1, 0x02]); // lock xadd [rdx],rax
             }
-            Op::CompareExchange => {
+            Op::CompareExchange | Op::CompareExchangeValue => {
                 self.code.load(slots[1]); // expected in RAX
                 self.code.rhs_load(slots[2]); // replacement in RCX
                 self.code.emit(&[0xf0, 0x48, 0x0f, 0xb1, 0x0a]); // lock cmpxchg [rdx],rcx
-                self.code.boolean(Cond::Equal);
+                if op == Op::CompareExchange {
+                    self.code.boolean(Cond::Equal);
+                }
             }
-            Op::Fence => unreachable!(),
+            Op::FetchAnd
+            | Op::FetchOr
+            | Op::FetchXor
+            | Op::FetchNand
+            | Op::FetchMin
+            | Op::FetchMax => {
+                // A CAS loop is required to return the exact prior value;
+                // locked AND/OR/XOR instructions alone cannot expose it.
+                self.code.rhs_load(slots[1]); // operand in RCX
+                self.code.emit(&[0x49, 0x89, 0xc8]); // mov r8,rcx
+                self.code.emit(&[0x48, 0x8b, 0x02]); // initial load into RAX
+                let retry = self.code.label();
+                self.code.bind(retry);
+                self.code.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
+                match op {
+                    Op::FetchAnd => self.code.emit(&[0x4c, 0x21, 0xc1]), // and rcx,r8
+                    Op::FetchOr => self.code.emit(&[0x4c, 0x09, 0xc1]),
+                    Op::FetchXor => self.code.emit(&[0x4c, 0x31, 0xc1]),
+                    Op::FetchNand => self.code.emit(&[0x4c, 0x21, 0xc1, 0x48, 0xf7, 0xd1]),
+                    Op::FetchMin | Op::FetchMax => {
+                        self.code.emit(&[0x4c, 0x39, 0xc1]); // cmp rcx,r8
+                        let cc = if op == Op::FetchMin { 0x4f } else { 0x4c };
+                        self.code.emit(&[0x49, 0x0f, cc, 0xc8]); // signed cmovg/l rcx,r8
+                    }
+                    _ => unreachable!(),
+                };
+                self.code.emit(&[0xf0, 0x48, 0x0f, 0xb1, 0x0a]); // lock cmpxchg [rdx],rcx
+                self.code.branch(Cond::NotEqual, retry);
+            }
+            Op::Fence | Op::FenceAcquire | Op::FenceRelease | Op::FenceAcqRel => unreachable!(),
         }
         self.frame.restore(scope);
         Ok(result)

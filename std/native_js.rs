@@ -32,6 +32,15 @@ fn text(s: &JsStateRef, id: i64, field: i64) -> String {
 }
 #[allow(non_snake_case)]
 impl JavaScript {
+    pub fn node() -> Self {
+        Self::withRuntime("node", "node")
+    }
+    pub fn bun() -> Self {
+        Self::withRuntime("bun", "bun")
+    }
+    pub fn deno() -> Self {
+        Self::withRuntime("deno", "deno")
+    }
     pub fn withExecutable(spec: &str) -> Self {
         let state = fresh();
         let handle = with(&state, |s| s.runtime(spec, -1));
@@ -129,6 +138,9 @@ impl JsResult {
     pub fn status(&self) -> i64 {
         self.info(0)
     }
+    pub fn ok(&self) -> bool {
+        self.valid() && self.status() == 0
+    }
     pub fn stdoutLen(&self) -> i64 {
         self.info(2)
     }
@@ -208,6 +220,36 @@ impl JsValue {
     pub fn kind(&self) -> i64 {
         self.info(1)
     }
+    pub fn isUndefined(&self) -> bool {
+        self.valid() && self.kind() == 0
+    }
+    pub fn isNull(&self) -> bool {
+        self.valid() && self.kind() == 1
+    }
+    pub fn isBool(&self) -> bool {
+        self.valid() && self.kind() == 2
+    }
+    pub fn isNumber(&self) -> bool {
+        self.valid() && matches!(self.kind(), 3 | 4)
+    }
+    pub fn isString(&self) -> bool {
+        self.valid() && self.kind() == 5
+    }
+    pub fn isArray(&self) -> bool {
+        self.valid() && self.kind() == 6
+    }
+    pub fn isObject(&self) -> bool {
+        self.valid() && self.kind() == 7
+    }
+    pub fn isBigInt(&self) -> bool {
+        self.valid() && self.kind() == 8
+    }
+    pub fn isBytes(&self) -> bool {
+        self.valid() && self.kind() == 9
+    }
+    pub fn fitsInt(&self) -> bool {
+        self.valid() && self.info(5) == 1
+    }
     pub fn json(&self) -> String {
         text(&self.state, self.handle, 0)
     }
@@ -279,6 +321,12 @@ impl JsModule {
     }
     pub fn callString(&self, name: &str, args: &str, timeout: i64) -> JsValue {
         self.request(0, name, args, timeout, 5)
+    }
+    pub fn call0(&self, name: &str, timeout: i64) -> JsValue {
+        self.call(name, "[]", timeout)
+    }
+    pub fn call0Int(&self, name: &str, timeout: i64) -> JsValue {
+        self.callInt(name, "[]", timeout)
     }
     pub fn get(&self, name: &str, timeout: i64) -> JsValue {
         self.request(1, name, "", timeout, -1)

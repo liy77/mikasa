@@ -228,3 +228,12 @@ fn advanced_json_layout_validation_is_preserved() {
         28,
     );
 }
+
+#[test]
+fn typed_container_factories_build_on_each_backend() {
+    check_typed_source(
+        "uikit-typed-containers",
+        include_str!("../examples/native/uikit_typed_containers.mika"),
+        19,
+    );
+}

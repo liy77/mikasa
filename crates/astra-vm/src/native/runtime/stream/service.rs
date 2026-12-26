@@ -1,6 +1,6 @@
 //! Dedicated inherited pipe protocol for native service programs. This code
 //! emits machine instructions, not a source or bytecode interpreter. The
-//! checked source's byte bank remains private to the child; fixed-size copies
+//! checked source's byte bank remains private to the child; bounded live ranges
 //! cross the pipe, never addresses. Runtime output is a separate frame type.
 use super::{Code, Cond, Runtime, Stream, StreamOp, BANK};
 use crate::native::runtime::{WIN_PEEK_PIPE, WIN_READ, WIN_SLEEP};
@@ -14,11 +14,9 @@ fn write_stack(c: &mut Code, rt: &Runtime, len: u8) {
     c.emit(&[0xbf, 1, 0, 0, 0, 0x48, 0x89, 0xe6, 0xba, len, 0, 0, 0]);
     c.call(rt.raw_write);
 }
-fn bank_ptr(stream: &Stream, c: &mut Code) {
+fn data_ptr(stream: &Stream, c: &mut Code) {
     c.emit(&[0x48, 0x8d, 0x35]); // lea rsi,[rip+data]
     c.relative(stream.data);
-    c.emit(&[0x48, 0x83, 0xc6, BANK, 0xba]); // add rsi,BANK; mov edx,capacity
-    c.emit(&StreamOp::CAPACITY.to_le_bytes());
 }
 
 pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
@@ -33,17 +31,52 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
         c.emit(&[0x48, 0x89, 0x44, 0x24, (i + 1) * 8]);
     }
     write_stack(c, rt, 48);
-    bank_ptr(stream, c);
+    // Scalar-only operations (see native_services::scalar_only) send no bank.
+    let send_bank = c.label();
+    let sent = c.label();
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 8, 0x48, 0x3d, 230, 0, 0, 0]); // rax=op; cmp 230
+    c.branch(Cond::Equal, sent);
+    c.emit(&[0x48, 0x2d, 0xee, 0x02, 0, 0, 0x48, 0x83, 0xf8, 4]); // rax-=750; cmp 4
+    c.branch(Cond::AboveEqual, send_bank);
+    c.jump(sent);
+    c.bind(send_bank);
+    data_ptr(stream, c);
+    c.emit(&[0x48, 0x8b, 0x96]); // mov rdx,[rsi+length]
+    c.emit(&stream.service_length_offset().to_le_bytes());
+    c.emit(&[0x48, 0x83, 0xc6, BANK]); // add rsi,BANK
     c.emit(&[0xbf, 1, 0, 0, 0]);
     c.call(rt.raw_write);
-    // Response: exact 16-byte header followed by exactly one full byte bank.
-    c.emit(&[0x48, 0x89, 0xe6, 0xba, 16, 0, 0, 0]);
+    c.bind(sent);
+    // Response: 40-byte header (magic, value, bank offset, bytes following,
+    // bytes to send next time) and then those bytes.
+    c.emit(&[0x48, 0x89, 0xe6, 0xba, 40, 0, 0, 0]);
     c.call(stream.service_read_exact);
     imm64(c, protocol::RESPONSE);
     c.emit(&[0x48, 0x39, 0x04, 0x24]);
     c.branch(Cond::NotEqual, stream.service_error);
-    bank_ptr(stream, c);
+    // Validate all three reply lengths before forming a pointer or installing
+    // the next extent. Even a malformed private pipe reply must fail closed.
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 32, 0x48, 0x3d]); // rax=next
+    c.emit(&(crate::native_services::BANK_FLOOR as u32).to_le_bytes());
+    c.branch(Cond::Below, stream.service_error);
+    c.emit(&[0x48, 0x3d]);
+    c.emit(&StreamOp::CAPACITY.to_le_bytes());
+    c.branch(Cond::Above, stream.service_error);
+    c.emit(&[0x48, 0x8b, 0x4c, 0x24, 16, 0xba]); // rcx=offset; edx=capacity
+    c.emit(&StreamOp::CAPACITY.to_le_bytes());
+    c.emit(&[0x48, 0x39, 0xd1]); // cmp rcx,rdx
+    c.branch(Cond::Above, stream.service_error);
+    c.emit(&[0x48, 0x29, 0xca, 0x48, 0x39, 0x54, 0x24, 24]); // capacity-offset, cmp following
+    c.branch(Cond::Above, stream.service_error);
+    data_ptr(stream, c);
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 32, 0x48, 0x89, 0x86]); // rax=next; [rsi+length]=rax
+    c.emit(&stream.service_length_offset().to_le_bytes());
+    c.emit(&[0x48, 0x83, 0xc6, BANK, 0x48, 0x03, 0x74, 0x24, 16]); // rsi=bank+offset
+    let done = c.label();
+    c.emit(&[0x48, 0x8b, 0x54, 0x24, 24, 0x48, 0x85, 0xd2]); // rdx=following; test
+    c.branch(Cond::Equal, done);
     c.call(stream.service_read_exact);
+    c.bind(done);
     c.emit(&[0x48, 0x8b, 0x44, 0x24, 8, 0x48, 0x83, 0xc4, 56, 0xc3]);
 }
 
@@ -64,6 +97,11 @@ pub(super) fn emit_helpers(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.emit(&[0x48, 0x83, 0xc4, 40, 0xc3]);
 
     c.bind(stream.service_init);
+    c.emit(&[0x48, 0x8d, 0x05]); // lea rax,[rip+data]
+    c.relative(stream.data);
+    c.emit(&[0x48, 0xc7, 0x80]); // mov qword [rax+length],floor
+    c.emit(&stream.service_length_offset().to_le_bytes());
+    c.emit(&(crate::native_services::BANK_FLOOR as u32).to_le_bytes());
     match rt.target {
         Target::LinuxX64 => linux_hello(stream, c, rt),
         Target::WindowsX64 => windows_hello(stream, c, rt),

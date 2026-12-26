@@ -312,6 +312,12 @@ impl RetryPolicy {
             maximum: max_ms,
         }
     }
+    pub fn fixed(attempts: i64, delay_ms: i64) -> Self {
+        Self::exponential(attempts, delay_ms, delay_ms)
+    }
+    pub fn immediate(attempts: i64) -> Self {
+        Self::exponential(attempts, 0, 0)
+    }
     pub fn valid(&self) -> bool {
         self.attempts > 0
     }

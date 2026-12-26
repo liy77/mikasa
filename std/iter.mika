@@ -59,3 +59,49 @@ func Result<int,int> max_value(values: &Vec<int>) {
     }
     return Ok(best)
 }
+
+func Result<int,int> last_position(values: &Vec<int>, needle: int) {
+    mut i = values.len()
+    mut index = i as i64
+    while i > 0 {
+        i -= 1
+        index -= 1
+        if values[i] == needle { return Ok(index) }
+    }
+    return Err(1)
+}
+// Checked fold: no intermediate signed overflow on either backend.
+func Result<int,int> sum_checked(values: &Vec<int>) {
+    mut total = 0
+    mut i: usize = 0
+    while i < values.len() {
+        x = values[i]
+        if x > 0 {
+            if total > 9223372036854775807 - x { return Err(1) }
+        } else {
+            if x < 0 && total < (-9223372036854775807 - 1) - x { return Err(1) }
+        }
+        total += x
+        i += 1
+    }
+    return Ok(total)
+}
+func Vec<int> collect_equal(values: &Vec<int>, needle: int) {
+    mut out: Vec<int> = []
+    mut i: usize = 0
+    while i < values.len() {
+        if values[i] == needle { out.push(values[i]) }
+        i += 1
+    }
+    return out
+}
+func Vec<int> collect_between(values: &Vec<int>, lower: int, upper: int) {
+    mut out: Vec<int> = []
+    mut i: usize = 0
+    while i < values.len() {
+        x = values[i]
+        if x >= lower && x <= upper { out.push(x) }
+        i += 1
+    }
+    return out
+}

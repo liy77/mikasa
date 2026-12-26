@@ -151,3 +151,21 @@ pub fn iterator_position<T: PartialEq>(values: &[T], needle: T) -> Result<i64, i
 pub fn iterator_collect_equal<T: Copy + PartialEq>(values: &[T], needle: T) -> Vec<T> {
     values.iter().copied().filter(|x| *x == needle).collect()
 }
+
+pub fn iterator_collect_not_equal<T: Copy + PartialEq>(values: &[T], needle: T) -> Vec<T> {
+    values.iter().copied().filter(|v| *v != needle).collect()
+}
+pub fn iterator_reset<T>(cursor: &mut ScalarIterator<T>) {
+    cursor.index = 0;
+}
+pub fn iterator_skip<T>(cursor: &mut ScalarIterator<T>, count: i64) {
+    if let Ok(count) = usize::try_from(count) {
+        cursor.index = cursor.index.saturating_add(count).min(cursor.values.len());
+    }
+}
+pub fn deque_is_empty<T>(queue: &VecDeque<T>) -> bool {
+    queue.is_empty()
+}
+pub fn deque_clear<T>(queue: &mut VecDeque<T>) {
+    queue.clear();
+}

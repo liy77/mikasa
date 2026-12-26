@@ -223,6 +223,31 @@ impl ProcessRegistry {
         }
         out[..n as usize].iter().map(|&b| i64::from(b)).collect()
     }
+    fn output_capture(&self, id: i64, stream: i64, limit: i64) -> ProcessCapture {
+        if !(0..=8_388_608).contains(&limit) || !(0..=1).contains(&stream) {
+            return ProcessCapture::failed(INVALID);
+        }
+        let Some(child) = self.children.get(&id) else {
+            return ProcessCapture::failed(if id < 0 { id } else { BAD_HANDLE });
+        };
+        child
+            .with_result(|result| {
+                let bytes = if stream == 0 {
+                    &result.stdout
+                } else {
+                    &result.stderr
+                };
+                if bytes.len() > limit as usize {
+                    ProcessCapture::failed(LIMIT)
+                } else {
+                    ProcessCapture {
+                        status: 0,
+                        storage: std::rc::Rc::new(std::cell::RefCell::new(Some(bytes.clone()))),
+                    }
+                }
+            })
+            .unwrap_or_else(ProcessCapture::failed)
+    }
     pub(crate) fn output_text(&self, id: i64, stream: i64) -> String {
         let n = self.output_len(id, stream);
         if !(0..=65536).contains(&n) {
@@ -233,6 +258,43 @@ impl ProcessRegistry {
             return String::new();
         }
         String::from_utf8(out).unwrap_or_default()
+    }
+}
+#[derive(Clone, Debug)]
+pub struct ProcessCapture {
+    pub status: i64,
+    storage: std::rc::Rc<std::cell::RefCell<Option<Vec<u8>>>>,
+}
+impl ProcessCapture {
+    fn failed(status: i64) -> Self {
+        Self {
+            status,
+            storage: std::rc::Rc::new(std::cell::RefCell::new(None)),
+        }
+    }
+    pub fn valid(&self) -> bool {
+        self.status == 0 && self.storage.borrow().is_some()
+    }
+    pub fn length(&self) -> i64 {
+        if self.status != 0 {
+            return self.status;
+        }
+        self.storage
+            .borrow()
+            .as_ref()
+            .map_or(BAD_HANDLE, |b| b.len() as i64)
+    }
+    pub fn bytes(&self) -> Vec<i64> {
+        self.storage
+            .borrow()
+            .as_ref()
+            .map_or_else(Vec::new, |b| b.iter().map(|&v| i64::from(v)).collect())
+    }
+    pub fn close(&self) -> i64 {
+        if self.status != 0 {
+            return self.status;
+        }
+        self.storage.borrow_mut().take().map_or(BAD_HANDLE, |_| 0)
     }
 }
 fn process_registry<T>(f: impl FnOnce(&mut ProcessRegistry) -> T) -> T {
@@ -330,6 +392,12 @@ impl Child {
     pub fn done(&self) -> bool {
         process_registry(|r| r.child_done(self.handle))
     }
+    pub fn running(&self) -> bool {
+        self.valid() && !self.done()
+    }
+    pub fn success(&self) -> bool {
+        self.valid() && self.done() && self.status() == 0
+    }
     pub fn status(&self) -> i64 {
         process_registry(|r| r.child_status(self.handle))
     }
@@ -350,6 +418,12 @@ impl Child {
     }
     pub fn stderrChunk(&self, offset: i64, count: i64) -> Vec<i64> {
         process_registry(|r| r.output_chunk(self.handle, 1, offset, count))
+    }
+    pub fn stdoutCapture(&self, limit: i64) -> ProcessCapture {
+        process_registry(|r| r.output_capture(self.handle, 0, limit))
+    }
+    pub fn stderrCapture(&self, limit: i64) -> ProcessCapture {
+        process_registry(|r| r.output_capture(self.handle, 1, limit))
     }
     pub fn stdout(&self) -> String {
         process_registry(|r| r.output_text(self.handle, 0))

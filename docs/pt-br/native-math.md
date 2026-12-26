@@ -4,6 +4,68 @@
 
 Importe funções por nome da biblioteca reservada `@math`. O cálculo é nativo do Astra, sem transpilação para Rust. As funções escalares f64/f32 utilizam a matemática do host no runtime comum; os núcleos em lote processam um vetor ou uma matriz inteira por chamada ao gateway. A modalidade f32 armazena palavras binary32 reais, acumula em f64 e arredonda os resultados retornados ou os elementos gravados para f32. A ABI escalar existente do JIT amplia f32 internamente; essas conversões matemáticas de fronteira arredondam explicitamente para binary32.
 
+## Geometria standalone para aplicações 3D
+
+As classes de valor abaixo não requerem GPU, Buffer, broker matemático nem
+transpilação Rust. Importe apenas esses nomes para gerar um executável x86-64
+independente. As mesmas classes e algoritmos também são gerados em Rust; o compilador Rust fornece apenas as conversões exatas de bits. Misturar nomes com a matemática baseada em serviços mantém a
+rota hosted.
+
+```mika
+import { Vec3F64, QuaternionF64, transform_point_f64 } from @math
+
+func main() {
+    point = Vec3F64::new(1.0, 2.0, 3.0)
+    scale = Vec3F64::new(2.0, 2.0, 2.0)
+    rotation = QuaternionF64::new(0.0, 0.0, 1.0, 0.0)
+    origin = Vec3F64::new(10.0, 10.0, 10.0)
+    result = transform_point_f64(point, scale, rotation, origin)
+    println(result.valid() && result.x() == 8.0 && result.y() == 6.0 && result.z() == 16.0)
+}
+```
+
+- **Vec3F64:** new(x,y,z), invalid(), valid(), x(), y(), z(), add, sub,
+  scaled, hadamard, cross, dot, length, distance, normalized, reflected, lerp.
+- **QuaternionF64:** new(x,y,z,w), invalid(), identity(), valid(), x(), y(), z(),
+  w(), normalized, conjugate, multiply, rotate, fromAxisHalfAngle(axis,sine,cosine).
+- **geometry_f64_from_bits(bits), geometry_f64_bits(value):** intercâmbio binary64 exato, incluindo sinal, subnormais e NaN.
+- **transform_point_f64(point,scale,rotation,translation):** escala por componente,
+  rotação e translação, nessa ordem, em coordenadas de mão direita com vetores coluna.
+
+A multiplicação de quaternions é ordenada: q.multiply(r) aplica r antes de q
+quando ambos são rotações unitárias. rotate normaliza seu quaternion antes de
+rotacionar. fromAxisHalfAngle recebe seno e cosseno previamente calculados do
+meio ângulo, não um ângulo em radianos; normaliza o par e o eixo.
+
+Os componentes são palavras binary64 exatas em registros de valor fixos.
+Não edite os campos internos; use os métodos. Construtores e operações que
+retornam vetores rejeitam NaN/infinito e produzem valores inválidos diante de
+resultados não finitos. A normalização rejeita comprimento zero, escala pelo
+maior componente para evitar quadrados de magnitudes extremas e usa iteração
+de Newton fixa na soma escalada. Valores inválidos têm componentes zero;
+verifique valid() em vez de usar zero como sentinela. dot/length
+retornam valores IEEE (NaN para entradas inválidas, infinito em overflow).
+Distance retorna NaN se uma diferença de componentes for não finita.
+Overflow intermediário em cross, reflect ou rotate extremo pode invalidar
+um resultado matematicamente representável. Lerp aceita extrapolação finita.
+Não há promessa de arredondamento exato da libm sqrt nem de matrizes/gráficos
+arbitrários.
+
+O [exemplo de conformidade de geometria](../../examples/native/math_geometry.mika)
+cobre transformações, entradas inválidas/não finitas e limites extremos.
+Execute com VM ou compile sem serviços:
+
+```sh
+mikasa vm run examples/native/math_geometry.mika
+mikasa vm build examples/native/math_geometry.mika --native --target linux-x86_64 -o geometry
+./geometry
+```
+
+Saída esperada: 23 linhas `true`. O mesmo arquivo pode ser executado com
+`mikasa run --backend rust examples/native/math_geometry.mika`.
+VectorF64 e MatrixF64 baseados no banco continuam com kernels hosted, não
+foram portados para a rota Rust. JIT não foi verificado para as novas classes.
+
 ## Exemplo: vetores e matrizes sem offsets do banco
 
 Use as classes nativas de vetor/matriz em vez de escolher offsets de armazenamento manualmente. Elas possuem armazenamento Buffer tipado gerenciado e expõem índices escalares e dimensões.
@@ -106,7 +168,7 @@ Nas assinaturas seguintes, V representa VectorF64 ou VectorF32, M representa a c
 
 Todos os índices começam em zero; matrizes são densas e organizadas por linhas. Cada método de matriz que lê dados valida dimensões positivas em relação à extensão exata de bytes da alocação ativa antes da indexação ou cálculo. Operações vetoriais validam o alinhamento de elementos e os comprimentos dos operandos. A FFT aceita o mesmo limite de amostras complexas em potência de dois da API procedural gerenciada. Não ocorre inferência automática de geometria nem conversão de precisão.
 
-As regras de vida útil são explícitas: classes são registros escalares com identificadores. Passar ou atribuir um objeto copia o identificador, não os elementos. `fromBuffer` e `buffer()` também referenciam a mesma alocação; mudanças feitas por uma referência aparecem em todos os objetos que referenciam a alocação, e `free()` invalida todas essas referências. Chame `copy()` ou `copyFrom()` para obter uma alocação independente. Não libere referências à mesma alocação separadamente nem utilize qualquer referência após a liberação. Aritmética e transformações sempre criam novas alocações de saída e deixam as entradas intactas. Formas e identificadores podem ser verificados, mas o Buffer subjacente não possui etiqueta de precisão; não reinterprete uma alocação f64 ativa como f32. O conjunto gerenciado de 512 KiB é compartilhado entre alocações ativas e descritores temporários. Veja o [exemplo completo de classes](../../examples/native/math_classes.mika) e a API procedural abaixo.
+As regras de vida útil são explícitas: classes são registros escalares com identificadores. Passar ou atribuir um objeto copia o identificador, não os elementos. `fromBuffer` e `buffer()` também referenciam a mesma alocação; mudanças feitas por uma referência aparecem em todos os objetos que referenciam a alocação, e `free()` invalida todas essas referências. Chame `copy()` ou `copyFrom()` para obter uma alocação independente. Não libere referências à mesma alocação separadamente nem utilize qualquer referência após a liberação. Aritmética e transformações sempre criam novas alocações de saída e deixam as entradas intactas. Formas e identificadores podem ser verificados, mas o Buffer subjacente não possui etiqueta de precisão; não reinterprete uma alocação f64 ativa como f32. O conjunto gerenciado de 31 MiB é compartilhado entre alocações ativas e descritores temporários. Veja o [exemplo completo de classes](../../examples/native/math_classes.mika) e a API procedural abaixo.
 
 ## Buffers numéricos gerenciados (procedural)
 
@@ -142,9 +204,9 @@ As duas linhas imprimem true. A API gerenciada elimina deslocamentos, descritore
 
 Os índices começam em zero. Comprimentos contam elementos, não bytes. As entradas da multiplicação matricial devem conter exatamente rows × inner e inner × cols elementos; a saída contém rows × cols elementos. A entrada da transposição deve conter exatamente rows × cols. Para criar um sinal FFT complexo de N amostras, aloque 2 × N elementos e preencha posições alternadas real e imaginária; a saída tem o mesmo formato. Use inverse=0 para a transformada direta ou inverse=1 para a inversa. Os limites dimensionais e numéricos dos núcleos de baixo nível continuam valendo.
 
-As transformações retornam buffers novos; as entradas permanecem intactas e o chamador possui a alocação retornada. Chame .free() em cada buffer que não for mais necessário; valores Buffer copiados referem-se à mesma alocação, e liberar uma cópia invalida todas as outras. O conjunto gerenciado possui 512 KiB no total entre buffers ativos e descritores temporários, não 512 KiB por resultado; a alocação pode falhar antes dos limites teóricos do banco de baixo nível.
+As transformações retornam buffers novos; as entradas permanecem intactas e o chamador possui a alocação retornada. Chame .free() em cada buffer que não for mais necessário; valores Buffer copiados referem-se à mesma alocação, e liberar uma cópia invalida todas as outras. O conjunto gerenciado possui 31 MiB no total entre buffers ativos e descritores temporários, não 31 MiB por resultado; a alocação pode falhar antes dos limites teóricos do banco de baixo nível.
 
-Buffer armazena bytes e não carrega uma etiqueta de precisão. Use a mesma precisão da alocação e do preenchimento; uma visualização com precisão diferente não é detectada se a extensão em bytes for divisível pela nova largura. A biblioteca rejeita identificadores inválidos, comprimentos em bytes desalinhados, contagens/índices negativos ou excessivos, comprimentos vetoriais diferentes, formas matriciais incorretas e comprimentos FFT fora do limite de potência de dois. Falhas interrompem a execução em vez de retornar resultados numéricos parciais silenciosamente. Cada intervalo de entrada é autorizado pelo identificador gerenciado ativo antes de chamar o núcleo de baixo nível. A interface independe de deslocamentos brutos; não manipule a metade superior reservada por meio de chamadas ao banco de baixo nível enquanto mantiver alocações gerenciadas.
+Buffer armazena bytes e não carrega uma etiqueta de precisão. Use a mesma precisão da alocação e do preenchimento; uma visualização com precisão diferente não é detectada se a extensão em bytes for divisível pela nova largura. A biblioteca rejeita identificadores inválidos, comprimentos em bytes desalinhados, contagens/índices negativos ou excessivos, comprimentos vetoriais diferentes, formas matriciais incorretas e comprimentos FFT fora do limite de potência de dois. Falhas interrompem a execução em vez de retornar resultados numéricos parciais silenciosamente. Cada intervalo de entrada é autorizado pelo identificador gerenciado ativo antes de chamar o núcleo de baixo nível. A interface independe de deslocamentos brutos; não manipule a região gerenciada reservada por meio de chamadas ao banco de baixo nível enquanto mantiver alocações gerenciadas.
 
 Para as quatro formas de execução (VM normal, VM com ownership, JIT e AOT native-services), veja o [exemplo gerenciado completo](../../examples/native/math_managed.mika).
 

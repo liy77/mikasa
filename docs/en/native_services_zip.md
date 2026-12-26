@@ -217,3 +217,53 @@ The tests read independently produced Python ZIP archives including streamed des
 ## Compression strength and speed
 
 Use the highest level only when the size reduction justifies the CPU cost. In a local release benchmark on 373,846 bytes of JSON Lines, reused libdeflate level 12 produced 42,301 zlib bytes versus 54,568 at miniz level 9 (22.5% smaller), but at ~3.15 MiB/s versus ~16.07 MiB/s. Libdeflate level 9 produced 44,920 bytes. On mixed data, level 9 achieved ~106.9 MiB/s versus miniz ~12.45 MiB/s with nearly identical compressed size. These figures measure codec output (including a zlib wrapper), not complete ZIP archives and not universal performance. See [fast zlib benchmark and tutorial](native_services_zlib_fast.md) for methodology and system-zlib comparisons.
+
+
+## Multi-member ZipBuilder
+
+The managed builder uses the existing validated ZIP32 provider, not a second
+codec or filesystem extraction engine. It owns one fixed-capacity allocation
+containing a descriptor table and packed UTF-8 names and member bytes.
+Member input is copied once by `add`, so changing or freeing the caller's
+buffer cannot change the archive. Levels 0–12 remain available.
+
+```mika
+import { ZipBuilder, ZipArchive } from @zip
+
+func main() {
+    builder = ZipBuilder::new(4,4096)
+    if builder.addText("a.txt","hello") == 0 && builder.addText("b.txt","world") == 0 {
+        archive = builder.finish(8192,6)
+        if archive.valid() {
+            println(archive.verify())
+            archive.free()
+        }
+    }
+    builder.close()
+    return
+}
+```
+
+Expected output: 2. [Full test fixture](https://github.com/liy77/mikasa/blob/main/examples/native/zip_builder.mika).
+
+| Method | Successful result / purpose |
+| --- | --- |
+| `ZipBuilder::new(maxEntries,payloadCapacity)` | Owned builder with reserved entries and combined name/member byte capacity |
+| `valid(), status()` | Live managed state / 0 or negative status |
+| `count(), remaining()` | Member count / remaining payload bytes |
+| `add(name,input)`, `addText(name,text)` | 0 on accepted member; input remains caller-owned |
+| `finishInto(output,level)` | Writes verified-format archive bytes, returns length; caller truncates output |
+| `finish(capacity,level)` | Independent owned ZipArchive with exact size; negative status on failure |
+| `close()` | 0 on freeing builder; aliases become invalid, finished archive remains independent |
+
+Up to 256 members, 1,024 UTF-8 name bytes, 1 MiB raw bytes per member,
+8 MiB total raw data, and 1 MiB finished ZIP bytes. Payload capacity includes
+all names and data. Add checks bounds before writing (-6 insufficient
+capacity, -7 member limit, -4 invalid handle); the ZIP provider validates
+relative path safety, duplicate names, directory contents and compression
+when finishing. Thus an uploaded name can be accepted by add yet fail finish.
+Finish errors leave caller output unchanged. Archive CRC is checked by
+`archive.verify()` or extraction, not by the builder alone.
+Buffer allocation exhaustion remains a runtime diagnostic. This is bounded
+in-memory ZIP32, not streaming I/O or ZIP64, and it exposes no extraction to
+disk. Close all independent builders and free archives explicitly.

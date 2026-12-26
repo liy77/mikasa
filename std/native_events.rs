@@ -79,6 +79,48 @@ impl EventText {
         0
     }
 }
+#[derive(Clone, Debug)]
+pub struct EventBinary {
+    pub status: i64,
+    pub source: i64,
+    pub code: i64,
+    pub name_length: i64,
+    storage: Arc<Mutex<Option<(String, Vec<i64>)>>>,
+}
+impl EventBinary {
+    fn error(status: i64) -> Self {
+        Self {
+            status,
+            source: 0,
+            code: 0,
+            name_length: 0,
+            storage: Arc::new(Mutex::new(None)),
+        }
+    }
+    pub fn valid(&self) -> bool {
+        self.status >= 0 && self.storage.lock().is_ok_and(|v| v.is_some())
+    }
+    pub fn name(&self) -> String {
+        self.storage
+            .lock()
+            .ok()
+            .and_then(|v| v.as_ref().map(|(n, _)| n.clone()))
+            .unwrap_or_default()
+    }
+    pub fn bytes(&self) -> Vec<i64> {
+        self.storage
+            .lock()
+            .ok()
+            .and_then(|v| v.as_ref().map(|(_, b)| b.clone()))
+            .unwrap_or_default()
+    }
+    pub fn close(&self) -> i64 {
+        if let Ok(mut v) = self.storage.lock() {
+            v.take();
+        }
+        0
+    }
+}
 #[derive(Clone, Copy, Debug)]
 pub struct EventEmitter {
     handle: i64,
@@ -119,7 +161,26 @@ impl EventEmitter {
         self.subscribe(name.as_ref(), 1)
     }
     pub fn emitText(&self, name: impl AsRef<str>, payload: impl AsRef<str>) -> i64 {
-        let (name, payload) = (name.as_ref(), payload.as_ref());
+        self.emit_bytes(name.as_ref(), payload.as_ref().as_bytes())
+    }
+    pub fn emitBytes(&self, name: impl AsRef<str>, payload: Vec<i64>) -> i64 {
+        let status = self.status();
+        if status < 0 {
+            return status;
+        }
+        if payload.len() > 524288 {
+            return -3;
+        }
+        let Ok(bytes) = payload
+            .into_iter()
+            .map(u8::try_from)
+            .collect::<Result<Vec<u8>, _>>()
+        else {
+            return -3;
+        };
+        self.emit_bytes(name.as_ref(), &bytes)
+    }
+    fn emit_bytes(&self, name: &str, payload: &[u8]) -> i64 {
         let s = self.status();
         if s < 0 {
             return s;
@@ -132,7 +193,7 @@ impl EventEmitter {
         word(&mut bank, 0, offset as i64);
         word(&mut bank, 8, payload.len() as i64);
         bank[16..offset].copy_from_slice(name.as_bytes());
-        bank[offset..].copy_from_slice(payload.as_bytes());
+        bank[offset..].copy_from_slice(payload);
         call(902, [self.handle, 16, name.len() as i64, 0], &mut bank)
     }
     pub fn emitEmpty(&self, name: impl AsRef<str>) -> i64 {
@@ -219,6 +280,63 @@ impl EventSubscription {
                 EventText::received(status, source, code, name_length, name, text)
             }
             _ => EventText::error(-13, source, code, name_length),
+        }
+    }
+    pub fn receiveBytes(&self) -> EventBinary {
+        let status = self.status();
+        if status < 0 {
+            return EventBinary::error(status);
+        }
+        // Peek and consume under the same lock so a competing cloned handle
+        // cannot race the capacity query.
+        let Ok(mut events) = EVENTS.lock() else {
+            return EventBinary::error(-3);
+        };
+        let n = events
+            .invoke(910, [self.handle, 0, 0, 0], &mut [])
+            .unwrap_or(-3);
+        if n < 0 {
+            return EventBinary::error(n);
+        }
+        let Ok(n) = usize::try_from(n) else {
+            return EventBinary::error(-3);
+        };
+        if n > 524288 {
+            return EventBinary::error(-3);
+        }
+        const NAME: usize = 40;
+        const PAYLOAD: usize = NAME + 128;
+        let mut bank = vec![0; PAYLOAD + n];
+        word(&mut bank, 0, NAME as i64);
+        word(&mut bank, 8, 128);
+        let status = events
+            .invoke(903, [self.handle, PAYLOAD as i64, n as i64, 0], &mut bank)
+            .unwrap_or(-3);
+        if status < 0 {
+            return EventBinary::error(status);
+        }
+        let name_length = read_word(&bank, 16);
+        let source = read_word(&bank, 24);
+        let code = read_word(&bank, 32);
+        let Ok(nn) = usize::try_from(name_length) else {
+            return EventBinary::error(-3);
+        };
+        if nn > 128 || status as usize > n {
+            return EventBinary::error(-3);
+        }
+        let Ok(name) = std::str::from_utf8(&bank[NAME..NAME + nn]) else {
+            return EventBinary::error(-13);
+        };
+        let bytes = bank[PAYLOAD..PAYLOAD + status as usize]
+            .iter()
+            .map(|&b| i64::from(b))
+            .collect();
+        EventBinary {
+            status,
+            source,
+            code,
+            name_length,
+            storage: Arc::new(Mutex::new(Some((name.to_owned(), bytes)))),
         }
     }
     pub fn next(&self) -> EventText {

@@ -48,6 +48,9 @@ class AiResult {
     bool ok() {return native_service(1114,self.handle,1,0,0)==1}
     str text() {return __mika_ai_output(1115,self.handle,0,262144)}
     str rawJson() {return __mika_ai_output(1115,self.handle,1,262144)}
+    int promptTokens() {return native_service(1114,self.handle,3,0,0)}
+    int completionTokens() {return native_service(1114,self.handle,4,0,0)}
+    int totalTokens() {return native_service(1114,self.handle,5,0,0)}
     str usageJson() {return __mika_ai_output(1115,self.handle,2,262144)}
     str toolCallsJson() {return __mika_ai_output(1115,self.handle,3,262144)}
     str outputJson() {return __mika_ai_output(1115,self.handle,4,262144)}

@@ -189,3 +189,12 @@ func main() {
 ```
 
 Validado: `mikasa check`, VM, VM com ownership e PE AOT hospedado produziram saída idêntica com streams redirecionados. O Rust gerado compilou e executou em uma PTY Linux real, com RGB, tabela, progresso de 75% e Enter. A captura não representa medição de desempenho; os tempos na tabela são dados de exemplo. Para reproduzir a imagem após compilar o backend Rust, use `scripts/capture-terminal-dashboard.py` em Linux/WSL, informando o executável gerado e um Chromium instalado. O script salva os bytes ANSI exatos, o HTML reconstruído e o PNG opcional, sem alterar o terminal do usuário.
+
+### Composição de estilos
+
+`Style.valid()` verifica cores e flags; `style.has(bit)` consulta uma
+flag de 1, 2, 4, 8, 16 ou 32; `style.without(bit)` remove a flag numa nova
+cópia, sem modificar o estilo original. `Terminal.paintLine(text,style)`
+imprime texto estilizado seguido de uma quebra de linha.
+`Terminal.rule(width,style)` imprime uma linha ASCII de hífens de 1 a 240
+colunas. Estilos inválidos falham explicitamente; pipes não recebem ANSI.

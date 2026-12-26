@@ -81,6 +81,10 @@ module.exports={
  fraction(n){return n/2;},
  hello(s){return 'hello '+s;},
  isReady(){return true;},
+ nullValue(){return null;},
+ undefinedValue(){},
+ listValue(){return [1,2];},
+ objectValue(){return {x:1};},
  big(){return 9007199254740993n;},
  bytes(){return Uint8Array.from([0,255,42]);},
  fail(){throw Error('expected module exception');},
@@ -101,7 +105,9 @@ func main() {
     println(js.valid() && js.runtimeName() == __RUNTIME__)
     arg=js.evalWithArg("process.stdout.write(process.argv[1])","--not-a-flag & b",5000)
     println(arg.status()==0 && arg.stdoutText()=="--not-a-flag & b")
+    println(arg.ok())
     arg.close()
+    println(!arg.ok())
     calc=js.evalJson("input.a+input.b","{\"a\":20,\"b\":22}",5000)
     println(calc.status()==0 && calc.stdoutText()=="42")
     calc.close()
@@ -111,6 +117,7 @@ func main() {
     first=module.callInt("increment","[40]",5000)
     second=module.callInt("increment","[2]",5000)
     println(first.valid() && first.asInt().unwrap()==40 && second.valid() && second.asInt().unwrap()==42)
+    println(first.isNumber() && first.fitsInt() && !first.isBigInt())
     first.close()
     second.close()
 
@@ -122,23 +129,38 @@ func main() {
     number_value.close()
     greeting=module.callString("hello","[\"mikasa\"]",5000)
     println(greeting.status()==0 && greeting.asString()=="hello mikasa")
+    println(greeting.isString() && !greeting.isObject())
     greeting.close()
     ready=module.callBool("isReady","[]",5000)
     println(ready.valid() && ready.asBool().unwrap())
+    println(ready.isBool())
     ready.close()
     big=module.callInt("big","[]",5000)
     println(big.valid() && big.asInt().unwrap()==9007199254740993)
+    println(big.isBigInt() && big.fitsInt() && !big.isNumber())
     big.close()
     array=module.call("bytes","[]",5000)
     println(array.valid() && array.kind()==9 && array.json()=="[0,255,42]")
+    println(array.isBytes() && !array.isArray())
     array.close()
+    nil=module.call0("nullValue",5000)
+    undef=module.call0("undefinedValue",5000)
+    list=module.call0("listValue",5000)
+    object=module.call0("objectValue",5000)
+    println(nil.isNull() && !nil.isUndefined() && undef.isUndefined())
+    println(list.isArray() && object.isObject() && !object.isArray())
+    nil.close()
+    undef.close()
+    list.close()
+    object.close()
     wrong=module.callString("current","[]",5000)
     println(!wrong.valid() && wrong.status()==-13)
+    println(!wrong.isNull() && !wrong.isString() && !wrong.fitsInt())
     wrong.close()
     failed=module.call("fail","[]",5000)
     println(!failed.valid() && failed.status()==-12 && failed.error().byte_len()>0)
     failed.close()
-    current=module.callInt("current","[]",5000)
+    current=module.call0Int("current",5000)
     println(current.valid() && current.asInt().unwrap()==42)
     current.close()
 
@@ -162,6 +184,19 @@ func main() {
     deadline.close()
     module.close()
     js.close()
+    if __RUNTIME__ == "node" {
+        selectedNode = JavaScript::node()
+        println(selectedNode.valid() && selectedNode.runtimeName() == "node")
+        selectedNode.close()
+    } else if __RUNTIME__ == "bun" {
+        selectedBun = JavaScript::bun()
+        println(selectedBun.valid() && selectedBun.runtimeName() == "bun")
+        selectedBun.close()
+    } else {
+        selectedDeno = JavaScript::deno()
+        println(selectedDeno.valid() && selectedDeno.runtimeName() == "deno")
+        selectedDeno.close()
+    }
 
     automatic_module= JsRequire(__MODULE__)
     autoValue=automatic_module.callInt("current","[]",5000)
@@ -221,7 +256,7 @@ fn real_runtime_module_protocol_across_backends() {
             .replace("__TS__", &quoted(&dir.0.join("calc file.ts")));
         fs::write(dir.0.join("main.mika"), source).unwrap();
         ok(mikasa(&dir.0, &["check", "main.mika"]));
-        let expected = "true\n".repeat(if typescript { 21 } else { 20 });
+        let expected = "true\n".repeat(if typescript { 32 } else { 31 });
         let check = |out: Output| assert_eq!(ok(out), expected, "{runtime}");
         check(mikasa(&dir.0, &["run", "--backend", "vm"]));
         check(mikasa(&dir.0, &["run", "--backend", "vm", "--owned"]));

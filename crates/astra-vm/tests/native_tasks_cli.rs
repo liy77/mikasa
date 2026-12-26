@@ -35,6 +35,20 @@ fn native_await_syntax_starts_overlapping_real_workers() {
     #[cfg(feature = "jit")]
     run(&["jit"], &source, 6);
 }
+#[test]
+fn many_worker_and_promise_waits_validate_all_handles() {
+    let source =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/native/task_groups.mika");
+    for route in [
+        &["run"][..],
+        &["run", "--owned"][..],
+        &["native-services"][..],
+    ] {
+        run(route, &source, 13);
+    }
+    #[cfg(feature = "jit")]
+    run(&["jit"], &source, 13);
+}
 fn run(route: &[&str], source: &PathBuf, checks: usize) {
     let start = Instant::now();
     let mut child = Command::new(env!("CARGO_BIN_EXE_astra"))

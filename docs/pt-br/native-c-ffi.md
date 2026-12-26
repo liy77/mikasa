@@ -28,7 +28,7 @@ Um ponteiro `c_void` é um endereço opaco, não um inteiro Mikasa.
 Desreferenciá-lo ou chamar funções estrangeiras inseguras exige respeitar
 as invariantes de segurança do Rust. Precise usa Rust/Cargo; o backend Rust
 gerado também fornece essas importações de tipos. Endereços brutos, callbacks,
-tipos sem sinal ou misturados e retornos void **não** são expostos pelo broker
+tipos sem sinal e assinaturas misturadas arbitrárias **não** são expostos pelo broker
 escalar Astra. Nas declarações `#[link]` hospedadas de VM/AOT, use diretamente
 os aliases exatos `c_int` (i32), `c_longlong` (i64), `c_float` (f32) e
 `c_double` (f64), sem importá-los, para assinaturas homogêneas.
@@ -66,13 +66,17 @@ Use o caminho absoluto real de uma biblioteca compartilhada (`.dll` no Windows, 
 | function.close() | Invalida o vínculo, inclusive suas cópias. |
 | library.close() | Invalida os vínculos da biblioteca antes de descarregar sua referência. |
 
-Todo argumento e retorno deve ter o mesmo tipo escalar C e a aridade é de 0 a 3. CI32 e CI64 retornam int Mikasa; CI32 confere o intervalo antes de converter os argumentos. CF32 e CF64 usam f32 e f64. A API não passa endereços, ponteiros C, strings, structs, inteiros sem sinal, tipos misturados, símbolos C++ mangled, funções variádicas, callbacks ou retornos void. Para adaptar outra API, faça uma pequena função C intermediária confiável com a assinatura admitida. Nunca presuma a largura de `long`, pois ela varia entre plataformas; prefira inteiros C de largura fixa.
+As quatro classes originais exigem o mesmo tipo escalar para cada argumento e retorno, com aridade de 0 a 3. CI32 e CI64 retornam int Mikasa; CI32 confere o intervalo antes de converter os argumentos. CF32 e CF64 usam f32 e f64. A API não passa endereços, ponteiros C, strings, structs, inteiros sem sinal, tipos misturados arbitrários, símbolos C++ mangled, funções variádicas, callbacks. Para adaptar outra API, faça uma pequena função C intermediária confiável com a assinatura admitida. Nunca presuma a largura de `long`, pois ela varia entre plataformas; prefira inteiros C de largura fixa.
 
 Limites por registro: 32 bibliotecas abertas e 256 vínculos; caminhos UTF-8 de até 4096 bytes, nomes de símbolos de até 255 letras/dígitos ASCII e underscores, sem busca por ordinal. IDs são monotônicos e não representam ponteiros. Fechar uma biblioteca invalida todos os seus vínculos, inclusive cópias. Caminhos, símbolos, aridade, intervalo e handles inválidos interrompem a execução com um diagnóstico. Bibliotecas distintas são independentes. O registro mantém o ponteiro tipado internamente após a vinculação, sem adivinhar funções ou assinaturas.
 
+### Assinaturas escalares adicionais
+
+`lib.bindVoid(symbol,0)` retorna CVoid para `void(void)`; com aridade 1 aceita `void(int32_t)`. Use `call0()` ou `call1(value)`, sem retorno. `lib.bindF64I32(symbol)` e `lib.bindI32F64(symbol)` vinculam `double(double,int32_t)` e `double(int32_t,double)`; ambos fornecem `call2`. As conversões i32 são verificadas antes da chamada. Esta extensão manual da biblioteca não permite qualquer ABI arbitrária nem novas assinaturas em #[link]. Consulte o [exemplo](../../examples/native/c_ffi_extended.mika).
+
 ## Compile e execute o teste
 
-O [exemplo em C](../../examples/native/c_ffi_fixture.c) exporta as 16 assinaturas suportadas. Em Linux:
+O [exemplo em C](../../examples/native/c_ffi_fixture.c) exporta as 16 assinaturas homogêneas originais. Em Linux:
 
 ```sh
 cc -shared -fPIC -O2 examples/native/c_ffi_fixture.c -o /tmp/libmikasa_c_fixture.so

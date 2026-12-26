@@ -199,11 +199,11 @@ fn checked_byte_bank_has_no_pointer_access_or_integer_overflow_path() {
     let dir = Scratch::new();
     for (i, (call, problem)) in [
         ("native_byte_get(-1)", "bank range out of bounds"),
-        ("native_byte_get(1048576)", "bank range out of bounds"),
+        ("native_byte_get(33554432)", "bank range out of bounds"),
         ("native_byte_set(0, 256)", "byte value out of range"),
         ("native_byte_set(0, -1)", "byte value out of range"),
         ("native_byte_set(-1, 0)", "bank range out of bounds"),
-        ("native_byte_set(1048576, 0)", "bank range out of bounds"),
+        ("native_byte_set(33554432, 0)", "bank range out of bounds"),
         (
             "native_base64_pairs(0, 9000, 4, 100)",
             "invalid native base64 block length",
@@ -213,11 +213,11 @@ fn checked_byte_bank_has_no_pointer_access_or_integer_overflow_path() {
             "bank range out of bounds",
         ),
         (
-            "native_base64_pairs(0, 1048574, 3, 100)",
+            "native_base64_pairs(0, 33554430, 3, 100)",
             "bank range out of bounds",
         ),
         (
-            "native_base64_pairs(0, 9000, 3, 1040385)",
+            "native_base64_pairs(0, 9000, 3, 33546241)",
             "bank range out of bounds",
         ),
         (
@@ -237,11 +237,11 @@ fn checked_byte_bank_has_no_pointer_access_or_integer_overflow_path() {
             "bank range out of bounds",
         ),
         (
-            "native_base64_unpairs(0, 1048574, 4, 200000)",
+            "native_base64_unpairs(0, 33554430, 4, 200000)",
             "bank range out of bounds",
         ),
         (
-            "native_base64_unpairs(0, 9000, 4, 917505)",
+            "native_base64_unpairs(0, 9000, 4, 33423361)",
             "bank range out of bounds",
         ),
         (
@@ -269,9 +269,12 @@ fn checked_byte_bank_has_no_pointer_access_or_integer_overflow_path() {
             "bank range out of bounds",
         ),
         ("native_move(0, -1, 0)", "bank range out of bounds"),
-        ("native_move(1048575, 0, 2)", "bank range out of bounds"),
+        ("native_move(33554431, 0, 2)", "bank range out of bounds"),
         ("native_arg_load(-1, 0, 0)", "argument index out of bounds"),
-        ("native_arg_load(0, 1048576, 1)", "bank range out of bounds"),
+        (
+            "native_arg_load(0, 33554432, 1)",
+            "bank range out of bounds",
+        ),
         ("native_exit(256)", "exit status out of range"),
     ]
     .into_iter()
@@ -290,10 +293,10 @@ fn checked_byte_bank_has_no_pointer_access_or_integer_overflow_path() {
     let valid = dir.build(
         "safe",
         "func main() {\n\
-           println(native_byte_get(1048575))\n\
-           println(native_read(1048576, 0))\n\
-           println(native_arg_load(0, 1048576, 0))\n\
-           native_write(1048576, 0)\n\
+           println(native_byte_get(33554431))\n\
+           println(native_read(33554432, 0))\n\
+           println(native_arg_load(0, 33554432, 0))\n\
+           native_write(33554432, 0)\n\
            native_exit(37)\n\
          }",
     );
@@ -317,7 +320,7 @@ fn base64_pair_kernel_checks_ranges_and_encodes_the_requested_block() {
             native_byte_set(7922, 57)
             native_byte_set(7923, 118)
             native_base64_pairs(0, 10, 3, 20)
-            native_base64_pairs(1048576, 1048576, 0, 0)
+            native_base64_pairs(33554432, 33554432, 0, 0)
             native_write(10, 4)
         }"#,
     );
@@ -347,7 +350,7 @@ fn base64_unpair_kernel_stops_before_invalid_pairs() {
             native_byte_set(260530, 111)
             native_byte_set(260531, 15)
             if native_base64_unpairs(0, 10, 8, 200000) != 4 { native_exit(1) }
-            if native_base64_unpairs(1048576, 1048576, 0, 0) != 0 { native_exit(1) }
+            if native_base64_unpairs(33554432, 33554432, 0, 0) != 0 { native_exit(1) }
             native_write(10, 4)
         }"#,
     );
@@ -363,7 +366,7 @@ fn byte_set_evaluates_arguments_in_order_and_keeps_checked_values() {
     let executable = dir.build(
         "byte-set-arguments",
         r#"
-        func int offset() { println(7); return 1048575 }
+        func int offset() { println(7); return 33554431 }
         func int value() { println(8); return native_byte_get(0) + 254 }
         func main() {
             native_byte_set(0, 1)
@@ -372,7 +375,7 @@ fn byte_set_evaluates_arguments_in_order_and_keeps_checked_values() {
                 native_byte_set(offset(), value())
                 i += 1
             }
-            println(native_byte_get(1048575))
+            println(native_byte_get(33554431))
         }
         "#,
     );
@@ -393,7 +396,7 @@ fn stream_bank_move_checks_and_preserves_overlapping_bytes() {
            native_write(0, 6)\n\
            native_move(0, 2, 4)\n\
            native_write(0, 6)\n\
-           native_move(1048576, 1048576, 0)\n\
+           native_move(33554432, 33554432, 0)\n\
          }",
     );
     let out = dir.run(&valid, &[] as &[&str], "abcdef");

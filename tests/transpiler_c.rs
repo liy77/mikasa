@@ -56,6 +56,7 @@ func main() {
 }"#;
     for (source, expected) in [
         (include_str!("../examples/native/c_ffi.mika"), 16),
+        (include_str!("../examples/native/c_ffi_extended.mika"), 4),
         (include_str!("../examples/native/c_link.mika"), 7),
         (include_str!("../examples/native/c_link_repr.mika"), 2),
         (&aliases, 7),

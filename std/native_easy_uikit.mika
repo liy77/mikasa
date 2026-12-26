@@ -234,6 +234,38 @@ class ZStack {
         return Layout { kind: 18, spacing: 0, padding: padding, alignment: alignment, height: height }
     }
 }
+// Nested layout factories use exactly the same validated renderer
+// convenience routes as Window.beginGrid/Scroll/List/Tabs.
+class Grid {
+    marker: int
+    static Layout new(columns: int, gap: int, cellHeight: int) {
+        return Layout { kind: 6, spacing: columns, padding: gap, alignment: cellHeight, height: 0 }
+    }
+}
+class Scroll {
+    marker: int
+    static Layout new(width: int, height: int, gap: int) {
+        return Layout { kind: 7, spacing: width, padding: height, alignment: gap, height: 0 }
+    }
+}
+class ListView {
+    marker: int
+    static Layout new(width: int, height: int, itemHeight: int) {
+        return Layout { kind: 8, spacing: width, padding: height, alignment: itemHeight, height: 0 }
+    }
+}
+class TabBar {
+    marker: int
+    static Layout new(width: int, height: int, selected: int, eventId: int) {
+        return Layout { kind: 9, spacing: width, padding: height, alignment: selected, height: eventId }
+    }
+}
+class TabItem {
+    marker: int
+    static Widget new(label: &str) {
+        return __uikit_component(2,10,label,0,0,0,0)
+    }
+}
 class Align {
     marker: int
     static int start() { return 0 }
@@ -362,14 +394,14 @@ class Window {
         if component.route == 1 && component.kind >= 1 && component.kind <= 11 {
             result = __uikit_widget(self.handle,component.kind,text,component.a,component.b,component.c)
         }
-        if component.route == 2 && ((component.kind >= 1 && component.kind <= 5) || component.kind == 11 || component.kind == 12 || component.kind == 22 || component.kind == 23 || component.kind == 30 || component.kind == 31 || component.kind == 32 || component.kind == 33) {
+        if component.route == 2 && ((component.kind >= 1 && component.kind <= 5) || component.kind == 10 || component.kind == 11 || component.kind == 12 || component.kind == 22 || component.kind == 23 || component.kind == 30 || component.kind == 31 || component.kind == 32 || component.kind == 33) {
             result = __uikit_easy(self.handle,component.kind,text,component.a,component.b,component.c,component.d)
         }
         label.free()
         return result
     }
     int begin(layout: Layout) {
-        if layout.kind < 16 || layout.kind > 18 { return -3 }
+        if (layout.kind < 16 || layout.kind > 18) && (layout.kind < 6 || layout.kind > 9) { return -3 }
         return __uikit_easy(self.handle,layout.kind,"",layout.spacing,layout.padding,layout.alignment,layout.height)
     }
     int layout(layout: Layout) {

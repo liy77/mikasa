@@ -50,6 +50,11 @@ func int stdin_read_into(data: Buffer) {
     return native_service(224,data_at,data_n,0,0)
 }
 
+// Bytes stdin can hand over right now without blocking; 0 when nothing waits.
+func int stdin_pending() {
+    return native_service(230,0,0,0,0)
+}
+
 func int env_get_into(key: &str, data: Buffer) {
     name = Buffer::from(key)
     name_n = __mika_buffer_size(name)
@@ -137,30 +142,65 @@ class File {
 
     int readInto(data: Buffer) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
-        return file_read_into(self.handle,data)
+        if !data.valid() { return -7 }
+        return self.readIntoAt(data,0,data.length())
     }
 
     int readIntoAt(data: Buffer, index: int, count: int) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        if !data.valid() { return -7 }
+        if index < 0 || count < 0 || index > data.length() || count > data.length()-index { return -1 }
         at = native_service(752,data.handle,index,count,0)
+        if at < 0 { return at }
         return native_service(201,self.handle,at,count,0)
+    }
+
+    int readExactIntoAt(data: Buffer, index: int, count: int) {
+        if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        if !data.valid() { return -7 }
+        if index < 0 || count < 0 || index > data.length() || count > data.length()-index { return -1 }
+        at = native_service(752,data.handle,index,count,0)
+        if at < 0 { return at }
+        return native_service(231,self.handle,at,count,0)
+    }
+
+    int readExactInto(data: Buffer) {
+        if !data.valid() { return -7 }
+        return self.readExactIntoAt(data,0,data.length())
     }
 
     int writeFrom(data: Buffer) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
-        return file_write_from(self.handle,data)
+        if !data.valid() { return -7 }
+        return self.writeFromAt(data,0,data.length())
     }
 
     int writeFromAt(data: Buffer, index: int, count: int) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
+        if !data.valid() { return -7 }
+        if index < 0 || count < 0 || index > data.length() || count > data.length()-index { return -1 }
         at = native_service(752,data.handle,index,count,0)
+        if at < 0 { return at }
         return native_service(202,self.handle,at,count,0)
+    }
+
+    int writeText(text: &str) {
+        size = text.byte_len()
+        data = Buffer::alloc(size)
+        if !data.valid() { return -9 }
+        data.write(text,0)
+        result = self.writeFrom(data)
+        data.free()
+        return result
     }
 
     int seek(delta: int, whence: int) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         return native_service(203,self.handle,delta,whence,0)
     }
+
+    int rewind() { return self.seek(0,0) }
+    int seekEnd(delta: int) { return self.seek(delta,2) }
 
     int position() {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
@@ -187,6 +227,16 @@ class File {
         capacity = __mika_buffer_size(output)
         at = __mika_buffer_base(output,capacity)
         return native_service(207,self.handle,at,capacity,0)
+    }
+
+    FileInfo info() {
+        data = Buffer::alloc(24)
+        if !data.valid() { return FileInfo { code:-9, kind:0, size:0, modifiedNs:0 } }
+        n = self.metadataInto(data)
+        if n < 0 { data.free(); return FileInfo { code:n, kind:0, size:0, modifiedNs:0 } }
+        result = FileInfo { code:0, kind:data.readInt64LE(0), size:data.readInt64LE(8), modifiedNs:data.readInt64LE(16) }
+        data.free()
+        return result
     }
 
     int close() {

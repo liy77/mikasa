@@ -1,0 +1,39 @@
+// Real signed i64 RMW operations; all RMWs use SeqCst.
+import { atomic_store, atomic_load, atomic_fetch_add, atomic_fetch_and, atomic_fetch_or, atomic_fetch_xor, atomic_fetch_nand, atomic_fetch_min, atomic_fetch_max, atomic_compare_exchange_value, atomic_fence_acquire, atomic_fence_release, atomic_fence_acq_rel } from @atomic
+import { spawn, join } from @sync
+
+func int worker() {
+    for i in 0..2000 {
+        // CAS-loop min/max is exercised concurrently with an add.
+        atomic_fetch_max(1,0)
+        atomic_fetch_min(1,99999)
+        atomic_fetch_add(1,1)
+    }
+    return 0
+}
+
+
+func main() {
+    atomic_store(0,15)
+    println(atomic_fetch_and(0,3))
+    println(atomic_fetch_or(0,8))
+    println(atomic_fetch_xor(0,1))
+    println(atomic_fetch_nand(0,2))
+    println(atomic_fetch_min(0,-9))
+    println(atomic_fetch_max(0,17))
+    atomic_fence_release()
+    println(atomic_compare_exchange_value(0,-9,99))
+    println(atomic_compare_exchange_value(0,17,17))
+    atomic_fence_acq_rel()
+    atomic_fence_acquire()
+    println(atomic_load(0))
+    first = spawn(worker)
+    second = spawn(worker)
+    third = spawn(worker)
+    fourth = spawn(worker)
+    join(first)
+    join(second)
+    join(third)
+    join(fourth)
+    println(atomic_load(1))
+}

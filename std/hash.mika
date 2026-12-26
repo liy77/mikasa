@@ -20,3 +20,47 @@ func Result<int,int> djb2_32(text: &str) {
     }
     return Ok(state)
 }
+
+func Result<int,int> adler32_update(state: int, text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    if state < 0 || state > 4294967295 { return Err(2) }
+    mut a = state % 65536
+    mut b = state / 65536
+    if a >= 65521 || b >= 65521 { return Err(2) }
+    for i in 0..size { a = (a + text.byte_at(i)) % 65521; b = (b+a) % 65521 }
+    return Ok(b*65536+a)
+}
+func Result<int,int> djb2_32_update(seed: int, text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    if seed < 0 || seed > 4294967295 { return Err(2) }
+    mut state = seed
+    for i in 0..size { state = (state*33 + text.byte_at(i)) % 4294967296 }
+    return Ok(state)
+}
+func int hash_xor_byte(left: int, right: int) {
+    mut a = left
+    mut b = right
+    mut mask = 1
+    mut out = 0
+    for i in 0..8 {
+        if a%2 != b%2 { out += mask }
+        mask *= 2
+        a /= 2
+        b /= 2
+    }
+    return out
+}
+func Result<int,int> fnv1a32_update(seed: int, text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    if seed < 0 || seed > 4294967295 { return Err(2) }
+    mut state = seed
+    for i in 0..size {
+        low = state % 256
+        state = ((state-low+hash_xor_byte(low,text.byte_at(i)))*16777619)%4294967296
+    }
+    return Ok(state)
+}
+func Result<int,int> fnv1a32(text: &str) { return fnv1a32_update(2166136261,text) }

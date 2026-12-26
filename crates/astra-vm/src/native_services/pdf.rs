@@ -80,6 +80,7 @@ impl Pdfs {
                 }
                 self.image(a[0], a[1], words(&data[..32])?, path(&data[32..])?)
             }
+            1554 => self.ellipse(a[0], a[1], words(&bank[range(bank, a[2], a[3])?])?),
             _ => Err(INVALID),
         })();
         Ok(result.unwrap_or_else(|e| e))

@@ -105,3 +105,13 @@ func main() {
 ```
 
 Runnable file: [tls_buffer_client.mika](../../examples/native/tls_buffer_client.mika). Prints the live connection check and TLS version.
+
+### Managed buffer subranges
+
+`TlsStream.readIntoAt(buffer,index,count)`, `writeFromAt` and `writeAllFromAt`
+operate on a validated existing byte range without an intermediate Buffer copy.
+Invalid ranges return -3, stale buffers -2. Receiving preserves bytes outside
+the requested range. A read can return a short count; `writeAllFromAt` may send
+some bytes before an error and observes the existing per-write timeout. Certificate
+verification and negotiated TLS settings are unchanged. The loopback conformance
+fixture uses sentinels around the binary payload.

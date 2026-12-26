@@ -1,12 +1,14 @@
 # Checked sharing and borrowing of integers (@rc, @cell, @borrow)
 
+[Português (Brasil)](pt-br/native-shared-int.md)
+
 All three named modules resolve to the same bounded hosted-AOT service and
-export `RcInt`, `CellInt`, `RefCellInt`, `IntBorrow`, and `IntAccess`.
+export `RcInt`, `WeakInt`, `CellInt`, `RefCellInt`, `IntBorrow`, and `IntAccess`.
 They use actual managed i64 state, not unchecked raw pointers. In the
 Rust/Cargo Precise backend the same library import names still expose the
 real Rust `std::rc`, `std::cell`, and `std::borrow` types. These integer
 classes are intentionally a different, limited API; generic Rust Rc,
-RefCell, Borrow/Cow, Weak, destructor-driven lifetimes, and shared-memory
+RefCell, Borrow/Cow, generic Weak, destructor-driven lifetimes, and shared-memory
 atomics are not provided by hosted AOT.
 
 ```mikasa
@@ -65,3 +67,16 @@ bounded to 128 objects and 512 active tokens; failed read returns a separate
 status, never confuses an i64 negative value with an error. No operation
 exposes arbitrary host memory or trusts an unchecked handle kind.
 See [example](../examples/native/shared_int_example.mika).
+
+## Weak owners
+
+RcInt.downgrade() returns WeakInt, a non-owning token. Its retain()
+creates another weak token; strongCount() returns zero after the last
+strong owner closes, alive() is false, and upgrade() fails with an RcInt
+whose status is -2. While the value lives, upgrade() creates a distinct
+strong owner. WeakInt.valid() concerns the token itself, not the value.
+close() releases the token; close weak tokens even after expiration.
+A weak token cannot read or write the i64 directly. Its object ID is
+never reused, so expiration is permanent.
+
+See [weak lifecycle regression](../examples/native/shared_weak_example.mika).

@@ -131,8 +131,8 @@ pub(crate) fn stats(input: &str) -> Result<[i64; STAT_FIELDS], i64> {
         return Err(INVALID);
     }
     let [used, limit] = pair(mem)?;
-    let [rx, tx] = pair(field(&v, &["NetIO", "netio"]))?;
-    let [read, write] = pair(field(&v, &["BlockIO", "blocki", "blockio"]))?;
+    let [rx, tx] = pair(field(&v, &["NetIO", "net_io", "netio"]))?;
+    let [read, write] = pair(field(&v, &["BlockIO", "block_io", "blocki", "blockio"]))?;
     Ok([
         used,
         limit,
@@ -218,6 +218,7 @@ mod tests {
     fn docker_podman_stats() {
         assert_eq!(stats(r#"{"MemUsage":"2.5MiB / 1GiB","CPUPerc":"120.25%","PIDs":"7","MemPerc":"0.25%","NetIO":"1.2kB / 0B","BlockIO":"0B / 1MB"}"#).unwrap(),[2621440,1073741824,120250,250,7,1200,0,0,1000000]);
         assert_eq!(stats(r#"[{"mem_usage":"3.092 MB / 16.7 GB","cpu_percent":"--","pids":"2","mem_percent":"0.02%","netio":"-- / --","blocki":"-- / --"}]"#).unwrap(),[3092000,16700000000,-1,20,2,-1,-1,-1,-1]);
+        assert_eq!(stats(r#"[{"mem_usage":"3.092 MB / 16.7 GB","cpu_percent":"--","pids":"2","mem_percent":"0.02%","net_io":"1.2kB / 3kB","block_io":"4kB / 2MB"}]"#).unwrap(),[3092000,16700000000,-1,20,2,1200,3000,4000,2000000]);
         assert_eq!(
             stats(r#"{"MemUsage":"0B / 0B","CPUPerc":"0.0%","PIDs":0}"#).unwrap()[0..5],
             [0, 0, 0, -1, 0]

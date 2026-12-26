@@ -1,0 +1,28 @@
+import { Buffer } from @buffer
+import { KvStore } from @kv
+
+func main() {
+    path = "demo.kv"
+    output = Buffer::alloc(32)
+    println(KvStore::putIfAbsent(path,"city","café") == 1)
+    println(KvStore::putIfAbsent(path,"city","wrong") == 0)
+    println(KvStore::countPrefix(path,"ci") == 1)
+    println(KvStore::countPrefix(path,"") == 1)
+    println(KvStore::put(path,"city","café") == 0)
+    println(KvStore::getInto(path,"city",output) == 5)
+    output.truncate(5)
+    println(output.toString() == "café")
+    println(KvStore::compareExchange(path,"city","wrong","new") == 0)
+    println(KvStore::compareExchange(path,"city","café","new") == 1)
+    tiny = Buffer::alloc(2)
+    tiny.fill(65)
+    println(KvStore::getInto(path,"city",tiny) == -6)
+    println(tiny.get(0) == 65)
+    println(KvStore::delete(path,"city") == 1)
+    println(KvStore::delete(path,"city") == 0)
+    println(KvStore::getInto(path,"city",output) == -2)
+    println(KvStore::put(path,"","bad") == -3)
+    output.free()
+    tiny.free()
+    return
+}

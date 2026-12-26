@@ -64,3 +64,34 @@ func int pdf_create()
 func int pdf_status(handle: int)
 func int pdf_close(handle: int)
 ```
+
+## Vector ellipses, circles and metadata helpers
+
+`doc.ellipse(page,cx,cy,rx,ry,color,fill)` and
+`doc.circle(page,cx,cy,radius,color,fill)` draw closed, resolution-independent
+paths using four cubic Bézier segments (the conventional circle approximation).
+Center coordinates are PDF points, radii must be positive (up to 14,400 points),
+colors are 24-bit RGB. Filled shapes have a solid fill; outlines use a one-point
+stroke. Invalid geometry or missing pages returns -3; opened/merged/split
+read-only documents reject mutations with -7. Success returns 0.
+
+For metadata, `setSubject`, `setKeywords`, `setCreator` and their matching
+`subject`, `keywords`, `creator` getters use the existing checked Unicode
+metadata storage, including non-Western text.
+
+```mika
+import { PdfDocument } from @pdf
+func main() {
+    doc = PdfDocument::create()
+    page = doc.addPage(200,120)
+    println(doc.ellipse(page,70,60,40,20,16711680,true))
+    println(doc.circle(page,150,60,25,255,false))
+    println(doc.setSubject("Curves"))
+    println(doc.save("shapes.pdf"))
+    _close = doc.close()
+}
+```
+
+Expected output: four zero statuses and a real PDF containing eight cubic
+curve operations. This is vector creation, not PDF rendering or a general
+editor for imported documents. See [the test fixture](../examples/native/image_pdf_advanced.mika).

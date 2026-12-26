@@ -67,7 +67,9 @@ O exemplo local usa `unwrap()` para mostrar só os passos essenciais. Em aplicat
 | --- | --- |
 | Mikasa com Rust gerado | Disponível com o SDK correspondente e a ferramenta Rust. |
 | VM comum do Astra a partir do fonte | Disponível por astra run em um .mika puro. |
-| Artefatos Astra, AOT direto, JIT, ownership verificado, modo com autorização ou teste determinístico | Não disponível. Não há troca automática de provedor ou backend. |
+| AOT explícito com código de máquina e host | [Perfil fechado ML-KEM-768](astra-hosted-native-pqc.md), com `--allow-ml-kem768`; plano de fonte restrito e identificadores opacos de chaves derivadas, não a API comum de vetores de bytes. |
+| JIT explícito com host | [Perfil fechado JIT](astra-jit-pqc.md), com `--allow-ml-kem768`; mesmo plano de fonte restrito. |
+| Artefatos Astra, AOT standalone, JIT comum, ownership verificado, modo guardado ou teste determinístico | Não disponível pela API comum de PQC. Não há troca automática de provedor ou backend. |
 
 Esta primeira versão não modela a fonte de aleatoriedade do provedor nos efeitos de `#[needs(...)]`. Uma função anotada que chama o módulo ainda é recusada; isso não é um sinal para afrouxar exigências de efeitos do projeto.
 

@@ -77,7 +77,7 @@ Expected output on hardware: true. On a machine with no supported GPU the exampl
 
 ## Raw ABI (advanced)
 
-All arguments and results are signed int except managed objects. Offsets and sizes in host memory are explicit byte ranges in the shared 1 MiB bank.
+All arguments and results are signed int except managed objects. Offsets and sizes in host memory are explicit byte ranges in the checked direct area and live managed pool.
 
 | Op | Function (all return int) | Success |
 | --- | --- | --- |
@@ -122,7 +122,7 @@ Upload/copy/compute return a count after queue submission. Successful readback w
 | -9 | readback or explicit wait timeout |
 | runtime error | invalid physical host bank range or malformed matrix descriptor |
 
-Up to 64 enumerated adapters, 8 open devices, 128 live buffers, 16 MiB per buffer, 64 MiB total requested GPU buffer capacity. Host-bank transfers are limited to checked 1 MiB ranges; the managed Buffer pool is 512 KiB shared. Additional driver allocations and resource usage are not reported as exact VRAM measurements. No arbitrary WGSL compilation, memory addresses, render surfaces, windows, graphics presentation, ray tracing, graphics driver control, or CPU fallback is exposed. GPU service access is host-effectful and unavailable in Pure and guarded lanes.
+Up to 64 enumerated adapters, 8 open devices, 128 live buffers, 16 MiB per buffer, 64 MiB total requested GPU buffer capacity. Host-bank transfers must fit checked live ranges; the managed Buffer pool is 31 MiB shared. Additional driver allocations and resource usage are not reported as exact VRAM measurements. No arbitrary WGSL compilation, memory addresses, render surfaces, windows, graphics presentation, ray tracing, graphics driver control, or CPU fallback is exposed. GPU service access is host-effectful and unavailable in Pure and guarded lanes.
 
 ## Backends and verification
 

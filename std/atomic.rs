@@ -70,3 +70,45 @@ pub fn atomic_store_relaxed(index: i64, value: i64) {
 pub fn atomic_store_release(index: i64, value: i64) {
     cell(index).store(value, Ordering::Release);
 }
+
+pub fn atomic_fetch_and(index: i64, value: i64) -> i64 {
+    cell(index).fetch_and(value, Ordering::SeqCst)
+}
+
+pub fn atomic_fetch_or(index: i64, value: i64) -> i64 {
+    cell(index).fetch_or(value, Ordering::SeqCst)
+}
+
+pub fn atomic_fetch_xor(index: i64, value: i64) -> i64 {
+    cell(index).fetch_xor(value, Ordering::SeqCst)
+}
+
+pub fn atomic_fetch_nand(index: i64, value: i64) -> i64 {
+    cell(index).fetch_nand(value, Ordering::SeqCst)
+}
+
+pub fn atomic_fetch_min(index: i64, value: i64) -> i64 {
+    cell(index).fetch_min(value, Ordering::SeqCst)
+}
+
+pub fn atomic_fetch_max(index: i64, value: i64) -> i64 {
+    cell(index).fetch_max(value, Ordering::SeqCst)
+}
+
+pub fn atomic_compare_exchange_value(index: i64, expected: i64, value: i64) -> i64 {
+    match cell(index).compare_exchange(expected, value, Ordering::SeqCst, Ordering::SeqCst) {
+        Ok(old) | Err(old) => old,
+    }
+}
+
+pub fn atomic_fence_acquire() {
+    fence(Ordering::Acquire);
+}
+
+pub fn atomic_fence_release() {
+    fence(Ordering::Release);
+}
+
+pub fn atomic_fence_acq_rel() {
+    fence(Ordering::AcqRel);
+}

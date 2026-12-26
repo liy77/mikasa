@@ -67,7 +67,9 @@ This fixed local example uses `unwrap()` to keep the steps readable. In applicat
 | --- | --- |
 | Mikasa generated Rust | Supported with the matching SDK and Rust toolchain. |
 | Astra ordinary source VM | Supported via astra run on plain .mika. |
-| Astra artifacts, direct native AOT, JIT, checked ownership, guarded or deterministic test mode | Not supported. No alternative provider or backend is selected. |
+| Explicit hosted machine-code AOT | [Closed ML-KEM-768 profile](astra-hosted-native-pqc.md), with `--allow-ml-kem768`; a restricted source plan and opaque derived-key handles, not the ordinary byte-vector API. |
+| Explicit hosted JIT | [Closed JIT profile](astra-jit-pqc.md), with `--allow-ml-kem768`; same restricted source plan. |
+| Astra artifacts, standalone AOT, ordinary JIT, checked ownership, guarded or deterministic test mode | Not supported by the ordinary PQC API. No alternative provider or backend is selected. |
 
 This first version does not model the provider’s randomness source in `#[needs(...)]`. Annotated callers still reject this module; do not weaken a project’s effect requirements to work around that.
 

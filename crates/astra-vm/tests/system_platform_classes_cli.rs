@@ -102,3 +102,21 @@ fn platform_class_facades_select_host_and_reject_wrong_platform() {
         assert_eq!(output, "true\n".repeat(43), "mode {mode:?}");
     }
 }
+
+#[test]
+fn process_filesystem_and_feature_queries_use_real_host_resources() {
+    let p = Project::new();
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(
+            &mode,
+            include_str!("../../../examples/native/platform_resources.mika"),
+            id,
+        );
+        assert!(out.status.success(), "mode {mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(10),
+            "mode {mode:?}"
+        );
+    }
+}

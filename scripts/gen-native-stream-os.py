@@ -16,9 +16,15 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "crates/astra-vm/src/native/runtime/stream/os_assembly.py"
 OUTPUT = ROOT / "crates/astra-vm/src/native/runtime/stream/os_code.rs"
+BANK_SOURCE = ROOT / "crates/astra-vm/src/native_services/mod.rs"
 
 def generate():
-    namespace = {}
+    # Keep OS helper range checks and private scratch offsets tied to the
+    # Rust byte bank. A stale immediate once overlapped managed allocations.
+    shift = re.search(r"const BANK_SIZE: usize = 1 << (\d+);", BANK_SOURCE.read_text())
+    if shift is None:
+        raise ValueError("Cannot read native BANK_SIZE")
+    namespace = {"CAP": 1 << int(shift.group(1))}
     exec(compile(SOURCE.read_text(), str(SOURCE), 'exec'), namespace)
     blocks = namespace['BLOCKS']
     lines = [

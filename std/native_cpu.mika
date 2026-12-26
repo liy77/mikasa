@@ -19,3 +19,8 @@ func int cpu_pin(core_id: int) { return native_service(956,core_id,0,0,0) }
 func int cpu_set_affinity(ids: int, count: int) { return native_service(957,ids,count,0,0) }
 func int cpu_restore_affinity() { return native_service(958,0,0,0,0) }
 func int cpu_affinity_supported() { return native_service(959,0,0,0,0) }
+
+// 1 available, 0 unavailable, -1 bad feature name, -13 unsupported architecture.
+func int cpu_has_feature(offset: int, size: int) {
+    return native_service(1432,offset,size,0,0)
+}

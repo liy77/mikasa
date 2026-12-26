@@ -107,3 +107,13 @@ func main() {
 ```
 
 Arquivo executável: [tls_buffer_client.mika](../../examples/native/tls_buffer_client.mika). Imprime a verificação da conexão e a versão TLS.
+
+### Subfaixas de Buffer gerenciado
+
+`TlsStream.readIntoAt(buffer,index,count)`, `writeFromAt` e `writeAllFromAt`
+operam sobre uma faixa de bytes existente e validada sem copiar para Buffer
+intermediário. Faixas inválidas retornam -3, buffers encerrados -2. A recepção
+preserva os bytes fora da faixa, podendo retornar uma contagem menor.
+`writeAllFromAt` pode enviar parte dos bytes antes de erro e observa o timeout
+já configurado por escrita. A verificação de certificados e a negociação TLS
+não mudam. O teste loopback usa sentinelas ao redor da carga binária.

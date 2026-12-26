@@ -236,3 +236,12 @@ func main() {
     println(status == 0 && pubsub_close(publisher) == 0)
 }
 ```
+
+### Mensagens binárias gerenciadas
+
+`Publisher.publishBinary(topic,Vec<int>)` aceita bytes 0–255 até 65536.
+`Subscriber.receiveBinary(timeoutMs)` devolve `PubSubBinary`, que preserva
+NUL e bytes fora de UTF-8. Use `topicBytes()`, `payloadBytes()`,
+`topic_len`, `payload_len`, `status`, `valid()` e `close()`.
+As cópias retornadas pelos acessores são independentes; fechar a
+mensagem invalida os aliases. Payload vazio é sucesso com status 1.

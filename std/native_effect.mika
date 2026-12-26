@@ -144,6 +144,26 @@ class EffectPlan {
         }
         return Effect::die(-3)
     }
+    // A single monotonic budget for all attempts and retry delays.
+    EffectResult retryWithin(policy: RetryPolicy, budgetMs: int) {
+        if !policy.valid() || budgetMs < 0 || budgetMs > 60000 { return Effect::fail(-3) }
+        deadline = Deadline::after(budgetMs)
+        if !deadline.valid() { return Effect::fail(-3) }
+        for attempt in 1..65 {
+            remaining = deadline.remainingMs()
+            if remaining <= 0 { return Effect::fail(-8) }
+            result = self.timeout(remaining)
+            if !policy.shouldRetry(attempt,result) { return result }
+            delay = policy.delayMs(attempt)
+            next_budget = deadline.remainingMs()
+            if next_budget <= 0 || delay >= next_budget { return Effect::fail(-8) }
+            if delay > 0 {
+                waited = Effect::sleep(delay).timeout(next_budget)
+                if !waited.ok() { return waited }
+            }
+        }
+        return Effect::die(-3)
+    }
     EffectResult ensuring(cleanup: EffectPlan) {
         result = self.run()
         done = cleanup.run()
@@ -280,6 +300,12 @@ class RetryPolicy {
         }
         return RetryPolicy { attempts: attempts, initial: initial_ms, maximum: max_ms }
     }
+    static RetryPolicy fixed(attempts: int, delayMs: int) {
+        return RetryPolicy::exponential(attempts,delayMs,delayMs)
+    }
+    static RetryPolicy immediate(attempts: int) {
+        return RetryPolicy::exponential(attempts,0,0)
+    }
     bool valid() { return self.attempts > 0 }
     bool shouldRetry(attempt: int, result: EffectResult) {
         return self.valid() && attempt >= 1 && attempt < self.attempts && result.isFailure() && result.cleanupStatus == 0
@@ -298,12 +324,17 @@ class Deadline {
     expires: int
     static Deadline after(ms: int) {
         if ms < 0 || ms > 60000 { return Deadline { expires: -1 } }
-        return Deadline { expires: native_service(1147,0,0,0,0)+ms }
+        now = native_service(1147,0,0,0,0)
+        if now < 0 || now > 9223372036854775807-ms { return Deadline { expires: -1 } }
+        return Deadline { expires: now+ms }
     }
     bool valid() { return self.expires >= 0 }
     int remainingMs() {
         if !self.valid() { return -1 }
-        remaining = self.expires-native_service(1147,0,0,0,0)
+        now = native_service(1147,0,0,0,0)
+        if now < 0 { return -1 }
+        if now >= self.expires { return 0 }
+        remaining = self.expires-now
         if remaining < 0 { return 0 }
         return remaining
     }

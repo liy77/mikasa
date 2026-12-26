@@ -121,3 +121,23 @@ fn filesystem_facade_round_trips_real_files_and_exclusive_copy() {
         }
     }
 }
+
+#[test]
+fn exact_file_records_and_checked_offsets_across_backends() {
+    for mode in modes() {
+        let dir = Scratch::new();
+        let out = dir.run(
+            include_str!("../../../examples/native/io_exact.mika"),
+            &mode,
+        );
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout)
+                .unwrap()
+                .lines()
+                .collect::<Vec<_>>(),
+            vec!["true"; 14]
+        );
+        assert!(!dir.0.join("exact.bin").exists());
+    }
+}

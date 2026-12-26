@@ -81,6 +81,22 @@ impl CLibrary {
             handle: c_require(c_registry().bind_linked(self.handle, symbol, 12 + arity)),
         }
     }
+    pub fn bindVoid(&self, symbol: &str, arity: i64) -> CVoid {
+        assert!((0..=1).contains(&arity), "C: void arity must be 0..=1");
+        CVoid {
+            handle: c_require(c_registry().bind(self.handle, symbol, 32 + arity)),
+        }
+    }
+    pub fn bindF64I32(&self, symbol: &str) -> CF64I32 {
+        CF64I32 {
+            handle: c_require(c_registry().bind(self.handle, symbol, 34)),
+        }
+    }
+    pub fn bindI32F64(&self, symbol: &str) -> CI32F64 {
+        CI32F64 {
+            handle: c_require(c_registry().bind(self.handle, symbol, 35)),
+        }
+    }
     pub fn close(&self) {
         c_require(c_registry().close_library(self.handle));
     }
@@ -204,3 +220,49 @@ pub use std::ffi::{
     c_char, c_double, c_float, c_int, c_long, c_longlong, c_schar, c_short, c_uchar, c_uint,
     c_ulong, c_ulonglong, c_ushort, c_void, CStr, CString,
 };
+
+#[derive(Clone, Copy)]
+pub struct CVoid {
+    handle: i64,
+}
+impl CVoid {
+    pub fn call0(&self) {
+        c_require(c_registry().call(self.handle, 32, [0, 0, 0]));
+    }
+    pub fn call1(&self, a: i64) {
+        c_require(c_registry().call(self.handle, 33, [a, 0, 0]));
+    }
+    pub fn close(&self) {
+        c_require(c_registry().close_function(self.handle));
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct CF64I32 {
+    handle: i64,
+}
+impl CF64I32 {
+    pub fn call2(&self, a: f64, b: i64) -> f64 {
+        f64::from_bits(
+            c_require(c_registry().call(self.handle, 34, [a.to_bits() as i64, b, 0])) as u64,
+        )
+    }
+    pub fn close(&self) {
+        c_require(c_registry().close_function(self.handle));
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct CI32F64 {
+    handle: i64,
+}
+impl CI32F64 {
+    pub fn call2(&self, a: i64, b: f64) -> f64 {
+        f64::from_bits(
+            c_require(c_registry().call(self.handle, 35, [a, b.to_bits() as i64, 0])) as u64,
+        )
+    }
+    pub fn close(&self) {
+        c_require(c_registry().close_function(self.handle));
+    }
+}

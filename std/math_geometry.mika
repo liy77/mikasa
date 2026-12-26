@@ -1,0 +1,171 @@
+// Fixed-size, allocation-free binary64 geometry for freestanding Native AOT.
+// Word fields are the exact IEEE representation, not integer coordinates.
+// They keep value returns inside the current packed-record ABI.
+func bool __geo_finite(x: f64) {
+    // Check the exponent directly, including negative infinities and NaNs.
+    bits = native_math_to_bits64(x)
+    mut magnitude = bits
+    if magnitude < 0 { magnitude = magnitude - (-9223372036854775807 - 1) }
+    return magnitude < 9218868437227405312
+}
+func f64 __geo_abs(x: f64) {
+    if x < 0.0 { return -x }
+    return x
+}
+func f64 __geo_max(a: f64,b: f64) {
+    if a > b { return a }
+    return b
+}
+// Argument is scaled to [1,4]; Newton iteration converges to binary64
+// precision with eight fixed iterations without invoking an OS math service.
+func f64 __geo_root_scaled(squared: f64) {
+    mut estimate = squared
+    mut i = 0
+    while i < 8 {
+        estimate = (estimate+squared/estimate)*0.5
+        i += 1
+    }
+    return estimate
+}
+
+class Vec3F64 {
+    xb: int
+    yb: int
+    zb: int
+    ok: bool
+    static Vec3F64 invalid() { return Vec3F64 {xb:0,yb:0,zb:0,ok:false} }
+    static Vec3F64 new(x: f64,y: f64,z: f64) {
+        if !(__geo_finite(x) && __geo_finite(y) && __geo_finite(z)) { return Vec3F64::invalid() }
+        return Vec3F64 {xb:native_math_to_bits64(x),yb:native_math_to_bits64(y),zb:native_math_to_bits64(z),ok:true}
+    }
+    bool valid() { return self.ok && __geo_finite(self.x()) && __geo_finite(self.y()) && __geo_finite(self.z()) }
+    f64 x() { return native_math_from_bits64(self.xb) }
+    f64 y() { return native_math_from_bits64(self.yb) }
+    f64 z() { return native_math_from_bits64(self.zb) }
+    Vec3F64 add(other: Vec3F64) {
+        if !self.valid() || !other.valid() { return Vec3F64::invalid() }
+        return Vec3F64::new(self.x()+other.x(),self.y()+other.y(),self.z()+other.z())
+    }
+    Vec3F64 sub(other: Vec3F64) {
+        if !self.valid() || !other.valid() { return Vec3F64::invalid() }
+        return Vec3F64::new(self.x()-other.x(),self.y()-other.y(),self.z()-other.z())
+    }
+    Vec3F64 scaled(factor: f64) {
+        if !self.valid() || !__geo_finite(factor) { return Vec3F64::invalid() }
+        return Vec3F64::new(self.x()*factor,self.y()*factor,self.z()*factor)
+    }
+    Vec3F64 hadamard(other: Vec3F64) {
+        if !self.valid() || !other.valid() { return Vec3F64::invalid() }
+        return Vec3F64::new(self.x()*other.x(),self.y()*other.y(),self.z()*other.z())
+    }
+    f64 distance(other: Vec3F64) { return self.sub(other).length() }
+    Vec3F64 reflected(normal: Vec3F64) {
+        n=normal.normalized()
+        if !self.valid() || !n.valid() { return Vec3F64::invalid() }
+        return self.sub(n.scaled(2.0*self.dot(n)))
+    }
+    f64 dot(other: Vec3F64) {
+        if !self.valid() || !other.valid() { return native_math_from_bits64(9221120237041090560) }
+        return self.x()*other.x()+self.y()*other.y()+self.z()*other.z()
+    }
+    Vec3F64 cross(other: Vec3F64) {
+        if !self.valid() || !other.valid() { return Vec3F64::invalid() }
+        ax=self.x(); ay=self.y(); az=self.z()
+        bx=other.x(); by=other.y(); bz=other.z()
+        return Vec3F64::new(ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx)
+    }
+    f64 length() {
+        if !self.valid() { return native_math_from_bits64(9221120237041090560) }
+        x=self.x(); y=self.y(); z=self.z()
+        scale=__geo_max(__geo_abs(x),__geo_max(__geo_abs(y),__geo_abs(z)))
+        if scale == 0.0 { return 0.0 }
+        a=x/scale; b=y/scale; c=z/scale
+        return scale*__geo_root_scaled(a*a+b*b+c*c)
+    }
+    Vec3F64 normalized() {
+        if !self.valid() { return Vec3F64::invalid() }
+        x=self.x(); y=self.y(); z=self.z()
+        scale=__geo_max(__geo_abs(x),__geo_max(__geo_abs(y),__geo_abs(z)))
+        if scale == 0.0 { return Vec3F64::invalid() }
+        a=x/scale; b=y/scale; c=z/scale
+        root=__geo_root_scaled(a*a+b*b+c*c)
+        return Vec3F64::new(a/root,b/root,c/root)
+    }
+    Vec3F64 lerp(other: Vec3F64,t: f64) {
+        if !self.valid() || !other.valid() || !__geo_finite(t) { return Vec3F64::invalid() }
+        // Weighted form avoids the difference overflow for opposite huge
+        // finite inputs at intermediate t values in [0,1].
+        s=1.0-t
+        return Vec3F64::new(self.x()*s+other.x()*t,self.y()*s+other.y()*t,self.z()*s+other.z()*t)
+    }
+}
+
+class QuaternionF64 {
+    xb: int
+    yb: int
+    zb: int
+    wb: int
+    ok: bool
+    static QuaternionF64 invalid() { return QuaternionF64 {xb:0,yb:0,zb:0,wb:0,ok:false} }
+    static QuaternionF64 new(x:f64,y:f64,z:f64,w:f64) {
+        if !(__geo_finite(x) && __geo_finite(y) && __geo_finite(z) && __geo_finite(w)) { return QuaternionF64::invalid() }
+        return QuaternionF64 {xb:native_math_to_bits64(x),yb:native_math_to_bits64(y),zb:native_math_to_bits64(z),wb:native_math_to_bits64(w),ok:true}
+    }
+    static QuaternionF64 identity() { return QuaternionF64::new(0.0,0.0,0.0,1.0) }
+    bool valid() { return self.ok && __geo_finite(self.x()) && __geo_finite(self.y()) && __geo_finite(self.z()) && __geo_finite(self.w()) }
+    f64 x() { return native_math_from_bits64(self.xb) }
+    f64 y() { return native_math_from_bits64(self.yb) }
+    f64 z() { return native_math_from_bits64(self.zb) }
+    f64 w() { return native_math_from_bits64(self.wb) }
+    QuaternionF64 normalized() {
+        if !self.valid() { return QuaternionF64::invalid() }
+        x=self.x(); y=self.y(); z=self.z(); w=self.w()
+        scale=__geo_max(__geo_max(__geo_abs(x),__geo_abs(y)),__geo_max(__geo_abs(z),__geo_abs(w)))
+        if scale == 0.0 { return QuaternionF64::invalid() }
+        a=x/scale; b=y/scale; c=z/scale; d=w/scale
+        root=__geo_root_scaled(a*a+b*b+c*c+d*d)
+        return QuaternionF64::new(a/root,b/root,c/root,d/root)
+    }
+    // Uses already-computed sine/cosine of the half-angle. Normalize the
+    // pair and the axis to avoid carrying scale into the rotation.
+    static QuaternionF64 fromAxisHalfAngle(axis:Vec3F64,sine:f64,cosine:f64) {
+        n=axis.normalized()
+        if !n.valid() || !__geo_finite(sine) || !__geo_finite(cosine) { return QuaternionF64::invalid() }
+        scale=__geo_max(__geo_abs(sine),__geo_abs(cosine))
+        if scale==0.0 { return QuaternionF64::invalid() }
+        a=sine/scale; b=cosine/scale
+        root=__geo_root_scaled(a*a+b*b)
+        return QuaternionF64::new(n.x()*(a/root),n.y()*(a/root),n.z()*(a/root),b/root)
+    }
+    QuaternionF64 conjugate() {
+        if !self.valid() { return QuaternionF64::invalid() }
+        return QuaternionF64::new(-self.x(),-self.y(),-self.z(),self.w())
+    }
+    QuaternionF64 multiply(other: QuaternionF64) {
+        if !self.valid() || !other.valid() { return QuaternionF64::invalid() }
+        x=self.x(); y=self.y(); z=self.z(); w=self.w()
+        a=other.x(); b=other.y(); c=other.z(); d=other.w()
+        return QuaternionF64::new(w*a+x*d+y*c-z*b,w*b-x*c+y*d+z*a,w*c+x*b-y*a+z*d,w*d-x*a-y*b-z*c)
+    }
+    // A unit quaternion is prepared from potentially nonunit inputs before
+    // rotation. Right-handed coordinates, column vectors, XYZW convention.
+    Vec3F64 rotate(vector: Vec3F64) {
+        q=self.normalized()
+        if !q.valid() || !vector.valid() { return Vec3F64::invalid() }
+        axis=Vec3F64::new(q.x(),q.y(),q.z())
+        t=axis.cross(vector).scaled(2.0)
+        return vector.add(t.scaled(q.w())).add(axis.cross(t))
+    }
+}
+
+
+// TRS transform with explicit order: component scale, rotate, then translate.
+func Vec3F64 transform_point_f64(point:Vec3F64,scale:Vec3F64,rotation:QuaternionF64,translation:Vec3F64) {
+    return rotation.rotate(point.hadamard(scale)).add(translation)
+}
+
+
+// Exact binary64 interchange, portable across the geometry execution routes.
+// Unlike a numeric cast, this retains subnormals, sign and NaN payload bits.
+func f64 geometry_f64_from_bits(bits:int) { return native_math_from_bits64(bits) }
+func int geometry_f64_bits(value:f64) { return native_math_to_bits64(value) }

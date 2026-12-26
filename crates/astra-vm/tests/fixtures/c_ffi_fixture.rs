@@ -70,3 +70,26 @@ pub extern "C" fn mika_state_step(value: i32) -> i32 {
     static STATE: AtomicI32 = AtomicI32::new(0);
     STATE.fetch_add(value, Ordering::Relaxed) + value
 }
+
+use std::sync::atomic::{AtomicI32, Ordering};
+static MIXED_STATE: AtomicI32 = AtomicI32::new(0);
+#[no_mangle]
+pub extern "C" fn mika_void_reset() {
+    MIXED_STATE.store(0, Ordering::SeqCst);
+}
+#[no_mangle]
+pub extern "C" fn mika_void_set(value: i32) {
+    MIXED_STATE.store(value, Ordering::SeqCst);
+}
+#[no_mangle]
+pub extern "C" fn mika_void_get() -> i32 {
+    MIXED_STATE.load(Ordering::SeqCst)
+}
+#[no_mangle]
+pub extern "C" fn mika_f64_i32(value: f64, offset: i32) -> f64 {
+    value + f64::from(offset)
+}
+#[no_mangle]
+pub extern "C" fn mika_i32_f64(offset: i32, value: f64) -> f64 {
+    f64::from(offset) - value
+}

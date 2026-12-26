@@ -43,6 +43,7 @@ pub mod reflect;
 mod rust_only_concurrency;
 pub mod script_args;
 pub mod source_packages;
+mod stdin_peek;
 pub mod stdlib;
 mod stdlib_data;
 pub mod stdlib_ext;

@@ -95,7 +95,7 @@ test('every public @effect method has a real selectable example',async()=>{
    if(cls==='EffectPair')return 'EffectPair.'+method;
    if(cls==='EffectList')return method==='create'?'EffectList::create':'list.'+method;
    if(cls==='EffectBatch')return method==='ok'?'EffectBatch.ok':'batch.'+method;
-   if(cls==='RetryPolicy')return method==='exponential'?'RetryPolicy::exponential':'policy.'+method;
+   if(cls==='RetryPolicy')return ['exponential','fixed','immediate'].includes(method)?'RetryPolicy::'+method:'policy.'+method;
    if(cls==='Deadline')return method==='after'?'Deadline::after':'deadline.'+method;
    return '';
  };
@@ -106,12 +106,26 @@ test('every public @effect method has a real selectable example',async()=>{
    const name=titleFor(className,method[1]);if(!name)continue;
    count++;if(!labels.has(name))missing.push(className+'.'+method[1]);
  }
- assert.equal(count,52);assert.deepEqual(missing,[]);
+ assert.equal(count,55);assert.deepEqual(missing,[]);
  for(const example of exampleCatalog()){
    const code=exampleCode(example.tab,example.state);
    const method=example.title.split(/::|\./).at(-1);
    assert.ok(code.includes(method+'('),example.title+' must actually call its method');
  }
+});
+test('new deadline and retry constructors are selectable native examples, not fake WASM results',()=>{
+ const catalog=exampleCatalog();
+ for(const name of ['plan.retryWithin','RetryPolicy::fixed','RetryPolicy::immediate']){
+  const entry=catalog.find(item=>item.title===name);
+  assert.ok(entry,name);assert.equal(entry.engine,'native',name);
+  assert.equal(entry.tab,'outcome');
+  const code=exampleCode(entry.tab,{...entry.state,attempts:3,initial:20,maximum:60,timeout:200});
+  assert.ok(code.includes(name.split(/::|\./).at(-1)+'('),code);
+  assert.match(code,/println\(/);
+ }
+ assert.match(exampleCode('outcome',{mode:37,attempts:3,initial:20,maximum:60,timeout:200}),/plan\.retryWithin\(policy, 200\)/);
+ assert.match(exampleCode('outcome',{mode:38,attempts:3,initial:20}),/RetryPolicy::fixed\(3, 20\)/);
+ assert.match(exampleCode('outcome',{mode:39,attempts:3}),/RetryPolicy::immediate\(3\)/);
 });
 test('actual bounded retry policy and no fake scheduling',()=>{
  const state={attempts:5,initial:100,maximum:250,status:7,cleanup:0};
@@ -173,6 +187,7 @@ test('both locales expose the accessible lab and local assets',async()=>{
    assert.match(html,/data-effect-sound/);
    assert.match(html,/data-effect-cancel/);
    assert.match(html,/WebAssembly/);
+   assert.match(html,lang?/esta versão WASM do navegador não executa esses métodos novos/:/this browser WASM build does not execute these new methods/);
   }
   assert.ok((await readFile(join(dir,'assets','effect-playground-highlight.js'))).length>1000);
  }finally{await rm(dir,{recursive:true,force:true})}

@@ -1,0 +1,84 @@
+import { portable_utf8_to_scalars, portable_scalars_to_utf8, portable_utf8_to_utf16, portable_utf16_to_scalars, portable_utf16_to_utf8, portable_csv_column_counts, portable_csv_is_rectangular } from @portable_data
+
+func Result<int,int> verify() {
+    scalars = portable_utf8_to_scalars("é🦀é\0")?;
+    println(scalars.len() == 5)
+    println(scalars[0] == 233 && scalars[1] == 129408 && scalars[4] == 0)
+    bytes = portable_scalars_to_utf8(&scalars)?;
+    println(bytes.len() == 10 && bytes[0] == 195 && bytes[1] == 169 && bytes[9] == 0)
+    units = portable_utf8_to_utf16("é🦀é\0")?;
+    println(units.len() == 6 && units[1] == 55358 && units[2] == 56704 && units[5] == 0)
+    decoded = portable_utf16_to_scalars(&units)?;
+    println(decoded[1] == 129408 && decoded[3] == 769)
+    encoded = portable_utf16_to_utf8(&units)?;
+    mut same = true
+    for i in 0..encoded.len() {
+        if encoded[i] != bytes[i] { same = false }
+    }
+    println(same && encoded.len() == bytes.len())
+    bad_scalar: Vec<int> = [55296]
+    match portable_scalars_to_utf8(&bad_scalar) {
+        Ok(_) => println(false),
+        Err(code) => println(code == -2),
+    }
+    bad_high: Vec<int> = [55296]
+    match portable_utf16_to_utf8(&bad_high) {
+        Ok(_) => println(false),
+        Err(code) => println(code == -2),
+    }
+    bad_low: Vec<int> = [56320]
+    match portable_utf16_to_scalars(&bad_low) {
+        Ok(_) => println(false),
+        Err(code) => println(code == -2),
+    }
+    columns = portable_csv_column_counts("a,b\r\n\"c,d\",\"x\"\"y\"\n\n")?;
+    println(columns.len() == 3 && columns[0] == 2 && columns[1] == 2 && columns[2] == 1)
+    rectangle = portable_csv_is_rectangular("a,b\n1,2")?;
+    println(rectangle)
+    ragged = portable_csv_is_rectangular("a,b\n1")?;
+    println(!ragged)
+    match portable_csv_column_counts("\"x\"y") {
+        Ok(_) => println(false),
+        Err(code) => println(code == 3),
+    }
+    empty = portable_csv_column_counts("")?;
+    println(empty.len() == 0)
+    empty_rectangle = portable_csv_is_rectangular("")?;
+    println(empty_rectangle)
+    boundary: Vec<int> = [0,127,128,2047,2048,55295,57344,65535,65536,1114111]
+    boundary_bytes = portable_scalars_to_utf8(&boundary)?;
+    println(boundary_bytes.len() == 26 && boundary_bytes[0] == 0 && boundary_bytes[22] == 244 && boundary_bytes[25] == 191)
+    bad_unit: Vec<int> = [65536]
+    match portable_utf16_to_scalars(&bad_unit) {
+        Ok(_) => println(false),
+        Err(code) => println(code == -2),
+    }
+    unpaired: Vec<int> = [55296,65]
+    match portable_utf16_to_utf8(&unpaired) {
+        Ok(_) => println(false),
+        Err(code) => println(code == -2),
+    }
+    mut large: Vec<int> = []
+    for i in 0..16384 { large.push(1114111) }
+    full = portable_scalars_to_utf8(&large)?;
+    println(full.len() == 65536 && full[65535] == 191)
+    large.push(1114111)
+    match portable_scalars_to_utf8(&large) {
+        Ok(_) => println(false),
+        Err(code) => println(code == -1),
+    }
+    match portable_csv_column_counts("a\r") {
+        Ok(_) => println(false),
+        Err(code) => println(code == 1),
+    }
+    counts2 = portable_csv_column_counts("a,\n\n")?;
+    println(counts2.len() == 2 && counts2[0] == 2 && counts2[1] == 1)
+    return Ok(0)
+}
+
+func main() {
+    match verify() {
+        Ok(_) => {},
+        Err(code) => println("unexpected {}",code),
+    }
+}

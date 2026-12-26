@@ -12,6 +12,10 @@ const C_MAX_NAME: usize = 255;
 
 #[derive(Clone, Copy)]
 enum CPointer {
+    Void0(unsafe extern "C" fn()),
+    VoidI32(unsafe extern "C" fn(i32)),
+    F64I32(unsafe extern "C" fn(f64, i32) -> f64),
+    I32F64(unsafe extern "C" fn(i32, f64) -> f64),
     I32N0(unsafe extern "C" fn() -> i32),
     I32N1(unsafe extern "C" fn(i32) -> i32),
     I32N2(unsafe extern "C" fn(i32, i32) -> i32),
@@ -61,6 +65,10 @@ impl CPointer {
                 13 => load!(F64N1, unsafe extern "C" fn(f64) -> f64),
                 14 => load!(F64N2, unsafe extern "C" fn(f64, f64) -> f64),
                 15 => load!(F64N3, unsafe extern "C" fn(f64, f64, f64) -> f64),
+                32 => load!(Void0, unsafe extern "C" fn()),
+                33 => load!(VoidI32, unsafe extern "C" fn(i32)),
+                34 => load!(F64I32, unsafe extern "C" fn(f64, i32) -> f64),
+                35 => load!(I32F64, unsafe extern "C" fn(i32, f64) -> f64),
                 _ => Err("C: unsupported declared signature".into()),
             }
         }
@@ -111,6 +119,20 @@ impl CPointer {
                     f64::from_bits(args[2] as u64),
                 )
                 .to_bits() as i64),
+                (Self::Void0(p), 32) => {
+                    p();
+                    Ok(0)
+                }
+                (Self::VoidI32(p), 33) => {
+                    p(int32(args[0])?);
+                    Ok(0)
+                }
+                (Self::F64I32(p), 34) => {
+                    Ok(p(f64::from_bits(args[0] as u64), int32(args[1])?).to_bits() as i64)
+                }
+                (Self::I32F64(p), 35) => {
+                    Ok(p(int32(args[0])?, f64::from_bits(args[1] as u64)).to_bits() as i64)
+                }
                 _ => Err("C: call does not match declared lane and arity".into()),
             }
         }
@@ -230,7 +252,7 @@ impl CRegistry {
         symbol: &str,
         signature: i64,
     ) -> Result<i64, String> {
-        if !(0..16).contains(&signature) {
+        if !(0..16).contains(&signature) && !(32..36).contains(&signature) {
             return Err("C: unsupported declared signature".into());
         }
         // ASCII C export names only; no ordinal, pointer, or embedded NUL.

@@ -1,0 +1,16 @@
+import { CLibrary, CVoid, CI32, CF64I32, CI32F64 } from @c
+func main() {
+    lib = CLibrary::openTrusted("/absolute/path/to/libmikasa_c_fixture.so")
+    reset = lib.bindVoid("mika_void_reset",0)
+    set = lib.bindVoid("mika_void_set",1)
+    get = lib.bindI32("mika_void_get",0)
+    mixed = lib.bindF64I32("mika_f64_i32")
+    reverse = lib.bindI32F64("mika_i32_f64")
+    set.call1(-42)
+    println(get.call0() == -42)
+    reset.call0()
+    println(get.call0() == 0)
+    println(mixed.call2(1.5,-2) == -0.5)
+    println(reverse.call2(3,1.5) == 1.5)
+    lib.close()
+}

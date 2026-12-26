@@ -27,6 +27,19 @@ func int __mika_task_pair(op: int, first: int, second: int, timeout_ms: int) {
     return result
 }
 
+func int __mika_task_many(op: int, handles: Vec<int>, timeout_ms: int) {
+    count = handles.len()
+    if count < 1 || count > 64 || timeout_ms < 0 || timeout_ms > 60000 { return -3 }
+    for i in 0..count {
+        if handles[i] <= 0 { return __mika_task_invalid(handles[i]) }
+    }
+    list = __mika_buffer_words(handles)
+    at = __mika_buffer_base(list,count*8)
+    result = native_service(op,at,count,timeout_ms,0)
+    _released = native_service(753,list.handle,0,0,0)
+    return result
+}
+
 class Task {
     handle: int
 
@@ -51,6 +64,16 @@ class Task {
     static int all(first: Task, second: Task, timeout_ms: int) {
         return __mika_task_pair(968,first.handle,second.handle,timeout_ms)
     }
+
+    static int raceMany(handles: Vec<int>, timeout_ms: int) {
+        return __mika_task_many(967,handles,timeout_ms)
+    }
+
+    static int allMany(handles: Vec<int>, timeout_ms: int) {
+        return __mika_task_many(968,handles,timeout_ms)
+    }
+
+    int id() { return self.handle }
 
     static int setWorkerLimit(limit: int) { return native_service(971,limit,0,0,0) }
     static int activeWorkers() { return native_service(972,0,0,0,0) }

@@ -31,6 +31,8 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
     let path = library.to_str().unwrap().replace('\\', "/");
     let good = include_str!("../../../examples/native/c_ffi.mika")
         .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
+    let extended = include_str!("../../../examples/native/c_ffi_extended.mika")
+        .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
     let linked = include_str!("../../../examples/native/c_link.mika")
         .replace("/absolute/path/to/libmikasa_c_fixture.so", &path)
         .replace("\r\n", "\n")
@@ -69,6 +71,18 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
         assert_eq!(
             String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
             "true\n".repeat(16)
+        );
+        fs::write(&main, &extended).unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .current_dir(&f.0)
+            .args(&mode)
+            .arg(&main)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(4)
         );
         fs::write(&main, &linked).unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_astra"))
@@ -128,6 +142,9 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
         // intentionally calling a symbol with a falsely declared C signature
         // would itself violate the trusted C API contract and is never tested.
         for body in [
+            "f=lib.bindVoid(\"mika_void_reset\",0)\n f.call1(1)",
+            "f=lib.bindVoid(\"mika_void_set\",1)\n f.call1(2147483648)",
+            "f=lib.bindF64I32(\"mika_f64_i32\")\n println(f.call2(0.0,2147483648))",
             "f=lib.bindI32(\"nonexistent_export\",1)\n println(1)",
             "f=lib.bindI32(\"mika_i32_1\",4)\n println(1)",
             "f=lib.bindI32(\"mika_i32_1\",1)\n println(f.call2(1,2))",
@@ -135,7 +152,7 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
             "f=lib.bindI64(\"mika_i64_1\",1)\n f.close()\n println(f.call1(1))",
             "f=lib.bindI64(\"mika_i64_1\",1)\n lib.close()\n println(f.call1(1))",
         ] {
-            fs::write(&main, format!("import {{ CLibrary, CI32, CI64 }} from @c\nfunc main() {{\n lib=CLibrary::openTrusted({path:?})\n {body}\n}}\n")).unwrap();
+            fs::write(&main, format!("import {{ CLibrary, CI32, CI64, CVoid, CF64I32 }} from @c\nfunc main() {{\n lib=CLibrary::openTrusted({path:?})\n {body}\n}}\n")).unwrap();
             let out = Command::new(env!("CARGO_BIN_EXE_astra"))
                 .current_dir(&f.0)
                 .args(&mode)

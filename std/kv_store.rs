@@ -329,3 +329,34 @@ pub fn put_many(path: &str, entries: Vec<(String, String)>) -> Result<(), String
         Ok(())
     })
 }
+
+/// Count keys with a UTF-8 prefix without cloning their values.
+/// An empty prefix counts every key.
+#[allow(dead_code)]
+pub(crate) fn count_prefix(path: &str, prefix: &str) -> Result<i64, String> {
+    if prefix.len() > MAX_KEY {
+        return Err("kv prefix exceeds 4096 UTF-8 bytes".into());
+    }
+    operate(path, false, |_, rows| {
+        Ok(rows
+            .range(prefix.to_owned()..)
+            .take_while(|(key, _)| key.starts_with(prefix))
+            .count() as i64)
+    })
+}
+
+/// Insert only if absent under the existing exclusive lock.
+#[allow(dead_code)]
+pub(crate) fn put_if_absent(path: &str, key: &str, value: &str) -> Result<bool, String> {
+    valid_key(key)
+        .and_then(|()| valid_value(value))
+        .map_err(|e| e.to_string())?;
+    operate(path, true, |path, mut rows| {
+        if rows.contains_key(key) {
+            return Ok(false);
+        }
+        rows.insert(key.into(), value.into());
+        persist(path, &rows)?;
+        Ok(true)
+    })
+}

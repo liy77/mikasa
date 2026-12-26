@@ -66,7 +66,23 @@ class Style {
     static Style text(color: Color) { return Style { foreground: color.value,background: -1,flags: 0 } }
     Style fg(color: Color) { return Style { foreground: color.value,background: self.background,flags: self.flags } }
     Style bg(color: Color) { return Style { foreground: self.foreground,background: color.value,flags: self.flags } }
+    bool valid() {
+        fg = Color { value: self.foreground }
+        bg = Color { value: self.background }
+        return fg.valid() && bg.valid() && self.flags >= 0 && self.flags <= 63
+    }
+    bool has(bit: int) {
+        if !self.valid() { return false }
+        if bit != 1 && bit != 2 && bit != 4 && bit != 8 && bit != 16 && bit != 32 { return false }
+        return (self.flags/bit)%2 == 1
+    }
+    Style without(bit: int) {
+        if !self.valid() || (bit != 1 && bit != 2 && bit != 4 && bit != 8 && bit != 16 && bit != 32) { return Style { foreground: self.foreground, background: self.background, flags: -1 } }
+        if self.has(bit) { return Style { foreground: self.foreground, background: self.background, flags: self.flags-bit } }
+        return self
+    }
     Style flag(bit: int) {
+        if self.flags < 0 || self.flags > 63 { return Style { foreground: self.foreground,background: self.background,flags: -1 } }
         if bit != 1 && bit != 2 && bit != 4 && bit != 8 && bit != 16 && bit != 32 { return Style { foreground: self.foreground,background: self.background,flags: -1 } }
         if (self.flags/bit)%2 == 0 { return Style { foreground: self.foreground,background: self.background,flags: self.flags+bit } }
         return Style { foreground: self.foreground,background: self.background,flags: self.flags }
@@ -115,6 +131,21 @@ class Terminal {
     int cursorMove(dx: int,dy: int) { return native_service(1108,self.stream,dx,dy,0) }
     int flush() { return native_service(1109,self.stream,0,0,0) }
     int paint(text: &str,style: Style) { return __terminal_style(1240,self.stream,text,[style.foreground,style.background,style.flags]) }
+    int paintLine(text: &str, style: Style) {
+        if !style.valid() { return -1 }
+        code = self.paint(text,style)
+        if code != 0 { return code }
+        return self.writeLine("")
+    }
+    int rule(width: int, style: Style) {
+        if width < 1 || width > 240 || !style.valid() { return -1 }
+        data = Buffer::alloc(width)
+        if !data.valid() { return -9 }
+        data.fill(45)
+        text = data.toString()
+        data.free()
+        return self.paintLine(text,style)
+    }
     int boxText(text: &str,width: int) { return __terminal_widget(1241,self.stream,text,width) }
     int table(rows: &str,width: int) { return __terminal_widget(1242,self.stream,rows,width) }
     int progress(current: int,total: int,width: int) { return native_service(1243,self.stream,current,total,width) }

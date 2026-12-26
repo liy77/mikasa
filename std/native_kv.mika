@@ -1,0 +1,57 @@
+// Checked bounded source facade. Only the caller supplies the database path.
+func int __kv_call(op: int, path: &str, key: &str, value: &str, expected: &str, out: int, cap: int) {
+    pn = path.byte_len()
+    kn = key.byte_len()
+    vn = value.byte_len()
+    en = expected.byte_len()
+    if pn < 1 || pn > 4096 || (kn < 1 && op != 1534) || kn > 4096 || vn > 1048576 || en > 1048576 { return -3 }
+    // One allocation and one descriptor, checked before writing.
+    total = 64 + pn + kn + vn + en
+    record = Buffer::alloc(total)
+    if !record.valid() { return -11 }
+    base = __mika_buffer_base(record,total)
+    pat = 64
+    kat = pat + pn
+    vat = kat + kn
+    eat = vat + vn
+    record.writeInt64LE(0,base+pat)
+    record.writeInt64LE(8,pn)
+    record.writeInt64LE(16,base+kat)
+    record.writeInt64LE(24,kn)
+    record.writeInt64LE(32,base+vat)
+    record.writeInt64LE(40,vn)
+    record.writeInt64LE(48,base+eat)
+    record.writeInt64LE(56,en)
+    record.write(path,pat)
+    record.write(key,kat)
+    record.write(value,vat)
+    record.write(expected,eat)
+    result = native_service(op,base,64,out,cap)
+    record.free()
+    return result
+}
+
+class KvStore {
+    reserved: int
+    static int getInto(path: &str, key: &str, output: Buffer) {
+        cap = output.length()
+        if cap < 0 { return -3 }
+        at = __mika_buffer_base(output,cap)
+        return __kv_call(1530,path,key,"","",at,cap)
+    }
+    static int put(path: &str, key: &str, value: &str) {
+        return __kv_call(1531,path,key,value,"",0,0)
+    }
+    static int delete(path: &str, key: &str) {
+        return __kv_call(1532,path,key,"","",0,0)
+    }
+    static int countPrefix(path: &str, prefix: &str) {
+        return __kv_call(1534,path,prefix,"","",0,0)
+    }
+    static int putIfAbsent(path: &str, key: &str, value: &str) {
+        return __kv_call(1535,path,key,value,"",0,0)
+    }
+    static int compareExchange(path: &str, key: &str, expected: &str, value: &str) {
+        return __kv_call(1533,path,key,value,expected,0,0)
+    }
+}

@@ -1,0 +1,26 @@
+import { System, ProcessUsage, FilesystemUsage } from @system
+import { Cpu } from @cpu
+
+func main() {
+    before = System::processUsage()
+    disk = System::filesystemUsage(System::currentDirectory())
+    if System::isWindows() {
+        println(before.status == -11)
+        println(disk.status == -11)
+        println(before.peakResidentBytes == 0)
+        println(disk.totalBytes == 0)
+    } else {
+        println(before.status == 0 && before.userNanos >= 0 && before.kernelNanos >= 0)
+        println(before.peakResidentBytes > 0 && before.minorFaults >= 0 && before.majorFaults >= 0)
+        println(disk.status == 0 && disk.blockBytes > 0 && disk.totalBytes > 0)
+        println(disk.availableBytes >= 0 && disk.availableBytes <= disk.freeBytes && disk.freeBytes <= disk.totalBytes)
+    }
+    after = System::processUsage()
+    println(after.status == before.status)
+    println(after.userNanos >= before.userNanos && after.kernelNanos >= before.kernelNanos)
+    invalid = System::filesystemUsage("relative-path")
+    println(invalid.status < 0 && invalid.totalBytes == 0)
+    println(Cpu::hasFeature("sse2") == 1)
+    println(Cpu::hasFeature("notafeature") == -1)
+    println(Cpu::hasFeature("") == -1)
+}

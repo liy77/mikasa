@@ -371,6 +371,10 @@ class ContainerEngine {
         cmd.close()
         return result
     }
+    ContainerResult pause(name: &str, timeoutMs: int) { return __mika_container_subject(self,"pause",name,timeoutMs) }
+    ContainerResult unpause(name: &str, timeoutMs: int) { return __mika_container_subject(self,"unpause",name,timeoutMs) }
+    ContainerResult networks(timeoutMs: int) { return __mika_container_list(self,"network",timeoutMs) }
+    ContainerResult volumes(timeoutMs: int) { return __mika_container_list(self,"volume",timeoutMs) }
     ContainerResult restart(name: &str, timeoutMs: int) { return __mika_container_subject(self,"restart",name,timeoutMs) }
     ContainerResult wait(name: &str, timeoutMs: int) { return __mika_container_subject(self,"wait",name,timeoutMs) }
     ContainerResult start(name: &str, timeoutMs: int) { return __mika_container_subject(self,"start",name,timeoutMs) }
@@ -582,4 +586,12 @@ func str __mika_container_cpu_text(milli: int) {
     value = data.toString()
     data.free()
     return value
+}
+
+func ContainerResult __mika_container_list(engine: ContainerEngine, kind: &str, timeoutMs: int) {
+    cmd = engine.command(kind)
+    _arg = cmd.arg("ls")
+    result = cmd.run(timeoutMs)
+    cmd.close()
+    return result
 }

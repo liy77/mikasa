@@ -148,3 +148,11 @@ func int android_boottime_ns() { return native_service(1426,0,0,0,0) }
 func int android_uid() { return native_service(1427,0,0,0,0) }
 func int android_release_into(offset: int, capacity: int) { return native_service(1428,offset,capacity,0,0) }
 func int android_abi_into(offset: int, capacity: int) { return native_service(1429,offset,capacity,0,0) }
+
+// POSIX process and filesystem snapshots in little-endian signed 64-bit words.
+func int system_process_usage_into(offset: int, capacity: int) {
+    return native_service(1430,offset,capacity,0,0)
+}
+func int system_filesystem_usage_into(path_offset: int, path_length: int, offset: int, capacity: int) {
+    return native_service(1431,path_offset,path_length,offset,capacity)
+}

@@ -5,3 +5,18 @@ func void panic_assert(condition: bool) requires { condition } {
 func void panic_now() requires { false } {
     return
 }
+
+// Preserve a diagnostic before checked fatal termination. No unwinding.
+func void panic_with_message(message: &str) {
+    eprintln!("{}",message)
+    panic_now()
+}
+func void panic_assert_message(condition: bool, message: &str) {
+    if !condition { panic_with_message(message) }
+}
+func void panic_assert_eq_int(actual: int, expected: int) requires { actual == expected } {
+    return
+}
+func void panic_assert_ne_int(actual: int, unexpected: int) requires { actual != unexpected } {
+    return
+}

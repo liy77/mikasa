@@ -65,6 +65,16 @@ class CLibrary {
     CF64 bindLinkedF64(symbol: &str, arity: int) {
         return CF64 { handle: __mika_c_bind(self.handle,symbol,7,arity) }
     }
+    CVoid bindVoid(symbol: &str, arity: int) {
+        if arity != 0 && arity != 1 { return CVoid { handle: __mika_c_bind(self.handle,symbol,8,-1) } }
+        return CVoid { handle: __mika_c_bind(self.handle,symbol,8,arity) }
+    }
+    CF64I32 bindF64I32(symbol: &str) {
+        return CF64I32 { handle: __mika_c_bind(self.handle,symbol,8,2) }
+    }
+    CI32F64 bindI32F64(symbol: &str) {
+        return CI32F64 { handle: __mika_c_bind(self.handle,symbol,8,3) }
+    }
     void close() {
         _status = native_service(1041,self.handle,0,0,0)
     }
@@ -103,5 +113,29 @@ class CF64 {
     f64 call1(a: f64) { return native_math_from_bits64(native_service(1057,self.handle,native_math_to_bits64(a),0,0)) }
     f64 call2(a: f64, b: f64) { return native_math_from_bits64(native_service(1058,self.handle,native_math_to_bits64(a),native_math_to_bits64(b),0)) }
     f64 call3(a: f64, b: f64, c: f64) { return native_math_from_bits64(native_service(1059,self.handle,native_math_to_bits64(a),native_math_to_bits64(b),native_math_to_bits64(c))) }
+    void close() { _status = native_service(1043,self.handle,0,0,0) }
+}
+
+
+class CVoid {
+    handle: int
+    void call0() { _status = native_service(1450,self.handle,0,0,0) }
+    void call1(a: int) { _status = native_service(1451,self.handle,a,0,0) }
+    void close() { _status = native_service(1043,self.handle,0,0,0) }
+}
+
+class CF64I32 {
+    handle: int
+    f64 call2(a: f64, b: int) {
+        return native_math_from_bits64(native_service(1452,self.handle,native_math_to_bits64(a),b,0))
+    }
+    void close() { _status = native_service(1043,self.handle,0,0,0) }
+}
+
+class CI32F64 {
+    handle: int
+    f64 call2(a: int, b: f64) {
+        return native_math_from_bits64(native_service(1453,self.handle,a,native_math_to_bits64(b),0))
+    }
     void close() { _status = native_service(1043,self.handle,0,0,0) }
 }

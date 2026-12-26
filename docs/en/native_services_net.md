@@ -229,3 +229,16 @@ func main() {
     status = socket_close(listener)
 }
 ```
+
+## Managed buffer subranges without extra slicing
+
+`TcpSocket.readIntoAt(buffer,index,count)`, `readExactIntoAt`, `writeFromAt`,
+`writeAllFromAt` and `peekIntoAt`, plus connected `UdpSocket.sendFromAt`,
+`receiveIntoAt` and `peekIntoAt`, transfer directly using a validated range in
+the existing managed buffer. No temporary Buffer slice or extra application-level copy is required; normal OS and hosted service transport copies still apply.
+Invalid ranges return -3 and invalid/freed buffers return -2 before network I/O.
+Indices and counts are byte-based, not characters; read/peek leave bytes outside
+the requested range unchanged. TCP exact reads and all-writes preserve the underlying
+socket timeout and partial-transfer semantics; a subsequent error may follow partial
+I/O. UDP receives preserve datagram boundaries. Existing whole-buffer methods use
+the same checks. See [real loopback example](../../examples/native/network_ranges.mika).

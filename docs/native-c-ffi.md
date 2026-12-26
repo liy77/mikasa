@@ -28,7 +28,7 @@ A `c_void` pointer is an opaque raw address, not a Mikasa integer.
 Dereferencing it or invoking an unsafe foreign function still requires the
 appropriate Rust safety invariants. Precise uses Rust/Cargo; ordinary
 generated Rust also provides these named type imports. Raw addresses,
-callbacks, unsigned and mixed signatures and void returns are **not** exposed
+callbacks, unsigned and arbitrary mixed signatures are **not** exposed
 by the existing checked Astra broker. The hosted VM/AOT link declarations do
 accept the exact spelling aliases `c_int` (i32), `c_longlong` (i64),
 `c_float` (f32), `c_double` (f64) directly in homogeneous signatures,
@@ -66,13 +66,17 @@ Use the real absolute path to a shared library (`.dll` on Windows, `.so` on Linu
 | function.close() | Invalidate that binding, including copies. |
 | library.close() | Invalidate its bindings before unloading its library reference. |
 
-Every argument and return must have the same scalar C lane, and arity is 0–3. The Mikasa CI32 and CI64 classes return Mikasa int; CI32 narrows input with an explicit range check. CF32 and CF64 use Mikasa f32 and f64. This API does not pass raw addresses, C pointers, strings, structs, unsigned values, mixed lanes, C++ mangled names, variadic functions, callbacks, or void returns. Use a small trusted C wrapper with one supported signature to adapt an existing API. Do not guess widths using `long`, which differs across platforms. Prefer fixed-width C integers.
+For the four original classes, every argument and return has the same scalar C lane, and arity is 0–3. The Mikasa CI32 and CI64 classes return Mikasa int; CI32 narrows input with an explicit range check. CF32 and CF64 use Mikasa f32 and f64. This API does not pass raw addresses, C pointers, strings, structs, unsigned values, arbitrary mixed lanes, C++ mangled names, variadic functions, or callbacks. Use a small trusted C wrapper with one supported signature to adapt an existing API. Do not guess widths using `long`, which differs across platforms. Prefer fixed-width C integers.
 
 32 live libraries and 256 live bindings per registry; library paths up to 4096 UTF-8 bytes, export names up to 255 ASCII letters/digits/underscores, no ordinal lookup. IDs are monotonic, not pointer values. Closing a library invalidates all still-bound functions even if a copy exists. Invalid path, symbol, arity, range and stale handles stop execution with a diagnostic. Separate libraries are independent. The shared registry caches the typed function pointer at bind time; it never guesses functions or signatures.
 
+### Additional scalar signatures
+
+`lib.bindVoid(symbol,0)` returns CVoid for `void(void)`; arity 1 accepts `void(int32_t)`. Call `call0()` or `call1(value)`, with no result. `lib.bindF64I32(symbol)` and `lib.bindI32F64(symbol)` bind `double(double,int32_t)` and `double(int32_t,double)`; both offer `call2`. i32 arguments are range-checked before dispatch. These manual bindings do not enable arbitrary mixed ABIs or new #[link] signatures. See the [example](../examples/native/c_ffi_extended.mika).
+
 ## Build and run the fixture
 
-The [C fixture](../examples/native/c_ffi_fixture.c) exports the 16 supported signatures. On Linux:
+The [C fixture](../examples/native/c_ffi_fixture.c) exports the original 16 homogeneous signatures. On Linux:
 
 ```sh
 cc -shared -fPIC -O2 examples/native/c_ffi_fixture.c -o /tmp/libmikasa_c_fixture.so

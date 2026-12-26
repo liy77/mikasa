@@ -41,6 +41,15 @@ class Cpu {
     static int coreVendor(index: int, data: Buffer) { return __mika_cpu_output(949,index,data) }
     static int architecture(data: Buffer) { return __mika_cpu_output(950,0,data) }
     static int features(data: Buffer) { return __mika_cpu_output(951,0,data) }
+    static int hasFeature(name: &str) {
+        size = name.byte_len()
+        if size < 1 || size > 32 { return -1 }
+        data = Buffer::from(name)
+        if !data.valid() { return -6 }
+        result = native_service(1432,__mika_buffer_base(data,size),size,0,0)
+        data.free()
+        return result
+    }
     static int snapshot(data: Buffer) { return __mika_cpu_output(952,0,data) }
     static int core(index: int, data: Buffer) { return __mika_cpu_output(953,index,data) }
     static int threadAffinity(data: Buffer) { return __mika_cpu_output(954,0,data) }

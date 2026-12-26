@@ -79,3 +79,12 @@ Veja [WebSocket](native_services_ws.md) para `server.on("connection")`, `socket.
 | `event_dropped(subscription)` | quantidade de notificações perdidas |
 
 Descritores contêm valores i64 little-endian; nome, payload e descritores não podem se sobrepor. Prefira as classes gerenciadas.
+
+### Eventos binários
+
+`emitBytes(name,Vec<int>)` aceita bytes de 0 a 255, inclusive NUL e
+sequências não UTF-8, até 524288 bytes por mensagem. O método
+`receiveBytes()` devolve um `EventBinary`: `valid()`, `name()`,
+`bytes()` (cópia independente), `status`, `code`, `source`,
+`name_length` e `close()`. Um evento vazio é sucesso (status 0);
+fila vazia tem status negativo. Fechar o resultado invalida aliases.

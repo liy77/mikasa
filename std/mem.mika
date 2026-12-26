@@ -54,3 +54,40 @@ func bool checked_range(length: int, offset: int, count: int) {
     if length < 0 || offset < 0 || count < 0 || count > length { return false }
     return offset <= length-count
 }
+
+// Offset of the next field, honoring its alignment but not trailing padding.
+func Result<int,int> layout_extend_offset(size: int, next_alignment: int) {
+    return align_up(size,next_alignment)
+}
+
+// Total extent of two fields; caller may round up for trailing padding.
+func Result<int,int> layout_extend_size(size: int, next_size: int, next_alignment: int) {
+    if next_size < 0 { return Err(1) }
+    return match align_up(size,next_alignment) {
+        Ok(offset) => {
+            if offset > 9223372036854775807-next_size { return Err(4) }
+            return Ok(offset+next_size)
+        },
+        Err(e) => Err(e)
+    }
+}
+
+// Logical alignment of combined layout.
+func Result<int,int> layout_max_alignment(left: int, right: int) {
+    if !mem_valid_alignment(left) || !mem_valid_alignment(right) { return Err(3) }
+    if left > right { return Ok(left) }
+    return Ok(right)
+}
+
+func Result<int,int> align_down(offset: int, alignment: int) {
+    if offset < 0 { return Err(1) }
+    if !mem_valid_alignment(alignment) { return Err(3) }
+    return Ok(offset-offset%alignment)
+}
+
+// Zero-sized ranges never overlap; input bounds must be valid.
+func bool ranges_overlap(length: int, left: int, left_count: int, right: int, right_count: int) {
+    if !checked_range(length,left,left_count) || !checked_range(length,right,right_count) { return false }
+    if left_count == 0 || right_count == 0 { return false }
+    return left < right+right_count && right < left+left_count
+}
