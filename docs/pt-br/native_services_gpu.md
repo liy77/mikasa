@@ -77,7 +77,7 @@ Saída esperada com hardware: true. Em uma máquina sem GPU suportada o exemplo 
 
 ## ABI de baixo nível (avançado)
 
-Todos os argumentos e retornos são int com sinal, exceto objetos gerenciados. Deslocamentos e tamanhos na memória do host são intervalos explícitos de bytes no banco compartilhado de 1 MiB.
+Todos os argumentos e retornos são int com sinal, exceto objetos gerenciados. Deslocamentos e tamanhos na memória do host são intervalos explícitos de bytes no banco compartilhado, na área direta ou no pool gerenciado ativo.
 
 | Op | Função (todas retornam int) | Sucesso |
 | --- | --- | --- |
@@ -122,7 +122,7 @@ Upload/cópia/cálculo retornam uma contagem após submissão à fila. A leitura
 | -9 | timeout de leitura ou espera explícita |
 | erro de execução | intervalo físico inválido no banco do host ou descritor matricial malformado |
 
-Até 64 adaptadores enumerados, 8 dispositivos abertos, 128 buffers ativos, 16 MiB por buffer, 64 MiB de capacidade total solicitada em buffers GPU. Transferências do banco do host são limitadas a intervalos verificados de 1 MiB; o conjunto gerenciado de Buffer tem 512 KiB compartilhados. Alocações adicionais do driver e uso de recursos não são apresentados como medidas exatas de VRAM. Não há compilação WGSL arbitrária, endereços de memória, superfícies de renderização, janelas, apresentação gráfica, ray tracing, controle do driver gráfico nem fallback CPU. O acesso ao serviço GPU possui efeitos de host e está indisponível em Pure e execuções protegidas.
+Até 64 adaptadores enumerados, 8 dispositivos abertos, 128 buffers ativos, 16 MiB por buffer, 64 MiB de capacidade total solicitada em buffers GPU. Transferências do banco do host devem caber em intervalos ativos verificados; o conjunto gerenciado de Buffer tem 31 MiB compartilhados. Alocações adicionais do driver e uso de recursos não são apresentados como medidas exatas de VRAM. Não há compilação WGSL arbitrária, endereços de memória, superfícies de renderização, janelas, apresentação gráfica, ray tracing, controle do driver gráfico nem fallback CPU. O acesso ao serviço GPU possui efeitos de host e está indisponível em Pure e execuções protegidas.
 
 ## Backends e verificação
 

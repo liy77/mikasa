@@ -199,8 +199,8 @@ independent handle to close.
 | -12 | Usage sample not ready or refresh interval not elapsed |
 | -13 | Affinity unsupported (including hosted AOT), or execution has moved threads |
 
-Unknown operations trap. The shared bank is bounded to 1 MiB and the managed
-Buffer pool to 512 KiB. Outputs explicitly report byte length; no trailing
+Unknown operations trap. The direct area is bounded to 1 MiB and the managed
+Buffer pool to 31 MiB. Outputs explicitly report byte length; no trailing
 NUL is written. The CPU service does not enumerate arbitrary processes or
 change clock rates, voltages, boot configuration, priority or system affinity.
 Use trusted programs; the guarded execution and Pure contracts do not grant

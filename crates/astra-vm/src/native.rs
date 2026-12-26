@@ -167,7 +167,8 @@ impl<'ast> Frame<'ast> {
     fn slot(&mut self) -> NativeResult<Slot> {
         // Keep a frame below one Windows guard page, even after accounting
         // for return address, saved RBP and the private runtime's scratch.
-        if self.slots >= 384 {
+        // The private text checkpoint is not a user-visible live local.
+        if self.slots >= 384 + u32::from(self.text_mark.is_some()) {
             return Err("native function exceeds 384 live stack slots".into());
         }
         self.slots += 1;

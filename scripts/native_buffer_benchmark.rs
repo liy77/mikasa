@@ -2,6 +2,10 @@
 // Run scripts/benchmarks/bench_native_buffer.py for paired baseline/current samples.
 use std::{hint::black_box, time::Instant};
 const BANK_SIZE: usize = 1 << 20;
+// Use the same fixed 512 KiB managed pool for both historical kernels; this
+// measures allocator strategy, not a larger bank's allocation/zeroing cost.
+#[allow(dead_code)]
+const BANK_FLOOR: usize = BANK_SIZE / 2;
 #[path = "../crates/astra-vm/src/native_services/buffer.rs"]
 mod buffer;
 

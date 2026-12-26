@@ -32,6 +32,8 @@ jobs:
         with:
           components: rustfmt
       - run: cargo fmt -- --check
+      - name: Check native stream machine-code bounds and scratch layout
+        run: python3 scripts/gen-native-stream-os.py --check
 
   clippy:
     name: Clippy

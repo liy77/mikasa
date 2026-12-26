@@ -1,6 +1,6 @@
 //! Dedicated inherited pipe protocol for native service programs. This code
 //! emits machine instructions, not a source or bytecode interpreter. The
-//! checked source's byte bank remains private to the child; fixed-size copies
+//! checked source's byte bank remains private to the child; bounded live ranges
 //! cross the pipe, never addresses. Runtime output is a separate frame type.
 use super::{Code, Cond, Runtime, Stream, StreamOp, BANK};
 use crate::native::runtime::{WIN_PEEK_PIPE, WIN_READ, WIN_SLEEP};
@@ -54,6 +54,20 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
     imm64(c, protocol::RESPONSE);
     c.emit(&[0x48, 0x39, 0x04, 0x24]);
     c.branch(Cond::NotEqual, stream.service_error);
+    // Validate all three reply lengths before forming a pointer or installing
+    // the next extent. Even a malformed private pipe reply must fail closed.
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 32, 0x48, 0x3d]); // rax=next
+    c.emit(&(crate::native_services::BANK_FLOOR as u32).to_le_bytes());
+    c.branch(Cond::Below, stream.service_error);
+    c.emit(&[0x48, 0x3d]);
+    c.emit(&StreamOp::CAPACITY.to_le_bytes());
+    c.branch(Cond::Above, stream.service_error);
+    c.emit(&[0x48, 0x8b, 0x4c, 0x24, 16, 0xba]); // rcx=offset; edx=capacity
+    c.emit(&StreamOp::CAPACITY.to_le_bytes());
+    c.emit(&[0x48, 0x39, 0xd1]); // cmp rcx,rdx
+    c.branch(Cond::Above, stream.service_error);
+    c.emit(&[0x48, 0x29, 0xca, 0x48, 0x39, 0x54, 0x24, 24]); // capacity-offset, cmp following
+    c.branch(Cond::Above, stream.service_error);
     data_ptr(stream, c);
     c.emit(&[0x48, 0x8b, 0x44, 0x24, 32, 0x48, 0x89, 0x86]); // rax=next; [rsi+length]=rax
     c.emit(&stream.service_length_offset().to_le_bytes());

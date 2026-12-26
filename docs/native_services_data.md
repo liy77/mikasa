@@ -2,7 +2,7 @@
 
 [Português (Brasil)](pt-br/native_services_data.md)
 
-`@data` exposes real binary algorithms through the [shared native gateway](native-services.md), using the same [1 MiB byte bank](native_services_buffer.md) as the other services. It uses production SHA-2, HMAC, HKDF and AES-GCM from AWS-LC, X25519 and XEdDSA from curve25519-dalek, OS-backed secure randomness, miniz zlib compression and zlib-rs decompression. These are the primitives used by Signal-style and Noise-style protocols (for example the WhatsApp Web handshake); it is not a generic Rust API.
+`@data` exposes real binary algorithms through the [shared native gateway](native-services.md), using the same [checked byte bank](native_services_buffer.md) as the other services. It uses production SHA-2, HMAC, HKDF and AES-GCM from AWS-LC, X25519 and XEdDSA from curve25519-dalek, OS-backed secure randomness, miniz zlib compression and zlib-rs decompression. These are the primitives used by Signal-style and Noise-style protocols (for example the WhatsApp Web handshake); it is not a generic Rust API.
 
 ## Crypto and Binary classes (recommended)
 
@@ -36,7 +36,7 @@ Expected: SHA-256 of abc in lowercase hex (ba7816bf…15ad).
 | `Crypto::hkdfSha256(salt: Buffer, ikm: Buffer, info: Buffer, length: int) -> Buffer` | owned Buffer of `length` derived bytes (1..8160) |
 | `Crypto::aesGcmSeal(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) -> Buffer` | owned ciphertext followed by the 16-byte tag |
 | `Crypto::aesGcmOpen(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer` | owned plaintext; empty when authentication fails |
-| `Crypto::aesGcmOpenInPlace(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) -> int` | decrypts `data` into itself and truncates it; returns the plaintext length, or a negative error leaving `data` unchanged. A large message then needs only its own size in the 512 KiB Buffer pool |
+| `Crypto::aesGcmOpenInPlace(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) -> int` | decrypts `data` into itself and truncates it; returns the plaintext length, or a negative error leaving `data` unchanged. A large message then needs only its own size in the 31 MiB Buffer pool |
 | `Crypto::xeddsaSign(privateKey: Buffer, message: Buffer) -> Buffer` | owned 64-byte XEdDSA signature |
 | `Crypto::xeddsaVerify(publicKey: Buffer, message: Buffer, signature: Buffer) -> bool` | `true` only for a valid signature |
 | `Crypto::sha1(input: Buffer) -> Buffer` | owned 20-byte SHA-1 digest (legacy protocols only) |
@@ -139,7 +139,7 @@ Ops 510–515 and 517–519, 521–522 take a descriptor of little-endian i64 `(
 | 521 `pbkdf2_sha256` | password, salt, iterations (4 bytes, big-endian) | 1 to 10,000,000 iterations; fills the whole output range (1..1024 bytes). |
 | 522 `aes_ctr` | key (32), iv (16), data | AES-256 in CTR mode with a 128-bit big-endian counter starting at `iv`. Any data length; the same call encrypts and decrypts. |
 | 523 / 524 `aes_cbc_encrypt` / `aes_cbc_decrypt` | key (32), iv (16), data | AES-256-CBC with PKCS#7 padding (Signal messages, WhatsApp media). Decrypt needs whole 16-byte blocks and valid padding; the output range may be the data range itself. |
-| 525 `zlib_decompress_range` | zlib data, offset (8 bytes, little-endian) | Inflates and keeps only the output from `offset`, up to the output capacity; 0 past the end. Reads a result larger than the 512 KiB Buffer pool in pieces: `Binary::zlibDecompressRangeInto(input, offset, output)`. |
+| 525 `zlib_decompress_range` | zlib data, offset (8 bytes, little-endian) | Inflates and keeps only the output from `offset`, up to the output capacity; 0 past the end. Reads a result larger than the 31 MiB Buffer pool in pieces: `Binary::zlibDecompressRangeInto(input, offset, output)`. |
 | 526 `hkdf_sha256_each` | salt, items, info, item size (8 bytes, little-endian) | HKDF-SHA256 of each item; the output range is split evenly between them. |
 | 527 `aes_cbc_decrypt_each` | key (32), framed records | AES-256-CBC with PKCS#7 padding per record: 4-byte little-endian length, iv, data. Output uses the same frame; length 0 marks a record that does not open. |
 | 528 `x3dh_seal_each` | identity private key (32), peers, plaintext | per peer: identity key, signed prekey, signature (64), one-time prekey and a byte that says if there is one; the output is a 4-byte little-endian length, ephemeral public key, root key, ratchet private key and the SignalMessage |
@@ -179,7 +179,7 @@ Runnable file: [data_curve_aead.mika](../examples/native/data_curve_aead.mika). 
 
 **hex_encode** writes lowercase ASCII hexadecimal; **hex_decode** accepts uppercase or lowercase hexadecimal digits, requires an even input length, and rejects separators, prefixes and whitespace. **base64_encode** writes standard, padded ASCII Base64 using the RFC 4648 alphabet A-Z, a-z, 0-9, + and /. **base64_decode** accepts canonical padded form only: a multiple of four input bytes, legal alphabet, final padding when required, and zero unused bits in the last sextets. It rejects URL-safe variants, whitespace and noncanonical padding.
 
-**zlib_compress** writes one zlib-framed DEFLATE stream (not gzip, ZIP or raw DEFLATE). Compression uses level 1; compressed output can exceed input size and is not required to match another encoder byte-for-byte. **zlib_decompress** enforces the destination capacity before writing and checks the complete frame; truncated, malformed or trailing input is rejected. The 1 MiB bank limits both encoded and decoded ranges, and the caller must supply a real output capacity even for highly compressible input. The API has no incremental stream state or configurable compression level.
+**zlib_compress** writes one zlib-framed DEFLATE stream (not gzip, ZIP or raw DEFLATE). Compression uses level 1; compressed output can exceed input size and is not required to match another encoder byte-for-byte. **zlib_decompress** enforces the destination capacity before writing and checks the complete frame; truncated, malformed or trailing input is rejected. The direct area and live managed extent bound both encoded and decoded ranges, and the caller must supply a real output capacity even for highly compressible input. The API has no incremental stream state or configurable compression level.
 
 ## Errors
 

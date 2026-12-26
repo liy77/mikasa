@@ -68,9 +68,15 @@ impl Op {
     }
 
     #[cfg(feature = "jit")]
-    pub(crate) fn byte_cost(self, args: &[i64; 5]) -> usize {
+    fn byte_cost(self, args: &[i64; 5], live: usize) -> usize {
         match self {
-            Self::Service => CAPACITY,
+            Self::Service => match args[0] {
+                // Keep the old 1 MiB conservative base charge for metadata
+                // calls; allocation/free and real scans still charge bytes.
+                230 | 751 | 752 | 755 => crate::native_services::BANK_FLOOR,
+                750 => live.max(usize::try_from(args[1]).unwrap_or(CAPACITY).min(CAPACITY)),
+                _ => live,
+            },
             Self::DecodeUtf8 => usize::try_from(args[1]).unwrap_or(CAPACITY).min(CAPACITY),
             Self::Move => usize::try_from(args[2]).unwrap_or(CAPACITY).min(CAPACITY),
             Self::Fill => usize::try_from(args[1]).unwrap_or(CAPACITY).min(CAPACITY),
@@ -101,6 +107,16 @@ fn byte(n: i64) -> Result<u8, String> {
 }
 
 impl Gateway {
+    #[cfg(feature = "jit")]
+    pub(crate) fn byte_cost(&self, op: Op, args: &[i64; 5]) -> usize {
+        let live = self
+            .services
+            .as_ref()
+            .map(|state| state.bank_extent())
+            .unwrap_or(crate::native_services::BANK_FLOOR);
+        op.byte_cost(args, live)
+    }
+
     pub(crate) fn decode_utf8(&mut self, offset: i64, len: i64) -> Result<String, String> {
         if len > 65536 {
             return Err("Buffer: UTF-8 conversion exceeds 65536 bytes".into());

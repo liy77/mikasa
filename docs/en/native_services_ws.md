@@ -183,7 +183,7 @@ The two addresses are distinct, and closing the first does not affect the second
 | `connection.sendBinary(data: Buffer) -> int` | Binary payload byte count. |
 | `connection.receive(data: Buffer) -> WsMessage` | One complete message with status/kind/close_code. |
 | `connection.pendingLength() -> int` | Bytes in retained message, or 0 if none. |
-| `connection.receivePart(buffer) -> int` | Moves the next part of a retained message (one that returned -6) into `buffer` and returns its length; 0 once the whole message is taken. Use it for messages larger than the 512 KiB Buffer pool. |
+| `connection.receivePart(buffer) -> int` | Moves the next part of a retained message (one that returned -6) into `buffer` and returns its length; 0 once the whole message is taken. Use it for messages larger than the 31 MiB Buffer pool. |
 | `connection.ping(data: Buffer) -> int` | Ping payload byte count (≤125). |
 | `connection.pong(data: Buffer) -> int` | Pong payload byte count (≤125). |
 | `connection.pingEmpty() / pongEmpty() -> int` | 0 on successful empty control frame. |

@@ -31,7 +31,7 @@ func main() {
 - `toString()`, `toBytes()`: converte para UTF-8 estrito (até 65.536 bytes) ou vetor copiado.
 - `slice(first,after)`, `copyTo(target,targetIndex,sourceIndex,count)`: fatia independente e cópia com sobreposição.
 - `truncate(size)`, `free()`: reduz tamanho, ou libera e zera; todos os aliases ficam inválidos após liberação.
-O pool gerenciado tem 512 KiB no total e até 4.096 alocações vivas. Identificadores não são reutilizados. As alocações restantes são descartadas ao encerrar. Ao misturar chamadas com offsets manuais, mantenha os offsets brutos abaixo de 524.288. A API bruta preserva o banco original de 1 MiB e o AOT independente; Buffer gerenciado usa `astra native-services` no PE/ELF. A biblioteca não é compartilhada entre threads.
+O pool gerenciado tem 31 MiB no total e até 4.096 alocações vivas. Identificadores não são reutilizados. As alocações restantes são descartadas ao encerrar. Ao misturar chamadas com offsets manuais, mantenha os offsets brutos abaixo de 1.048.576. A API bruta tem um banco físico de 32 MiB e suporta AOT independente; chamadas de serviço só podem acessar o primeiro MiB e a extensão gerenciada ativa; Buffer gerenciado usa `astra native-services` no PE/ELF. A biblioteca não é compartilhada entre threads.
 
 ## Referência da API
 
@@ -53,7 +53,7 @@ O pool gerenciado tem 512 KiB no total e até 4.096 alocações vivas. Identific
 
 ## Memória e descritores
 
-O banco privado contém 1.048.576 bytes, numerados de 0 a 1.048.575, e começa zerado a cada execução. Um intervalo só é válido quando o deslocamento e o comprimento são não negativos e sua soma não excede 1.048.576; o deslocamento imediatamente após o último byte só é permitido para um intervalo vazio. Um byte isolado exige um deslocamento anterior ao fim. Estouro de inteiro com sinal, acessos fora dos limites e valores fora de 0 a 255 são erros de execução (a execução nativa é interrompida); essas falhas não devolvem um código negativo. Não há acesso a memória arbitrária, descritores do sistema operacional ou ponteiros emprestados.
+O banco privado contém 33.554.432 bytes, numerados de 0 a 33.554.431, e começa zerado a cada execução. Um intervalo só é válido quando o deslocamento e o comprimento são não negativos e sua soma não excede 33.554.432; o deslocamento imediatamente após o último byte só é permitido para um intervalo vazio. Um byte isolado exige um deslocamento anterior ao fim. Estouro de inteiro com sinal, acessos fora dos limites e valores fora de 0 a 255 são erros de execução (a execução nativa é interrompida); essas falhas não devolvem um código negativo. Não há acesso a memória arbitrária, descritores do sistema operacional ou ponteiros emprestados.
 
 Use deslocamentos explícitos e sem sobreposição para registros ativos e reserve capacidade de saída antes de chamar outra biblioteca. Gravar um i64 em 16 ocupa os bytes 16 a 23. O valor 72623859790382856 (0x0102030405060708) é armazenado como 08 07 06 05 04 03 02 01. Descritores são compostos dessas palavras de oito bytes na ordem especificada por cada serviço. O armazenamento do banco não tem tipos nem alocação automática; o programador escolhe os deslocamentos e controla os comprimentos.
 

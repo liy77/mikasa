@@ -231,7 +231,8 @@ fn service_call(
     let op = native_ir::service::Op::from_id(op)
         .ok_or_else(|| wasmtime::format_err!("invalid JIT native gateway operation"))?;
     let args = [a, b, c, d, e];
-    text::charge(&mut caller, op.byte_cost(&args))?;
+    let cost = caller.data().gateway.byte_cost(op, &args);
+    text::charge(&mut caller, cost)?;
     if matches!(op, native_ir::service::Op::DecodeUtf8) {
         let value = caller
             .data_mut()

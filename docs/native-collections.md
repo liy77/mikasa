@@ -103,8 +103,8 @@ Shared borrows cannot mutate; exclusive borrows reject conflicting access;
 moves invalidate the former owner; dropped storage is reclaimed by the
 existing native vector heap. Use the APIs rather than directly constructing
 or editing backing rows: aliases do not enforce a nominal representation in
-source. Growth remains subject to the native vector allocation caps (8 MiB per
-allocation, 64 MiB total). Exhaustion of that budget fails with the native
+source. Growth remains subject to the native vector allocation caps (256 MiB per
+allocation, 768 MiB total). Exhaustion of that budget fails with the native
 allocation diagnostic instead of silently dropping an insert.
 
 Native generic type parameters are explicit and restricted to supported

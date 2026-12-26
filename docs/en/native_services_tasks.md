@@ -128,7 +128,7 @@ All arguments and return values are signed int (i64). `task_wait` writes one lit
 
 ## Limits, cancellation, errors
 
-Each execution owns at most 64 registered handles (tasks + promises) and 16 active jobs, default 8. The following thread details refer to Astra. Workers are created on submission and joined on close or reaped after finishing. Saturation returns -11 immediately: no hidden unbounded task queue. Threads use 256 KiB requested stack size; workers never receive raw pointers or access the live byte bank. Hash input is copied (bank maximum 1 MiB) before submission, so mutating/freeing the original Buffer cannot alter an in-flight result. Timer workers sleep on a condition variable and wake immediately on cancellation; CPU jobs check cancellation every 4096 iterations. Cancel marks terminal state immediately; close also joins the worker. No force-killing, process execution, or unsafe shared memory.
+Each execution owns at most 64 registered handles (tasks + promises) and 16 active jobs, default 8. The following thread details refer to Astra. Workers are created on submission and joined on close or reaped after finishing. Saturation returns -11 immediately: no hidden unbounded task queue. Threads use 256 KiB requested stack size; workers never receive raw pointers or access the live byte bank. Hash input is copied (checked live bank range) before submission, so mutating/freeing the original Buffer cannot alter an in-flight result. Timer workers sleep on a condition variable and wake immediately on cancellation; CPU jobs check cancellation every 4096 iterations. Cancel marks terminal state immediately; close also joins the worker. No force-killing, process execution, or unsafe shared memory.
 
 | Error | Meaning |
 | ---: | --- |

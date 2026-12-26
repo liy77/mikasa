@@ -203,8 +203,8 @@ Buffer; CPU não possui identificador próprio a fechar.
 | -12 | Amostra de uso indisponível ou intervalo de atualização não decorreu |
 | -13 | Afinidade não suportada (inclusive AOT hospedado), ou execução mudou de thread |
 
-Operações desconhecidas causam erro de execução. O banco compartilhado é limitado
-a 1 MiB e o pool de Buffer gerenciado a 512 KiB. A saída informa o comprimento
+Operações desconhecidas causam erro de execução. A área direta do banco é limitada
+a 1 MiB e o pool de Buffer gerenciado a 31 MiB. A saída informa o comprimento
 em bytes explicitamente, sem NUL final. O serviço de CPU não enumera processos
 arbitrários nem altera frequência de clock, tensão, configuração de boot,
 prioridade ou afinidade global do sistema. Use programas confiáveis; execução

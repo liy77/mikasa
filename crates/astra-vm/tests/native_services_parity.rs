@@ -363,6 +363,53 @@ fn managed_buffer_allocator_preserves_first_fit_after_free_and_truncate() {
 }
 
 #[test]
+fn expanded_managed_bank_reaches_last_byte_and_releases_it() {
+    let p = Project::new();
+    let source = r#"
+import { Buffer } from @buffer
+import { sha256 } from @data
+func main() {
+    b = Buffer::alloc(32505856)
+    at = native_service(752,b.handle,0,0,0)
+    println(at == 1048576)
+    println(b.length() == 32505856)
+    b.set(32505855,97)
+    println(native_byte_get(33554431) == 97)
+    println(sha256(33554431,1,0,32) == 32)
+    println(native_byte_get(0) == 202 && native_byte_get(31) == 187)
+    b.truncate(32505855)
+    println(native_byte_get(33554431) == 0)
+    b.free()
+    println(native_byte_get(1048576) == 0)
+}
+"#;
+    let freed = r#"
+import { Buffer } from @buffer
+import { sha256 } from @data
+func main() {
+    b = Buffer::alloc(1)
+    b.set(0,99)
+    b.free()
+    println(sha256(1048576,1,0,32))
+}
+"#;
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, 490 + id);
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(7)
+        );
+        let out = p.run(&mode, freed, 495 + id);
+        assert!(!out.status.success(), "{mode:?}: {out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("bounds"),
+            "{out:?}"
+        );
+    }
+}
+
+#[test]
 fn managed_document_api_handles_queries_edits_and_buffer_serialization() {
     let p = Project::new();
     let source = include_str!("../../../examples/native/easy_documents.mika");

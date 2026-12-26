@@ -531,9 +531,7 @@ impl IoState {
                     return Err(INVALID);
                 }
                 let dest = range(bank, a, b)?;
-                io::stdin()
-                    .lock()
-                    .read(&mut bank[dest])
+                crate::stdin_peek::read(&mut bank[dest])
                     .map(|n| n as i64)
                     .map_err(error)
             }

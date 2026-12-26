@@ -17,11 +17,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(crate) const HELLO: [u8; 8] = *b"MKSVH001";
-pub(crate) const ACK: [u8; 8] = *b"MKSVA001";
-pub(crate) const CALL: [u8; 8] = *b"MKSVC001";
-pub(crate) const RESPONSE: [u8; 8] = *b"MKSVR001";
-pub(crate) const OUTPUT: [u8; 8] = *b"MKSVP001";
+pub(crate) const HELLO: [u8; 8] = *b"MKSVH002";
+pub(crate) const ACK: [u8; 8] = *b"MKSVA002";
+pub(crate) const CALL: [u8; 8] = *b"MKSVC002";
+pub(crate) const RESPONSE: [u8; 8] = *b"MKSVR002";
+pub(crate) const OUTPUT: [u8; 8] = *b"MKSVP002";
 const BANK_LEN: usize = StreamOp::CAPACITY as usize;
 const MAX_OUTPUT_FRAME: u64 = 16 * 1024 * 1024;
 const MAX_IMAGE: u64 = 64 * 1024 * 1024;
@@ -56,11 +56,7 @@ fn broker(
     mut from_guest: impl Read,
     mut to_guest: impl Write,
     mut output: impl Write,
-    mut invoke: impl FnMut(
-        i64,
-        [i64; 4],
-        &mut [u8],
-    ) -> Result<(i64, usize, (usize, usize)), String>,
+    mut invoke: impl FnMut(i64, [i64; 4], &mut [u8]) -> Result<(i64, usize, (usize, usize)), String>,
 ) -> Result<(), String> {
     send(&mut to_guest, &HELLO)?;
     to_guest.flush().map_err(|e| e.to_string())?;
@@ -119,19 +115,26 @@ fn broker(
                     .read_exact(&mut bank[..if scalar_only(op) { 0 } else { live }])
                     .map_err(|_| "truncated native service byte bank")?;
                 let (value, extent, touched) = invoke(op, args, &mut bank)?;
-                let next = extent.clamp(BANK_FLOOR, BANK_LEN);
+                if !(BANK_FLOOR..=BANK_LEN).contains(&extent) {
+                    return Err("native service extent out of bounds".into());
+                }
+                let next = extent;
                 // A region freed by this call still has to reach the guest zeroed.
                 let (at, following) = if scalar_only(op) {
                     touched
                 } else {
                     (0, next.max(live))
                 };
+                let end = at
+                    .checked_add(following)
+                    .filter(|&n| n <= BANK_LEN)
+                    .ok_or("native service reply range out of bounds")?;
                 send(&mut to_guest, &RESPONSE)?;
                 send(&mut to_guest, &value.to_le_bytes())?;
                 send(&mut to_guest, &(at as u64).to_le_bytes())?;
                 send(&mut to_guest, &(following as u64).to_le_bytes())?;
                 send(&mut to_guest, &(next as u64).to_le_bytes())?;
-                send(&mut to_guest, &bank[at..at + following])?;
+                send(&mut to_guest, &bank[at..end])?;
                 live = next;
                 to_guest.flush().map_err(|e| e.to_string())?;
             }
@@ -283,9 +286,10 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
         .stdout
         .take()
         .ok_or("native service stdout pipe missing")?;
-    // Zero is for long-lived services (a chat connection): ten years stands for no limit.
-    let limit = if timeout == 0 { 315_360_000 } else { timeout };
-    let deadline = Instant::now() + Duration::from_secs(limit + if wsl { 2 } else { 0 });
+    // Resident programs have no outer deadline; individual operations still
+    // enforce their own limits.
+    let deadline = (timeout != 0)
+        .then(|| Instant::now() + Duration::from_secs(timeout + if wsl { 2 } else { 0 }));
     let (send_result, result) = mpsc::sync_channel(1);
     thread::spawn(move || {
         let mut state = ServiceState::default();
@@ -301,7 +305,10 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
                 1187 => Some(2),
                 _ => None,
             };
-            if let Some(idx) = timeout_index.filter(|&idx| (1..=60_000).contains(&args[idx])) {
+            if let (Some(deadline), Some(idx)) = (
+                deadline,
+                timeout_index.filter(|&idx| (1..=60_000).contains(&args[idx])),
+            ) {
                 // Bound direct subprocess waits by the outer guest deadline.
                 let remaining = deadline
                     .saturating_duration_since(Instant::now())
@@ -342,7 +349,7 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
                 .and_then(|c| u8::try_from(c).ok())
                 .ok_or_else(|| format!("native service child terminated: {status}"));
         }
-        if Instant::now() >= deadline {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
             drop(guest);
             let _ = result.recv_timeout(Duration::from_millis(400));
             return Err("native service child timed out".into());
@@ -407,8 +414,8 @@ mod tests {
         assert_eq!(to_guest[48], 42);
         for invalid in [
             b"bad".as_slice(),
-            b"MKSVA001bad".as_slice(),
-            b"MKSVA001badframe".as_slice(),
+            b"MKSVA002bad".as_slice(),
+            b"MKSVA002badframe".as_slice(),
         ] {
             assert!(broker(invalid, Vec::new(), Vec::new(), |_, _, _| unreachable!()).is_err());
         }

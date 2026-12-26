@@ -117,7 +117,7 @@ fn vectors_fail_closed_on_oob_empty_pop_and_limit() {
             "cannot unwrap pop from an empty vector",
         ),
         (
-            "func main() { mut xs: Vec<int> = []; repeat 1048575 { xs.push(1); } }",
+            "func main() { mut xs: Vec<int> = []; repeat 33554431 { xs.push(1); } }",
             "vector allocation limit exceeded",
         ),
     ]
