@@ -1,6 +1,6 @@
 //! The engine of `@http`.
 //!
-//! The VM, the JIT and hosted AOT reach it through the native services (operations 650 to 676);
+//! The VM, the JIT and hosted AOT reach it through the native services (operations 650 to 678);
 //! precise projects import the same classes directly:
 //!
 //! ```mika
@@ -12,12 +12,14 @@
 //! if response.ok() { println!("{}", response.text()) }
 //! ```
 //!
-//! Requests share one runtime and one connection pool, so only the first one to a host pays for
-//! DNS, TCP and TLS. Requests that trust different certificates never share a connection.
+//! Plain synchronous reads use a pool of HTTP/1 drivers. Other requests share an async runtime
+//! and connection pools by configuration. Requests that trust different certificates never share a connection.
 //! Status codes are the ones of `docs/en/native_services_http.md`: 0 or a count on success, a
 //! negative number on failure; a 4xx or 5xx is an answer, not a failure. There is no fixed limit
 //! on open requests, bodies or headers; `limit` sets one for an answer that is not trusted.
 #![allow(non_snake_case)]
+
+mod direct;
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
@@ -297,6 +299,7 @@ pub struct HttpRequest {
     state: i64,
     method: Method,
     url: Option<Url>,
+    direct_uri: OnceLock<hyper::Uri>,
     headers: HeaderMap,
     body: Payload,
     fields: Fields,
@@ -334,6 +337,7 @@ impl HttpRequest {
             },
             method: method.unwrap_or_default(),
             url,
+            direct_uri: OnceLock::new(),
             headers: HeaderMap::new(),
             body: Payload::Bytes(Bytes::new()),
             fields: Fields::None,
@@ -386,6 +390,7 @@ impl HttpRequest {
     /// Adds `name=value` to the address, encoded.
     pub fn query(&mut self, name: &str, value: &str) -> i64 {
         if let Some(url) = &mut self.url {
+            self.direct_uri.take();
             url.query_pairs_mut().append_pair(name, value);
         }
         self.state
@@ -602,6 +607,9 @@ impl HttpRequest {
 
     /// Sends it and waits for the whole answer.
     pub fn send(&self) -> HttpResponse {
+        if let Some(response) = direct::send(self) {
+            return response;
+        }
         self.start().collect(None)
     }
 
@@ -727,13 +735,16 @@ impl HttpRequest {
     /// Opens a connection to the host in the background and leaves it in the pool, so that the
     /// next request there starts at once. Neither path, headers nor body are sent.
     pub fn connectAhead(&self) {
-        let (Some(url), Ok(client), Some(runtime)) = (&self.url, client(&self.setup), runtime())
-        else {
+        let (Some(url), Some(runtime)) = (&self.url, runtime()) else {
             return;
         };
         let mut root = url.clone();
         root.set_path("/");
         root.set_query(None);
+        direct::prefer_shared(self);
+        let Ok(client) = client(&self.setup) else {
+            return;
+        };
         runtime.spawn(async move {
             if let Ok(answer) = client.head(root).timeout(CONNECT).send().await {
                 let _ = answer.bytes().await;
@@ -788,6 +799,7 @@ impl HttpRequest {
                 return stream;
             }
         };
+        direct::prefer_shared(self);
         let mut request = client
             .request(self.method.clone(), url)
             .headers(self.headers.clone())
@@ -802,9 +814,9 @@ impl HttpRequest {
                 let mut answer = request.send().await.map_err(reqwest_error)?;
                 let head = Head {
                     status: i64::from(answer.status().as_u16()),
-                    headers: answer.headers().clone(),
-                    url: answer.url().as_str().to_owned(),
                     length: answer.content_length(),
+                    url: answer.url().as_str().to_owned(),
+                    headers: std::mem::take(answer.headers_mut()),
                 };
                 if head.length.is_some_and(|n| n > limit as u64) {
                     return Err(TOO_LARGE);
@@ -1024,7 +1036,7 @@ impl HttpStream {
         }
         HttpResponse {
             head,
-            body,
+            body: body.into(),
             ..HttpResponse::default()
         }
     }
@@ -1112,7 +1124,7 @@ impl HttpStream {
 #[derive(Clone, Debug, Default)]
 pub struct HttpResponse {
     head: Head,
-    body: Vec<u8>,
+    body: Bytes,
     cursor: usize,
     saved: u64,
 }
@@ -1151,7 +1163,7 @@ impl HttpResponse {
     }
 
     pub fn intoBytes(self) -> Vec<u8> {
-        self.body
+        self.body.into()
     }
 
     pub fn text(&self) -> String {

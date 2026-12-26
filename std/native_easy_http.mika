@@ -313,8 +313,8 @@ class HttpRequest {
     }
     HttpResponse send() {
         current = self.handle
-        status_code = __mika_http_check(current,1)
-        if status_code < 0 { return HttpResponse { handle: status_code } }
+        // The service checks handle kind and liveness in the same lookup.
+        if current < 0 { return HttpResponse { handle: current } }
         return HttpResponse { handle: native_service(655,current,0,0,0) }
     }
     int close() {
@@ -329,28 +329,23 @@ class HttpResponse {
 
     bool valid() { return __mika_http_check(self.handle,2) == 0 }
     int status() {
-        status_code = __mika_http_check(self.handle,2)
-        if status_code < 0 { return status_code }
+        if self.handle < 0 { return self.handle }
         return native_service(656,self.handle,0,0,0)
     }
     bool ok() {
-        status_code = __mika_http_check(self.handle,2)
-        if status_code < 0 { return false }
-        code = native_service(656,self.handle,0,0,0)
+        code = self.status()
         return code >= 200 && code < 300
     }
     // After start(). 0: no answer yet. 1: the status is known. 2: body or its end can be read.
     int wait(milliseconds: int) {
-        status_code = __mika_http_check(self.handle,2)
-        if status_code < 0 { return status_code }
+        if self.handle < 0 { return self.handle }
         return native_service(678,self.handle,milliseconds,0,0)
     }
     // After start(): the next line without its end, as soon as it arrives; its size, or -15
     // after the last. The Buffer keeps its capacity, so one serves for all lines.
     int readLine(data: Buffer) { return __mika_http_output(self.handle,676,data,false) }
     int bodyLength() {
-        status_code = __mika_http_check(self.handle,2)
-        if status_code < 0 { return status_code }
+        if self.handle < 0 { return self.handle }
         return native_service(662,self.handle,0,0,0)
     }
     int receive(data: Buffer) { return __mika_http_output(self.handle,658,data,true) }

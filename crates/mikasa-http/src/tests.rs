@@ -119,6 +119,7 @@ fn a_connection_made_ahead_is_used() {
     while taken.load(Ordering::SeqCst) == 0 && start.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(5));
     }
+    assert_eq!(taken.load(Ordering::SeqCst), 1, "HEAD was not sent");
     std::thread::sleep(Duration::from_millis(150));
     assert!(HttpRequest::get(&format!("{at}/echo")).send().ok());
     assert_eq!(taken.load(Ordering::SeqCst), 1);
@@ -285,4 +286,48 @@ fn large_bodies_files_forms_and_parts() {
     let mut q = HttpRequest::get(&format!("{at}/none"));
     assert_eq!(q.query("q", "a b&c"), 0);
     assert!(q.send().finalUrl().ends_with("/none?q=a+b%26c"));
+}
+
+#[test]
+fn direct_reads_keep_limits_and_updated_queries() {
+    let (at, taken) = server();
+    let mut q = HttpRequest::get(&format!("{at}/echo"));
+    assert!(direct::eligible(&q));
+    assert!(q.send().ok());
+    assert_eq!(q.query("term", "a b"), 0);
+    let reply = q.send();
+    assert!(reply.finalUrl().ends_with("/echo?term=a+b"));
+    assert_eq!(reply.status(), 404);
+    assert_eq!(taken.load(Ordering::SeqCst), 1);
+    let mut q = HttpRequest::get(&format!("{at}/lines"));
+    q.limit(9);
+    let failed = q.send();
+    assert_eq!(failed.status(), TOO_LARGE);
+    assert!(failed.bytes().is_empty());
+    let short = HttpRequest::get(&format!("{at}/cut")).send();
+    assert!(short.status() < 0);
+    assert!(short.bytes().is_empty());
+}
+
+#[test]
+fn direct_driver_excludes_custom_policies_and_nested_runtimes() {
+    let (at, _) = server();
+    let mut q = HttpRequest::get(&format!("{at}/echo"));
+    assert!(!direct::eligible(&HttpRequest::get("https://example.com/")));
+    assert!(!direct::eligible(&HttpRequest::post(&at)));
+    assert!(!direct::eligible(&HttpRequest::get("file:///tmp/example")));
+    runtime().unwrap().block_on(async {
+        assert!(q.send().ok());
+    });
+    q.compressed();
+    assert!(!direct::eligible(&q));
+    let mut q = HttpRequest::get(&at);
+    q.redirects(1);
+    assert!(!direct::eligible(&q));
+    let mut q = HttpRequest::get(&at);
+    q.proxy("");
+    assert!(!direct::eligible(&q));
+    let mut q = HttpRequest::get(&at);
+    q.bodyText("payload");
+    assert!(!direct::eligible(&q));
 }
