@@ -52,7 +52,7 @@ a header occurrence is absent (distinct from stale handle -2); insufficient
 capacity returns -6. These class helpers use a temporary 64 KiB Buffer to
 read the bounded header table. Response bodies are retained by the service
 up to 8 MiB per response and 32 MiB total; read chunks, because the managed
-Buffer pool is only 512 KiB. Request bodies support up to 1 MiB through the
+Buffer pool is shared across all live allocations (31 MiB total). Request bodies support up to 1 MiB through the
 raw API; the class has the managed pool's remaining capacity as an additional
 bound. No automatic close: close both request and response explicitly.
 Copied class values alias the same handle; closing one invalidates aliases.

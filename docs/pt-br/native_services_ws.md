@@ -183,7 +183,7 @@ Os dois endereços são distintos e fechar o primeiro não afeta o segundo. As c
 | `connection.sendBinary(data: Buffer) -> int` | Quantidade de bytes binários enviados. |
 | `connection.receive(data: Buffer) -> WsMessage` | Uma mensagem inteira com status/kind/close_code. |
 | `connection.pendingLength() -> int` | Bytes da mensagem retida, ou 0 se nenhuma. |
-| `connection.receivePart(buffer) -> int` | Move a próxima parte de uma mensagem retida (que retornou -6) para `buffer` e retorna o tamanho; 0 quando a mensagem inteira já foi lida. Use para mensagens maiores que o pool de Buffer de 512 KiB. |
+| `connection.receivePart(buffer) -> int` | Move a próxima parte de uma mensagem retida (que retornou -6) para `buffer` e retorna o tamanho; 0 quando a mensagem inteira já foi lida. Use para mensagens maiores que o pool de Buffer de 31 MiB. |
 | `connection.ping(data: Buffer) -> int` | Bytes do ping (≤125). |
 | `connection.pong(data: Buffer) -> int` | Bytes do pong (≤125). |
 | `connection.pingEmpty() / pongEmpty() -> int` | 0 ao enviar controle vazio. |

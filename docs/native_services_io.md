@@ -2,7 +2,7 @@
 
 [English](en/native_services_io.md) · [Português (Brasil)](pt-br/native_services_io.md)
 
-The `@io` library provides binary files with multiple handles, directories, environment overlays, subprocesses and standard streams. It runs in the interpreter, ownership-checked VM, Cranelift JIT and hosted Windows PE/Linux ELF AOT, not freestanding AOT. See the [service guide](native-services.md). JIT requires the jit feature. Input and output use the checked 1 MiB binary bank: addresses are byte offsets, never pointers. UTF-8 text input has explicit byte length and cannot contain NUL, except for process manifest separators. Every signature argument and return below is int (i64). Stream reads may return fewer bytes or 0 at EOF; output capacity is explicit.
+The `@io` library provides binary files with multiple handles, directories, environment overlays, subprocesses and standard streams. It runs in the interpreter, ownership-checked VM, Cranelift JIT and hosted Windows PE/Linux ELF AOT, not freestanding AOT. See the [service guide](native-services.md). JIT requires the jit feature. Input and output use the checked byte bank (1 MiB direct area plus 31 MiB managed pool): addresses are byte offsets, never pointers. UTF-8 text input has explicit byte length and cannot contain NUL, except for process manifest separators. Every signature argument and return below is int (i64). Stream reads may return fewer bytes or 0 at EOF; output capacity is explicit.
 
 ```sh
 astra run main.mika
@@ -45,7 +45,7 @@ astra native-services main.mika
 | 227 | `stdout_flush()` | 0 |
 | 228 | `stderr_flush()` | 0 |
 | 229 | `file_copy(source: int, source_length: int, target: int, target_length: int)` | Bytes copied; destination must not exist |
-| 230 | `stdin_pending()` | Bytes `stdin_read` can take without blocking; 0 when nothing waits. A closed pipe reports 1 so the next read sees EOF |
+| 230 | `stdin_pending()` | Bytes available in a pipe; 0 when idle. Returns 1 as a readiness signal for EOF or redirected files. Terminals are not polled. Consume this stream only with `stdin_read`/`stdin_read_into`; do not mix with buffered stdio line reads. |
 
 ## File modes, buffers and metadata
 
@@ -157,7 +157,7 @@ termination without an exit code on Unix, not an ordinary service error.
 
 For `process_run_with_input` the stdin descriptor is two little-endian
 signed i64 fields: at relative offset 0 the byte bank source offset; at offset
-8 the byte length. Capacity is limited to the 1 MiB bank. Input is written to a
+8 the byte length. Capacity must fit the direct area or live managed buffer. Input is written to a
 temporary file before spawn, positioned at zero; a child that ignores stdin
 cannot deadlock a pipe writer. EOF follows the finite input.
 

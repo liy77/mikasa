@@ -53,7 +53,7 @@ negativo. Não redimensionam em erro do serviço. `header`/`headerAt` retornam
 capacidade insuficiente retorna -6. Esses auxiliares usam Buffer temporário de
 64 KiB para ler a tabela limitada de cabeçalhos. O corpo é retido pelo serviço
 até 8 MiB por resposta e 32 MiB no total; leia por partes, pois o pool de Buffer
-tem apenas 512 KiB. O corpo de requisição suporta até 1 MiB pela API bruta; a
+é compartilhado pelas alocações ativas (31 MiB no total). O corpo de requisição suporta até 1 MiB pela API bruta; a
 classe também está sujeita à capacidade restante do pool. Não há fechamento
 automático: feche requisição e resposta explicitamente. Cópias de classe
 compartilham o mesmo identificador; fechar uma invalida as demais. Construtores

@@ -6,7 +6,7 @@ R12-R15. Calls to Win64 APIs reserve a 32-byte home area and align RSP.
 The byte bank is at bank+16; only checked ranges address it. Extra private
 storage starts after the bank and can never be indexed from Mikasa.
 """
-CAP = 1 << 20
+# CAP is supplied by gen-native-stream-os.py from the Rust bank constant.
 BANK = 16
 PATH = CAP + BANK
 ENV = PATH + 8192

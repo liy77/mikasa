@@ -102,7 +102,7 @@ compartilhados não podem alterar dados; empréstimos exclusivos impedem
 acessos conflitantes; moves invalidam o antigo proprietário e o heap nativo
 libera a alocação ao final. Use as APIs, não construa ou edite diretamente
 as linhas internas: aliases não são tipos nominais. O crescimento respeita
-os limites do heap de vetores (8 MiB por alocação, 64 MiB no total).
+os limites do heap de vetores (256 MiB por alocação, 768 MiB no total).
 Esgotar o limite produz diagnóstico do runtime, sem perder uma inserção
 silenciosamente.
 

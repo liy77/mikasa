@@ -31,7 +31,7 @@ func main() {
 - `toString()`, `toBytes()`: strict UTF-8 (up to 65,536 bytes) or copied vector.
 - `slice(first,after)`, `copyTo(target,targetIndex,sourceIndex,count)`: independent slice and overlap-safe copy.
 - `truncate(size)`, `free()`: shrink, or release and zero; all aliases become invalid after release.
-The managed pool is 512 KiB total and up to 4,096 live allocations. IDs are never reused. Remaining allocations are discarded on exit. When mixing raw and managed calls, keep manually chosen offsets below 524,288. Raw API retains the original 1 MiB bank and freestanding AOT; managed Buffer uses `astra native-services` in PE/ELF. The pool is not shared across threads.
+The managed pool is 31 MiB total and up to 4,096 live allocations. IDs are never reused. Remaining allocations are discarded on exit. When mixing raw and managed calls, keep manually chosen offsets below 1,048,576. The raw API has a 32 MiB physical bank and freestanding AOT; service calls can access only the first MiB and the live managed extent; managed Buffer uses `astra native-services` in PE/ELF. The pool is not shared across threads.
 
 ## API reference
 
@@ -53,7 +53,7 @@ The managed pool is 512 KiB total and up to 4,096 live allocations. IDs are neve
 
 ## Memory and descriptors
 
-The private bank contains 1,048,576 bytes, numbered 0 through 1,048,575, and starts zeroed on each execution. A range is valid only if offset and length are nonnegative and their sum does not exceed 1,048,576; the one-past-end offset is allowed only for an empty range. A single byte needs an offset below the end. Signed integer overflow, out-of-range accesses, and values outside 0..255 are runtime errors (native executions trap); there is no negative return status for these failures. No arbitrary memory, OS descriptor or borrowed pointer is exposed.
+The private bank contains 33,554,432 bytes, numbered 0 through 33,554,431, and starts zeroed on each execution. A range is valid only if offset and length are nonnegative and their sum does not exceed 33,554,432; the one-past-end offset is allowed only for an empty range. A single byte needs an offset below the end. Signed integer overflow, out-of-range accesses, and values outside 0..255 are runtime errors (native executions trap); there is no negative return status for these failures. No arbitrary memory, OS descriptor or borrowed pointer is exposed.
 
 Use explicit nonoverlapping offsets for active records and reserve output capacity before calling another library. Writing an i64 at 16 occupies bytes 16..23. The value 72623859790382856 (0x0102030405060708) is stored as 08 07 06 05 04 03 02 01. Descriptors consist of these eight-byte words in the order specified by each service. Raw bank storage is not typed or automatically allocated; the programmer chooses offsets and tracks lengths. Managed Buffer handles allocation separately.
 

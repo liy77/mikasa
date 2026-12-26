@@ -66,7 +66,7 @@ impl StreamOp {
         Self::UdpClose,
         Self::Service,
     ];
-    pub(crate) const CAPACITY: u32 = 1 << 25;
+    pub(crate) const CAPACITY: u32 = crate::native_services::BANK_SIZE as u32;
 
     pub(crate) fn named(name: &str) -> Option<Self> {
         // Keep the lookup cheap on an ordinary scalar function call.

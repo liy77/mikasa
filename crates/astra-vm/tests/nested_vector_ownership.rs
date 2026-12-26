@@ -188,14 +188,14 @@ func main() {
 
 #[test]
 fn transfer_of_large_outer_owner_does_not_deep_copy_and_heap_budget_is_aggregate() {
-    // 11,000 individually allocated children fit, but copying all their
+    // 110,000 individually allocated children fit, but copying all their
     // 4 KiB pages during a function transfer would exceed the arena budget.
     positive(
         r#"
 func Vec<Vec<int>> handoff(rows: Vec<Vec<int>>) { return rows }
 func main() {
     mut rows: Vec<Vec<int>> = Vec::new()
-    for i in 0..11000 {
+    for i in 0..110000 {
         child: Vec<int> = [i]
         rows.push(child)
     }
@@ -206,14 +206,14 @@ func main() {
     drop(owned)
 }
 "#,
-        b"11000\n10999\n",
+        b"110000\n109999\n",
     );
 
     let excessive = Program::new(
         r#"
 func main() {
     mut rows: Vec<Vec<int>> = Vec::new()
-    for i in 0..17000 {
+    for i in 0..196609 {
         child: Vec<int> = [i]
         rows.push(child)
     }

@@ -64,7 +64,7 @@ O serviço de documentos ainda limita entrada/saída a 256 KiB, texto do caminho
 a 4096 bytes, 128 identificadores ativos de documentos/nós e 8 MiB de memória
 estimada da árvore. fromText e as edições de texto conferem o comprimento JSON
 com escapes contra 256 KiB. O pool de Buffer gerenciado tem capacidade compartilhada
-de 512 KiB e seu próprio limite verificado de alocações; alocações inválidas ou
+de 31 MiB e seu próprio limite verificado de alocações; alocações inválidas ou
 pool esgotado geram erro conforme o contrato de Buffer. Não misture escritas
 brutas em sua região reservada do banco. O código da aplicação não precisa
 referenciar deslocamentos brutos do banco.

@@ -2,7 +2,7 @@
 
 [English](../en/native_services_io.md) · [Referência do repositório](../native_services_io.md)
 
-A biblioteca `@io` oferece arquivos binários com vários identificadores, diretórios, ambiente isolado, subprocessos e fluxos padrão. Funciona no interpretador, VM com verificação de ownership, JIT Cranelift e AOT hospedado Windows PE/Linux ELF; não é AOT independente. Veja o [guia de serviços](native-services.md). O JIT exige a feature jit. A entrada e a saída usam o banco binário verificado de 1 MiB: endereços são deslocamentos em bytes, nunca ponteiros. A entrada textual UTF-8 tem comprimento explícito e não permite NUL embutido, salvo o separador do manifesto de processo. Todos os argumentos e retornos nas assinaturas abaixo são int (i64). Chamadas de leitura podem retornar menos bytes ou 0 no fim; a capacidade de escrita é explícita.
+A biblioteca `@io` oferece arquivos binários com vários identificadores, diretórios, ambiente isolado, subprocessos e fluxos padrão. Funciona no interpretador, VM com verificação de ownership, JIT Cranelift e AOT hospedado Windows PE/Linux ELF; não é AOT independente. Veja o [guia de serviços](native-services.md). O JIT exige a feature jit. A entrada e a saída usam o banco binário verificado (área direta de 1 MiB e pool gerenciado de 31 MiB): endereços são deslocamentos em bytes, nunca ponteiros. A entrada textual UTF-8 tem comprimento explícito e não permite NUL embutido, salvo o separador do manifesto de processo. Todos os argumentos e retornos nas assinaturas abaixo são int (i64). Chamadas de leitura podem retornar menos bytes ou 0 no fim; a capacidade de escrita é explícita.
 
 ```sh
 astra run main.mika
@@ -45,7 +45,7 @@ astra native-services main.mika
 | 227 | `stdout_flush()` | 0 |
 | 228 | `stderr_flush()` | 0 |
 | 229 | `file_copy(source: int, source_length: int, target: int, target_length: int)` | Bytes copiados; destino não pode existir |
-| 230 | `stdin_pending()` | Bytes que `stdin_read` consegue ler sem bloquear; 0 quando nada espera. Um pipe fechado informa 1 para a próxima leitura ver o fim |
+| 230 | `stdin_pending()` | Bytes disponíveis no pipe; 0 quando está ocioso. Retorna 1 como sinal de prontidão para EOF ou arquivo redirecionado. Terminais não são consultados. Use somente `stdin_read`/`stdin_read_into` para consumir esse fluxo; não misture com leitura de linha do stdio. |
 
 ## Modos de arquivo, buffers e metadados
 
@@ -165,7 +165,7 @@ Unix, não um erro comum do serviço.
 Em `process_run_with_input`, o descritor de stdin contém dois campos i64
 assinados em little-endian: no deslocamento relativo 0, o deslocamento da origem
 no banco; no deslocamento 8, o comprimento em bytes. A capacidade é limitada ao
-banco de 1 MiB. A entrada é escrita em arquivo temporário antes de iniciar o
+intervalo ativo do banco. A entrada é escrita em arquivo temporário antes de iniciar o
 filho e posicionada no início; um filho que não leia stdin não bloqueia um
 escritor de pipe. O fim de arquivo ocorre após toda a entrada finita.
 

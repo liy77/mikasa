@@ -469,7 +469,9 @@ fn x25519_public(private: [u8; 32]) -> [u8; 32] {
 }
 
 fn x25519_shared(private: [u8; 32], public: [u8; 32]) -> [u8; 32] {
-    curve25519_dalek::montgomery::MontgomeryPoint(public).mul_clamped(private).to_bytes()
+    curve25519_dalek::montgomery::MontgomeryPoint(public)
+        .mul_clamped(private)
+        .to_bytes()
 }
 
 const PEER: usize = 161;
@@ -493,7 +495,12 @@ fn x3dh_seal(identity: [u8; 32], peer: &[u8], plain: &[u8]) -> Option<Vec<u8>> {
     }
     let master = hkdf_sha256(&[0; 32], &secret, b"WhisperText", 64)?;
     let ratchet = random32()?;
-    let step = hkdf_sha256(&master[..32], &x25519_shared(ratchet, signed), b"WhisperRatchet", 64)?;
+    let step = hkdf_sha256(
+        &master[..32],
+        &x25519_shared(ratchet, signed),
+        b"WhisperRatchet",
+        64,
+    )?;
     let seed = sign(&Key::new(HMAC_SHA256, &step[32..]), &[1]);
     let keys = hkdf_sha256(&[0; 32], seed.as_ref(), b"WhisperMessageKeys", 80)?;
     let sealed = aes_cbc(true, &keys[..32], &keys[64..], plain)?;
@@ -814,7 +821,7 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
                 return Ok(BAD_DATA);
             }
             let mut out = Vec::new();
-            for peer in peers.chunks_exact(PEER) {
+            for peer in peers.as_chunks::<PEER>().0 {
                 let record = x3dh_seal(identity, peer, &plain).unwrap_or_default();
                 out.extend((record.len() as u32).to_le_bytes());
                 out.extend(record);
@@ -1049,7 +1056,10 @@ mod tests {
         }
         // 64 bytes do not split into items of 24.
         bank[110..118].copy_from_slice(&24u64.to_le_bytes());
-        assert_eq!(invoke(526, [200, n, 500, 256], &mut bank).unwrap(), BAD_DATA);
+        assert_eq!(
+            invoke(526, [200, n, 500, 256], &mut bank).unwrap(),
+            BAD_DATA
+        );
 
         let key = [7u8; 32];
         let mut records = Vec::new();
@@ -1071,7 +1081,10 @@ mod tests {
         want.extend(b"a second one, longer than a block");
         want.extend([0; 4]);
         assert_eq!(bank[2000..2000 + wrote].to_vec(), want);
-        assert_eq!(invoke(527, [200, n, 2000, 10], &mut bank).unwrap(), TOO_SMALL);
+        assert_eq!(
+            invoke(527, [200, n, 2000, 10], &mut bank).unwrap(),
+            TOO_SMALL
+        );
     }
 
     #[test]
@@ -1095,9 +1108,16 @@ mod tests {
         bank[..32].copy_from_slice(&me);
         bank[100..100 + peers.len()].copy_from_slice(&peers);
         bank[1000..1150].copy_from_slice(&plain);
-        let n = put_descriptor(&mut bank, 1200, &[(0, 32), (100, peers.len() as i64), (1000, 150)]);
+        let n = put_descriptor(
+            &mut bank,
+            1200,
+            &[(0, 32), (100, peers.len() as i64), (1000, 150)],
+        );
         let wrote = invoke(528, [1200, n, 2000, 4000], &mut bank).unwrap() as usize;
-        assert_eq!(invoke(528, [1200, n, 2000, 50], &mut bank).unwrap(), TOO_SMALL);
+        assert_eq!(
+            invoke(528, [1200, n, 2000, 50], &mut bank).unwrap(),
+            TOO_SMALL
+        );
         let out = bank[2000..2000 + wrote].to_vec();
         let (mut rest, mut records) = (&out[..], Vec::new());
         while let Some((head, tail)) = rest.split_first_chunk::<4>() {
@@ -1128,10 +1148,16 @@ mod tests {
             let keys = hkdf_sha256(&[0; 32], seed.as_ref(), b"WhisperMessageKeys", 80).unwrap();
             let (body, mac) = message.split_at(message.len() - 8);
             let covered = [&typed(me), &typed(them), body].concat();
-            assert_eq!(&sign(&Key::new(HMAC_SHA256, &keys[32..64]), &covered).as_ref()[..8], mac);
+            assert_eq!(
+                &sign(&Key::new(HMAC_SHA256, &keys[32..64]), &covered).as_ref()[..8],
+                mac
+            );
             // 150 bytes seal into 160, whose length takes two varint bytes.
             assert_eq!(body[36..43], [0x10, 0, 0x18, 0, 0x22, 0xa0, 0x01]);
-            assert_eq!(aes_cbc(false, &keys[..32], &keys[64..], &body[43..]).unwrap(), plain);
+            assert_eq!(
+                aes_cbc(false, &keys[..32], &keys[64..], &body[43..]).unwrap(),
+                plain
+            );
         }
     }
 

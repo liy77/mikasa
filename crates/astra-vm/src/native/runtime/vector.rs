@@ -365,7 +365,7 @@ impl Heap {
         c.jump(store);
     }
 
-    // Win64 reserves a sparse 8 MiB region per active vector, and commits
+    // Win64 reserves a sparse MAX_VECTOR_BYTES region per active vector, and commits
     // only the pages charged to the existing process-wide heap budget. The
     // virtual address stays stable during growth; no element copy is needed.
     fn emit_windows_push(
@@ -599,7 +599,7 @@ func main() {
         let excessive = run(r#"
 func main() {
     mut xs = __astra_vec_int_new()
-    repeat 1048575 { xs = __astra_vec_push(xs, 1) }
+    repeat 33554431 { xs = __astra_vec_push(xs, 1) }
 }
 "#);
         assert_eq!(excessive.status.code(), Some(1));

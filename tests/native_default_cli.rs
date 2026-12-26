@@ -212,6 +212,34 @@ func main() {
         "{refused:?}"
     );
     assert_eq!(ok(f.run(&["run", "--services"])), b"64\n98\n");
+    assert_eq!(
+        ok(f.run(&["run", "--services", "--timeout-seconds", "0"])),
+        b"64\n98\n"
+    );
+    let denied = f.run(&["run", "--timeout-seconds", "0"]);
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr).contains("--services"));
+    f.put(
+        "main.mika",
+        r#"
+import { Buffer } from @buffer
+import { stdin_pending, stdin_read_into } from @io
+func main() {
+    b = Buffer::alloc(2)
+    println(stdin_pending())
+    println(stdin_read_into(b))
+    println(stdin_pending())
+    println(stdin_read_into(b))
+    println(stdin_pending())
+    println(stdin_read_into(b))
+    b.free()
+}
+"#,
+    );
+    assert_eq!(
+        ok(f.pipe(&["run", "--services", "--timeout-seconds", "0"], b"abc")),
+        b"3\n2\n1\n1\n1\n0\n"
+    );
     f.put("main.mika", "func main() { println(42) }");
     ok(f.run(&["lock"]));
     ok(f.run(&["build", "--locked"]));

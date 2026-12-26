@@ -1,6 +1,6 @@
 # Native managed Buffer allocator benchmark
 
-The shared VM, JIT and hosted AOT runtime uses the same managed Buffer allocator. In revision `04c7539`, every allocation rebuilt and sorted all live nonempty regions. The updated implementation keeps coalesced free intervals and a contiguous free suffix, while preserving lowest-address first fit, monotonic handles, exact zero-length behavior, zeroization on allocation/free/truncation, and the same 4096-handle / 512 KiB pool limits.
+The shared VM, JIT and hosted AOT runtime uses the same managed Buffer allocator. In revision `04c7539`, every allocation rebuilt and sorted all live nonempty regions. The updated implementation keeps coalesced free intervals and a contiguous free suffix, while preserving lowest-address first fit, monotonic handles, exact zero-length behavior, zeroization on allocation/free/truncation, and the same 4096-handle / 512 KiB pool limits in this historical measurement. The harness keeps this capacity fixed to compare allocator strategy rather than the current bank size.
 
 ## Reproducible paired release measurement
 

@@ -51,6 +51,11 @@ fn rhs_literal_does_not_consume_a_stack_slot() {
     src.push_str("return n + 128\n}\nfunc main() { println(fit(2)) }");
     for target in [Target::LinuxX64, Target::WindowsX64] {
         assert!(!image(&src, target).is_empty());
+        // A runtime-only text checkpoint must neither consume a source slot
+        // nor allow an extra source local beyond the existing checked cap.
+        let excessive = src.replace("return n + 128", "extra = 0\nreturn n + 128");
+        let err = compile_owned(parse_program(&excessive), target).unwrap_err();
+        assert!(err.contains("384 live stack slots"), "{err}");
     }
 }
 

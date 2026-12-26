@@ -61,7 +61,7 @@ strings correctly, including quotes, backslashes, control characters and UTF-8.
 The document service still limits input/output to 256 KiB, path text to 4096
 bytes, 128 live document/node handles and 8 MiB estimated tree memory.
 fromText and text edits check the escaped JSON length against 256 KiB.
-The managed Buffer pool has 512 KiB shared capacity and its own checked
+The managed Buffer pool has 31 MiB shared capacity and its own checked
 allocation limit; exhausted/invalid Buffer allocations trap according to the
 Buffer contract. Do not mix raw writes into its reserved bank region. No raw
 bank offsets are needed for application code.

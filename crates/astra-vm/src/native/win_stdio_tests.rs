@@ -92,13 +92,13 @@ fn hosted(source: &str) -> Vec<u8> {
 fn private_windows_pe_uses_inherited_pipes_and_closes_cleanly() {
     let source = r#"
 func main() {
-    if native_byte_get(1048575) != 0 { native_exit(7) }
-    if native_read(1048576,0) != 0 { native_exit(8) }
-    native_write(1048576,0)
+    if native_byte_get(33554431) != 0 { native_exit(7) }
+    if native_read(33554432,0) != 0 { native_exit(8) }
+    native_write(33554432,0)
     while true {
-        n = native_read(1048574,2)
+        n = native_read(33554430,2)
         if n == 0 { break }
-        native_move(0,1048574,n)
+        native_move(0,33554430,n)
         native_write(0,n)
     }
     eprintln("read-complete")
@@ -107,7 +107,7 @@ func main() {
 "#;
     let bytes = hosted(source);
     let bank = pe_bank(&bytes).expect("private zero-filled bank");
-    assert!(u32_at(bank, 8) >= 1048576);
+    assert!(u32_at(bank, 8) >= 33554432);
     assert_eq!(u32_at(bank, 16), 0); // raw bank bytes, not a large PE file
     assert_eq!(u32_at(bank, 36), 0xc0000080); // RW, NX, uninitialized data
     assert!(bytes
@@ -164,7 +164,7 @@ fn windows_pe_base64_pair_kernels_and_bounds() {
     for (index, operation) in [
         "native_base64_pairs(0, 1, 3, 100)",
         "native_base64_unpairs(0, 200000, 4, 200000)",
-        "native_base64_unpairs(0, 9000, 4, 917505)",
+        "native_base64_unpairs(0, 9000, 4, 33423361)",
     ]
     .iter()
     .enumerate()
@@ -182,8 +182,8 @@ fn windows_pe_base64_pair_kernels_and_bounds() {
 fn private_windows_pe_checks_entire_ranges_and_standalone_stdio_is_opt_in() {
     let scratch = Scratch::new();
     for (i, operation) in [
-        "native_read(1048576,1)",
-        "native_write(1048575,2)",
+        "native_read(33554432,1)",
+        "native_write(33554431,2)",
         "native_read(-1,0)",
         "native_read(0,-1)",
     ]

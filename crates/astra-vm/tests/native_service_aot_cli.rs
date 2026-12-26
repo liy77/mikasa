@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    io::{Read, Write},
+    io::{BufRead, BufReader, Read, Write},
     path::{Path, PathBuf},
     process::{Command, Output, Stdio},
     sync::{
@@ -75,8 +75,8 @@ fn run_framed(path: &Path) -> (Output, Vec<u8>) {
     let mut from_guest = child.stdout.take().unwrap();
     let (tx, rx) = mpsc::sync_channel(1);
     thread::spawn(move || {
-        to_guest.write_all(b"MKSVH001").unwrap();
-        assert_eq!(&exact::<8>(&mut from_guest), b"MKSVA001");
+        to_guest.write_all(b"MKSVH002").unwrap();
+        assert_eq!(&exact::<8>(&mut from_guest), b"MKSVA002");
         let mut stdout = Vec::new();
         let mut requests = 0;
         loop {
@@ -87,14 +87,14 @@ fn run_framed(path: &Path) -> (Output, Vec<u8>) {
                 _ => unreachable!(),
             }
             match &magic {
-                b"MKSVP001" => {
+                b"MKSVP002" => {
                     let len = u64::from_le_bytes(exact::<8>(&mut from_guest));
                     assert!(len < 1000);
                     let mut bytes = vec![0; len as usize];
                     from_guest.read_exact(&mut bytes).unwrap();
                     stdout.extend(bytes);
                 }
-                b"MKSVC001" => {
+                b"MKSVC002" => {
                     assert_eq!(i64::from_le_bytes(exact::<8>(&mut from_guest)), 500);
                     for arg in [-1, 7, 2000000000, -9] {
                         assert_eq!(i64::from_le_bytes(exact::<8>(&mut from_guest)), arg);
@@ -105,8 +105,11 @@ fn run_framed(path: &Path) -> (Output, Vec<u8>) {
                     assert_eq!(bank[0], 0);
                     bank[CAPACITY - 1] = 99;
                     bank[..3].copy_from_slice(b"raw");
-                    to_guest.write_all(b"MKSVR001").unwrap();
+                    to_guest.write_all(b"MKSVR002").unwrap();
                     to_guest.write_all(&123i64.to_le_bytes()).unwrap();
+                    for word in [0, CAPACITY as u64, CAPACITY as u64] {
+                        to_guest.write_all(&word.to_le_bytes()).unwrap();
+                    }
                     to_guest.write_all(&bank).unwrap();
                     requests += 1;
                 }
@@ -144,6 +147,7 @@ func main() {
     println("after")
     native_exit(37)
 }
+
 "#,
         "guest.exe",
     );
@@ -164,6 +168,170 @@ func main() {
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8_lossy(&out.stderr).contains("astra native-services"));
+}
+
+#[test]
+fn resident_stdin_distinguishes_idle_partial_reads_and_eof() {
+    let dir = TestDir::new();
+    fs::write(
+        dir.0.join("main.mika"),
+        r#"
+import { Buffer } from @buffer
+import { stdin_pending, stdin_read_into } from @io
+import { system_sleep_ms } from @system
+func int ready() {
+    mut n = stdin_pending()
+    while n == 0 { system_sleep_ms(5); n = stdin_pending() }
+    return n
+}
+func main() {
+    b = Buffer::alloc(2)
+    println(stdin_pending())
+    println(ready())
+    println(stdin_read_into(b))
+    println(b.get(0))
+    println(b.get(1))
+    println(ready())
+    println(stdin_read_into(b))
+    println(b.get(0))
+    println(stdin_pending())
+    println(ready())
+    println(stdin_read_into(b))
+    println(b.get(0))
+    println(b.get(1))
+    println(stdin_pending())
+    println(ready())
+    println(stdin_read_into(b))
+    b.free()
+}
+"#,
+    )
+    .unwrap();
+    #[allow(unused_mut)]
+    let mut modes: Vec<&[&str]> = vec![
+        &["run"],
+        &["run", "--owned"],
+        &["native-services", "--timeout-seconds", "0"],
+    ];
+    #[cfg(feature = "jit")]
+    modes.push(&["jit"]);
+    for mode in modes {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .current_dir(&dir.0)
+            .args(mode)
+            .arg("main.mika")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            for line in BufReader::new(stdout).lines() {
+                if tx.send(line).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut lines = Vec::new();
+        let read_lines = |child: &mut std::process::Child, lines: &mut Vec<String>, count| {
+            for _ in 0..count {
+                match rx.recv_timeout(Duration::from_secs(10)) {
+                    Ok(Ok(line)) => lines.push(line),
+                    other => {
+                        let _ = child.kill();
+                        let status = child.wait();
+                        let mut err = String::new();
+                        if let Some(stderr) = child.stderr.as_mut() {
+                            let _ = stderr.read_to_string(&mut err);
+                        }
+                        panic!("{mode:?}: resident pipe failed, {other:?}, {lines:?}, {status:?}: {err}");
+                    }
+                }
+            }
+        };
+        read_lines(&mut child, &mut lines, 1);
+        input.write_all(b"abc").unwrap();
+        read_lines(&mut child, &mut lines, 8);
+        input.write_all(b"de").unwrap();
+        read_lines(&mut child, &mut lines, 5);
+        drop(input);
+        read_lines(&mut child, &mut lines, 2);
+        let out = wait(child, Instant::now() + Duration::from_secs(10));
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            lines,
+            [
+                "0", "3", "2", "97", "98", "1", "1", "99", "0", "2", "2", "100", "101", "0", "1",
+                "0"
+            ],
+            "{mode:?}"
+        );
+    }
+}
+
+#[test]
+fn malformed_live_extent_reply_is_rejected_before_guest_write() {
+    let dir = TestDir::new();
+    let path = build(
+        &dir,
+        "func main() { println(native_service(230,0,0,0,0)) }",
+        "guest.exe",
+    );
+    let bank_end = 1u64 << 25;
+    for [offset, following, next] in [
+        [0, 0, 0],
+        [0, 0, bank_end + 1],
+        [bank_end + 1, 0, CAPACITY as u64],
+        [bank_end - 1, 2, CAPACITY as u64],
+        [u64::MAX, 1, CAPACITY as u64],
+        [1, u64::MAX, CAPACITY as u64],
+    ] {
+        let mut child = Command::new(&path)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        let mut output = child.stdout.take().unwrap();
+        let (tx, rx) = mpsc::sync_channel(1);
+        thread::spawn(move || {
+            input.write_all(b"MKSVH002").unwrap();
+            assert_eq!(&exact::<8>(&mut output), b"MKSVA002");
+            assert_eq!(&exact::<8>(&mut output), b"MKSVC002");
+            assert_eq!(i64::from_le_bytes(exact::<8>(&mut output)), 230);
+            assert_eq!(exact::<32>(&mut output), [0; 32]);
+            let mut response = b"MKSVR002".to_vec();
+            for word in [7, offset, following, next] {
+                response.extend(word.to_le_bytes());
+            }
+            response.extend(b"xx");
+            input.write_all(&response).unwrap();
+            drop(input);
+            let mut rest = Vec::new();
+            output.read_to_end(&mut rest).unwrap();
+            tx.send(rest).unwrap();
+        });
+        let rest = rx
+            .recv_timeout(Duration::from_secs(10))
+            .unwrap_or_else(|error| {
+                let _ = child.kill();
+                panic!("malformed reply driver failed: {error}");
+            });
+        let out = wait(child, Instant::now() + Duration::from_secs(10));
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "{offset} {following} {next}: {out:?}"
+        );
+        assert!(rest.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("native service protocol unavailable")
+        );
+    }
 }
 
 #[test]

@@ -106,6 +106,14 @@ impl ServiceState {
         if bank.len() != BANK_SIZE {
             return Err("native services: invalid bank size".into());
         }
+        // Managed allocation/release can zero the inactive suffix. All other
+        // service calls must see exactly the live prefix transferred by the
+        // hosted guest, including in VM and JIT. Unallocated upper offsets
+        // must never read stale host data or silently lose writes in AOT.
+        if (750..=759).contains(&op) {
+            return self.buffers.invoke(op, args, bank);
+        }
+        let bank = &mut bank[..self.bank_extent()];
         match op {
             100..=199 => self.net.invoke(op, args, bank),
             200..=299 => self.io.invoke(op, args, bank),
@@ -118,7 +126,6 @@ impl ServiceState {
             700..=735 | 745..=749 => self.system.invoke(op, args, bank),
             1400..=1429 => self.system.invoke(op, args, bank),
             1500..=1512 => Ok(self.containers.invoke(op, args, bank)),
-            750..=759 => self.buffers.invoke(op, args, bank),
             760..=779 => {
                 let result = self.ws.invoke(op, args, bank)?;
                 self.events.ws_result(op, args, result, bank);

@@ -2,7 +2,7 @@
 
 [English](../en/native-buffer-allocator-performance.md)
 
-A VM, JIT e AOT hospedado compartilham o mesmo alocador gerenciado de Buffer. Na revisão `04c7539`, cada alocação reconstruía e ordenava todas as regiões vivas não vazias. A versão atual mantém intervalos livres coalescidos e um sufixo livre contíguo, preservando o primeiro encaixe pelo endereço mais baixo, IDs monotônicos, alocações vazias, preenchimento com zeros e limites de 4.096 handles e 512 KiB.
+A VM, JIT e AOT hospedado compartilham o mesmo alocador gerenciado de Buffer. Na revisão `04c7539`, cada alocação reconstruía e ordenava todas as regiões vivas não vazias. A versão atual mantém intervalos livres coalescidos e um sufixo livre contíguo, preservando o primeiro encaixe pelo endereço mais baixo, IDs monotônicos, alocações vazias, preenchimento com zeros e limites de 4.096 handles e 512 KiB nesta medição histórica. O harness mantém esses mesmos limites para comparar a estratégia do alocador, não o tamanho atual do banco.
 
 ## Medição pareada em release
 
