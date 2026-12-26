@@ -112,6 +112,18 @@ fn requests_share_one_connection() {
 }
 
 #[test]
+fn split_responses_reuse_the_direct_connection() {
+    let (at, taken) = server();
+    let q = HttpRequest::get(&format!("{at}/big"));
+    for _ in 0..6 {
+        let response = q.send();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.bodyLength(), 900_000);
+    }
+    assert_eq!(taken.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn a_connection_made_ahead_is_used() {
     let (at, taken) = server();
     HttpRequest::get(&format!("{at}/v1/chat?key=1")).connectAhead();

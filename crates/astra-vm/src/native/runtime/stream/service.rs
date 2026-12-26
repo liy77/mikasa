@@ -32,14 +32,19 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
     }
     write_stack(c, rt, 48);
     // Scalar-only operations (see native_services::scalar_only) send no bank.
-    let send_bank = c.label();
     let sent = c.label();
-    c.emit(&[0x48, 0x8b, 0x44, 0x24, 8, 0x48, 0x3d, 230, 0, 0, 0]); // rax=op; cmp 230
-    c.branch(Cond::Equal, sent);
-    c.emit(&[0x48, 0x2d, 0xee, 0x02, 0, 0, 0x48, 0x83, 0xf8, 4]); // rax-=750; cmp 4
-    c.branch(Cond::AboveEqual, send_bank);
-    c.jump(sent);
-    c.bind(send_bank);
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 8]); // rax = op
+    let mut previous = 0;
+    for &(lo, hi) in crate::native_services::SCALAR_RANGES {
+        // Unsigned (op - lo) < (hi - lo). Keep the running difference
+        // in rax; the frame on the stack retains the original opcode.
+        c.emit(&[0x48, 0x2d]);
+        c.emit(&(lo - previous).to_le_bytes());
+        c.emit(&[0x48, 0x3d]);
+        c.emit(&(hi - lo).to_le_bytes());
+        c.branch(Cond::Below, sent);
+        previous = lo;
+    }
     data_ptr(stream, c);
     c.emit(&[0x48, 0x8b, 0x96]); // mov rdx,[rsi+length]
     c.emit(&stream.service_length_offset().to_le_bytes());

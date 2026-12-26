@@ -64,6 +64,9 @@ func void main() {
     println(said.ok() && said.status() == 200)
     println(header(said,"x-body") == "name=a%26b&n=2")
     said.close()
+    // Reuse the request when only the expected status and length matter.
+    println(form.sendChecked(200) == 0)
+    println(form.sendChecked(201) == -13)
     data = Buffer::from("hello")
     println(form.json("[1]") == 0 && form.appendBody(data) == 0)
     reply = form.send()

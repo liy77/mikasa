@@ -1,6 +1,6 @@
 //! The engine of `@http`.
 //!
-//! The VM, the JIT and hosted AOT reach it through the native services (operations 650 to 678);
+//! The VM, the JIT and hosted AOT reach it through the native services (operations 650 to 679);
 //! precise projects import the same classes directly:
 //!
 //! ```mika

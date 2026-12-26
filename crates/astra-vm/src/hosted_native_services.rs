@@ -63,7 +63,10 @@ fn broker(
 ) -> Result<(), String> {
     let mut from_guest = io::BufReader::with_capacity(1 << 16, from_guest);
     let is_shared = shared.is_some();
-    send(&mut to_guest, if is_shared { &HELLO_SHARED } else { &HELLO })?;
+    send(
+        &mut to_guest,
+        if is_shared { &HELLO_SHARED } else { &HELLO },
+    )?;
     to_guest.flush().map_err(|e| e.to_string())?;
     if read_magic(&mut from_guest)? != Some(ACK) {
         return Err("missing or incorrect native service guest handshake".into());
@@ -127,7 +130,11 @@ fn broker(
                 for arg in &mut args {
                     *arg = word(&mut from_guest)?;
                 }
-                let sent = if is_shared || scalar_only(op) { 0 } else { live };
+                let sent = if is_shared || scalar_only(op) {
+                    0
+                } else {
+                    live
+                };
                 from_guest
                     .read_exact(&mut bank[..sent])
                     .map_err(|_| "truncated native service byte bank")?;
@@ -513,11 +520,17 @@ mod tests {
             }
             input.resize(input.len() + BANK_FLOOR, 0);
             let mut calls = 0;
-            broker(input.as_slice(), Vec::new(), Vec::new(), None, |actual, _, _| {
-                assert_eq!(actual, op);
-                calls += 1;
-                Ok((0, BANK_FLOOR, (0, 0)))
-            })
+            broker(
+                input.as_slice(),
+                Vec::new(),
+                Vec::new(),
+                None,
+                |actual, _, _| {
+                    assert_eq!(actual, op);
+                    calls += 1;
+                    Ok((0, BANK_FLOOR, (0, 0)))
+                },
+            )
             .unwrap();
             assert_eq!(calls, 1);
         }
@@ -560,7 +573,44 @@ mod tests {
             b"MKSVA002bad".as_slice(),
             b"MKSVA002badframe".as_slice(),
         ] {
-            assert!(broker(invalid, Vec::new(), Vec::new(), None, |_, _, _| unreachable!()).is_err());
+            assert!(broker(
+                invalid,
+                Vec::new(),
+                Vec::new(),
+                None,
+                |_, _, _| unreachable!()
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn http_scalars_do_not_transfer_the_bank() {
+        let ops = [
+            653i64, 654, 655, 656, 659, 662, 663, 666, 672, 677, 678, 679,
+        ];
+        let mut input = ACK.to_vec();
+        for op in ops {
+            input.extend(CALL);
+            for word in [op, 1, 0, 0, 0] {
+                input.extend(word.to_le_bytes());
+            }
+        }
+        let mut replies = Vec::new();
+        broker(
+            input.as_slice(),
+            &mut replies,
+            Vec::new(),
+            None,
+            |op, _, _| {
+                assert!(ops.contains(&op));
+                Ok((0, BANK_FLOOR, (0, 0)))
+            },
+        )
+        .unwrap();
+        assert_eq!(replies.len(), HELLO.len() + ops.len() * 40);
+        for op in 650..=679 {
+            assert_eq!(scalar_only(op), ops.contains(&op), "opcode {op}");
         }
     }
 

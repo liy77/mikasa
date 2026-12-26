@@ -8,6 +8,7 @@ use hyper::http::uri::Authority;
 use hyper::{Request, Uri};
 use hyper_util::client::legacy::{connect::HttpConnector, Client};
 use hyper_util::rt::{TokioExecutor, TokioTimer};
+use std::future::{poll_fn, Future};
 
 pub(super) fn eligible(q: &HttpRequest) -> bool {
     q.state == 0
@@ -54,6 +55,7 @@ struct Driver {
     client: Client<HttpConnector, Empty<Bytes>>,
     io: tokio::runtime::Runtime,
     last: Instant,
+    recent_fast_reply: bool,
 }
 
 impl Driver {
@@ -91,6 +93,7 @@ impl Driver {
             .http1_read_buf_exact_size(128 * 1024)
             .build(tcp);
         let io = tokio::runtime::Builder::new_current_thread()
+            .event_interval(1)
             .enable_all()
             .build()
             .ok()?;
@@ -99,6 +102,7 @@ impl Driver {
             client,
             io,
             last: Instant::now(),
+            recent_fast_reply: false,
         })
     }
 
@@ -131,6 +135,10 @@ impl Driver {
             let mut assembled = Vec::new();
             loop {
                 let Some(frame) = incoming.frame().await else {
+                    // For split bodies Hyper schedules connection return on a
+                    // separate task. Let it run before the next checkout can
+                    // race it and open a redundant connection.
+                    tokio::task::yield_now().await;
                     break Bytes::from(assembled);
                 };
                 let frame = frame.map_err(|e| nested_error(&e, 16).unwrap_or(HTTP_ERROR))?;
@@ -203,8 +211,23 @@ pub(super) fn send(q: &HttpRequest) -> Option<HttpResponse> {
         return None;
     }
     let mut driver = Driver::acquire(host)?;
+    let started = Instant::now();
+    let hot = driver.recent_fast_reply && driver.last.elapsed() < Duration::from_millis(1);
     let result = driver.io.block_on(async {
-        let exchange = driver.exchange(q, uri.clone());
+        let exchange = async {
+            let mut reply = std::pin::pin!(driver.exchange(q, uri.clone()));
+            // On a burst of short exchanges, keep the reactor polling briefly
+            // instead of parking the caller immediately. Never extend the
+            // budget across frames, or poll on a cold/slow connection.
+            poll_fn(|cx| {
+                let result = reply.as_mut().poll(cx);
+                if result.is_pending() && hot && started.elapsed() < Duration::from_micros(64) {
+                    cx.waker().wake_by_ref();
+                }
+                result
+            })
+            .await
+        };
         match q.timeout {
             Some(deadline) => tokio::time::timeout(deadline, exchange)
                 .await
@@ -213,6 +236,7 @@ pub(super) fn send(q: &HttpRequest) -> Option<HttpResponse> {
         }
     });
     if result.is_ok() {
+        driver.recent_fast_reply = started.elapsed() < Duration::from_micros(250);
         driver.last = Instant::now();
         if let Ok(mut pool) = POOL.lock() {
             if pool.len() == MAX_DRIVERS {

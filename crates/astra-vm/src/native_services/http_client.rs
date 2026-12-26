@@ -1,4 +1,4 @@
-//! Operations 650 to 678: `@http` for the VM, the JIT and hosted AOT. The requests themselves are
+//! Operations 650 to 679: `@http` for the VM, the JIT and hosted AOT. The requests themselves are
 //! made by the `mikasa-http` crate, which precise projects use too.
 use super::{put, range, BAD_HANDLE, INVALID, TOO_SMALL};
 use mikasa_http::{HttpRequest, HttpResponse, HttpStream, NO_HEADER};
@@ -108,6 +108,21 @@ impl HttpState {
             655 => {
                 let response = request!().send();
                 self.answer(response)
+            }
+            // One round trip when the caller only needs a checked byte count.
+            // Keep the ordinary send path, including buffering and all limits.
+            679 => {
+                if !(100..=599).contains(&b) || c != 0 || d != 0 {
+                    return Ok(INVALID);
+                }
+                let response = request!().send();
+                if !response.valid() {
+                    response.status()
+                } else if response.status() != b {
+                    mikasa_http::HTTP_ERROR
+                } else {
+                    length(Some(response.bodyLength()))
+                }
             }
             656 => match self.table.get_mut(&a) {
                 Some(Handle::Response(r)) => r.status(),
@@ -320,9 +335,37 @@ mod tests {
         (headers, body)
     }
     #[test]
+    fn checked_send_buffers_validates_and_releases_without_a_handle() {
+        let (l, url) = listen();
+        let worker = thread::spawn(move || {
+            let mut socket = incoming(&l);
+            for _ in 0..3 {
+                request(&mut socket);
+                socket
+                    .write_all(b"HTTP/1.1 201 Created\r\nContent-Length: 3\r\n\r\na\0b")
+                    .unwrap();
+            }
+        });
+        let mut h = Harness::new();
+        let q = h.request("GET", &url);
+        assert_eq!(h.op(679, q, 99, 0, 0), INVALID);
+        assert_eq!(h.op(679, q, 600, 0, 0), INVALID);
+        assert_eq!(h.op(679, q, 201, 0, 0), 3);
+        assert_eq!(h.op(679, q, 200, 0, 0), mikasa_http::HTTP_ERROR);
+        assert_eq!(h.state.table.len(), 1);
+        assert_eq!(h.op(666, q, 3, 2, 0), 0);
+        assert_eq!(h.op(679, q, 201, 0, 0), TOO_SMALL);
+        assert_eq!(h.op(659, q, 0, 0, 0), 0);
+        assert_eq!(h.op(679, q, 201, 0, 0), BAD_HANDLE);
+        worker.join().unwrap();
+    }
+
+    #[test]
     fn files_travel_whole_in_both_directions() {
         // Larger than what a request or a response may hold in memory.
-        let big: Vec<u8> = (0..8 * 1024 * 1024 + 70_001).map(|i| (i % 253) as u8).collect();
+        let big: Vec<u8> = (0..8 * 1024 * 1024 + 70_001)
+            .map(|i| (i % 253) as u8)
+            .collect();
         let dir = std::env::temp_dir().join(format!("mika-http-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let (from, to) = (dir.join("from"), dir.join("to"));
@@ -335,8 +378,17 @@ mod tests {
                 let (header, body) = request(&mut s);
                 assert!(header.starts_with("POST /up HTTP/1.1"));
                 assert!(body == sent);
-                let body: &[u8] = if status.starts_with("404") { b"gone" } else { &sent };
-                write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                let body: &[u8] = if status.starts_with("404") {
+                    b"gone"
+                } else {
+                    &sent
+                };
+                write!(
+                    s,
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
                 let _ = s.write_all(body);
             }
         });

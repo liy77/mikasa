@@ -122,6 +122,8 @@ The whole request has 30 seconds by default, connection, redirects and body incl
 
 For synchronous HTTP/1.1 GET and HEAD requests without a body and with default settings, the client can drive Hyper directly on the calling thread. This path caches up to eight idle connections. HTTPS, proxies, gzip, uploads and enabled redirects use reqwest. After streaming or preconnecting, reads from the same origin prefer the shared connection. The idle reuse window is 55 seconds.
 
+During bursts of synchronous GET or HEAD requests, the direct transport can poll for up to 64 µs before parking the thread. This trades extra CPU time for latency. It only applies when the previous reply took less than 250 µs and the connection was used less than 1 ms ago. Native AOT with services sends only scalar arguments for operations that need no byte bank, including operation 679 for `HttpRequest.sendChecked`.
+
 `http_send` waits for the whole answer. `http_start` returns at once, and any number of answers can arrive together: ask with `http_wait`, read with `http_body_read` (it waits for at least one byte) or `http_read_line` (server-sent events, NDJSON). `http_status` waits for the status; it is negative when the request failed. `http_close` cancels an answer that is still arriving. The network pauses when 4 MiB of an answer wait to be read. See the [streaming example](../examples/native/http_streaming.mika).
 
 ## Error codes and limits

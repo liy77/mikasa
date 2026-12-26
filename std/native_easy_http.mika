@@ -311,6 +311,11 @@ class HttpRequest {
         if status_code < 0 { return HttpResponse { handle: status_code } }
         return HttpResponse { handle: http_send_to_file(current,path,limit) }
     }
+    // Consume the full response, check its HTTP status and return the byte count.
+    int sendChecked(expectedStatus: int) {
+        if self.handle < 0 { return self.handle }
+        return native_service(679,self.handle,expectedStatus,0,0)
+    }
     HttpResponse send() {
         current = self.handle
         // The service checks handle kind and liveness in the same lookup.

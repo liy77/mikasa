@@ -42,14 +42,27 @@ mod ws;
 mod zip;
 
 pub(crate) const BANK_SIZE: usize = 1 << 25;
-/// Low part of the bank that the guest addresses directly; it always crosses the
-/// service pipe. Managed buffers start here and travel only while allocated.
+/// Low part of the bank addressed directly by the guest. Only bank-aware
+/// calls need to transfer it when the host cannot map the guest bank. Managed buffers start here and travel only while allocated.
 pub(crate) const BANK_FLOOR: usize = 1 << 20;
-/// Operations that never read the guest's bank: stdin_pending and buffer
-/// new/size/base/free. They answer with just the region they changed. The guest
-/// stub in native/runtime/stream/service.rs tests for the same set.
+/// Half-open ranges shared by the pipe broker and the emitted guest stub.
+/// These operations never read the guest bank. Only allocate/free can
+/// change it, and those calls report the changed region via bank_touched.
+pub(crate) const SCALAR_RANGES: &[(u32, u32)] = &[
+    (230, 231), // stdin_pending
+    (653, 657), // timeout, redirects, send, status
+    (659, 660), // close
+    (662, 664), // length, kind
+    (666, 667), // options
+    (672, 673), // preconnect
+    (677, 680), // start, wait, sendChecked
+    (750, 754), // buffer new/size/base/free
+];
+
 pub(crate) fn scalar_only(op: i64) -> bool {
-    op == 230 || (750..=753).contains(&op)
+    SCALAR_RANGES
+        .iter()
+        .any(|&(lo, hi)| (i64::from(lo)..i64::from(hi)).contains(&op))
 }
 
 #[derive(Default)]

@@ -44,8 +44,11 @@ Os métodos de configuração e fechamento retornam 0 em caso de sucesso. Um res
 | start() | [HttpResponse](#httpresponse) | Inicia o envio e devolve a resposta em fluxo. Use wait e readInto ou readLine. Fechar a resposta cancela o trabalho pendente. |
 | download(path: &str) | [HttpResponse](#httpresponse) | Grava o corpo 2xx no caminho e informa os bytes em bodyLength. Remove o arquivo incompleto. Para preservar um arquivo anterior, use sendToFile. |
 | sendToFile(path: &str, limit: int) | [HttpResponse](#httpresponse) | Grava o corpo 2xx em arquivo temporário e substitui o destino após concluir dentro do limite de bytes. Outros status mantêm o corpo em memória. |
+| sendChecked(expectedStatus: int) | int | Envia e armazena o corpo inteiro, confere o status e descarta a resposta. Retorna o tamanho em bytes, -13 se o status divergir ou -3 para um valor esperado fora de 100–599. Propaga erros de transporte. |
 | send() | [HttpResponse](#httpresponse) | Aguarda a resposta inteira. Cada envio cria uma resposta independente. Consulte status inclusive em 4xx e 5xx. |
 | close() | int | Libera a requisição e invalida suas cópias. Respostas já obtidas continuam disponíveis. |
+
+Use `request.sendChecked(200)` para medir uma resposta sem guardar seu identificador. Zero é uma resposta válida com corpo vazio. Reutilize a requisição e feche-a no fim. Para consultar o status recebido, os cabeçalhos ou o corpo, use `send()`. O método `sendChecked` está disponível na VM e no AOT com serviços.
 
 ## HttpResponse
 

@@ -41,8 +41,8 @@ impl Env {
     /// Updates an existing variable in the scope where it was defined.
     /// Returns `false` if the name does not exist in any scope.
     pub fn set(&mut self, name: &str, value: Value) -> bool {
-        if self.vars.contains_key(name) {
-            self.vars.insert(name.to_string(), value);
+        if let Some(slot) = self.vars.get_mut(name) {
+            *slot = value;
             true
         } else if let Some(p) = &self.parent {
             p.borrow_mut().set(name, value)

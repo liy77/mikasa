@@ -44,8 +44,11 @@ Configuration and close methods return 0 on success. Negative values indicate [s
 | start() | [HttpResponse](#httpresponse) | Start immediately and return a streaming response. Use wait and readInto or readLine. Closing the response cancels pending work. |
 | download(path: &str) | [HttpResponse](#httpresponse) | Stream a 2xx body to the path and report bytes via bodyLength. An incomplete file is removed. Use sendToFile to preserve an existing file. |
 | sendToFile(path: &str, limit: int) | [HttpResponse](#httpresponse) | Stage a 2xx body in a temporary file. Replace the destination only after success within the byte limit. Other statuses keep their body in memory. |
+| sendChecked(expectedStatus: int) | int | Buffer the entire reply, check its status and release it. Return the byte count, -13 for a status mismatch or -3 for an expected code outside 100–599. Transport errors propagate. |
 | send() | [HttpResponse](#httpresponse) | Wait for the entire reply. Each call creates an independent response. Inspect status even for 4xx or 5xx. |
 | close() | int | Release the request and invalidate its aliases. Responses already returned stay usable. |
+
+Use `request.sendChecked(200)` to measure a reply without retaining its handle. Zero is a valid empty body. Reuse the request and close it when finished. Use `send()` to inspect the actual status, headers or body. The VM and service-backed AOT support `sendChecked`.
 
 ## HttpResponse
 
