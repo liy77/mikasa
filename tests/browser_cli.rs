@@ -190,7 +190,8 @@ func main() {
         println(browser.error())
         return
     }
-    page = browser.newPage(5000)
+    page = browser.newPage(15000)
+    if !page.valid() { println(browser.error()) }
     println(page.valid())
     nav = page.navigate(__URL__,15000)
     if nav != 0 { println(page.error()) }
@@ -273,7 +274,7 @@ func main() {
     println(page.error())
     println(page.navigate(__URL__,15000)==0)
     println(page.close(5000)==0)
-    println(browser.close(5000)==0 && !browser.valid())
+    println(browser.close(15000)==0 && !browser.valid())
 }
 "##;
 #[test]

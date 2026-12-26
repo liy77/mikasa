@@ -611,12 +611,14 @@ mod __mikasa_browser_host {
                 .call(Some(session), "Page.navigate", json!({"url":url}), deadline)
                 .map_err(|e| context("Page.navigate", e))?;
             // Chromium can report this preconnection transport error while
-            // starting a fresh profile. The socket was not connected, so one
-            // bounded GET-navigation retry is safe; do not retry HTTP errors,
-            // timeouts, or state-changing DOM actions.
-            if response["errorText"].as_str() == Some("net::ERR_SOCKET_NOT_CONNECTED") {
+            // starting a fresh profile. Retry only a disconnected socket,
+            // sharing the original deadline. Never replay DOM actions.
+            for delay in [40, 120, 320] {
+                if response["errorText"].as_str() != Some("net::ERR_SOCKET_NOT_CONNECTED") {
+                    break;
+                }
                 thread::sleep(
-                    Duration::from_millis(40)
+                    Duration::from_millis(delay)
                         .min(remaining(deadline).map_err(|e| context("retry", e))?),
                 );
                 response = self
