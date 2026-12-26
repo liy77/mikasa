@@ -26,6 +26,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
+/// The scope of the program's first file, next to the numbered scopes of its modules.
+const ENTRY_SCOPE: usize = usize::MAX;
+
 struct Visited<'target> {
     root: Option<&'target Path>,
     package_root: Option<PathBuf>,
@@ -1103,6 +1106,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "hkdf_sha256_each_buffer",
                 "aes_cbc_decrypt_each_buffer",
                 "x3dh_seal_each_buffer",
+                "seal_file_buffer",
+                "open_file_buffer",
                 "zlib_decompress_range_into",
                 "hkdf_sha256_buffer",
                 "xeddsa_sign_buffer",
@@ -1131,6 +1136,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "http_request_url",
                 "http_header_text",
                 "http_set_body_buffer",
+                "http_set_body_file",
+                "http_send_to_file",
                 "http_read_body_into",
                 "http_add_root_buffer",
             ],
@@ -2499,12 +2506,26 @@ fn collect_configured(
     src: &str,
     visited: &mut Visited<'_>,
 ) -> Result<Resolved, String> {
-    let Program { items, source, .. } = visited.parse_user_source(src, path, true)?;
+    let entry = visited.parse_user_source(src, path, true)?;
+    let own = visibility::scan_program(&entry);
+    let Program { items, source, .. } = entry;
     visited.root_generics = generic_exports(&items);
+    let imported: HashSet<String> = items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Import {
+                kind: ImportKind::Items(names),
+                ..
+            } => Some(names.iter().cloned()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
     let base = path.parent().unwrap_or_else(|| Path::new("."));
     let mut merged: Vec<Item> = Vec::new();
     let mut rs_imports: Vec<RsImport> = Vec::new();
     collect(items, base, &mut merged, visited, Some(&mut rs_imports))?;
+    separate_entry_names(&mut merged, visited, &own, &imported, path)?;
     let mut program = Program {
         items: merged,
         errors: Vec::new(),
@@ -2519,6 +2540,52 @@ fn collect_configured(
         rs_imports,
         wasm_modules: Vec::new(),
     })
+}
+
+/// Modules share one table of exported names. A function private to the entry file may have the
+/// name of one that a module exports and the entry never imported, so the entry's own is
+/// renamed throughout the entry. A name that is both imported and declared stays an error.
+fn separate_entry_names(
+    merged: &mut [Item],
+    visited: &mut Visited<'_>,
+    own: &visibility::ModuleVisibility,
+    imported: &HashSet<String>,
+    path: &Path,
+) -> Result<(), String> {
+    let indices = visited.scope_items.remove(&ENTRY_SCOPE).unwrap_or_default();
+    let mut names = BTreeMap::new();
+    for &index in &indices {
+        let (Item::Function { name, .. } | Item::GenericFunction { name, .. }) = &merged[index]
+        else {
+            continue;
+        };
+        if name != "main"
+            && own.is_private(name)
+            && !imported.contains(name)
+            && visited
+                .local_exports
+                .values()
+                .any(|module| module.is_exported(name, true))
+        {
+            names.insert(name.clone(), format!("__mika_entry_{name}"));
+        }
+    }
+    if names.is_empty() {
+        return Ok(());
+    }
+    let mut scoped = Program {
+        items: indices.iter().map(|&index| merged[index].clone()).collect(),
+        errors: Vec::new(),
+        source: String::new(),
+    };
+    mikasa_syntax::import_aliases::lower_module_privates(&mut scoped, &names);
+    if let Some(error) = scoped.errors.first() {
+        return Err(format!("{}: {}", path.display(), error.message));
+    }
+    for (index, item) in indices.into_iter().zip(scoped.items) {
+        merged[index] = item;
+    }
+    Ok(())
 }
 
 /// Is a module part of the native stdlib (resolved at runtime)?
@@ -3479,13 +3546,12 @@ fn collect(
             // unknown module (e.g. Rust path in a signature) — preserve it.
             out.push(item);
         } else {
-            if let Some(scope) = visited.active_private_scope {
-                visited
-                    .scope_items
-                    .entry(scope)
-                    .or_default()
-                    .push(out.len());
-            }
+            let scope = visited.active_private_scope.unwrap_or(ENTRY_SCOPE);
+            visited
+                .scope_items
+                .entry(scope)
+                .or_default()
+                .push(out.len());
             out.push(item);
         }
     }

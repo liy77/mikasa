@@ -50,6 +50,8 @@ Expected: SHA-256 of abc in lowercase hex (ba7816bf…15ad).
 | `Crypto::hkdfSha256Each(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) -> Buffer` | HKDF-SHA256 of every `size`-byte item, `length` bytes each, in one request |
 | `Crypto::aesCbcDecryptEach(key: Buffer, records: Buffer) -> Buffer` | opens records framed as 4-byte little-endian length, iv and data; plaintexts come back framed the same way, length 0 when one does not open |
 | `Crypto::x3dhSealEach(identity: Buffer, peers: Buffer, plain: Buffer) -> Buffer` | starts a Signal session (X3DH) with each 161-byte peer and seals `plain` for it; length 0 when the signature is not valid |
+| `Crypto::sealFile(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | AES-256-CBC of a whole file plus the first 10 bytes of HMAC-SHA256(iv, ciphertext); returns SHA-256 of the plain and of the sealed file |
+| `Crypto::openFile(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | opens what `sealFile` made; the target appears only when it is authentic |
 | `Binary::hexEncode(input: Buffer) -> Buffer` | owned lowercase hex Buffer |
 | `Binary::base64Encode(input: Buffer) -> Buffer` | owned canonical padded Base64 Buffer |
 | `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | decoded byte count or negative status |
@@ -142,7 +144,8 @@ Ops 510–515 and 517–519, 521–522 take a descriptor of little-endian i64 `(
 | 525 `zlib_decompress_range` | zlib data, offset (8 bytes, little-endian) | Inflates and keeps only the output from `offset`, up to the output capacity; 0 past the end. Reads a result larger than the 31 MiB Buffer pool in pieces: `Binary::zlibDecompressRangeInto(input, offset, output)`. |
 | 526 `hkdf_sha256_each` | salt, items, info, item size (8 bytes, little-endian) | HKDF-SHA256 of each item; the output range is split evenly between them. |
 | 527 `aes_cbc_decrypt_each` | key (32), framed records | AES-256-CBC with PKCS#7 padding per record: 4-byte little-endian length, iv, data. Output uses the same frame; length 0 marks a record that does not open. |
-| 528 `x3dh_seal_each` | identity private key (32), peers, plaintext | per peer: identity key, signed prekey, signature (64), one-time prekey and a byte that says if there is one; the output is a 4-byte little-endian length, ephemeral public key, root key, ratchet private key and the SignalMessage |
+| 528 `x3dh_seal_each` | identity private key (32), peers, plaintext | per peer: identity key, signed prekey, signature (64), one-time prekey and a byte that says if there is one; the output is a 4-byte little-endian length, ephemeral public key, root key, ratchet private key, next chain key and the SignalMessage |
+| 529 `seal_file`, 530 `open_file` | key (32), IV (16), MAC key, source path, target path | 64 bytes (plain and sealed SHA-256) or 32 bytes (plain SHA-256) |
 
 SHA-1 and AES-IGE exist for protocols that require them, such as MTProto; do not choose them for new designs. `modPow` is not constant-time, so use it only on public values or protocol exponents generated for one session.
 

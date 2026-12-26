@@ -234,8 +234,12 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
     let mut fn_names: Vec<(&str, Span)> = Vec::new();
     for item in &prog.items {
         if let Item::Function { name, span, .. } = item {
+            let exported = is_exported(&prog.source, *span);
             let span = original_span(*span);
-            fn_names.push((name.as_str(), span));
+            // Other modules call a `pub` function; not seeing a call here says nothing.
+            if !exported {
+                fn_names.push((name.as_str(), span));
+            }
             if let Some(prev) = seen.insert(name.as_str(), span) {
                 let (line, col) = lines.locate(span.start as usize);
                 let (pline, _) = lines.locate(prev.start as usize);
@@ -454,6 +458,15 @@ fn find_project_root(start: &Path) -> Option<PathBuf> {
 
 fn is_ident_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn is_exported(source: &str, span: Span) -> bool {
+    let Some(before) = source.get(..span.start as usize) else {
+        return false;
+    };
+    let line = before.rfind('\n').map_or(0, |at| at + 1);
+    let head = source[line..].trim_start();
+    head.starts_with("pub ") || head.starts_with("public ")
 }
 
 fn inspect_source(src: &str, counts: &mut HashMap<&[u8], u8>) -> (usize, usize) {

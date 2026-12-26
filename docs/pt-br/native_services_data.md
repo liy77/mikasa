@@ -50,6 +50,8 @@ Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
 | `Crypto::hkdfSha256Each(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) -> Buffer` | HKDF-SHA256 de cada item de `size` bytes, `length` bytes cada, em um único pedido |
 | `Crypto::aesCbcDecryptEach(key: Buffer, records: Buffer) -> Buffer` | abre registros com tamanho de 4 bytes little-endian, iv e dados; os textos claros voltam no mesmo formato, tamanho 0 quando um não abre |
 | `Crypto::x3dhSealEach(identity: Buffer, peers: Buffer, plain: Buffer) -> Buffer` | inicia uma sessão Signal (X3DH) com cada peer de 161 bytes e cifra `plain` para ele; tamanho 0 quando a assinatura não é válida |
+| `Crypto::sealFile(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | AES-256-CBC de um arquivo inteiro mais os 10 primeiros bytes de HMAC-SHA256(iv, cifra); devolve o SHA-256 do arquivo aberto e do cifrado |
+| `Crypto::openFile(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | abre o que `sealFile` fez; o destino só aparece se for autêntico |
 | `Binary::hexEncode(input: Buffer) -> Buffer` | Buffer próprio de hexadecimal minúsculo |
 | `Binary::base64Encode(input: Buffer) -> Buffer` | Buffer próprio de Base64 canônico preenchido |
 | `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
@@ -142,7 +144,8 @@ As operações 510–515, 517–519 e 521–522 recebem um descritor de pares `(
 | 525 `zlib_decompress_range` | dados zlib, offset (8 bytes, little-endian) | Descompacta e guarda só a saída a partir de `offset`, até a capacidade da saída; 0 depois do fim. Lê em partes um resultado maior que o pool de Buffer de 31 MiB: `Binary::zlibDecompressRangeInto(input, offset, output)`. |
 | 526 `hkdf_sha256_each` | salt, itens, info, tamanho do item (8 bytes, little-endian) | HKDF-SHA256 de cada item; o intervalo de saída é dividido igualmente entre eles. |
 | 527 `aes_cbc_decrypt_each` | chave (32), registros | AES-256-CBC com padding PKCS#7 por registro: tamanho de 4 bytes little-endian, iv, dados. A saída usa o mesmo formato; tamanho 0 marca um registro que não abre. |
-| 528 `x3dh_seal_each` | chave de identidade privada (32), peers, texto | por peer: chave de identidade, prekey assinada, assinatura (64), prekey de uso único e um byte que diz se ela existe; a saída é tamanho de 4 bytes little-endian, chave efêmera pública, root key, chave privada do ratchet e a SignalMessage |
+| 528 `x3dh_seal_each` | chave de identidade privada (32), peers, texto | por peer: chave de identidade, prekey assinada, assinatura (64), prekey de uso único e um byte que diz se ela existe; a saída é tamanho de 4 bytes little-endian, chave efêmera pública, root key, chave privada do ratchet, próxima chave da cadeia e a SignalMessage |
+| 529 `seal_file`, 530 `open_file` | chave (32), IV (16), chave do MAC, caminho de origem, caminho de destino | 64 bytes (SHA-256 aberto e cifrado) ou 32 bytes (SHA-256 aberto) |
 
 SHA-1 e AES-IGE existem para protocolos que os exigem, como o MTProto; não os escolha para projetos novos. `modPow` não é de tempo constante: use-o só com valores públicos ou expoentes de protocolo gerados para uma sessão.
 

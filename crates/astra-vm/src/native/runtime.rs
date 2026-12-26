@@ -16,7 +16,7 @@ use crate::native_ir::vector::VecOp;
 use files::Files;
 pub(crate) use files::FsOp;
 use stream::Stream;
-pub(crate) use stream::StreamOp;
+pub(crate) use stream::{StreamOp, BANK as SERVICE_BANK};
 use strings::Strings;
 use time::Time;
 pub(super) use time::TimeImports;

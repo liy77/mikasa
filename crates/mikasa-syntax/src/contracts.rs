@@ -163,6 +163,49 @@ pub fn old_place(expr: &Expr) -> Option<ContractPlace<'_>> {
     None
 }
 
+/// `name.len()`: how many items a vector parameter, or `result`, holds. Reading a length runs
+/// no user code, so it is the one method call a contract may make.
+pub fn measured(expr: &Expr) -> Option<&str> {
+    let ExprKind::Call {
+        callee,
+        args,
+        turbofish: None,
+    } = &expr.kind
+    else {
+        return None;
+    };
+    match direct_field(callee) {
+        Some((name, "len")) if args.is_empty() => Some(name),
+        _ => None,
+    }
+}
+
+/// The vector parameters whose length the clauses read. It is taken on entry, like every
+/// parameter value in a contract; `result` is not among them.
+pub fn measured_parameters(clauses: &[Clause]) -> BTreeSet<&str> {
+    fn scan<'a>(expr: &'a Expr, out: &mut BTreeSet<&'a str>) {
+        if let Some(name) = measured(expr) {
+            if name != "result" {
+                out.insert(name);
+            }
+            return;
+        }
+        match &expr.kind {
+            ExprKind::Unary { expr, .. } => scan(expr, out),
+            ExprKind::Binary { lhs, rhs, .. } => {
+                scan(lhs, out);
+                scan(rhs, out);
+            }
+            _ => {}
+        }
+    }
+    let mut out = BTreeSet::new();
+    for clause in clauses {
+        scan(&clause.expr, &mut out);
+    }
+    out
+}
+
 pub fn old_argument(expr: &Expr) -> Option<&str> {
     match old_place(expr) {
         Some(ContractPlace::Parameter(name)) => Some(name),
@@ -383,13 +426,19 @@ fn validate_expr(
                 .ok_or_else(|| bad("contract fields must be direct named fields (parameter.field)"))?;
             validate_field(parameter, field, post, roots, schemas).map_err(bad)
         }
+        ExprKind::Call { .. }
+            if measured(expr)
+                .is_some_and(|name| params.contains(name) || (post && name == "result")) =>
+        {
+            Ok(())
+        }
         ExprKind::Call { .. } => match old_place(expr) {
             Some(ContractPlace::Parameter(name)) if post && params.contains(name) => Ok(()),
             Some(ContractPlace::Field { parameter, field }) => {
                 validate_field(parameter, field, post, roots, schemas).map_err(bad)
             }
             _ => Err(bad(
-                "calls are not allowed in contracts; use old(parameter) or old(parameter.field) only in ensures",
+                "calls are not allowed in contracts; use vector.len(), or old(parameter) and old(parameter.field) only in ensures",
             )),
         },
         _ => Err(bad(

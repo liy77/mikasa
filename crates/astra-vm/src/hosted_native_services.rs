@@ -18,6 +18,8 @@ use std::{
 };
 
 pub(crate) const HELLO: [u8; 8] = *b"MKSVH002";
+/// The guest's bank is mapped by the launcher too, so it never crosses the pipe.
+pub(crate) const HELLO_SHARED: [u8; 8] = *b"MKSVH003";
 pub(crate) const ACK: [u8; 8] = *b"MKSVA002";
 pub(crate) const CALL: [u8; 8] = *b"MKSVC002";
 pub(crate) const RESPONSE: [u8; 8] = *b"MKSVR002";
@@ -53,17 +55,27 @@ fn send(w: &mut impl Write, bytes: &[u8]) -> Result<(), String> {
 }
 
 fn broker(
-    mut from_guest: impl Read,
+    from_guest: impl Read,
     mut to_guest: impl Write,
     mut output: impl Write,
+    shared: Option<&mut [u8]>,
     mut invoke: impl FnMut(i64, [i64; 4], &mut [u8]) -> Result<(i64, usize, (usize, usize)), String>,
 ) -> Result<(), String> {
-    send(&mut to_guest, &HELLO)?;
+    let mut from_guest = io::BufReader::with_capacity(1 << 16, from_guest);
+    let is_shared = shared.is_some();
+    send(&mut to_guest, if is_shared { &HELLO_SHARED } else { &HELLO })?;
     to_guest.flush().map_err(|e| e.to_string())?;
     if read_magic(&mut from_guest)? != Some(ACK) {
         return Err("missing or incorrect native service guest handshake".into());
     }
-    let mut bank = vec![0u8; BANK_LEN];
+    let mut private = Vec::new();
+    let bank = match shared {
+        Some(bank) => bank,
+        None => {
+            private.resize(BANK_LEN, 0u8);
+            &mut private[..]
+        }
+    };
     // Bytes the guest sends with its next call.
     let mut live = BANK_FLOOR;
     while let Some(magic) = read_magic(&mut from_guest)? {
@@ -94,7 +106,7 @@ fn broker(
                     && !(1140..=1152).contains(&op)
                     && !(1160..=1177).contains(&op)
                     && !(1180..=1187).contains(&op)
-                    && !(1210..=1225).contains(&op)
+                    && !(1210..=1226).contains(&op)
                     && !(1230..=1239).contains(&op)
                     && !(1270..=1273).contains(&op)
                     && !(1240..=1246).contains(&op)
@@ -115,16 +127,19 @@ fn broker(
                 for arg in &mut args {
                     *arg = word(&mut from_guest)?;
                 }
+                let sent = if is_shared || scalar_only(op) { 0 } else { live };
                 from_guest
-                    .read_exact(&mut bank[..if scalar_only(op) { 0 } else { live }])
+                    .read_exact(&mut bank[..sent])
                     .map_err(|_| "truncated native service byte bank")?;
-                let (value, extent, touched) = invoke(op, args, &mut bank)?;
+                let (value, extent, touched) = invoke(op, args, bank)?;
                 if !(BANK_FLOOR..=BANK_LEN).contains(&extent) {
                     return Err("native service extent out of bounds".into());
                 }
                 let next = extent;
                 // A region freed by this call still has to reach the guest zeroed.
-                let (at, following) = if scalar_only(op) {
+                let (at, following) = if is_shared {
+                    (0, 0)
+                } else if scalar_only(op) {
                     touched
                 } else {
                     (0, next.max(live))
@@ -133,12 +148,17 @@ fn broker(
                     .checked_add(following)
                     .filter(|&n| n <= BANK_LEN)
                     .ok_or("native service reply range out of bounds")?;
-                send(&mut to_guest, &RESPONSE)?;
-                send(&mut to_guest, &value.to_le_bytes())?;
-                send(&mut to_guest, &(at as u64).to_le_bytes())?;
-                send(&mut to_guest, &(following as u64).to_le_bytes())?;
-                send(&mut to_guest, &(next as u64).to_le_bytes())?;
-                send(&mut to_guest, &bank[at..end])?;
+                let ask = if is_shared { 0 } else { next };
+                let mut head = [0u8; 40];
+                head[..8].copy_from_slice(&RESPONSE);
+                head[8..16].copy_from_slice(&value.to_le_bytes());
+                head[16..24].copy_from_slice(&(at as u64).to_le_bytes());
+                head[24..32].copy_from_slice(&(following as u64).to_le_bytes());
+                head[32..].copy_from_slice(&(ask as u64).to_le_bytes());
+                send(&mut to_guest, &head)?;
+                if end > at {
+                    send(&mut to_guest, &bank[at..end])?;
+                }
                 live = next;
                 to_guest.flush().map_err(|e| e.to_string())?;
             }
@@ -146,6 +166,110 @@ fn broker(
         }
     }
     Ok(())
+}
+
+/// One bank for guest and launcher on Windows. The guest image lives in a private
+/// scratch folder and runs once, so a shared `.bss` section is seen by exactly two
+/// processes: the guest, and this one through a second mapping of the same image.
+/// Copying the bank over the pipe instead costs milliseconds for every call.
+#[cfg(windows)]
+mod shared_bank {
+    use super::{Path, BANK_LEN};
+    use std::{ffi::c_void, fs, os::windows::io::AsRawHandle};
+
+    const IMAGE_SCN_MEM_SHARED: u32 = 0x1000_0000;
+    const PAGE_READONLY: u32 = 2;
+    const SEC_IMAGE: u32 = 0x0100_0000;
+    const FILE_MAP_READ: u32 = 4;
+
+    extern "system" {
+        fn CreateFileMappingW(
+            file: *mut c_void,
+            attributes: *const c_void,
+            protect: u32,
+            high: u32,
+            low: u32,
+            name: *const u16,
+        ) -> *mut c_void;
+        fn MapViewOfFile(
+            map: *mut c_void,
+            access: u32,
+            high: u32,
+            low: u32,
+            len: usize,
+        ) -> *mut c_void;
+        fn UnmapViewOfFile(view: *const c_void) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    /// Marks the zero-filled section of a guest image as shared and returns
+    /// the bank's address relative to the image; None for an unexpected image.
+    pub(super) fn mark(image: &mut [u8]) -> Option<usize> {
+        let word = |image: &[u8], at: usize| {
+            Some(u32::from_le_bytes(image.get(at..at + 4)?.try_into().ok()?))
+        };
+        let pe = word(image, 0x3c)? as usize;
+        let sizes = word(image, pe + 20)?;
+        let count = (word(image, pe + 4)? >> 16) as usize;
+        let sections = pe + 24 + (sizes & 0xffff) as usize;
+        for at in (0..count).map(|i| sections + i * 40) {
+            if image.get(at..at + 5)? == b".bss\0" {
+                if (word(image, at + 8)? as usize) < BANK_LEN {
+                    return None;
+                }
+                let flags = word(image, at + 36)? | IMAGE_SCN_MEM_SHARED;
+                image[at + 36..at + 40].copy_from_slice(&flags.to_le_bytes());
+                // The service stream is the first thing in the section.
+                let start = word(image, at + 12)? as usize;
+                return Some(start + usize::from(crate::native::SERVICE_BANK));
+            }
+        }
+        None
+    }
+
+    pub(super) struct Bank {
+        view: *mut c_void,
+        bank: *mut u8,
+    }
+    // SAFETY: the mapping is plain memory owned by this value.
+    unsafe impl Send for Bank {}
+    impl Bank {
+        pub(super) fn map(image: &Path, offset: usize) -> Option<Self> {
+            let file = fs::File::open(image).ok()?;
+            // SAFETY: the handle is open; the view keeps the section alive after
+            // both handles close.
+            unsafe {
+                let map = CreateFileMappingW(
+                    file.as_raw_handle().cast(),
+                    std::ptr::null(),
+                    PAGE_READONLY | SEC_IMAGE,
+                    0,
+                    0,
+                    std::ptr::null(),
+                );
+                if map.is_null() {
+                    return None;
+                }
+                let view = MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0);
+                CloseHandle(map);
+                (!view.is_null()).then(|| Self {
+                    view,
+                    bank: view.cast::<u8>().add(offset),
+                })
+            }
+        }
+        pub(super) fn bytes(&mut self) -> &mut [u8] {
+            // SAFETY: `mark` checked that the section holds the whole bank, and its
+            // pages are read/write. The guest waits for the answer while a call runs.
+            unsafe { std::slice::from_raw_parts_mut(self.bank, BANK_LEN) }
+        }
+    }
+    impl Drop for Bank {
+        fn drop(&mut self) {
+            // SAFETY: mapped by `map` and not used after this.
+            unsafe { UnmapViewOfFile(self.view) };
+        }
+    }
 }
 
 struct Scratch(PathBuf);
@@ -266,7 +390,14 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
     // The ordinary native compiler proves that it actually emitted the
     // service transport. A source literal that imitates a wire magic cannot
     // trick the host into granting service operations to a standalone image.
-    let bytes = crate::native_cli::service_artifact(source, target, MAX_IMAGE)?;
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut bytes = crate::native_cli::service_artifact(source, target, MAX_IMAGE)?;
+    #[cfg(windows)]
+    let bank_at = if wsl {
+        None
+    } else {
+        shared_bank::mark(&mut bytes)
+    };
     let mut options = fs::OpenOptions::new();
     options.create_new(true).write(true);
     #[cfg(unix)]
@@ -279,6 +410,9 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
         .and_then(|mut file| file.write_all(&bytes))
         .map_err(|e| format!("native service image: {e}"))?;
     drop(bytes);
+    // Without a mapping the bank simply travels over the pipe, as on Linux.
+    #[cfg(windows)]
+    let mut shared = bank_at.and_then(|at| shared_bank::Bank::map(&image, at));
     let mut guest = child(&image, wsl, timeout)?;
     let input = guest
         .0
@@ -299,7 +433,11 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
         let mut state = ServiceState::default();
         // This worker is the service broker, not the native guest thread.
         state.disable_cpu_affinity();
-        let value = broker(output, input, io::stdout(), |op, mut args, bank| {
+        #[cfg(windows)]
+        let bank = shared.as_mut().map(shared_bank::Bank::bytes);
+        #[cfg(not(windows))]
+        let bank = None;
+        let value = broker(output, input, io::stdout(), bank, |op, mut args, bank| {
             let timeout_index = match op {
                 215 => Some(2),
                 223 | 1062 | 1066 | 1068 => Some(3),
@@ -375,7 +513,7 @@ mod tests {
             }
             input.resize(input.len() + BANK_FLOOR, 0);
             let mut calls = 0;
-            broker(input.as_slice(), Vec::new(), Vec::new(), |actual, _, _| {
+            broker(input.as_slice(), Vec::new(), Vec::new(), None, |actual, _, _| {
                 assert_eq!(actual, op);
                 calls += 1;
                 Ok((0, BANK_FLOOR, (0, 0)))
@@ -402,6 +540,7 @@ mod tests {
             input.as_slice(),
             &mut to_guest,
             &mut output,
+            None,
             |op, args, bank| {
                 assert_eq!(op, 500);
                 assert_eq!(args, [1, 2, 3, 4]);
@@ -421,7 +560,36 @@ mod tests {
             b"MKSVA002bad".as_slice(),
             b"MKSVA002badframe".as_slice(),
         ] {
-            assert!(broker(invalid, Vec::new(), Vec::new(), |_, _, _| unreachable!()).is_err());
+            assert!(broker(invalid, Vec::new(), Vec::new(), None, |_, _, _| unreachable!()).is_err());
         }
+    }
+
+    #[test]
+    fn a_shared_bank_is_changed_in_place_and_never_sent() {
+        let mut input = ACK.to_vec();
+        for _ in 0..2 {
+            input.extend(CALL);
+            for word in [500i64, 1, 2, 3, 4] {
+                input.extend(word.to_le_bytes());
+            }
+        }
+        let mut bank = vec![0u8; BANK_LEN];
+        let mut to_guest = Vec::new();
+        broker(
+            input.as_slice(),
+            &mut to_guest,
+            Vec::new(),
+            Some(&mut bank),
+            |_, _, bank| {
+                bank[BANK_LEN - 1] += 1;
+                Ok((7, BANK_FLOOR, (0, 0)))
+            },
+        )
+        .unwrap();
+        assert_eq!(bank[BANK_LEN - 1], 2);
+        assert_eq!(&to_guest[..8], &HELLO_SHARED);
+        assert_eq!(to_guest.len(), 8 + 2 * 40);
+        // Offset, bytes following and the next extent are all zero.
+        assert_eq!(&to_guest[24..48], &[0; 24]);
     }
 }

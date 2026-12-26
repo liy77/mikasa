@@ -30,7 +30,7 @@ use crate::native_ir::{compound, fold_integers, vector::VecOp, Layout, Output, S
 use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
 use mikasa_syntax::program::{Param, Program};
 use runtime::Runtime;
-pub(crate) use runtime::StreamOp;
+pub(crate) use runtime::{StreamOp, SERVICE_BANK};
 use x64::{Accumulate, Code, Cond, Label, Slot};
 
 /// Both targets are available on any host; OS selection is explicit.

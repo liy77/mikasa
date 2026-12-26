@@ -184,6 +184,8 @@ func main() {
 
 `fromRgba(width,height,data)` requires exactly width*height*4 row-major bytes. `decode(data)` consumes PNG/JPEG/BMP/WebP/GIF/TIFF/QOI bytes. `readRgba(output,offset)` and `writeRgba(input,offset)` transfer exactly the buffer length at the image's byte offset (arbitrary byte boundaries allowed); an out-of-range request fails before mutation. `encode(output,format)` writes PNG for format 0 or JPEG at quality 1–100, returning exact bytes written and truncating the output Buffer to that length only on success. On insufficient capacity the Buffer is unchanged. The shared Buffer pool is smaller than the image limit; large images can be read/written in chunks or saved directly to disk.
 
+`openFit(path,side)` opens a photo of any usual camera size, turned the way it was taken and at most `side` wide and high.
+
 ## Bitmap: mutable raster pixels
 
 `Bitmap` is **top-down, straight-alpha RGBA8 pixel storage**, not the **BMP** encoded file format. BMP is a file codec; Bitmap can open or save PNG, BMP, JPEG, WebP and other supported raster codecs. Internal rows are contiguous with four bytes per pixel and no padding, so `stride() == width() * 4`. Packed pixels use `0xRRGGBBAA`.

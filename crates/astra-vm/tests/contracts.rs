@@ -182,3 +182,34 @@ check(1)
         stderr(&out)
     );
 }
+
+#[test]
+fn lengths_are_taken_on_entry_and_from_the_result() {
+    let source = |call: &str| {
+        format!(
+            r#"
+func Vec<int> grown(v: Vec<int>, by: int)
+    requires {{ v.len() > 0 && by >= 0 }}
+    ensures {{ result.len() == v.len() + by }}
+{{
+    mut out = v
+    mut i = 0
+    while i < by {{
+        out.push(i)
+        i = i + 1
+    }}
+    return out
+}}
+func main() {{
+    println("${{{call}.len()}}")
+}}
+"#
+        )
+    };
+    let out = Case::new(&source("grown([1, 2], 3)")).run_source();
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "5");
+    let out = Case::new(&source("grown(Vec::new(), 3)")).run_source();
+    assert!(!out.status.success());
+    assert!(stderr(&out).contains("requires"), "{}", stderr(&out));
+}

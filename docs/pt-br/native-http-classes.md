@@ -18,6 +18,8 @@ AOT independente ou API http_guarded restrita a uma origem. Veja a
 | header(name, value) | Acrescenta cabeçalho textual; 0 ou erro |
 | headerBytes(name, value: Buffer) | Acrescenta cabeçalho binário |
 | body(data: Buffer), bodyText(text) | Substitui corpo por cópia dos bytes |
+| bodyFile(path) | Envia um arquivo como corpo, lido enquanto sai (sem limite de tamanho) |
+| sendToFile(path, limit) | Como send(), mas uma resposta 2xx vai para o arquivo, inteira ou nada; as outras ficam na resposta |
 | timeout(milliseconds) | Prazo da requisição inteira de 1–86.400.000 ms |
 | redirects(limit) | Limite de redirecionamentos na mesma origem de 0–10 |
 | addRoot(certificate: Buffer) | Adiciona CA raiz DER confiável |

@@ -76,6 +76,17 @@ fn write_back_mut_refs(
     }
 }
 
+fn contract_length_key(name: &str) -> String {
+    format!("{name}.len()")
+}
+
+fn vector_length(value: &Value) -> Option<Value> {
+    match value {
+        Value::Vec(items) => Some(Value::Int(items.borrow().len() as i64)),
+        _ => None,
+    }
+}
+
 fn contract_field_key(parameter: &str, field: &str) -> String {
     // This namespace is unreachable by a source-level identifier.
     format!("\0contract-field:{parameter}:{field}")
@@ -1008,6 +1019,22 @@ impl Interpreter {
                     entry.borrow_mut().define(param.clone(), value);
                 }
             }
+            for name in contracts::measured_parameters(clauses) {
+                let value = scope
+                    .borrow()
+                    .get(name)
+                    .and_then(|value| vector_length(&value))
+                    .ok_or_else(|| {
+                        RuntimeError::new(
+                            format!("contract length `{name}.len()` needs a vector"),
+                            contract_span,
+                        )
+                        .in_call(&def.name)
+                    })?;
+                entry
+                    .borrow_mut()
+                    .define(contract_length_key(name), value);
+            }
             let fields = contracts::field_uses(clauses);
             for (&(parameter, field), usage) in &fields {
                 let value = self
@@ -1074,6 +1101,11 @@ impl Interpreter {
                         .borrow_mut()
                         .define(contract_field_key(parameter, field), value);
                 }
+            }
+            if let Some(length) = vector_length(&ret) {
+                checks
+                    .borrow_mut()
+                    .define(contract_length_key("result"), length);
             }
             checks.borrow_mut().define("result", ret.clone());
             for clause in clauses {
@@ -1234,6 +1266,10 @@ impl Interpreter {
                     return Err(invalid("contract fields are only available in ensures"));
                 }
                 scalar(scope.borrow().get(&contract_field_key(parameter, field)))
+            }
+            ExprKind::Call { .. } if contracts::measured(expr).is_some() => {
+                let name = contracts::measured(expr).unwrap_or_default();
+                scalar(scope.borrow().get(&contract_length_key(name)))
             }
             ExprKind::Call { .. } => {
                 let entry = entry.ok_or_else(|| invalid("old(...) is only allowed in ensures"))?;

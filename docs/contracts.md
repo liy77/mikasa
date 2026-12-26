@@ -37,12 +37,13 @@ Contracts currently apply to synchronous, non-generic free functions with named
 parameters. Contract expressions are restricted to scalar values and operators.
 They cannot call arbitrary functions, perform I/O, or mutate program state. Integer
 arithmetic inside a contract also rejects overflow in release builds. A
-contract cannot access local variables introduced in the body. Ordinary
+contract cannot access local variables introduced in the body. `vector.len()` is the one call a contract may make: for a parameter it is the length on
+entry, for `result` the length returned. Ordinary
 functions without contract clauses behave as before.
 
 The Astra VM and the Rust-transpiled Mikasa backend execute these checks.
-The specialized Astra native, JIT, and checked ownership modes reject
-contract-bearing programs; use the regular VM or Mikasa instead. Astra
+Native AOT runs integer, boolean and length contracts too; a failure stops the program.
+Float contracts need the VM or the JIT, and the checked ownership mode rejects contracts. Astra
 bytecode with function contracts uses format v4, and a file containing
 any type invariants uses v5. Ordinary v2 bytecode and the separate v3
 ownership format are unchanged.

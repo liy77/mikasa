@@ -6,7 +6,15 @@ use reqwest::{
     Method, Url,
 };
 use rustls::RootCertStore;
-use std::{collections::BTreeMap, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeMap,
+    io::{Read as _, Write as _},
+    path::PathBuf,
+    pin::Pin,
+    sync::Arc,
+    task::{Context, Poll},
+    time::Duration,
+};
 
 const HTTP_ERROR: i64 = -13;
 const REDIRECT_ERROR: i64 = -14;
@@ -23,6 +31,8 @@ struct Request {
     url: Url,
     headers: HeaderMap,
     body: Vec<u8>,
+    /// Sent instead of `body`, read while it goes out.
+    file: Option<PathBuf>,
     roots: RootCertStore,
     timeout: Duration,
     redirects: usize,
@@ -33,6 +43,41 @@ struct Response {
     body: Vec<u8>,
     cursor: usize,
     url: String,
+    /// Bytes that went to a file instead of `body`.
+    saved: usize,
+}
+/// A file as a request body: read a piece at a time, so its size does not matter.
+struct FileBody {
+    file: std::fs::File,
+    left: u64,
+}
+impl http_body::Body for FileBody {
+    type Data = bytes::Bytes;
+    type Error = std::io::Error;
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+    ) -> Poll<Option<Result<http_body::Frame<bytes::Bytes>, std::io::Error>>> {
+        if self.left == 0 {
+            return Poll::Ready(None);
+        }
+        let mut piece = vec![0; self.left.min(256 * 1024) as usize];
+        Poll::Ready(Some(self.file.read_exact(&mut piece).map(|()| {
+            self.left -= piece.len() as u64;
+            http_body::Frame::data(piece.into())
+        })))
+    }
+    fn is_end_stream(&self) -> bool {
+        self.left == 0
+    }
+    fn size_hint(&self) -> http_body::SizeHint {
+        http_body::SizeHint::with_exact(self.left)
+    }
+}
+/// Where a successful response goes when it does not stay in memory.
+struct Target<'a> {
+    path: &'a std::path::Path,
+    limit: u64,
 }
 enum Handle {
     Request(Box<Request>),
@@ -128,22 +173,54 @@ fn allowed_header(name: &HeaderName) -> bool {
             | "keep-alive"
     ) && !name.as_str().starts_with("proxy-")
 }
-fn send(request: &Request, max_response: usize) -> Result<Response, i64> {
+fn send(request: &Request, max_response: usize, target: Option<Target>) -> Result<Response, i64> {
     // Embedders may invoke this synchronous service from an async task.
     // Do not nest a Tokio runtime on that thread (which would panic).
     if tokio::runtime::Handle::try_current().is_ok() {
         std::thread::scope(|scope| {
             std::thread::Builder::new()
-                .spawn_scoped(scope, || send_internal(request, max_response))
+                .spawn_scoped(scope, || send_internal(request, max_response, target))
                 .map_err(|_| FAIL)?
                 .join()
                 .unwrap_or(Err(FAIL))
         })
     } else {
-        send_internal(request, max_response)
+        send_internal(request, max_response, target)
     }
 }
-fn send_internal(request: &Request, max_response: usize) -> Result<Response, i64> {
+/// Streams the answer into a neighbour of `target`, which takes its name when complete.
+async fn save(response: &mut reqwest::Response, target: &Target<'_>) -> Result<usize, i64> {
+    if response.content_length().is_some_and(|n| n > target.limit) {
+        return Err(TOO_SMALL);
+    }
+    let mut name = target.path.file_name().ok_or(INVALID)?.to_owned();
+    name.push(format!(".{}.part", std::process::id()));
+    let part = target.path.with_file_name(name);
+    let mut out = std::io::BufWriter::new(std::fs::File::create(&part).map_err(|e| err(&e))?);
+    let mut total = 0u64;
+    let done = async {
+        while let Some(chunk) = response.chunk().await.map_err(reqwest_error)? {
+            total += chunk.len() as u64;
+            if total > target.limit {
+                return Err(TOO_SMALL);
+            }
+            out.write_all(&chunk).map_err(|e| err(&e))?;
+        }
+        out.flush().map_err(|e| err(&e))
+    }
+    .await;
+    drop(out);
+    let done = done.and_then(|()| std::fs::rename(&part, target.path).map_err(|e| err(&e)));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done.map(|()| total as usize)
+}
+fn send_internal(
+    request: &Request,
+    max_response: usize,
+    target: Option<Target>,
+) -> Result<Response, i64> {
     let tls = rustls::ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::ring::default_provider(),
     ))
@@ -153,6 +230,14 @@ fn send_internal(request: &Request, max_response: usize) -> Result<Response, i64
     .with_no_client_auth();
     let redirects = request.redirects;
     let origin = request.url.origin();
+    let body = match &request.file {
+        Some(path) => {
+            let file = std::fs::File::open(path).map_err(|e| err(&e))?;
+            let left = file.metadata().map_err(|e| err(&e))?.len();
+            reqwest::Body::wrap(FileBody { file, left })
+        }
+        None => request.body.clone().into(),
+    };
     let policy = if redirects == 0 {
         reqwest::redirect::Policy::none()
     } else {
@@ -189,13 +274,24 @@ fn send_internal(request: &Request, max_response: usize) -> Result<Response, i64
         let mut response = client
             .request(request.method.clone(), request.url.clone())
             .headers(request.headers.clone())
-            .body(request.body.clone())
+            .body(body)
             .send()
             .await
             .map_err(reqwest_error)?;
         let status = response.status().as_u16();
         let headers = serialize_headers(response.headers())?;
         let url = response.url().as_str().to_owned();
+        if let Some(target) = target.filter(|_| (200..300).contains(&status)) {
+            let saved = save(&mut response, &target).await?;
+            return Ok(Response {
+                status,
+                headers,
+                body: Vec::new(),
+                cursor: 0,
+                url,
+                saved,
+            });
+        }
         if response
             .content_length()
             .is_some_and(|len| len > max_response as u64)
@@ -215,6 +311,7 @@ fn send_internal(request: &Request, max_response: usize) -> Result<Response, i64
             body,
             cursor: 0,
             url,
+            saved: 0,
         })
     })
 }
@@ -269,6 +366,7 @@ impl HttpState {
                     url,
                     headers: HeaderMap::new(),
                     body: Vec::new(),
+                    file: None,
                     roots: RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned()),
                     timeout: Duration::from_secs(30),
                     redirects: 0,
@@ -317,6 +415,7 @@ impl HttpState {
                 match self.table.get_mut(&a) {
                     Some(Handle::Request(r)) => {
                         r.body = bank[body].to_vec();
+                        r.file = None;
                         0
                     }
                     _ => BAD_HANDLE,
@@ -342,7 +441,40 @@ impl HttpState {
                     _ => BAD_HANDLE,
                 }
             }
-            655 => {
+            664 => {
+                let path = range(bank, b, c)?;
+                let path = valid!(std::str::from_utf8(&bank[path]).map_err(|_| INVALID));
+                if path.is_empty() || path.contains('\0') {
+                    return Ok(INVALID);
+                }
+                let path = PathBuf::from(path);
+                if !valid!(std::fs::metadata(&path).map_err(|e| err(&e))).is_file() {
+                    return Ok(INVALID);
+                }
+                match self.table.get_mut(&a) {
+                    Some(Handle::Request(r)) => {
+                        r.file = Some(path);
+                        r.body = Vec::new();
+                        0
+                    }
+                    _ => BAD_HANDLE,
+                }
+            }
+            655 | 665 => {
+                let path = if op == 665 {
+                    let path = range(bank, b, c)?;
+                    let path = valid!(std::str::from_utf8(&bank[path]).map_err(|_| INVALID));
+                    if path.is_empty() || path.contains('\0') || d <= 0 {
+                        return Ok(INVALID);
+                    }
+                    Some(PathBuf::from(path))
+                } else {
+                    None
+                };
+                let target = path.as_deref().map(|path| Target {
+                    path,
+                    limit: d as u64,
+                });
                 if !self.can_insert() {
                     return Ok(LIMIT);
                 }
@@ -362,12 +494,12 @@ impl HttpState {
                 if budget == 0 {
                     return Ok(LIMIT);
                 }
-                let response = valid!(send(r, budget));
+                let response = valid!(send(r, budget, target));
                 self.insert(Handle::Response(response))
             }
             656 | 662 => match self.table.get(&a) {
                 Some(Handle::Response(r)) if op == 656 => i64::from(r.status),
-                Some(Handle::Response(r)) => r.body.len() as i64,
+                Some(Handle::Response(r)) => (r.body.len() + r.saved) as i64,
                 _ => BAD_HANDLE,
             },
             657 | 658 | 661 => {
@@ -539,6 +671,57 @@ mod tests {
         assert_eq!(h.op(659, q, 0, 0, 0), 0);
         assert_eq!(h.op(663, q, 0, 0, 0), BAD_HANDLE);
         worker.join().unwrap();
+    }
+    #[test]
+    fn files_travel_whole_in_both_directions() {
+        // Larger than what a request or a response may hold in memory.
+        let big: Vec<u8> = (0..MAX_RESPONSE_BODY + 70_001).map(|i| (i % 253) as u8).collect();
+        let dir = std::env::temp_dir().join(format!("mika-http-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (from, to) = (dir.join("from"), dir.join("to"));
+        std::fs::write(&from, &big).unwrap();
+        let (l, url) = listen();
+        let sent = big.clone();
+        let worker = thread::spawn(move || {
+            for status in ["200 OK", "200 OK", "404 Not Found"] {
+                let mut s = incoming(&l);
+                let (header, body) = request(&mut s);
+                assert!(header.starts_with("POST /up HTTP/1.1"));
+                assert!(body == sent);
+                let body: &[u8] = if status.starts_with("404") { b"gone" } else { &sent };
+                write!(s, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+                let _ = s.write_all(body);
+            }
+        });
+        let mut h = Harness::new();
+        let q = h.request("POST", &format!("{url}/up"));
+        let put = |h: &mut Harness, p: &std::path::Path| {
+            let p = p.to_str().unwrap().as_bytes().to_vec();
+            h.bank[..p.len()].copy_from_slice(&p);
+            p.len() as i64
+        };
+        let n = put(&mut h, &dir.join("missing"));
+        assert!(h.op(664, q, 0, n, 0) < 0);
+        let n = put(&mut h, &from);
+        assert_eq!(h.op(664, q, 0, n, 0), 0);
+        let n = put(&mut h, &to);
+        let r = h.op(665, q, 0, n, 1 << 30);
+        assert!(r > 0, "send {r}");
+        assert_eq!(h.op(656, r, 0, 0, 0), 200);
+        assert_eq!(h.op(662, r, 0, 0, 0), big.len() as i64);
+        assert_eq!(h.op(658, r, 0, 16, 0), 0);
+        assert!(std::fs::read(&to).unwrap() == big);
+        // Too large for the caller, or not a success: the target stays as it was.
+        std::fs::write(&to, b"old").unwrap();
+        let n = put(&mut h, &to);
+        assert_eq!(h.op(665, q, 0, n, 1000), TOO_SMALL);
+        let r = h.op(665, q, 0, n, 1 << 30);
+        assert_eq!(h.op(656, r, 0, 0, 0), 404);
+        assert_eq!(h.op(658, r, 0, 16, 0), 4);
+        assert_eq!(std::fs::read(&to).unwrap(), b"old");
+        worker.join().unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
     #[test]
     fn redirects_only_same_origin_and_bounded() {

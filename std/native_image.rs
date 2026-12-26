@@ -32,6 +32,9 @@ const MAX_PIXELS: usize = 4096 * 4096;
 const MAX_BYTES: usize = 128 * 1024 * 1024;
 const MAX_INPUT: usize = 80 * 1024 * 1024;
 const MAX_IMAGES: usize = 64;
+/// Limits of a picture that is only read to make a smaller one (see `open_fit`).
+const MAX_SOURCE_DIM: u32 = 20_000;
+const MAX_SOURCE_BYTES: u64 = 900 * 1024 * 1024;
 
 // Bound encoded output before growth, including seekable TIFF writes.
 // Codec scratch allocations remain subject to the codec and image dimensions,
@@ -1109,6 +1112,37 @@ impl Images {
             .map_err(|_| IO_ERROR)?;
         self.decode(&data)
     }
+    /// Opens a picture of any usual camera size turned the way it was taken and no
+    /// larger than `side` on either side. The full picture never becomes a handle.
+    pub(crate) fn open_fit(&mut self, path: &Path, side: i64) -> Result<i64, i64> {
+        use image::ImageDecoder;
+        checked_path(path)?;
+        let (side, _, _) = dimensions(side, side)?;
+        let meta = std::fs::metadata(path).map_err(|_| IO_ERROR)?;
+        if !meta.is_file() {
+            return Err(INVALID);
+        }
+        if meta.len() > MAX_INPUT as u64 {
+            return Err(LIMIT);
+        }
+        let data = std::fs::read(path).map_err(|_| IO_ERROR)?;
+        let mut reader = ImageReader::with_format(Cursor::new(&data[..]), format(&data)?);
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(MAX_SOURCE_DIM);
+        limits.max_image_height = Some(MAX_SOURCE_DIM);
+        limits.max_alloc = Some(MAX_SOURCE_BYTES);
+        reader.limits(limits);
+        let mut decoder = reader.into_decoder().map_err(codec_error)?;
+        let turned = decoder
+            .orientation()
+            .unwrap_or(image::metadata::Orientation::NoTransforms);
+        let mut img = image::DynamicImage::from_decoder(decoder).map_err(codec_error)?;
+        if img.width() > side || img.height() > side {
+            img = img.resize(side, side, FilterType::Triangle);
+        }
+        img.apply_orientation(turned);
+        self.insert(img.into_rgba8())
+    }
     pub(crate) fn width(&self, id: i64) -> Result<i64, i64> {
         Ok(self.get(id)?.width().into())
     }
@@ -1909,6 +1943,9 @@ impl Image {
     }
     pub fn open(path: impl AsRef<Path>) -> Self {
         Self::from_handle(access(|s| s.open(path.as_ref())))
+    }
+    pub fn openFit(path: impl AsRef<Path>, side: i64) -> Self {
+        Self::from_handle(access(|s| s.open_fit(path.as_ref(), side)))
     }
     pub fn status(&self) -> i64 {
         access(|s| s.status(self.handle))
