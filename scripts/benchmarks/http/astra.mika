@@ -1,0 +1,16 @@
+import { HttpRequest, HttpResponse } from @http
+
+func main() {
+    request = HttpRequest::get("http://127.0.0.1:PORT/data")
+    mut total = 0
+    mut i = 0
+    while i < 1101 {
+        answer = request.send()
+        if answer.status() != 200 { println(answer.status()) return }
+        total = total + answer.bodyLength()
+        answer.close()
+        i = i + 1
+    }
+    request.close()
+    println(total)
+}

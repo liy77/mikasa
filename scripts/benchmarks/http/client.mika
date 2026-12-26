@@ -1,0 +1,13 @@
+import { HttpRequest } from @http
+
+func main() {
+    url = std::env::args().nth(1).unwrap()
+    request = HttpRequest::get(&url)
+    mut total = 0u64
+    for _ in 0..1101 {
+        answer = request.send()
+        assert_eq!(answer.status(), 200)
+        total += answer.bodyLength()
+    }
+    println!("{}", total)
+}

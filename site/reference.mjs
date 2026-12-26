@@ -66,12 +66,20 @@ function sitePath(locale, key, hash=''){
   return '/mikasa/docs/'+(locale==='en'?'':'pt-br/')+key+'/'+hash;
 }
 
+// Link type positions only, never code blocks, link labels or arbitrary prose.
+function signature(text,locale){
+  return esc(text).replace(/(:\s*|-&gt;\s*)(Buffer|HttpRequest|HttpResponse|HttpServer|ServerRequest)\b/g,(_,prefix,type)=>{
+    const href=type==='Buffer'?sitePath(locale,'native-buffer'):sitePath(locale,'native-http-classes','#'+type.toLowerCase());
+    return prefix+'<a href="'+href+'">'+type+'</a>';
+  });
+}
+
 function inline(s,locale){
   const pattern=/`([^`]+)`|\[((?:`[^`]*`|[^\]`])+)\]\(([^\s)]+)\)|\*\*([^*]+)\*\*/g;
   let out='', idx=0;
   for(const m of s.matchAll(pattern)){
-    out+=esc(s.slice(idx,m.index)); idx=m.index+m[0].length;
-    if(m[1]) out+='<code>'+esc(m[1])+'</code>';
+    out+=signature(s.slice(idx,m.index),locale); idx=m.index+m[0].length;
+    if(m[1]) out+='<code>'+signature(m[1],locale)+'</code>';
     else if(m[4]) out+='<strong>'+esc(m[4])+'</strong>';
     else {
       const base='https://github.com/liy77/mikasa/blob/main/docs/'+locale+'/';
@@ -85,7 +93,7 @@ function inline(s,locale){
       out+='<a href="'+esc(dest)+'">'+esc(m[2]).replace(/`([^`]+)`/g,'<code>$1</code>')+'</a>';
     }
   }
-  return out+esc(s.slice(idx));
+  return out+signature(s.slice(idx),locale);
 }
 
 // The canonical Markdown remains readable on GitHub: the HTML comments

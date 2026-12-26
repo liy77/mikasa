@@ -1,0 +1,17 @@
+namespace bench
+
+pub fn main() fails { http.ClientError, std.sys.IoError } {
+    provide { std.sys.Host, http.DnsLookup, std.tasks.PoolTasks } {
+        let url = std.sys.Env.arg(0) ?? ""
+        let cfg = http.ClientReactorConfig.default().with_allow_http(true).with_allow_private_ips(true)
+        provide { http.Client.Reactor(cfg) } {
+            let total = 0u64
+            for i in 0u64..1101u64 {
+                let resp = http.Client.execute(http.ClientRequest.get(url))?
+                assert resp.status == 200u16
+                total += resp.body.len()
+            }
+            std.sys.Stdio.write_out("$total\n")?
+        }
+    }
+}

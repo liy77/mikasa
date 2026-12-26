@@ -1,10 +1,10 @@
 # @http — Cliente HTTP e HTTPS
 
-**API recomendada:** [Classes HTTP](native-http-classes.md), com instâncias independentes e Buffers gerenciados.
+**API recomendada:** [Classes HTTP](native-http-classes.md), com instâncias independentes e objetos [Buffer](native_services_buffer.md) gerenciados.
 
 [English](../en/native_services_http.md)
 
-`@http` é um cliente HTTP/1.1 e HTTP/2 baseado em reqwest, um runtime Tokio compartilhado e rustls com ring ([crates/mikasa-http](../../crates/mikasa-http/src/lib.rs)). VM, JIT, AOT hospedado e projetos precise usam o mesmo motor. Ele mantém conexões abertas entre requisições, executa quantas requisições você quiser lado a lado, transmite respostas e envios aos poucos, grava downloads em arquivo e verifica HTTPS. É um serviço irrestrito de rede do host, distinto da API `http_guarded` com restrição de origem, cuja política não foi alterada.
+`@http` é um cliente HTTP/1.1 e HTTP/2 baseado em Hyper, reqwest, Tokio e rustls com ring ([crates/mikasa-http](../../crates/mikasa-http/src/lib.rs)). VM, JIT, AOT hospedado e projetos precise usam o mesmo motor. Ele mantém conexões abertas entre requisições, executa quantas requisições você quiser lado a lado, transmite respostas e envios aos poucos, grava downloads em arquivo e verifica HTTPS. É um serviço irrestrito de rede do host, distinto da API `http_guarded` com restrição de origem, cuja política não foi alterada.
 
 Importe funções nomeadas de `@http` e auxiliares de `@buffer`. O banco verificado de 1.048.576 bytes é privado de cada execução. Deslocamentos e comprimentos são quantidades de bytes i64 com sinal. Textos usam UTF-8 sem NUL; valores de cabeçalhos e corpos podem conter bytes binários. Handles são inteiros positivos opacos, não descritores do sistema. Confira resultados negativos e feche requisições e respostas separadamente; IDs não são reutilizados. Não há número fixo de handles abertos; são separados dos handles TLS.
 
@@ -74,7 +74,7 @@ O método deve ser token HTTP válido. URLs devem ser HTTP(S) com host/porta vá
 
 ## Exemplo: GET local com HttpRequest e HttpResponse
 
-Inicie um servidor HTTP local em `127.0.0.1:8080` que responda `hello` em `/`. Configure cabeçalhos e prazo em `HttpRequest`. Leia a resposta em `Buffer`, copie apenas os bytes usados com `slice` e feche a resposta.
+Inicie um servidor HTTP local em `127.0.0.1:8080` que responda `hello` em `/`. Configure cabeçalhos e prazo em `HttpRequest`. Leia a resposta em [Buffer](native_services_buffer.md), copie apenas os bytes usados com `slice` e feche a resposta.
 
 ```mika
 // Local HTTP server: 127.0.0.1:8080 returns "hello" at /.
@@ -120,7 +120,7 @@ A requisição inteira tem 30 segundos por padrão, com conexão, redirecionamen
 
 ## Conexões, streaming e requisições lado a lado
 
-As requisições compartilham um pool de conexões por processo: só a primeira a cada host paga DNS, TCP e TLS. `http_connect_ahead` paga isso antes, em segundo plano. Requisições com certificados, proxy ou redirecionamento diferentes nunca dividem uma conexão, e uma conexão sem uso fecha depois de 55 segundos.
+Para GET e HEAD síncronos em HTTP/1.1 sem corpo e com as opções padrão, o cliente pode usar Hyper diretamente na thread que fez a chamada. O cliente mantém até oito conexões ociosas nesse caminho. HTTPS, proxy, gzip, uploads e redirecionamentos habilitados usam reqwest. Após uma transferência em fluxo ou uma pré-conexão, as leituras da mesma origem dão preferência à conexão compartilhada. O prazo de reutilização ociosa é de 55 segundos.
 
 `http_send` espera a resposta inteira. `http_start` retorna na hora, e quantas respostas você quiser podem chegar juntas: consulte com `http_wait`, leia com `http_body_read` (espera ao menos um byte) ou `http_read_line` (server-sent events, NDJSON). `http_status` espera o status; é negativo quando a requisição falhou. `http_close` cancela uma resposta que ainda está chegando. A rede pausa quando há 4 MiB de uma resposta esperando leitura. Veja o [exemplo de streaming](../../examples/native/http_streaming.mika).
 
@@ -142,19 +142,22 @@ As requisições compartilham um pool de conexões por processo: só a primeira 
 | -13 | Outra falha de transporte/protocolo HTTP |
 | -14 | Redirecionamento inválido/excessivo |
 | -15 | Cabeçalho ausente, tamanho desconhecido ou fim das linhas |
+| -16 | Operação cancelada |
 
 Intervalos inválidos do banco causam erro fatal separadamente. Falha de `http_send` não cria handle de resposta. Status HTTP positivo como 404 não é erro negativo. Os [testes locais do runtime](../../crates/astra-vm/src/native_services/http_client.rs) exercitam HTTP(S) real, POST binário, cabeçalhos duplicados de resposta, 201/404, redirecionamentos de mesma origem e rejeição entre origens, limites de corpo e prazo, rejeição de HTTPS não confiável e validação bem-sucedida com CA explícita. Não precisam de host externo.
 
-Não há servidor HTTP, HTTP/3, armazenamento de cookies, upgrade WebSocket ou túnel, nem mTLS. Relacionados: [WebSocket](native_services_ws.md), [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
+Consulte [HttpServer](native-http-classes.md#httpserver) para servir HTTP/1.1. Não há HTTP/3, armazenamento de cookies, upgrade WebSocket ou túnel, nem mTLS. Relacionados: [WebSocket](native_services_ws.md), [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
 
 ## API de alto nível
 
-Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native_services_buffer.md), sem escolher offsets globais. O contrato de handles e status é o mesmo das operações abaixo.
+Estas funções recebem strings ou objetos [Buffer](native_services_buffer.md) da biblioteca [@buffer](native_services_buffer.md), sem escolher offsets globais. O contrato de handles e status é o mesmo das operações abaixo.
 
-- `http_request_url(method: &str, url: &str) -> int`
-- `http_header_text(handle: int, name: &str, value: &str) -> int`
-- `http_set_body_buffer(handle: int, data: Buffer) -> int`
-- `http_set_body_file(handle: int, path: &str) -> int` (service 664)
-- `http_send_to_file(handle: int, path: &str, limit: int) -> int` (service 665)
-- `http_read_body_into(handle: int, data: Buffer) -> int`
-- `http_add_root_buffer(handle: int, data: Buffer) -> int`
+| Função | Retorno (int) |
+|---|---|
+| http_request_url(method: &str, url: &str) | Cria um identificador de requisição a partir do método e da URL. |
+| http_header_text(handle: int, name: &str, value: &str) | Acrescenta um cabeçalho de texto e retorna 0. |
+| http_set_body_buffer(handle: int, data: [Buffer](native_services_buffer.md)) | Copia os bytes para o corpo da requisição e retorna 0. |
+| http_set_body_file(handle: int, path: &str) | Seleciona um arquivo para envio e retorna 0. |
+| http_send_to_file(handle: int, path: &str, limit: int) | Retorna um identificador de resposta. Substitui o arquivo apenas em 2xx dentro do limite de bytes. |
+| http_read_body_into(handle: int, data: [Buffer](native_services_buffer.md)) | Lê o próximo bloco sem reduzir o destino. Retorna a quantidade de bytes ou 0 no fim. |
+| http_add_root_buffer(handle: int, data: [Buffer](native_services_buffer.md)) | Adiciona um certificado de confiança DER e retorna 0. |

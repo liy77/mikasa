@@ -1,66 +1,71 @@
-# HTTP client classes
+# HTTP client and server classes
 
 [English](en/native-http-classes.md) · [Português (Brasil)](pt-br/native-http-classes.md)
 
 Import `HttpRequest` and `HttpResponse` from `@http`. The classes wrap the
-real reqwest/rustls service; they work in VM, ownership-checked source,
+real Hyper, reqwest and rustls service; they work in VM, ownership-checked source,
 Cranelift JIT and hosted PE/ELF AOT. They are not a Rust-transpiling fallback,
 freestanding AOT, or the origin-restricted http_guarded API. See the
 [complete raw HTTP ABI](native_services_http.md) for limits and status codes.
 
+[Build and send](#httprequest) · [Read a response](#httpresponse) · [Listen](#httpserver) · [Reply](#serverrequest)
+
+Configuration and close methods return 0 on success. Negative values indicate [service errors](native_services_http.md). Check each call. Copies share a handle. Close the request and each response separately.
+
 ## HttpRequest
 
-| Method | Result |
-|---|---|
-| HttpRequest::create(method, url) | Request with arbitrary valid HTTP method |
-| HttpRequest::get(url), HttpRequest::post(url) | GET or POST request |
-| status(), valid() | 0 if registered, negative error if stale/failed; bool validity |
-| header(name, value) | Append a text header; 0 or error |
-| headerBytes(name, value: Buffer) | Append a binary header |
-| body(data: Buffer), bodyText(text) | Replace body with copied bytes |
-| bodyFile(path) | Sends a file as the body, read while it goes out (no size limit) |
-| sendToFile(path, limit) | Like send(), but a 2xx answer goes to the file, whole or not at all; other answers stay in the response |
-| timeout(milliseconds) | Set whole-request deadline; 1–86,400,000 ms |
-| redirects(limit) | Same-origin redirect limit 0–10 |
-| addRoot(certificate: Buffer) | Add trusted DER root CA |
-| send() | New independent HttpResponse |
-| close() | Release request, 0 on success |
-
-Duplicate header names are preserved, and forbidden hop-by-hop/automatic
-headers are rejected. HTTPS verifies the server's chain, validity and hostname;
-custom trust roots supplement bundled WebPKI roots, never disable verification.
-No environment-dependent implicit shell or certificate bypass is added. A
-request can be reused; sending produces a separate response handle.
+| Method | Returns | Behavior |
+|---|---|---|
+| HttpRequest::create(method: &str, url: &str) | [HttpRequest](#httprequest) | Create a request with a valid HTTP method token and an absolute HTTP(S) URL. Credentials, fragments and whitespace are rejected. |
+| HttpRequest::get(url: &str) | [HttpRequest](#httprequest) | Create a reusable GET request. Call send or start to perform I/O. |
+| HttpRequest::post(url: &str) | [HttpRequest](#httprequest) | Create a POST request with an empty body. Choose a body format before sending. |
+| status() | int | Return 0 for a live request, the construction error on failure or -2 after close. |
+| valid() | bool | Check whether status() is 0 without connecting to the server. |
+| header(name: &str, value: &str) | int | Append a text header. Duplicate fields are preserved. Transport headers such as Host and Content-Length are reserved. |
+| headerBytes(name: &str, value: [Buffer](native_services_buffer.md)) | int | Copy a header value as bytes. Invalid header names and forbidden control bytes return -3. |
+| body(data: [Buffer](native_services_buffer.md)) | int | Replace the body with a copy of the bytes. You can release the input after the call. |
+| bodyFile(path: &str) | int | Check the file now and reopen it for streaming on each send. Keep it readable until the transfer ends. |
+| bodyText(text: &str) | int | Replace the body with the UTF-8 bytes of text. Set the media type separately. |
+| timeout(milliseconds: int) | int | Set the deadline for the complete exchange, including the body. Default 30,000 ms. Zero disables it and a negative value returns -3. |
+| redirects(limit: int) | int | Follow up to this many redirects within the same origin. Zero disables redirects by default. Negative limits return -3. |
+| addRoot(certificate: [Buffer](native_services_buffer.md)) | int | Trust an additional DER CA certificate. Invalid DER returns -12. Verification remains enabled. |
+| appendBody(data: [Buffer](native_services_buffer.md)) | int | Append copied bytes to an in-memory body. A file-backed body returns -3. |
+| json(text: &str) | int | Replace the body with text and add Content-Type application/json. The text is not parsed. |
+| bearer(key: &str) | int | Append an Authorization header with the Bearer scheme. Pass only the token. |
+| query(name: &str, value: &str) | int | Percent-encode and append a name/value pair to the URL, preserving existing pairs. |
+| formField(name: &str, value: &str) | int | Start or extend an application/x-www-form-urlencoded body. The first field replaces any other body format. |
+| part(name: &str, fileName: &str, mediaType: &str, data: [Buffer](native_services_buffer.md)) | int | Add a multipart/form-data part. Use empty strings to omit the file name or media type. |
+| crossOrigin() | int | Allow redirects to other origins when redirects are enabled. Custom headers can travel with them. Avoid secrets in those fields. |
+| systemRoots() | int | Include the operating system’s trusted certificates alongside the bundled roots. |
+| limit(bytes: int) | int | Bound the decoded response in bytes. Zero removes the bound. An oversized reply fails with -6. |
+| compressed() | int | Negotiate gzip and decompress the response. Lengths refer to decoded bytes when known. |
+| proxy(url: &str) | int | Use a proxy URL. An empty string selects system settings. By default the client connects directly. |
+| connectAhead() | int | Schedule a background HEAD to the origin root without the request path, query, headers or body. Success does not guarantee a connection. |
+| start() | [HttpResponse](#httpresponse) | Start immediately and return a streaming response. Use wait and readInto or readLine. Closing the response cancels pending work. |
+| download(path: &str) | [HttpResponse](#httpresponse) | Stream a 2xx body to the path and report bytes via bodyLength. An incomplete file is removed. Use sendToFile to preserve an existing file. |
+| sendToFile(path: &str, limit: int) | [HttpResponse](#httpresponse) | Stage a 2xx body in a temporary file. Replace the destination only after success within the byte limit. Other statuses keep their body in memory. |
+| send() | [HttpResponse](#httpresponse) | Wait for the entire reply. Each call creates an independent response. Inspect status even for 4xx or 5xx. |
+| close() | int | Release the request and invalidate its aliases. Responses already returned stay usable. |
 
 ## HttpResponse
 
-| Method | Result |
-|---|---|
-| valid() | True while response handle is live (including 4xx/5xx) |
-| status() | Real HTTP status code, or negative service error |
-| ok() | True for 2xx, false for failed/stale or non-2xx |
-| bodyLength() | Retained full body length in bytes |
-| receive(output: Buffer) | Next body chunk, truncate buffer on success |
-| readInto(output: Buffer) | Next body chunk, preserve Buffer capacity |
-| finalUrl(output: Buffer) | Final URL, truncate on success |
-| headers(output: Buffer) | Complete binary header record sequence |
-| header(name, output: Buffer) | First matching header value copied to Buffer |
-| headerAt(name, occurrence, output: Buffer) | Zero-based matching duplicate, case-insensitive names |
-| close() | Release response, 0 on success |
+| Method | Returns | Behavior |
+|---|---|---|
+| valid() | bool | Check for a live response handle. A 404 or a pending stream can still be valid. |
+| status() | int | Return the HTTP code or a negative error. For streams this can wait for headers. |
+| ok() | bool | Return true for HTTP status 200 through 299. |
+| wait(milliseconds: int) | int | Wait for stream progress. Return 0 while pending, 1 for headers or 2 for readable bytes or end. A buffered response returns 2. |
+| readLine(data: [Buffer](native_services_buffer.md)) | int | Read the next stream line without CR/LF. Zero means an empty line and -15 means end. On -6 retry with more space. |
+| bodyLength() | int | Return total bytes buffered or saved, regardless of the read cursor. A stream with unknown length returns -15. |
+| receive(data: [Buffer](native_services_buffer.md)) | int | Read the next chunk and shrink the destination to the bytes copied. Zero indicates end with a nonempty destination. |
+| readInto(data: [Buffer](native_services_buffer.md)) | int | Read the next chunk without resizing. Reuse the same allocation and consume only the returned byte count. |
+| finalUrl(data: [Buffer](native_services_buffer.md)) | int | Copy the final URL after redirects and trim the destination. Return the number of bytes. |
+| headers(data: [Buffer](native_services_buffer.md)) | int | Copy all header records, including duplicates, in the binary format described in the ABI. Return bytes copied. |
+| header(name: &str, data: [Buffer](native_services_buffer.md)) | int | Copy the first matching header ignoring case. Return its size or -15 if absent. |
+| headerAt(name: &str, occurrence: int, data: [Buffer](native_services_buffer.md)) | int | Copy a duplicate by zero-based index. Negative indices return -3 and missing entries return -15. |
+| close() | int | Release this response and cancel pending reads. All aliases become stale. |
 
-Output methods return byte count, 0 EOF for body reads, or negative status.
-They do not resize on a service error. `header`/ `headerAt` return -15 when
-a header occurrence is absent (distinct from stale handle -2); insufficient
-capacity returns -6. These class helpers use a temporary 64 KiB Buffer to
-read the bounded header table. Response bodies are retained by the service
-up to 8 MiB per response and 32 MiB total; read chunks, because the managed
-Buffer pool is shared across all live allocations (31 MiB total). Request bodies support up to 1 MiB through the
-raw API; the class has the managed pool's remaining capacity as an additional
-bound. No automatic close: close both request and response explicitly.
-Copied class values alias the same handle; closing one invalidates aliases.
-Different constructors and send calls allocate independent resources.
-Internal read-only operation 663 distinguishes request (1), response (2) and
-stale (-2). It performs no I/O or state mutation.
+For a large body, allocate a fixed-size [Buffer](native_services_buffer.md) and repeat readInto while the result is positive. Each read advances the cursor. Errors leave the output size unchanged. For headers or lines, -6 means insufficient space.
 
 ## Example: local HTTP GET with managed Buffer
 
@@ -100,6 +105,43 @@ func main() {
 
 Runnable file: [http_buffer_get.mika](../examples/native/http_buffer_get.mika). Prints `200`, `5`, `hello`.
 
+## Precise projects
+
+`import {HttpRequest} from @http` also works with `syntax = "precise"`. Add the engine to `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`.
+
+### Precise methods
+
+Precise uses byte slices in place of [Buffer](native_services_buffer.md). Dropping a response closes it. Use `Option` to distinguish missing values from empty ones.
+
+| Method | Behavior |
+|---|---|
+| HttpRequest.bodyBytes(data) | Move bytes into the body without an explicit copy. |
+| HttpRequest.sendLines(cancel, line) | Invoke line for each line. Return false or set the cancellation flag to stop. |
+| HttpRequest.download(path, progress) | Report bytes saved and optional total length. Return false to cancel. |
+| HttpResponse.bytes() | Borrow the entire body without moving the cursor. |
+| HttpResponse.intoBytes() | Consume the response and return a byte vector. |
+| HttpResponse.text() | Decode UTF-8 and replace invalid sequences. |
+| HttpResponse.headerBytes(name, occurrence) | Read the original bytes at a zero-based header index. |
+| HttpResponse.headerRecords() | Return a vector of all binary header records. |
+
+### HttpStream
+
+In Precise, start() returns an HttpStream. Drop it to cancel pending work.
+
+| Method | Behavior |
+|---|---|
+| wait(milliseconds) | Wait for progress and return 0, 1, 2 or a negative error. |
+| status() | Wait for the HTTP status or a transport error. |
+| ok() | Check for HTTP status 200 through 299. |
+| readInto(output) | Read one chunk into the output slice and return the byte count. |
+| nextLine() | Return the next line without its terminator or None at end. |
+| length() | Return the advertised length or None. |
+| header(name) | Return the first value if present and valid UTF-8. |
+| headerBytes(name, occurrence) | Return raw bytes for a zero-based occurrence. |
+| headerRecords() | Serialize all headers, including duplicates. |
+| finalUrl() | Wait for headers and return the effective URL. |
+| finish() | Consume the stream and collect unread bytes in a response. |
+
 ## HTTP/1.1 server (Native AOT with services)
 
 ```mika
@@ -123,16 +165,36 @@ See the [loopback test](../examples/native/http_server.mika) for a complete
 client/server exchange in one process. Feature-enabled JIT is covered by the same test
 when enabled; generated Rust and Precise do not implement these classes.
 
-- `HttpServer::listen(address)`: explicit numerical IPv4 or IPv6 socket address,
-  including port 0; `address()` reports the bound port. Bind loopback by default.
-- `accept(timeoutMs)`: deadline covers accept, request headers and complete body.
-  Returns `ServerRequest`; `status()/valid()` work for both handles.
-- `method(), target(), bodyLength(), bodyInto(Buffer)` expose the request;
-  `headerInto(name, occurrence, Buffer)` is case-insensitive and preserves duplicates.
-- `respond(status, contentType, Buffer, timeoutMs)` or `respondText(...)` sends a
-  response and closes the exchange. HEAD omits the body. Invalid preflight arguments
-  leave the request open; a write failure consumes it. `close()` discards a request
-  or listener; aliases share the same handle.
+## HttpServer
+
+| Method | Returns | Behavior |
+|---|---|---|
+| HttpServer::listen(address: &str) | [HttpServer](#httpserver) | Bind a numeric IPv4 or IPv6 address and port. Use 127.0.0.1:0 for a free local port. |
+| status() | int | Return 0 for an open listener or a negative bind or handle error. |
+| valid() | bool | Check that the listener is open before accepting connections. |
+| address() | str | Return the actual socket address, including the assigned port. |
+| accept(timeoutMs: int) | [ServerRequest](#serverrequest) | Wait for a complete request. The deadline includes connection, headers and body. Check status() for -4 on timeout. |
+| close() | int | Stop accepting connections and release the listener. Close accepted requests separately. |
+
+## ServerRequest
+
+| Method | Returns | Behavior |
+|---|---|---|
+| status() | int | Return 0 for a live exchange, a negative accept error or -2 after consumption. |
+| valid() | bool | Check that the request can still be read or answered. |
+| method() | str | Return the HTTP verb, for example GET or POST. |
+| target() | str | Return the path and optional query string, for example /items?page=2. |
+| bodyLength() | int | Return the buffered request size in bytes. Use it to size the destination. |
+| bodyInto(output: [Buffer](native_services_buffer.md)) | int | Copy the entire body and trim the output. Return bytes copied or -6 without a partial write. |
+| headerInto(name: &str, occurrence: int, output: [Buffer](native_services_buffer.md)) | int | Copy a case-insensitive header by zero-based occurrence. Return bytes copied, -15 if missing or -6 if too small. |
+| respond(status: int, contentType: &str, body: [Buffer](native_services_buffer.md), timeoutMs: int) | int | Send binary content and consume the exchange. Status must be 200–599. Use an empty body for 204, 205 and 304. HEAD omits the body. |
+| respondText(status: int, contentType: &str, body: &str, timeoutMs: int) | int | Send UTF-8 text under the same rules as respond. The media type must contain 1–256 printable ASCII bytes. |
+| close() | int | Discard an unanswered request and release the connection. A second close returns -2. |
+
+### Server limits
+
+Validation errors before sending leave the request open. A write attempt consumes it even on failure.
+
 - Each exchange is one HTTP/1.1 request with an origin-form target. Up to 16 KiB headers,
   64 header fields, 1 MiB body, and 32 total handles; timeouts 1–60,000 ms. Negative
   statuses: -2 stale/wrong kind, -3 bad argument, -4 timeout, -5 I/O, -6 buffer too small,

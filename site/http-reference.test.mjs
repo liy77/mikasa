@@ -1,0 +1,74 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {renderHttpBenchmark} from './cli-benchmarks.mjs';
+import {markdown} from './reference.mjs';
+
+const read = file => readFileSync(new URL('../'+file,import.meta.url),'utf8').replaceAll('\r','');
+const easy = read('std/native_easy_http.mika');
+const raw = read('std/native_http.mika');
+const loader = read('crates/astra-vm/src/loader.rs');
+const exportsFor = file => loader.split('std/'+file+'.mika"),')[1].split('],')[0];
+const plain = text => text.replace(/\[([^\]]+)\]\([^)]+\)/g,'$1');
+
+for (const locale of ['en','pt-br']) {
+  const url = '/mikasa/docs/'+(locale==='en'?'':'pt-br/')+'native-buffer/';
+  const classes = read('docs/'+locale+'/native-http-classes.md');
+  const abi = read('docs/'+locale+'/native_services_http.md');
+
+  test(locale+' HTTP tables cover every class method, its arguments and return type',()=>{
+    const matches = [...easy.matchAll(/^class (\w+) \{([\s\S]*?)^\}/gm)];
+    assert.equal(matches.length,4);
+    for (const [,name,body] of matches) {
+      const section = plain(classes.split('## '+name+'\n')[1].split('\n##')[0]);
+      const methods = [...body.matchAll(/^    (static )?(\w+) (\w+)\(([^)]*)\) \{/gm)];
+      assert.ok(methods.length);
+      for (const [,isStatic,ret,method,args] of methods) {
+        const sig = '| '+(isStatic?name+'::':'')+method+'('+args+') | '+ret+' | ';
+        const rows = section.split('\n').filter(line=>line.startsWith(sig));
+        assert.equal(rows.length,1,sig);
+        assert.ok(rows[0].slice(sig.length).trim().length>10,sig);
+      }
+    }
+  });
+
+  test(locale+' HTTP helpers and raw functions appear in the loader and reference',()=>{
+    for(const [source,file] of [[easy,'native_easy_http'],[raw,'native_http']]){
+      const functions = [...source.matchAll(/^func int ((http_\w+)\([^)]*\))/gm)];
+      assert.ok(functions.length);
+      for(const [,signature,name] of functions){
+        assert.ok(exportsFor(file).includes('"'+name+'"'),name);
+        assert.ok(plain(abi).includes(signature),signature);
+      }
+    }
+  });
+
+  test(locale+' type links resolve inside signatures and leave code blocks alone',()=>{
+    for(const doc of [classes,abi]){
+      const html = markdown(doc,locale);
+      const rows = html.match(/<tr>.*?<\/tr>/g).filter(row=>row.includes(': Buffer') || row.includes('>Buffer</a>'));
+      assert.ok(rows.length);
+      for(const row of rows) assert.ok(row.includes('<a href="'+url+'">Buffer</a>'),row);
+    }
+    const example = 'send(data: Buffer) -> HttpResponse';
+    const html = markdown('`'+example+'`',locale);
+    assert.ok(html.includes('<a href="'+url+'">Buffer</a>'));
+    assert.ok(html.includes('native-http-classes/#httpresponse'));
+    assert.ok(!markdown('```mika\n'+example+'\n```',locale).includes('<a '));
+    assert.ok(!markdown('f(data: BufferView)',locale).includes('<a '));
+  });
+}
+
+test('HTTP chart recomputes the medians and rejects missing samples and historical data',()=>{
+  const data = JSON.parse(read('docs/benchmarks/http-loopback-2026-12-26.json'));
+  for (const pt of [false,true]) {
+    const html = renderHttpBenchmark(data,pt);
+    for(const name of Object.keys(data.executables)) assert.ok(html.includes(name));
+  }
+  assert.throws(()=>renderHttpBenchmark({...data,reference_only:true}),/Invalid HTTP receipt/);
+  const row = data.cases['4096'];
+  row.median_ns['C libcurl']++;
+  assert.throws(()=>renderHttpBenchmark(data),/median/);
+  row.runs['Mikasa Precise'].pop();
+  assert.throws(()=>renderHttpBenchmark(data),/samples/);
+});
