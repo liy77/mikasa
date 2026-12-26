@@ -60,7 +60,7 @@ impl Library {
 }
 
 pub fn get(name: &str) -> Option<&'static Library> {
-    LIBRARIES.get(builtin_imports::bundled_module(name)?)
+    LIBRARIES.get(builtin_imports::bundled_module(name).unwrap_or(name))
 }
 
 pub fn documentation(name: &str) -> String {
@@ -120,6 +120,13 @@ static LIBRARIES: Lazy<BTreeMap<String, Library>> = Lazy::new(|| {
         modules
             .entry(module.to_owned())
             .or_insert_with(|| build(module));
+    }
+    // Some loader contracts (native_kv) are selected through named imports
+    // of a public module. Index them without reserving another @ alias.
+    for contract in SERVICE_MODULES.iter().chain(NATIVE_MODULES) {
+        modules
+            .entry(contract.name.to_owned())
+            .or_insert_with(|| build(contract.name));
     }
     modules
 });
@@ -1001,6 +1008,9 @@ mod tests {
                         }
                     }
                 }
+            }
+            if contract.name == "native_math" {
+                expected.extend(GEOMETRY_MATH.exports.iter().copied());
             }
             if contract.name == "native_buffer" {
                 expected.extend(BUFFER_OBJECT.exports.iter().copied());
