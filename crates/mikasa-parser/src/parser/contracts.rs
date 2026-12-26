@@ -374,7 +374,10 @@ impl Emission {
             writeln!(prefix, "let {id} = {length}::contract_length(&{name});").unwrap();
             bindings.insert(format!("{name}.len()"), id);
         }
-        bindings.insert("result.len()".into(), format!("{length}::contract_length(&{slot})"));
+        bindings.insert(
+            "result.len()".into(),
+            format!("{length}::contract_length(&{slot})"),
+        );
         let mut fields = FieldBindings::default();
         for ((parameter, field), usage) in contracts::field_uses(clauses) {
             let structure = &roots[parameter];

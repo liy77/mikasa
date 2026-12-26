@@ -300,8 +300,8 @@ impl HttpServerState {
                 let timeout = duration(d)?;
                 let desc = input(bank, c, 32)?;
                 let mut words = [0i64; 4];
-                for (i, part) in desc.chunks_exact(8).enumerate() {
-                    words[i] = i64::from_le_bytes(part.try_into().unwrap());
+                for (i, part) in desc.as_chunks::<8>().0.iter().enumerate() {
+                    words[i] = i64::from_le_bytes(*part);
                 }
                 let content_type = input(bank, words[0], words[1])?;
                 let body = input(bank, words[2], words[3])?;
@@ -342,8 +342,8 @@ impl HttpServerState {
             1548 => {
                 let desc = input(bank, b, 32)?;
                 let mut words = [0i64; 4];
-                for (i, part) in desc.chunks_exact(8).enumerate() {
-                    words[i] = i64::from_le_bytes(part.try_into().unwrap());
+                for (i, part) in desc.as_chunks::<8>().0.iter().enumerate() {
+                    words[i] = i64::from_le_bytes(*part);
                 }
                 let name = input(bank, words[0], words[1])?;
                 let index = usize::try_from(c).map_err(|_| INVALID)?;
@@ -387,7 +387,12 @@ mod tests {
         assert_eq!(state.invoke(1544, [request, 0, 3, 0], &mut bank), 3);
         assert_eq!(&bank[..3], b"a\0b");
         bank[32..56].copy_from_slice(b"application/octet-stream");
-        for (word, value) in bank[64..96].chunks_exact_mut(8).zip([32i64, 24, 0, 3]) {
+        for (word, value) in bank[64..96]
+            .as_chunks_mut::<8>()
+            .0
+            .iter_mut()
+            .zip([32i64, 24, 0, 3])
+        {
             word.copy_from_slice(&value.to_le_bytes());
         }
         assert_eq!(state.invoke(1545, [request, 200, 64, 1000], &mut bank), 0);

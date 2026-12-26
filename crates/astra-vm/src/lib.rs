@@ -4,10 +4,12 @@ pub mod bytecode;
 pub use mikasa_tools as cli_tools;
 mod cpu_platform;
 mod debug_location;
+#[path = "../../../std/kv_store.rs"]
+mod kv_store;
 #[path = "../../../std/native_c_runtime.rs"]
 mod native_c_runtime;
-mod system_platform;
 mod system_gallery;
+mod system_platform;
 /// File extensions shared with the rest of the toolchain.
 pub use mikasa_syntax::ext as source_ext;
 pub mod env;

@@ -72,14 +72,18 @@ impl SystemState {
                 .unwrap_or_else(|status| status));
         }
         if op == 1434 {
-            return Ok(if args == [0; 4] { crate::system_gallery::available() as i64 } else { INVALID });
+            return Ok(if args == [0; 4] {
+                crate::system_gallery::available() as i64
+            } else {
+                INVALID
+            });
         }
         if op == 1430 || op == 1431 {
             let result = match op {
                 1430 if args[2..] == [0, 0] => {
                     crate::system_platform::process_usage().and_then(|values| {
                         let mut bytes = [0u8; 72];
-                        for (chunk, value) in bytes.chunks_exact_mut(8).zip(values) {
+                        for (chunk, value) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(values) {
                             chunk.copy_from_slice(&value.to_le_bytes());
                         }
                         output(bank, args[0], args[1], &bytes)
@@ -98,7 +102,7 @@ impl SystemState {
                     let path = std::str::from_utf8(&bank[start..end]).map_err(|_| ENCODING)?;
                     let values = crate::system_platform::filesystem_usage(path)?;
                     let mut bytes = [0u8; 48];
-                    for (chunk, value) in bytes.chunks_exact_mut(8).zip(values) {
+                    for (chunk, value) in bytes.as_chunks_mut::<8>().0.iter_mut().zip(values) {
                         chunk.copy_from_slice(&value.to_le_bytes());
                     }
                     output(bank, args[2], args[3], &bytes)
