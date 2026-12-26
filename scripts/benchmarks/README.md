@@ -12,7 +12,7 @@ Nothing here requires downloading benchmark binaries from the website.
 
 | Family | Source and runner | Recorded methodology/results |
 | --- | --- | --- |
-| HTTP/1.1 on loopback | [Precise, Astra VM, Blood, C and Python](http/README.md) · [Runner](http/runner.py) | [Raw samples and executable metadata](../../docs/benchmarks/http-loopback-2026-12-26.json) |
+| HTTP/1.1 on loopback | [Precise, Astra VM, Native AOT, Blood, C and Python](http/README.md) · [Runner](http/runner.py) | [Raw samples and executable metadata](../../docs/benchmarks/http-native-2026-12-26.json) |
 | Four native compilers (Mikasa, Rust, C23, Blood) | [Fixtures and full instructions](native/README-four.md), [runner](native/runner_four.py) | [Current matched timings and executable sizes](../../docs/benchmarks/native-four-sized-3681fc9-2026-12-25.json), [historical timings](../../docs/benchmarks/native-four-2858a6b.json), [historical size pilot](../../docs/benchmarks/native-size-pilot-2026-12-25.json) |
 | Three-way native and JIT | [Native runner](native/runner.rs), [native shell harness](../bench_astra_rust_c.sh), [revision runner](../bench_astra_revisions.sh), [JIT harness](../bench_astra_jit.sh), [Rust comparison](../bench_astra_rust.sh) | [Historical native and JIT receipts](../../docs/benchmarks/) |
 | CLI JSON, grep and awk | [CLI runner](../bench_native_cli.py), [grep variations](../bench_native_grep_variants.py), [SDK delegation](../bench_frontend_delegation.py) | [CLI receipt](../../docs/benchmarks/cli-tools.json), [SDK primary](../../docs/benchmarks/grep-sdk-6c-primary.json), [SDK repeats](../../docs/benchmarks/grep-sdk-6c-repeat.json), [SDK build](../../docs/benchmarks/grep-scout-build.json) |

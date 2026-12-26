@@ -1,6 +1,6 @@
 # @http on loopback
 
-[Recorded samples](../../../docs/benchmarks/http-loopback-2026-12-26.json) · [Class reference](../../../docs/en/native-http-classes.md) · [Português](../../../docs/pt-br/native-http-classes.md)
+[Recorded samples](../../../docs/benchmarks/http-native-2026-12-26.json) · [Class reference](../../../docs/en/native-http-classes.md) · [Português](../../../docs/pt-br/native-http-classes.md)
 
 ## Reproduce on Linux x86-64
 
@@ -28,11 +28,14 @@ The runner serves a fixed binary body on an ephemeral port at 127.0.0.1. It acce
 After 100 warm-up GETs, the server times the interval from just before sending response 101 to just before sending response 1,101. This covers 1,000 complete sequential exchanges, including the next request's arrival and server parsing. The final reply is a sentinel and is included in the byte total. Each sample reports elapsed nanoseconds divided by 1,000. The published median is across samples, not the median latency of individual requests. The separate process time includes startup, all requests and shutdown. Run order is shuffled with seed 42. Keep other work off the machine during measurement.
 
 - **Mikasa Precise** compiles client.mika with the repository's mikasa-precise translator and Cargo release profile. Its @http import resolves to mikasa-http.
-- **Mikasa Astra VM** executes astra.mika in the release interpreter, including class dispatch, handles and close calls. The harness substitutes the allocated port. Its executable size is the whole interpreter.
+- **Mikasa Astra VM** runs checked.mika in the release interpreter. **Mikasa Native AOT** compiles the same program to x86-64 machine code and runs the ELF with HTTP services provided by the Astra host. The loop includes the inter-process calls. Neither compilation nor process startup is in the timed interval. Each allocated port changes the executable, so the receipt includes the size and SHA-256 of each guest in addition to the launcher.
+- Both use sendChecked(200), which buffers the full body, checks status and returns its size in one call. The **Astra VM send** and **Native AOT send** rows run astra.mika, which obtains a response handle, reads status and body length, and closes it. Each program reuses its request.
 - **Blood** uses the pooled HTTP reactor with loopback and plaintext enabled for this fixture. **C** reuses one dynamically linked libcurl easy handle with a reusable output buffer. **Python** uses http.client and reports the interpreter executable. Executable sizes exclude shared libraries. All clients run on the same machine with no external network, proxy or TLS.
 
-The [pre-change receipt](../../../docs/benchmarks/http-baseline-2026-12-26.json) is historical context from 9 rounds at 741c230. Its runner used the same timing boundaries and omitted the order log. Compare rivals within a single receipt. Results depend on host scheduling and do not measure HTTPS, WAN latency, concurrency, AOT services or server throughput.
+The caller-thread HTTP driver may poll for up to 64 µs during bursts of short exchanges. This trades CPU for lower wall time. The receipt records process_cpu_ns separately using child user and system CPU time, including startup and warm-up. It excludes the server. These measurements cover sequential HTTP/1.1 on loopback. HTTPS, WAN latency and concurrent throughput need separate experiments.
 
-The [intermediate run](../../../docs/benchmarks/http-intermediate-2026-12-26.json) preceded the single-frame optimization and remains reference-only. In that run C led the 4 KiB case. In the final run the Precise median was lower than C by 3.3%, 1.6% and 8.2% for 64 B, 4 KiB and 64 KiB, respectively. Precise won 10, 9 and 14 of the 15 paired rounds against C. The VM remained slower than C in all three cases. Small differences on loopback can change between runs.
+## Historical measurements
 
-For source-hash verification, the Windows staging step wrote a final CRLF after the last line of Cargo.toml, astra.mika, build.rs, client.c, client.mika, client.py, main.blood, main.rs and package.blood. The committed fixtures use LF throughout. The receipts preserve the exact bytes measured. To check those hashes, change only the final LF to CRLF in memory for those nine files.
+The [baseline](../../../docs/benchmarks/http-baseline-2026-12-26.json), [intermediate run](../../../docs/benchmarks/http-intermediate-2026-12-26.json) and [first pooled client](../../../docs/benchmarks/http-loopback-2026-12-26.json) are reference-only. The last of these used the ordinary send method for the VM, which trailed C at all three sizes. Compare clients within one receipt. Scheduling can change small differences between runs.
+
+For the historical receipts only, Windows staging wrote a final CRLF after the last line of Cargo.toml, astra.mika, build.rs, client.c, client.mika, client.py, main.blood, main.rs and package.blood. The recorded hashes preserve those bytes.

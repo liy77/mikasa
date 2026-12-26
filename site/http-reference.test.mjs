@@ -60,13 +60,18 @@ for (const locale of ['en','pt-br']) {
 }
 
 test('HTTP chart recomputes the medians and rejects missing samples and historical data',()=>{
-  const data = JSON.parse(read('docs/benchmarks/http-loopback-2026-12-26.json'));
+  const data = JSON.parse(read('docs/benchmarks/http-native-2026-12-26.json'));
   for (const pt of [false,true]) {
     const html = renderHttpBenchmark(data,pt);
     for(const name of Object.keys(data.executables)) assert.ok(html.includes(name));
   }
   assert.throws(()=>renderHttpBenchmark({...data,reference_only:true}),/Invalid HTTP receipt/);
   const row = data.cases['4096'];
+  const sample = row.runs['Mikasa Native AOT'][0];
+  const guest = sample.guest_elf;
+  delete sample.guest_elf;
+  assert.throws(()=>renderHttpBenchmark(data),/native guest/);
+  sample.guest_elf = guest;
   row.median_ns['C libcurl']++;
   assert.throws(()=>renderHttpBenchmark(data),/median/);
   row.runs['Mikasa Precise'].pop();

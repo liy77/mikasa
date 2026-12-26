@@ -275,18 +275,19 @@ export function validateGrepVerification(primary,confirmation,variants){
 const variantTitles={
  'small-mixed':['Small file · mixed','Arquivo pequeno · misto'],'small-sparse':['Small file · sparse','Arquivo pequeno · esparso'],'small-no-match':['Small file · no matches','Arquivo pequeno · sem correspondências'],'small-dense':['Small file · dense','Arquivo pequeno · denso'],'large-mixed':['Large file · mixed','Arquivo grande · misto'],'large-no-match':['Large file · no matches','Arquivo grande · sem correspondências'],dense:['Dense matches','Correspondências densas'],sparse:['Sparse matches','Correspondências esparsas'],'no-match':['No matches','Sem correspondências'],'shift-to-dense':['Sparse → dense','Esparso → denso'],'shift-to-sparse':['Dense → sparse','Denso → esparso'],'variable-length':['Variable record length','Registros de tamanho variável'],'stdin-mixed':['Standard input · mixed','Entrada padrão (stdin) · mista']
 };
-const httpReceipt='http-loopback-2026-12-26.json';
+const httpReceipt='http-native-2026-12-26.json';
 export function renderHttpBenchmark(data,pt=false){
  if(!data)return '';
  if(data.reference_only||!Number.isSafeInteger(data.samples)||data.samples<1||data.timed!==1000||data.warmup!==100)throw Error('Invalid HTTP receipt');
  const sizes=[64,4096,65536];
- const names=['Mikasa Precise','Mikasa Astra VM','Blood Reactor','C libcurl','Python http.client'];
+ const names=['Mikasa Precise','Mikasa Astra VM','Mikasa Native AOT','Astra VM send','Native AOT send','Blood Reactor','C libcurl','Python http.client'];
  const rows=names.map(name=>{
   const binary=data.executables?.[name];
   if(!validSize(binary?.bytes)||!hash.test(binary?.sha256))throw Error('Missing HTTP executable metadata for '+name);
   const cells=sizes.map(size=>{
    const series=data.cases?.[size], runs=series?.runs?.[name];
    if(!Array.isArray(runs)||runs.length!==data.samples||runs.some(r=>!Number.isFinite(r.ns_per_get)||r.ns_per_get<=0))throw Error('Invalid HTTP samples for '+name);
+   if(name.includes('Native AOT')&&runs.some(r=>!validSize(r.guest_elf?.bytes)||!hash.test(r.guest_elf?.sha256)))throw Error('Missing native guest metadata for '+name);
    const sorted=runs.map(r=>r.ns_per_get).sort((a,b)=>a-b), mid=(sorted.length-1)/2;
    const median=(sorted[Math.floor(mid)]+sorted[Math.ceil(mid)])/2;
    if(median!==series.median_ns?.[name])throw Error('Invalid HTTP median for '+name);
@@ -295,7 +296,7 @@ export function renderHttpBenchmark(data,pt=false){
   return '<tr><th scope="row">'+name+'</th>'+cells.join('')+'</tr>';
  });
  const intro=pt?'Tempo mediano em µs por GET sequencial no mesmo computador. Menor é melhor. Cada uma das '+data.samples+' rodadas usa 100 requisições de aquecimento e 1.000 medidas na mesma conexão HTTP/1.1.':'Median µs per sequential GET on loopback. Lower is better. Each of the '+data.samples+' rounds uses 100 warm-up requests and 1,000 measured requests on one HTTP/1.1 connection.';
- const note=pt?'Precise compila com o backend Rust. A VM executa o código Mikasa pelo interpretador Astra. A medição exclui inicialização, DNS externo e TLS.':'Precise uses the Rust backend. The VM runs Mikasa through the Astra interpreter. Startup, external DNS and TLS are excluded.';
+ const note=pt?'Precise usa o backend Rust. A Astra VM interpreta o programa. O AOT executa um binário ELF x86-64 que chama o serviço HTTP do processo hospedeiro. VM e AOT usam sendChecked(200) nas linhas principais. As linhas send medem também a consulta e o fechamento da resposta. Em rajadas, a espera ativa por até 64 µs pode aumentar o uso de CPU. Os tempos excluem inicialização, DNS externo e TLS.':'Precise uses the Rust backend. Astra VM interprets the program. Native AOT runs an x86-64 ELF guest that calls the host HTTP service. The main VM and AOT rows use sendChecked(200). The send rows also measure response inspection and close. During bursts, polling for up to 64 µs can increase CPU use. Timings exclude startup, external DNS and TLS.';
  return '<section class="cli-bench-content"><h2 id="http-loopback">@http · HTTP/1.1</h2><p>'+intro+'</p><div class="table-scroll"><table><thead><tr><th scope="col">'+(pt?'Cliente':'Client')+'</th><th scope="col">64 B</th><th scope="col">4 KiB</th><th scope="col">64 KiB</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div><p>'+note+' '+esc(data.cpu)+' · '+esc(data.platform)+'</p><p><a href="https://github.com/liy77/mikasa/tree/main/scripts/benchmarks/http">'+(pt?'Reproduzir':'Reproduce')+'</a> · <a href="'+grepVerificationSource+httpReceipt+'">'+(pt?'Amostras e binários medidos':'Samples and executable metadata')+'</a></p></section>';
 }
 
