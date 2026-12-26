@@ -1722,3 +1722,23 @@ details[open] > summary > .docs-chevron { transform: rotate(225deg); }
 .prose .cli-help>summary:focus-visible {outline:2px solid var(--accent-strong);outline-offset:-3px}
 .prose .cli-help[open]>summary {border-bottom:1px solid var(--line)}
 .prose .cli-help pre {margin:0;border:0;border-radius:0}
+
+/* Desktop toolkit */
+.kit-feature {
+  display: grid;
+  grid-template-columns: minmax(15rem, 4fr) minmax(0, 7fr);
+  align-items: center;
+  gap: clamp(2rem, 5vw, 5rem);
+  padding-block: clamp(3rem, 7vw, 6rem);
+  border-block: 1px solid var(--line);
+  scroll-margin-top: 6rem;
+}
+.kit-intro { display: grid; justify-items: start; gap: .9rem; }
+.kit-intro h2 { margin: 0; font-size: clamp(3rem, 6vw, 5.5rem); letter-spacing: -.065em; }
+.kit-intro p { color: var(--muted); line-height: 1.65; max-width: 38ch; }
+.kit-intro a { text-underline-offset: .28em; }
+.kit-intro a:hover { text-decoration: underline; }
+.kit-play { padding: .85rem 1.2rem; border-radius: .65rem; background: var(--primary-bg); color: var(--primary-ink); font-weight: 700; }
+.kit-preview { margin: 0; padding: clamp(.75rem, 2vw, 2rem); background: linear-gradient(135deg, var(--accent-soft), var(--surface)); border: 1px solid var(--line); border-radius: 1.5rem; }
+.kit-preview img { display: block; width: 100%; height: auto; border-radius: .65rem; box-shadow: 0 12px 32px #0003; }
+@media (max-width: 740px) { .kit-feature { grid-template-columns: minmax(0, 1fr); } }

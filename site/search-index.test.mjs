@@ -65,3 +65,11 @@ test('generated corpus indexes final HTML quotes and syntax spans, separates loc
   execFileSync(python,[builder,root]);assert.deepEqual((await readdir(assets)).sort(),files);assert.equal(((await readFile(join(en,'index.html'),'utf8')).match(/name="mikasa-doc-search"/g)||[]).length,1);
  }finally{await rm(root,{recursive:true,force:true});}
 });
+
+test('qualified module searches prioritize the named manual',()=>{
+ const index=createGuideSearchIndex({version:1,pages:[
+  ['/mikasa/docs/intro/','Introduction',''],
+  ['/mikasa/docs/native-uikit/','@uikit — Desktop','']
+ ],sections:[[0,'example','uikit','UIkit'],[1,'api','Widgets','Window controls']]});
+ assert.match(index.search('@uikit').items[0].href,/native-uikit/);
+});

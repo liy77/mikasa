@@ -586,3 +586,8 @@ Passe para `app.begin(layout)` e encerre com `app.end()`.
 A raiz `app.layout(...)` continua aceitando apenas HStack, VStack ou ZStack.
 As factories usam as rotas verificadas existentes do construtor de documentos
 Mocida; a disponibilidade do renderer e suporte de cada plataforma permanecem.
+
+## Atalhos para eventos e progresso
+
+- `tryPollEvent()` chama `pollEvent(0)` e retorna o mesmo ID de evento ou estado sem esperar.
+- `progressPercent(value, width, height)` usa máximo de 100. Valores fora de 0–100 retornam `-3`.

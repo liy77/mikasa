@@ -37,5 +37,6 @@ func main() {
         event = app.pollEvent(30000)
         if event == 42 { println("Applied") }
     }
-    app.close()
+    _closed = app.close()
+    return
 }

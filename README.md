@@ -130,12 +130,12 @@ Explore the [individual library catalogue](https://liy77.github.io/mikasa/docs/l
 
 | Area | Libraries and interfaces |
 | :--- | :--- |
-| Core and computation | `@std`, `@cmp`, `@num`, `@math`, `@collections`, `@slice`, `@reflect` |
-| System and I/O | `@fs`, `@io`, `@time`, `@process`, `@system`, `@cpu`, `@gpu` |
-| Networking and messaging | `@tcp`, `@udp`, `@tls`, `@http`, `@ws`, `@quic`, `@mqtt`, `@pubsub`, `@events` |
-| Data and storage | `@buffer`, `@json`, `@xml`, `@kson`, `@toml`, `@kv`, `@zip`, `@zlib_fast`, `@crypto` |
-| Outcomes and validation | [`@effect`](./docs/en/native-effect.md), `@schema` / `@zod`, `@sync`, `@atomic`, `@async` |
-| Applications and interop | `@image`, `@pdf`, `@uikit`, `@c`, `@js`, `@container`, `@ai`, `@browser` |
+| Core and computation | [`@std`](./docs/en/stdlib-reference.md#mika), [`@cmp`](./docs/en/stdlib-reference.md#cmp), [`@num`](./docs/en/stdlib-reference.md#num), [`@math`](./docs/en/native-math.md), [`@collections`](./docs/en/native-collections.md), [`@slice`](./docs/en/stdlib-reference.md#slice), [`@reflect`](./docs/en/native_reflect.md) |
+| System and I/O | [`@fs`](./docs/en/native-fs-classes.md), [`@io`](./docs/en/native_services_io.md), [`@time`](./docs/en/native-time.md), [`@process`](./docs/en/native-process.md), [`@system`](./docs/en/native_services_system.md), [`@cpu`](./docs/en/native-cpu.md), [`@gpu`](./docs/en/native_services_gpu.md) |
+| Networking and messaging | [`@tcp`](./docs/en/native_services_tcp.md), [`@udp`](./docs/en/native_services_udp.md), [`@tls`](./docs/en/native_services_tls.md), [`@http`](./docs/en/native_services_http.md), [`@ws`](./docs/en/native_services_ws.md), [`@quic`](./docs/en/native_services_quic.md), [`@mqtt`](./docs/en/native_services_mqtt.md), [`@pubsub`](./docs/en/native_services_pubsub.md), [`@events`](./docs/en/native-events.md) |
+| Data and storage | [`@buffer`](./docs/en/native_services_buffer.md), [`@json`](./docs/en/native-json-documents.md), [`@xml`](./docs/en/native-xml-documents.md), [`@kson`](./docs/en/native-kson-documents.md), [`@toml`](./docs/en/native-toml-documents.md), [`@kv`](./docs/en/stdlib-reference.md#kv), [`@zip`](./docs/en/native_services_zip.md), [`@zlib_fast`](./docs/en/native_services_zlib_fast.md), [`@crypto`](./docs/en/stdlib-reference.md#crypto) |
+| Outcomes and validation | [`@effect`](./docs/en/native-effect.md), [`@schema`](./docs/en/native-schema.md) / [`@zod`](./docs/en/native-schema.md), [`@sync`](./docs/en/stdlib-reference.md#sync), [`@atomic`](./docs/en/stdlib-reference.md#atomic), [`@async`](./docs/en/native_services_tasks.md) |
+| Applications and interop | [`@image`](./docs/en/native-image.md), [`@pdf`](./docs/en/native-pdf.md), [`@uikit`](./docs/en/native-uikit.md), [`@c`](./docs/en/native-c-ffi.md), [`@js`](./docs/en/native-js.md), [`@container`](./docs/en/native-container.md), [`@ai`](./docs/en/native-ai.md), [`@browser`](./docs/en/native-browser.md) |
 
 ### From outcomes to recovery
 
@@ -191,6 +191,7 @@ Mikasa also includes compiled command-line tools. Compose them with ordinary she
 ```sh
 mikasa jq -r '.name' users.jsonl
 mikasa grep -F 'WARN' application.log
+mikasa sed 's/WARN/WARNING/g' application.log
 mikasa awk -F ',' '{print $2}' users.csv
 mikasa fd -i --max-depth 2 log ./data
 mikasa du ./data

@@ -173,7 +173,8 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
     let code = mui_codegen::generate_program_with(doc, &components, title, embed_spec.as_ref());
 
     let main_rs = src_dir.join("main.rs");
-    if let Err(e) = std::fs::write(&main_rs, &code) {
+    // Cargo uses mtimes for freshness, including the generated child modules.
+    if let Err(e) = crate::transpiler::cache::write_if_changed(&main_rs, &code) {
         eprintln!("❌ cannot write {}: {e}", main_rs.display());
         return 1;
     }
@@ -213,7 +214,7 @@ pub fn compile(file: &str, output_dir: Option<&str>, do_build: bool, embed: bool
             toml::Value::String(path)
         ));
     }
-    if let Err(e) = std::fs::write(out_root.join("Cargo.toml"), cargo_toml) {
+    if let Err(e) = crate::transpiler::cache::write_if_changed(out_root.join("Cargo.toml"), &cargo_toml) {
         eprintln!("❌ cannot write Cargo.toml: {e}");
         return 1;
     }
@@ -490,7 +491,7 @@ fn materialize_foreign_imports(
             imp.path
         );
         let out = src_dir.join(format!("{module}.rs"));
-        if let Err(e) = std::fs::write(&out, format!("{header}{rust}")) {
+        if let Err(e) = crate::transpiler::cache::write_if_changed(&out, &format!("{header}{rust}")) {
             eprintln!("⚠️  could not write {}: {e}", out.display());
         } else {
             println!("🔗 linked {lang} import {} → src/{module}.rs", imp.path);

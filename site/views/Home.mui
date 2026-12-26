@@ -13,8 +13,8 @@ view Page() {
           Link(href: "./docs/") {
             Text("Docs")
           }
-          Link(href: "\x23compare") {
-            Text("Compare")
+          Link(href: "\x23uikit") {
+            Text("@uikit")
           }
           Link(href: "\x23benchmarks") {
             Text("Benchmarks")
@@ -89,6 +89,31 @@ view Page() {
               Text("MocidaUI ↗")
             }
           }
+        }
+      }
+      Section(class: "shell kit-feature", id: "uikit", aria_hlabelledby: "kit-title") {
+        VStack(class: "kit-intro") {
+          VStack(class: "kicker") {
+            Text("MocidaUI")
+          }
+          Title(id: "kit-title") {
+            Text("@uikit")
+          }
+          Paragraph() {
+            Text("Build a desktop interface in Mikasa. Start with a window, add controls and connect them to your application.")
+          }
+          Link(class: "kit-play", href: "./docs/native-uikit/#uikit-playground") {
+            Text("Try the playground →")
+          }
+          Link(href: "./docs/native-uikit/") {
+            Text("Window and widget reference")
+          }
+          Link(href: "./docs/pt-br/native-uikit/", lang: "pt-BR") {
+            Text("Guia em português")
+          }
+        }
+        Figure(class: "kit-preview") {
+          Image(src: "./assets/uikit-dashboard.png", alt: "Desktop dashboard built with Mikasa and MocidaUI")
         }
       }
       Section(class: "shell start", id: "start") {

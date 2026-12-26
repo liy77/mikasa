@@ -97,3 +97,7 @@ As APIs ordinárias usam código lexical compartilhado no Astra e Rust gerado,
 sem acesso aos arquivos. O Precise usa diretamente
 `std::path::{Path, PathBuf, Component, Components}` e as regras de
 propriedade/empréstimo do Rust.
+
+## Reutilização do buffer
+
+No backend nativo, `PathBuf.writeInto(output)` e `PathBuf.componentInto(index, output)` escrevem no Buffer fornecido. Leia a quantidade de bytes retornada ou trate o status negativo antes de ler. Reutilize o mesmo buffer entre chamadas.

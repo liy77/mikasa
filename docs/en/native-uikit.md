@@ -586,3 +586,8 @@ Pass these to `app.begin(layout)` and close with `app.end()`.
 The root `app.layout(...)` still accepts HStack, VStack or ZStack only.
 These factories use the existing checked Mocida document-builder routes;
 renderer availability and platform support still apply.
+
+## Event loop helpers
+
+- `tryPollEvent()` calls `pollEvent(0)` and returns the same event ID or status without waiting.
+- `progressPercent(value, width, height)` uses a maximum of 100. Values outside 0–100 return `-3`.
