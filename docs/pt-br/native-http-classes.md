@@ -98,3 +98,43 @@ func main() {
 ```
 
 Arquivo executável: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). Imprime `200`, `5`, `hello`.
+
+## Servidor HTTP/1.1 (Native AOT com serviços)
+
+```mika
+import { HttpServer, ServerRequest } from @http
+func main() {
+    server = HttpServer::listen("127.0.0.1:8080")
+    if !server.valid() { println(server.status()); return }
+    req = server.accept(10000)
+    if req.valid() {
+        println(req.target())
+        status = req.respondText(200,"text/plain","Hello",1000)
+        println(status)
+    }
+    _closed = server.close()
+}
+```
+
+Disponível nas rotas Astra VM, VM com ownership e Native AOT com serviços, sem transpilação
+Rust. Execute `astra native-services main.mika`. O [exemplo loopback](../../examples/native/http_server.mika)
+testa servidor e cliente reais no mesmo processo. O teste também inclui JIT quando
+habilitado; Rust gerado e Precise não implementam essas classes.
+
+- `HttpServer::listen(endereço)` usa IPv4 ou IPv6 numérico e porta explícita (aceita 0);
+  `address()` informa a porta real. Prefira loopback.
+- `accept(timeoutMs)` usa prazo total para conexão, headers e corpo. Retorna `ServerRequest`;
+  `status()/valid()` consultam os dois tipos de handle.
+- `method(), target(), bodyLength(), bodyInto(Buffer)` leem a requisição;
+  `headerInto(nome, ocorrência, Buffer)` suporta nomes case-insensitive e headers duplicados.
+- `respond(status, contentType, Buffer, timeoutMs)` ou `respondText(...)` responde e encerra a
+  conexão; HEAD não envia corpo. Erro de validação mantém a requisição disponível; falha de
+  escrita encerra a conexão. `close()` descarta requisição ou listener; aliases compartilham o handle.
+- Até 16 KiB de headers, 64 campos, 1 MiB de corpo, 32 handles e prazo de 1–60.000 ms.
+  Status negativos: -2 handle inválido, -3 argumento, -4 timeout, -5 I/O, -6 buffer insuficiente,
+  -11 limite, -13 framing inválido, -15 header ausente. Buffer pequeno não recebe escrita parcial.
+  Rejeita Content-Length duplicado, Transfer-Encoding, Expect, upgrade, Host ausente,
+  linhas sem CRLF e target em forma absoluta.
+- Não implementa listener TLS, HTTP/2, corpo chunked, conexões persistentes/pipelined,
+  headers personalizados da resposta, nem roteamento concorrente automático. É um
+  servidor origin HTTP/1.1 limitado e não um proxy de produção ou sandbox.

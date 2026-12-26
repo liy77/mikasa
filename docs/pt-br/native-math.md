@@ -4,6 +4,68 @@
 
 Importe funções por nome da biblioteca reservada `@math`. O cálculo é nativo do Astra, sem transpilação para Rust. As funções escalares f64/f32 utilizam a matemática do host no runtime comum; os núcleos em lote processam um vetor ou uma matriz inteira por chamada ao gateway. A modalidade f32 armazena palavras binary32 reais, acumula em f64 e arredonda os resultados retornados ou os elementos gravados para f32. A ABI escalar existente do JIT amplia f32 internamente; essas conversões matemáticas de fronteira arredondam explicitamente para binary32.
 
+## Geometria standalone para aplicações 3D
+
+As classes de valor abaixo não requerem GPU, Buffer, broker matemático nem
+transpilação Rust. Importe apenas esses nomes para gerar um executável x86-64
+independente. As mesmas classes e algoritmos também são gerados em Rust; o compilador Rust fornece apenas as conversões exatas de bits. Misturar nomes com a matemática baseada em serviços mantém a
+rota hosted.
+
+```mika
+import { Vec3F64, QuaternionF64, transform_point_f64 } from @math
+
+func main() {
+    point = Vec3F64::new(1.0, 2.0, 3.0)
+    scale = Vec3F64::new(2.0, 2.0, 2.0)
+    rotation = QuaternionF64::new(0.0, 0.0, 1.0, 0.0)
+    origin = Vec3F64::new(10.0, 10.0, 10.0)
+    result = transform_point_f64(point, scale, rotation, origin)
+    println(result.valid() && result.x() == 8.0 && result.y() == 6.0 && result.z() == 16.0)
+}
+```
+
+- **Vec3F64:** new(x,y,z), invalid(), valid(), x(), y(), z(), add, sub,
+  scaled, hadamard, cross, dot, length, distance, normalized, reflected, lerp.
+- **QuaternionF64:** new(x,y,z,w), invalid(), identity(), valid(), x(), y(), z(),
+  w(), normalized, conjugate, multiply, rotate, fromAxisHalfAngle(axis,sine,cosine).
+- **geometry_f64_from_bits(bits), geometry_f64_bits(value):** intercâmbio binary64 exato, incluindo sinal, subnormais e NaN.
+- **transform_point_f64(point,scale,rotation,translation):** escala por componente,
+  rotação e translação, nessa ordem, em coordenadas de mão direita com vetores coluna.
+
+A multiplicação de quaternions é ordenada: q.multiply(r) aplica r antes de q
+quando ambos são rotações unitárias. rotate normaliza seu quaternion antes de
+rotacionar. fromAxisHalfAngle recebe seno e cosseno previamente calculados do
+meio ângulo, não um ângulo em radianos; normaliza o par e o eixo.
+
+Os componentes são palavras binary64 exatas em registros de valor fixos.
+Não edite os campos internos; use os métodos. Construtores e operações que
+retornam vetores rejeitam NaN/infinito e produzem valores inválidos diante de
+resultados não finitos. A normalização rejeita comprimento zero, escala pelo
+maior componente para evitar quadrados de magnitudes extremas e usa iteração
+de Newton fixa na soma escalada. Valores inválidos têm componentes zero;
+verifique valid() em vez de usar zero como sentinela. dot/length
+retornam valores IEEE (NaN para entradas inválidas, infinito em overflow).
+Distance retorna NaN se uma diferença de componentes for não finita.
+Overflow intermediário em cross, reflect ou rotate extremo pode invalidar
+um resultado matematicamente representável. Lerp aceita extrapolação finita.
+Não há promessa de arredondamento exato da libm sqrt nem de matrizes/gráficos
+arbitrários.
+
+O [exemplo de conformidade de geometria](../../examples/native/math_geometry.mika)
+cobre transformações, entradas inválidas/não finitas e limites extremos.
+Execute com VM ou compile sem serviços:
+
+```sh
+mikasa vm run examples/native/math_geometry.mika
+mikasa vm build examples/native/math_geometry.mika --native --target linux-x86_64 -o geometry
+./geometry
+```
+
+Saída esperada: 23 linhas `true`. O mesmo arquivo pode ser executado com
+`mikasa run --backend rust examples/native/math_geometry.mika`.
+VectorF64 e MatrixF64 baseados no banco continuam com kernels hosted, não
+foram portados para a rota Rust. JIT não foi verificado para as novas classes.
+
 ## Exemplo: vetores e matrizes sem offsets do banco
 
 Use as classes nativas de vetor/matriz em vez de escolher offsets de armazenamento manualmente. Elas possuem armazenamento Buffer tipado gerenciado e expõem índices escalares e dimensões.

@@ -50,6 +50,7 @@ impl CState {
                 Ok(0)
             }
             1044..=1059 => self.registry.call(a, op - 1044, [b, c, d]),
+            1450..=1453 => self.registry.call(a, op - 1450 + 32, [b, c, d]),
             _ => Err("C: unknown service operation".into()),
         }
     }

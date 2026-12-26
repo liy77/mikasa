@@ -168,6 +168,10 @@ class Image {
     Image brightness(amount: f64) { return Image { handle: native_service(1216,self.handle,native_math_to_bits64(amount),0,0) } }
     Image contrast(amount: f64) { return Image { handle: native_service(1217,self.handle,native_math_to_bits64(amount),0,0) } }
     Image opacity(amount: f64) { return Image { handle: native_service(1218,self.handle,native_math_to_bits64(amount),0,0) } }
+    Image gamma(gamma: f64) { return Image { handle: native_service(1550,self.handle,native_math_to_bits64(gamma),0,0) } }
+    Image levels(low: int,high: int) { return Image { handle: native_service(1551,self.handle,low,high,0) } }
+    Image channel(channel: int) { return Image { handle: native_service(1552,self.handle,channel,0,0) } }
+    Image equalizeRgb() { return Image { handle: native_service(1553,self.handle,0,0,0) } }
     Image sepia() { return Image { handle: native_service(1219,self.handle,0,0,0) } }
     Image threshold(level: int) { return Image { handle: native_service(1220,self.handle,level,0,0) } }
     Image pixelate(block: int) { return Image { handle: native_service(1221,self.handle,block,0,0) } }

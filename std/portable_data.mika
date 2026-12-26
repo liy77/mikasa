@@ -147,3 +147,165 @@ pub func Result<Vec<int>,int> portable_scalar_slice_bytes(text: &str, start: int
     }
     return Ok(buffer)
 }
+
+// Decode already validated UTF-8 text into Unicode scalar values. Offset
+// increments use UTF-8 widths; supplementary characters are one scalar.
+pub func Result<Vec<int>,int> portable_utf8_to_scalars(text: &str) {
+    n = text.byte_len()
+    if n > 65536 { return Err(-1) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < n {
+        lead = text.byte_at(i)
+        mut width = 1
+        mut scalar = lead
+        if lead >= 240 { width = 4; scalar = lead % 8 }
+        else if lead >= 224 { width = 3; scalar = lead % 16 }
+        else if lead >= 192 { width = 2; scalar = lead % 32 }
+        for j in 1..width {
+            scalar = scalar*64 + text.byte_at(i+j)%64
+        }
+        out.push(scalar)
+        i += width
+    }
+    return Ok(out)
+}
+
+// Encode scalars to bytes (no implicit replacement). Output and input are
+// both bounded at 65,536 items; Err(-2) means an invalid Unicode scalar.
+pub func Result<Vec<int>,int> portable_scalars_to_utf8(scalars: &Vec<int>) {
+    if scalars.len() > 65536 { return Err(-1) }
+    mut count = 0
+    for i in 0..scalars.len() {
+        scalar = scalars[i]
+        if scalar < 0 || scalar > 1114111 || (scalar >= 55296 && scalar <= 57343) { return Err(-2) }
+        mut width = 1
+        if scalar >= 65536 { width = 4 }
+        else if scalar >= 2048 { width = 3 }
+        else if scalar >= 128 { width = 2 }
+        count += width
+    }
+    if count > 65536 { return Err(-1) }
+    mut out: Vec<int> = []
+    for i in 0..scalars.len() {
+        scalar = scalars[i]
+        if scalar < 128 { out.push(scalar) }
+        else if scalar < 2048 {
+            out.push(192 + scalar/64)
+            out.push(128 + scalar%64)
+        } else if scalar < 65536 {
+            out.push(224 + scalar/4096)
+            out.push(128 + (scalar/64)%64)
+            out.push(128 + scalar%64)
+        } else {
+            out.push(240 + scalar/262144)
+            out.push(128 + (scalar/4096)%64)
+            out.push(128 + (scalar/64)%64)
+            out.push(128 + scalar%64)
+        }
+    }
+    return Ok(out)
+}
+
+// UTF-16 code units, not native-endian bytes; no BOM is inserted.
+pub func Result<Vec<int>,int> portable_utf8_to_utf16(text: &str) {
+    match portable_utf8_to_scalars(text) {
+        Ok(scalars) => {
+            mut out: Vec<int> = []
+            for i in 0..scalars.len() {
+                scalar = scalars[i]
+                if scalar < 65536 { out.push(scalar) }
+                else {
+                    plane = scalar-65536
+                    out.push(55296 + plane/1024)
+                    out.push(56320 + plane%1024)
+                }
+            }
+            return Ok(out)
+        },
+        Err(code) => { return Err(code) },
+    }
+}
+
+// Strict UTF-16 to Unicode scalars. Lone surrogates and units outside the
+// unsigned 16-bit range return Err(-2). No replacement or loss of NUL.
+pub func Result<Vec<int>,int> portable_utf16_to_scalars(units: &Vec<int>) {
+    n = units.len()
+    if n > 65536 { return Err(-1) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < n {
+        unit = units[i]
+        if unit < 0 || unit > 65535 { return Err(-2) }
+        if unit >= 55296 && unit < 56320 {
+            if i+1 >= n { return Err(-2) }
+            second = units[i+1]
+            if second < 56320 || second > 57343 { return Err(-2) }
+            out.push(65536 + (unit-55296)*1024 + second-56320)
+            i += 2
+        } else if unit >= 56320 && unit <= 57343 { return Err(-2) }
+        else {
+            out.push(unit)
+            i += 1
+        }
+    }
+    return Ok(out)
+}
+
+pub func Result<Vec<int>,int> portable_utf16_to_utf8(units: &Vec<int>) {
+    match portable_utf16_to_scalars(units) {
+        Ok(scalars) => { return portable_scalars_to_utf8(&scalars) },
+        Err(code) => { return Err(code) },
+    }
+}
+
+// Validate against the same grammar and bounds as row_count, then count
+// fields per record without materializing cell strings. A second linear
+// pass avoids changing the allocation-free row_count implementation.
+pub func Result<Vec<int>,int> portable_csv_column_counts(text: &str) {
+    match portable_csv_row_count(text) {
+        Ok(_) => { return portable_csv_validated_counts(text) },
+        Err(code) => { return Err(code) },
+    }
+}
+
+func Result<Vec<int>,int> portable_csv_validated_counts(text: &str) {
+    mut out: Vec<int> = []
+    n = text.byte_len()
+    mut quoted = false
+    mut columns = 1
+    mut dirty = false
+    mut i = 0
+    while i < n {
+        byte = text.byte_at(i)
+        if byte == 34 {
+            quoted = !quoted
+            dirty = true
+        } else if !quoted && byte == 44 {
+            columns += 1
+            dirty = true
+        } else if !quoted && (byte == 10 || byte == 13) {
+            out.push(columns)
+            columns = 1
+            dirty = false
+            if byte == 13 { i += 1 }
+        } else { dirty = true }
+        i += 1
+    }
+    if dirty { out.push(columns) }
+    return Ok(out)
+}
+
+pub func Result<bool,int> portable_csv_is_rectangular(text: &str) {
+    match portable_csv_column_counts(text) {
+        Ok(counts) => {
+            if counts.len() < 2 { return Ok(true) }
+            first = counts[0]
+            for i in 1..counts.len() {
+                if counts[i] != first { return Ok(false) }
+            }
+            return Ok(true)
+        },
+        Err(code) => { return Err(code) },
+    }
+}

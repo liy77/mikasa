@@ -90,3 +90,15 @@ Status: -1 invalid input, -2 executable/path not found, -3 permission denied, -4
 The engine bounds 32 builders, 16 children, 256 arguments and environment overrides, 64 KiB argument/environment metadata, 64 KiB builder stdin, and 8 MiB total captured output per child. stdout/stderr are captured into private host files with a monitored size cap, then read with a hard in-memory limit. A very fast writer can briefly exceed the disk cap before termination. Descendants that inherit handles are outside the direct child's lifetime contract. Rust handles are local to the creating thread; copied handles alias the same resource. Only run trusted executables.
 
 This replaces neither a sandbox nor a terminal shell. For the older bounded NUL-separated manifest process API see [@io](native_services_io.md).
+
+### Complete binary output with an explicit limit
+
+`child.stdoutCapture(limit)` and `child.stderrCapture(limit)` return an
+independent `ProcessCapture`. The caller limit ranges from zero to 8 MiB,
+subject to the existing combined child capture limit. `status` is zero
+for available output, −9 if it exceeds the limit, or another error code;
+successful empty output is distinct from failure. Use `valid()`,
+`length()`, `bytes()` (a Vec<int> copy), and `close()`. A capture survives
+closing the child; closing the capture invalidates aliases.
+`child.running()` checks for a live child and `child.success()` requires
+completion with exit code zero. No shell is introduced.

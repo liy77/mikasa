@@ -64,3 +64,15 @@ func main() {
 Inputs are bounded (128 KiB), buffered response JSON (256 KiB), SSE events (32 KiB) and complete stream traffic (8 MiB). At most 64 resources may be open in one runtime. Handles alias a single checked resource; close finished results and streams. This client is not a sandbox or an automatic agent/tool execution loop.
 
 See [the reproducible loopback example](../examples/native/ai.mika). The production transport is the same implementation exercised by the local test server, without live credentials or paid API calls. API design inspiration: [AI SDK Core](https://ai-sdk.dev/docs/ai-sdk-core/overview).
+
+
+## Provider-reported token counts
+
+`AiResult.promptTokens()`, `completionTokens()`, `totalTokens()` read
+the corresponding integer fields of the provider's `usage` object. They
+return -1 when the field is missing, negative, noninteger, out of i64 range,
+the result failed, or its handle was closed. Zero is a valid reported count.
+The methods do not estimate tokenization, add counts together, calculate
+cost, consume SSE events, or make a new request. Streaming usage is not
+inferred from partial responses. `usageJson()` remains available for the
+provider's original usage object.

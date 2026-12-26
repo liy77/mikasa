@@ -50,6 +50,7 @@ fn main() {
         ("SERVICE_MODULES", "\n];"),
         ("EASY_SERVICES", "\n];"),
         ("BUFFER_OBJECT", "\n};"),
+        ("GEOMETRY_MATH", "\n};"),
     ] {
         let start = loader
             .find(&format!("const {name}:"))

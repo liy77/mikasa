@@ -520,6 +520,19 @@ impl AiRegistry {
                 1 => Ok(i64::from(
                     result.error.is_empty() && (200..300).contains(&result.status),
                 )),
+                3..=5 if result.error.is_empty() && (200..300).contains(&result.status) => {
+                    let path = match field {
+                        3 => "/usage/prompt_tokens",
+                        4 => "/usage/completion_tokens",
+                        _ => "/usage/total_tokens",
+                    };
+                    result
+                        .raw
+                        .pointer(path)
+                        .and_then(Value::as_i64)
+                        .filter(|count| *count >= 0)
+                        .ok_or_else(|| "AI: usage count unavailable".into())
+                }
                 _ => Err("AI: invalid result field".into()),
             },
             Some(AiResource::Stream(stream)) => match field {

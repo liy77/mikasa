@@ -543,3 +543,18 @@ fn advanced_platform_abi_queries_use_real_host_and_reject_other_platforms() {
         );
     }
 }
+
+#[test]
+fn socket_buffer_subranges_are_checked_before_real_io() {
+    let p = Project::new();
+    let source = include_str!("../../../examples/native/network_ranges.mika");
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(&mode, source, id + 1500);
+        assert!(out.status.success(), "{mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(20),
+            "{mode:?}"
+        );
+    }
+}

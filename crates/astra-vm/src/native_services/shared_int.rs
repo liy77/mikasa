@@ -14,11 +14,13 @@ const RC: i64 = 1;
 const CELL: i64 = 2;
 const REF_CELL: i64 = 3;
 const BORROW: i64 = 4;
+const WEAK: i64 = 5;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Token {
     Owner { object: i64, kind: i64 },
     Lease { object: i64, mutable: bool },
+    Weak { object: i64 },
 }
 
 struct Object {
@@ -49,13 +51,16 @@ impl SharedIntState {
         match token {
             Token::Owner { kind: actual, .. } if kind == actual => Ok(token),
             Token::Lease { .. } if kind == BORROW => Ok(token),
+            Token::Weak { .. } if kind == WEAK => Ok(token),
             _ => Err(KIND),
         }
     }
 
     fn object_id(token: Token) -> i64 {
         match token {
-            Token::Owner { object, .. } | Token::Lease { object, .. } => object,
+            Token::Owner { object, .. } | Token::Lease { object, .. } | Token::Weak { object } => {
+                object
+            }
         }
     }
 
@@ -98,7 +103,10 @@ impl SharedIntState {
             // read_into(handle, kind, offset, capacity)
             1291 => {
                 let token = self.resolve(a, b)?;
-                if matches!(token, Token::Owner { kind: REF_CELL, .. }) {
+                if matches!(
+                    token,
+                    Token::Owner { kind: REF_CELL, .. } | Token::Weak { .. }
+                ) {
                     return Err(KIND); // RefCell owners must first acquire a lease.
                 }
                 let value = self.objects.get(&Self::object_id(token)).ok_or(DEAD)?.value;
@@ -144,6 +152,10 @@ impl SharedIntState {
             1295 if c == 0 && d == 0 => {
                 let token = self.resolve(a, b)?;
                 let object = Self::object_id(token);
+                if matches!(token, Token::Weak { .. }) {
+                    self.tokens.remove(&a);
+                    return Ok(0);
+                }
                 let state = self.objects.get_mut(&object).ok_or(DEAD)?;
                 match token {
                     Token::Owner { .. } => {
@@ -152,6 +164,7 @@ impl SharedIntState {
                         }
                         state.owners = state.owners.checked_sub(1).ok_or(INVALID)?;
                     }
+                    Token::Weak { .. } => return Err(KIND),
                     Token::Lease { mutable: false, .. } => {
                         state.readers = state.readers.checked_sub(1).ok_or(INVALID)?;
                     }
@@ -207,6 +220,43 @@ impl SharedIntState {
                 state.value = b;
                 Ok(0)
             }
+            // weak operation(handle, action) — weak tokens never retain values.
+            1299 if c == 0 && d == 0 => match b {
+                0 => {
+                    let object = Self::object_id(self.resolve(a, RC)?);
+                    let id = self.allocate_token()?;
+                    self.tokens.insert(id, Token::Weak { object });
+                    Ok(id)
+                }
+                1 => {
+                    let object = Self::object_id(self.resolve(a, WEAK)?);
+                    let owners = self
+                        .objects
+                        .get(&object)
+                        .ok_or(DEAD)?
+                        .owners
+                        .checked_add(1)
+                        .ok_or(LIMIT)?;
+                    let id = self.allocate_token()?;
+                    self.objects.get_mut(&object).ok_or(DEAD)?.owners = owners;
+                    self.tokens.insert(id, Token::Owner { object, kind: RC });
+                    Ok(id)
+                }
+                2 => {
+                    let object = Self::object_id(self.resolve(a, WEAK)?);
+                    Ok(self
+                        .objects
+                        .get(&object)
+                        .map_or(0, |state| state.owners as i64))
+                }
+                3 => {
+                    let object = Self::object_id(self.resolve(a, WEAK)?);
+                    let id = self.allocate_token()?;
+                    self.tokens.insert(id, Token::Weak { object });
+                    Ok(id)
+                }
+                _ => Err(INVALID),
+            },
             _ => Err(INVALID),
         }
     }
@@ -221,6 +271,55 @@ mod tests {
     use super::*;
     fn call(s: &mut SharedIntState, op: i64, args: [i64; 4]) -> i64 {
         s.invoke(op, args, &mut [0u8; 16])
+    }
+
+    #[test]
+    fn weak_tokens_do_not_keep_values_alive_or_resurrect_them() {
+        let mut s = SharedIntState::default();
+        let owner = call(&mut s, 1290, [RC, 42, 0, 0]);
+        let weak = call(&mut s, 1299, [owner, 0, 0, 0]);
+        let alias = call(&mut s, 1299, [weak, 3, 0, 0]);
+        assert_eq!(call(&mut s, 1299, [weak, 2, 0, 0]), 1);
+        assert_eq!(call(&mut s, 1291, [weak, WEAK, 0, 8]), KIND);
+        let other = call(&mut s, 1299, [weak, 1, 0, 0]);
+        assert_eq!(call(&mut s, 1294, [other, 0, 0, 0]), 2);
+        assert_eq!(call(&mut s, 1295, [owner, RC, 0, 0]), 0);
+        assert_eq!(call(&mut s, 1295, [other, RC, 0, 0]), 0);
+        assert!(s.objects.is_empty());
+        assert_eq!(call(&mut s, 1299, [weak, 2, 0, 0]), 0);
+        assert_eq!(call(&mut s, 1299, [weak, 1, 0, 0]), DEAD);
+        assert_eq!(call(&mut s, 1295, [weak, WEAK, 0, 0]), 0);
+        assert_eq!(call(&mut s, 1297, [weak, WEAK, 0, 0]), DEAD);
+        assert_eq!(call(&mut s, 1295, [alias, WEAK, 0, 0]), 0);
+        assert!(s.tokens.is_empty());
+    }
+
+    #[test]
+    fn weak_upgrade_at_capacity_is_transactional() {
+        let mut s = SharedIntState::default();
+        let owner = call(&mut s, 1290, [RC, 7, 0, 0]);
+        let weak = call(&mut s, 1299, [owner, 0, 0, 0]);
+        let mut retained = Vec::new();
+        for _ in 2..MAX_TOKENS {
+            retained.push(call(&mut s, 1299, [weak, 3, 0, 0]));
+        }
+        assert_eq!(call(&mut s, 1299, [weak, 1, 0, 0]), LIMIT);
+        assert_eq!(call(&mut s, 1294, [owner, 0, 0, 0]), 1);
+        let spare = retained.pop().unwrap();
+        assert_eq!(call(&mut s, 1295, [spare, WEAK, 0, 0]), 0);
+        let upgraded = call(&mut s, 1299, [weak, 1, 0, 0]);
+        assert!(upgraded > 0);
+        assert_eq!(call(&mut s, 1295, [owner, RC, 0, 0]), 0);
+        assert_eq!(call(&mut s, 1295, [upgraded, RC, 0, 0]), 0);
+        let fresh = call(&mut s, 1290, [RC, 123, 0, 0]);
+        assert!(fresh > upgraded);
+        assert_eq!(call(&mut s, 1299, [weak, 1, 0, 0]), DEAD);
+        assert_eq!(call(&mut s, 1295, [fresh, RC, 0, 0]), 0);
+        for token in retained {
+            assert_eq!(call(&mut s, 1295, [token, WEAK, 0, 0]), 0);
+        }
+        assert_eq!(call(&mut s, 1295, [weak, WEAK, 0, 0]), 0);
+        assert!(s.tokens.is_empty());
     }
 
     #[test]

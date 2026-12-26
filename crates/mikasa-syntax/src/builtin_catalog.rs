@@ -68,7 +68,7 @@ pub fn documentation(name: &str) -> String {
     let backend = if canonical == "native_gpu" {
         "Astra shared GPU services: real DX12, Vulkan or Metal hardware only; adapter and device availability varies by OS. No CPU fallback. VM, owned VM, JIT and service-backed AOT."
     } else if canonical == "native_shared_int" {
-        "Astra bounded managed i64 values: explicit RcInt owners, CellInt, RefCellInt and IntBorrow leases; no raw pointers or generic Rust types. VM and hosted AOT. Precise uses actual Rust borrow, rc and cell exports."
+        "Astra bounded managed i64 values: explicit RcInt owners, non-owning WeakInt tokens, CellInt, RefCellInt and IntBorrow leases; no raw pointers or generic Rust types. VM and hosted AOT. Precise uses actual Rust borrow, rc and cell exports."
     } else if canonical == "native_path" {
         "Lexical UTF-8 Path and managed PathBuf using host OS path syntax. Astra VM, owned VM, JIT, service-backed AOT and generated Rust text methods. No filesystem I/O or containment guarantee."
     } else if canonical == "native_cpu" {
@@ -220,6 +220,14 @@ fn build(module: &str) -> Library {
                 "Ergonomic Astra service adapter",
             );
         }
+        if module == "native_math" {
+            add_contract(
+                &mut lib,
+                &GEOMETRY_MATH,
+                GEOMETRY_MATH.exports,
+                "Managed native standalone binary64 geometry",
+            );
+        }
         if module == "native_buffer" {
             add_contract(
                 &mut lib,
@@ -268,6 +276,16 @@ fn build(module: &str) -> Library {
         _ => module,
     };
     let extras: &[(&str, Option<&[&str]>, &str)] = match module {
+        "url" => &[(
+            "url_checked.mika",
+            Some(&[
+                "url_percent_encode",
+                "url_percent_decode",
+                "url_percent_encode_bytes",
+                "url_percent_decode_bytes",
+            ]),
+            "Strict portable URL percent codec",
+        )],
         "fs" => &[
             ("fs_portable.rs", None, "Rust bounded filesystem API"),
             (
@@ -322,6 +340,11 @@ fn build(module: &str) -> Library {
                 "Managed native Document class",
             ),
         ],
+        "kv" => &[(
+            "native_kv.mika",
+            Some(&["KvStore"]),
+            "Hosted native KV class",
+        )],
         "sync" => &[(
             "astra_native_sync.mika",
             None,
@@ -1246,6 +1269,17 @@ mod tests {
         assert!(lib.classes["Style"].methods["of"].is_static);
         assert!(!lib.classes["Style"].methods["bg"].is_static);
         assert!(lib.classes["Key"].methods["enter"].is_static);
+    }
+
+    #[test]
+    fn standalone_geometry_methods_are_visible_to_lsp() {
+        let lib = get("@math").unwrap();
+        assert!(lib.classes["Vec3F64"].methods["new"].is_static);
+        assert!(!lib.classes["Vec3F64"].methods["normalized"].is_static);
+        assert!(lib.classes["QuaternionF64"].methods["fromAxisHalfAngle"].is_static);
+        assert!(!lib.classes["QuaternionF64"].methods["rotate"].is_static);
+        assert!(lib.symbols.contains_key("transform_point_f64"));
+        assert!(lib.symbols.contains_key("math_sqrt"));
     }
 
     #[test]

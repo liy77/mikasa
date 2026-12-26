@@ -210,3 +210,16 @@ arbitrários nem altera frequência de clock, tensão, configuração de boot,
 prioridade ou afinidade global do sistema. Use programas confiáveis; execução
 protegida e contratos Pure não concedem esses efeitos nativos. Veja
 [serviços compartilhados](native-services.md).
+
+### Consulta de recursos do processador
+
+`Cpu::hasFeature(name)` consulta a detecção real do runtime para x86/x86-64/AArch64, sem análise de JSON. Retorna 1 quando disponível, 0 para recurso conhecido mas indisponível, -1 para nome inválido e -13 para arquitetura sem suporte. Nomes aceitos são os mesmos do catálogo de detecção: sse, sse2, sse3, ssse3, sse4.1, sse4.2, popcnt, aes, pclmulqdq, avx, avx2, fma, bmi1, bmi2, lzcnt, adx, rdrand, rdseed, sha, avx512f, avx512bw, avx512vl, fp, neon, sha2, crc, lse, dotprod e sve. A consulta descreve o host, não a arquitetura do código convidado.
+
+`cpu_has_feature(offset,size)` (operação 1432) aceita o nome ASCII de 1 a 32 bytes no banco de bytes e devolve o mesmo status.
+
+```mika
+import { Cpu } from @cpu
+func main() {
+    if Cpu::hasFeature("avx2") == 1 { println("AVX2") }
+}
+```

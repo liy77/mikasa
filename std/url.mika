@@ -14,9 +14,9 @@
 // Return the upper-hex character for a nibble (0..=15).
 func char hex_digit_char(n: u8) {
     if n <= 9 {
-        return (b'0' + n) as char
+        return (48u8 + n) as char
     }
-    return (b'A' + (n - 10)) as char
+    return (65u8 + (n - 10)) as char
 }
 
 // Decode a single hex ASCII byte to its numeric value, or None.

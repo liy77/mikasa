@@ -3105,6 +3105,65 @@ impl ZStack {
         }
     }
 }
+pub struct Grid;
+impl Grid {
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new(columns: i64, gap: i64, cell_height: i64) -> Layout {
+        Layout {
+            kind: 6,
+            spacing: columns,
+            padding: gap,
+            alignment: cell_height,
+            height: 0,
+        }
+    }
+}
+pub struct Scroll;
+impl Scroll {
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new(width: i64, height: i64, gap: i64) -> Layout {
+        Layout {
+            kind: 7,
+            spacing: width,
+            padding: height,
+            alignment: gap,
+            height: 0,
+        }
+    }
+}
+pub struct ListView;
+impl ListView {
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new(width: i64, height: i64, item_height: i64) -> Layout {
+        Layout {
+            kind: 8,
+            spacing: width,
+            padding: height,
+            alignment: item_height,
+            height: 0,
+        }
+    }
+}
+pub struct TabBar;
+impl TabBar {
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new(width: i64, height: i64, selected: i64, event_id: i64) -> Layout {
+        Layout {
+            kind: 9,
+            spacing: width,
+            padding: height,
+            alignment: selected,
+            height: event_id,
+        }
+    }
+}
+pub struct TabItem;
+impl TabItem {
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new(label: impl AsRef<str>) -> Widget {
+        Widget::component(2, 10, label, [0, 0, 0, 0])
+    }
+}
 pub struct Align;
 #[allow(non_snake_case)]
 impl Align {
@@ -3407,6 +3466,9 @@ impl Window {
         }
     }
     pub fn begin(&self, layout: Layout) -> i64 {
+        if !(16..=18).contains(&layout.kind) && !(6..=9).contains(&layout.kind) {
+            return -3;
+        }
         with_ui(|ui| {
             ui.convenience(
                 self.handle,
@@ -3422,6 +3484,9 @@ impl Window {
         })
     }
     pub fn layout(&self, layout: Layout) -> i64 {
+        if !(16..=18).contains(&layout.kind) {
+            return -3;
+        }
         with_ui(|ui| {
             ui.convenience(
                 self.handle,

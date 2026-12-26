@@ -36,3 +36,29 @@ func Result<Vec<int>,int> copy_range_ints(values: &Vec<int>, start: usize, end: 
     }
     return Ok(out)
 }
+
+// Lexicographic signed-integer comparison.
+func int compare_ints(a: &Vec<int>, b: &Vec<int>) {
+    mut i: usize = 0
+    while i < a.len() && i < b.len() {
+        if a[i] < b[i] { return -1 }
+        if a[i] > b[i] { return 1 }
+        i += 1
+    }
+    if a.len() < b.len() { return -1 }
+    if a.len() > b.len() { return 1 }
+    return 0
+}
+// First contiguous occurrence. Empty needle matches at zero.
+func Result<int,int> find_subsequence_ints(values: &Vec<int>, needle: &Vec<int>) {
+    if needle.is_empty() { return Ok(0) }
+    if needle.len() > values.len() { return Err(1) }
+    mut start: usize = 0
+    while start <= values.len() - needle.len() {
+        mut j: usize = 0
+        while j < needle.len() && values[start+j] == needle[j] { j += 1 }
+        if j == needle.len() { return Ok(start as i64) }
+        start += 1
+    }
+    return Err(1)
+}

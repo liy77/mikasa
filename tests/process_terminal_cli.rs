@@ -93,3 +93,77 @@ fn process_terminal_vm_native_and_rust() {
         "terminal-stderr\n"
     );
 }
+
+#[test]
+fn bounded_binary_capture_and_style_helpers() {
+    let dir = env::temp_dir().join(format!("mikasa-capture-qa-{}", std::process::id()));
+    fs::create_dir(&dir).unwrap();
+    let f = Fixture(dir);
+    let child = f.0.join(if cfg!(windows) { "probe.exe" } else { "probe" });
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/process_capture_child.rs");
+    let status = Command::new("rustc")
+        .args(["--edition=2021"])
+        .arg(source)
+        .arg("-o")
+        .arg(&child)
+        .status()
+        .unwrap();
+    assert!(status.success());
+    fs::write(
+        f.0.join("main.mika"),
+        include_str!("fixtures/process_capture.mika.in")
+            .replace("PROGRAM", &format!("{:?}", child.to_str().unwrap())),
+    )
+    .unwrap();
+    fs::write(
+        f.0.join("properties.kson"),
+        "name = 'capture_qa'\nversion = '0.1.0'\nedition = 2021\n",
+    )
+    .unwrap();
+    let expected = "true\n".repeat(14) + "line\ntrue\n-----\ntrue\n";
+    let cli = env!("CARGO_BIN_EXE_mikasa");
+    let mut routes: Vec<&[&str]> = vec![&["vm", "run"], &["vm", "run", "--owned"]];
+    if cfg!(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    )) {
+        routes.push(&["vm", "native-services"]);
+        if cfg!(feature = "jit") {
+            routes.push(&["jit"]);
+        }
+    }
+    for route in routes {
+        let result = Command::new(cli)
+            .current_dir(&f.0)
+            .env("NO_COLOR", "1")
+            .args(route)
+            .arg("main.mika")
+            .output()
+            .unwrap();
+        assert!(result.status.success(), "{route:?}: {result:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&result.stdout).replace("\r\n", "\n"),
+            expected
+        );
+    }
+    let built = Command::new(cli)
+        .current_dir(&f.0)
+        .env("CARGO_NET_OFFLINE", "true")
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(built.status.success(), "{built:?}");
+    let result = Command::new("cargo")
+        .current_dir(f.0.join("dist/rust"))
+        .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
+        .env("NO_COLOR", "1")
+        .args(["run", "--offline", "--quiet"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        String::from_utf8_lossy(&result.stdout).replace("\r\n", "\n"),
+        expected
+    );
+}

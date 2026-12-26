@@ -21,3 +21,16 @@ func Option<int> option_last_int(values: &Vec<int>) {
     if values.is_empty() { return None }
     return Some(values[values.len()-1])
 }
+
+func Option<int> option_positive_int(value: int) {
+    if value > 0 { return Some(value) }
+    return None
+}
+func Option<int> option_find_int(values: &Vec<int>, needle: int) {
+    mut i: usize = 0
+    while i < values.len() {
+        if values[i] == needle { return Some(i as i64) }
+        i += 1
+    }
+    return None
+}

@@ -139,3 +139,7 @@ Each execution owns at most 64 registered handles (tasks + promises) and 16 acti
 | -11 | Handle/worker resource limit |
 
 Invalid byte-bank ranges trap before access. All waits 0..60000 ms; 0 is nonblocking observation. Promise waits can time out if no code settles them. The task runtime never invokes a user function; existing native [sync](concurrency.md) provides separate named worker APIs where supported.
+
+### Wait for multiple tasks
+
+`Task::raceMany([a.id(),b.id(),c.id()], timeout_ms)` accepts 1–64 IDs from Task or Promise.task(). It returns a 1-based index of the first observed terminal state in list order, 0 on timeout, or a negative error. `Task::allMany(ids, timeout_ms)` returns 1 once every task is terminal (including cancellation/rejection), or 0 at timeout. All IDs are validated before selecting an outcome. IDs are aliases, not ownership; neither operation implicitly closes or cancels tasks. [Example](../../examples/native/task_groups.mika).

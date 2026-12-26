@@ -1,0 +1,30 @@
+import { Fmt } from @fmt
+import { ErrorInfo, error_first, error_require_int } from @error
+import { panic_assert_message, panic_assert_eq_int, panic_assert_ne_int } from @panic
+import { utf8_from_bytes } from @text_data
+
+func main() {
+    values: Vec<int> = [42,-7]
+    match Fmt::template("café {{x}} {} {}", values) { Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()), Err(code) => println(code) }
+    match Fmt::byteSize(1536,true) { Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()), Err(code) => println(code) }
+    match Fmt::byteSize(999950,false) { Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()), Err(code) => println(code) }
+    match Fmt::byteSize(9223372036854775807,true) { Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()), Err(code) => println(code) }
+    match Fmt::byteSize(0,false) { Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()), Err(code) => println(code) }
+    match Fmt::template("{}", [42,-7]) { Ok(_) => println(false), Err(e) => println(e == 1) }
+    match Fmt::template("{x}", [42,-7]) { Ok(_) => println(false), Err(e) => println(e == 1) }
+    match Fmt::byteSize(-1,true) { Ok(_) => println(false), Err(e) => println(e == 1) }
+    match Fmt::fixed(19.875,2) { Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()), Err(code) => println(code) }
+    match Fmt::scientific(0.00125,2,false) { Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()), Err(code) => println(code) }
+    match Fmt::align("Mikasa",8,45,2) { Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()), Err(code) => println(code) }
+    match Fmt::truncate("a😀猫z",3,true) { Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()), Err(code) => println(code) }
+    match Fmt::quote("a\n") { Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()), Err(code) => println(code) }
+    info = ErrorInfo::new(-7,2,42)
+    println(info.isError() && info.kind() == -1 && info.matches(2,-7))
+    println(info.detail)
+    println(error_first(-7,-9) == -7 && error_first(0,-9) == -9)
+    match error_require_int(false,12,5) { Ok(_) => println(false), Err(e) => println(e == 5) }
+    panic_assert_message(true,"not printed")
+    panic_assert_eq_int(4,4)
+    panic_assert_ne_int(4,5)
+    println(true)
+}

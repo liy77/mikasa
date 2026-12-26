@@ -343,6 +343,18 @@ Funções para analisar e codificar URLs. Codificar um texto não envia uma requ
 - [`func String query2(k1: &str, v1: &str, k2: &str, v2: &str)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L115)
 - [`func String join(base: &str, path: &str)`](https://github.com/liy77/mikasa/blob/main/std/url.mika#L128)
 
+
+**Codec percent estrito Native AOT** (imports nomeados, funções legadas preservadas):
+`url_percent_encode(texto, form)`, `url_percent_decode(texto, form)`,
+`url_percent_encode_bytes(&bytes, form)`, `url_percent_decode_bytes(&bytes, form)`.
+Retornam `Result<Vec<int>,int>`; use `form = true` somente para espaços/mais
+de formulários. A decodificação nunca substitui UTF-8 inválido; retorna bytes exatos,
+inclusive NUL e 255. Escapes malformados retornam erro, hex minúsculo é aceito e o
+encoder usa maiúsculas. Código 1: limite de entrada/saída (65.536 bytes crus, até
+196.608 bytes codificados); 2: byte inválido; 3: escape percent malformado.
+Converta UTF-8 validado separadamente com `utf8_from_bytes`. Veja o
+[exemplo nativo standalone](../../examples/native/url_checked.mika).
+
 ## ws
 
 Cliente ws:// sem TLS. request retorna a primeira resposta de texto; send envia um quadro e fecha. O módulo não oferece wss://.
@@ -421,7 +433,7 @@ Leia CSV em memória como linhas e campos, serialize a tabela ou normalize texto
 
 ## kv
 
-Banco persistente local de chaves e valores UTF-8, sem SQL. get retorna None se a chave não existe. put_many reúne alterações em um snapshot. Rust gerado e VM comum; não AOT direto ou JIT.
+Banco persistente local de chaves e valores UTF-8, sem SQL. get retorna None se a chave não existe. put_many reúne alterações em um snapshot. Funções antigas: Rust gerado e VM comum. AOT com serviços: importação separada da classe `KvStore`.
 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/mikasa-kv.md)
 
@@ -514,6 +526,14 @@ Imports nomeados compartilhados por Rust, VM, AOT e JIT habilitado. Operações 
 - [`func Result<int,int> portable_relative_segments(path: &str, windows: bool)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L80)
 - [`func Result<Vec<int>,int> portable_utf8_to_bytes(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L109)
 - [`func Result<Vec<int>,int> portable_scalar_slice_bytes(text: &str, start: int, end: int)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L123)
+
+- [`func Result<Vec<int>,int> portable_utf8_to_scalars(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L153)
+- [`func Result<Vec<int>,int> portable_scalars_to_utf8(scalars: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L176)
+- [`func Result<Vec<int>,int> portable_utf8_to_utf16(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L211)
+- [`func Result<Vec<int>,int> portable_utf16_to_scalars(units: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L232)
+- [`func Result<Vec<int>,int> portable_utf16_to_utf8(units: &Vec<int>)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L255)
+- [`func Result<Vec<int>,int> portable_csv_column_counts(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L265)
+- [`func Result<bool,int> portable_csv_is_rectangular(text: &str)`](https://github.com/liy77/mikasa/blob/main/std/portable_data.mika#L299)
 
 ## grep
 

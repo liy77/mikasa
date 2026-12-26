@@ -725,9 +725,33 @@ impl Style {
             ..*self
         }
     }
+    pub fn valid(&self) -> bool {
+        Color {
+            value: self.foreground,
+        }
+        .valid()
+            && Color {
+                value: self.background,
+            }
+            .valid()
+            && (0..=63).contains(&self.flags)
+    }
+    pub fn has(&self, bit: i64) -> bool {
+        self.valid() && [1, 2, 4, 8, 16, 32].contains(&bit) && self.flags & bit != 0
+    }
+    pub fn without(&self, bit: i64) -> Self {
+        Self {
+            flags: if self.valid() && [1, 2, 4, 8, 16, 32].contains(&bit) {
+                self.flags & !bit
+            } else {
+                -1
+            },
+            ..*self
+        }
+    }
     pub fn flag(&self, bit: i64) -> Self {
         Self {
-            flags: if [1, 2, 4, 8, 16, 32].contains(&bit) {
+            flags: if (0..=63).contains(&self.flags) && [1, 2, 4, 8, 16, 32].contains(&bit) {
                 self.flags | bit
             } else {
                 -1
@@ -861,6 +885,22 @@ impl Terminal {
             style.background,
             style.flags,
         )
+    }
+    pub fn paintLine(&self, text: &str, style: Style) -> i64 {
+        if !style.valid() {
+            return BAD;
+        }
+        let code = self.paint(text, style);
+        if code != 0 {
+            return code;
+        }
+        self.writeLine("")
+    }
+    pub fn rule(&self, width: i64, style: Style) -> i64 {
+        if !(1..=240).contains(&width) || !style.valid() {
+            return BAD;
+        }
+        self.paintLine(&"-".repeat(width as usize), style)
     }
     pub fn boxText(&self, text: &str, width: i64) -> i64 {
         terminal_widget(self.stream, 0, text, width, 0)

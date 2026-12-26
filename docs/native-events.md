@@ -79,3 +79,12 @@ See [WebSocket](native_services_ws.md) for `server.on("connection")`, `socket.on
 | `event_dropped(subscription)` | dropped notification count |
 
 Descriptors contain little-endian i64 values; name, payload and descriptors must not overlap. Prefer the managed classes above.
+
+### Binary events
+
+`emitBytes(name,Vec<int>)` accepts byte values 0–255, including NUL and
+non-UTF-8, up to 524288 bytes per message. `receiveBytes()` returns an
+`EventBinary`: `valid()`, `name()`, `bytes()` (independent copy),
+`status`, `code`, `source`, `name_length`, and `close()`.
+An empty event succeeds with status 0; an empty queue has negative
+status. Closing the result invalidates aliases.

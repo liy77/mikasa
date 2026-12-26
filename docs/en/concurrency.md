@@ -79,7 +79,7 @@ In [Precise](precise-stdlib.md), named `@atomic` imports resolve directly to pub
 
 ## Direct-native atomic bank (ELF and PE, x86-64)
 
-The AOT compiler does not expose `Ordering`, generic atomic types or pointer atomics; unsupported imports fail explicitly. The original seven functions remain SeqCst. The AOT compiler supports eleven named functions from `atomic`, with the same
+The AOT compiler does not expose `Ordering`, generic atomic types or pointer atomics; unsupported imports fail explicitly. The original seven functions remain SeqCst. The AOT compiler supports 21 named functions from `atomic`, with the same
 low-level functions also available in the Rust-transpiled backend:
 
 | Function | Semantics |
@@ -104,6 +104,9 @@ ordering: a fenced aligned load, implicit-LOCK x86-64 `XCHG`,
 addresses escape to Mikasa code. Invalid indices terminate the process
 with a diagnostic. Do not assign the same cell index to unrelated
 subsystems.
+
+Ten additional named functions bring the bank to 21 exports. `atomic_fetch_and/or/xor/nand/min/max(index,value)` return the prior cell value using a real SeqCst CAS loop; min/max compare signed i64 values. `atomic_compare_exchange_value(index,expected,value)` returns the observed value on either success or mismatch. `atomic_fence_acquire()`, `atomic_fence_release()` and `atomic_fence_acq_rel()` preserve instruction ordering under x86-64 TSO without MFENCE; `atomic_fence()` remains SeqCst. The generic Ordering enum remains Rust-only. See the [concurrent example](../../examples/native/atomic_extended.mika).
+
 
 ```mikasa
 import { atomic_load, atomic_store, atomic_fetch_add } from @atomic

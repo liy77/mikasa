@@ -575,3 +575,14 @@ e [sombras virtuais separadas](https://github.com/liy77/mocida/blob/1dce82437695
 Testes do construtor/serialização não são capturas nem medições de GPU;
 a apresentação real dos mapas/PCF precisa ser testada numa sessão
 Windows com renderer compatível.
+
+### Containers aninhados tipados
+
+`Grid::new(columns,gap,cellHeight)`, `Scroll::new(width,height,gap)`,
+`ListView::new(width,height,itemHeight)` e
+`TabBar::new(width,height,selected,eventId)` produzem layouts aninhados reutilizáveis.
+Passe para `app.begin(layout)` e encerre com `app.end()`.
+`TabItem::new(label)` é um descritor de uso único dentro de TabBar.
+A raiz `app.layout(...)` continua aceitando apenas HStack, VStack ou ZStack.
+As factories usam as rotas verificadas existentes do construtor de documentos
+Mocida; a disponibilidade do renderer e suporte de cada plataforma permanecem.

@@ -1,0 +1,61 @@
+import { find_text,count_text,uppercase_ascii_bytes,lowercase_ascii_bytes,trim_ascii_bytes,repeat_text_bytes,replace_text_bytes } from @str
+import { is_unicode_whitespace,is_unicode_control,encode_utf8_scalar,encode_utf16_scalar } from @char
+import { ascii_equal_text,eq_ignore_ascii_case } from @ascii
+import { adler32,adler32_update,djb2_32,djb2_32_update,fnv1a32,fnv1a32_update } from @hash
+import { leading_zeros,trailing_zeros,rotate_left,rotate_right,swap_bytes } from @bits
+import { in_range,compare_bool } from @cmp
+import { wrapping_add,wrapping_sub,wrapping_neg,wrapping_mul,checked_div_euclid,checked_rem_euclid } from @num
+import { try_i64,try_nonnegative_int,try_nonzero_int } from @convert
+import { int_is_zero,int_is_odd,int_bytes,bool_and,bool_or,int_min,int_max } from @primitive
+func main() {
+    match find_text("ababababa","ababa") { Ok(v) => println(v == 0), Err(code) => println(false) }
+    match find_text("café","é") { Ok(v) => println(v == 3), Err(code) => println(false) }
+    match find_text("aaab","aab") { Ok(v) => println(v == 1), Err(code) => println(false) }
+    match find_text("a","b") { Ok(v) => println(v == -1), Err(code) => println(false) }
+    match find_text("","") { Ok(v) => println(v == 0), Err(code) => println(false) }
+    match count_text("aaaaa","aa") { Ok(v) => println(v == 2), Err(code) => println(false) }
+    match uppercase_ascii_bytes("café") { Ok(v) => println(v.len() == 5 && v[0] == 67 && v[1] == 65 && v[2] == 70 && v[3] == 195 && v[4] == 169), Err(_) => println(false) }
+    match lowercase_ascii_bytes("CAFÉ") { Ok(v) => println(v.len() == 5 && v[0] == 99 && v[1] == 97 && v[2] == 102 && v[3] == 195 && v[4] == 137), Err(_) => println(false) }
+    match trim_ascii_bytes("  café  ") { Ok(v) => println(v.len() == 5 && v[0] == 99 && v[1] == 97 && v[2] == 102 && v[3] == 195 && v[4] == 169), Err(_) => println(false) }
+    match repeat_text_bytes("é",3) { Ok(v) => println(v.len() == 6 && v[0] == 195 && v[1] == 169 && v[2] == 195 && v[3] == 169 && v[4] == 195 && v[5] == 169), Err(_) => println(false) }
+    match replace_text_bytes("aaab aaa","aa","x") { Ok(v) => println(v.len() == 6 && v[0] == 120 && v[1] == 97 && v[2] == 98 && v[3] == 32 && v[4] == 120 && v[5] == 97), Err(_) => println(false) }
+    println(is_unicode_whitespace(12288))
+    println(!is_unicode_whitespace(8203))
+    println(is_unicode_control(133))
+    match encode_utf8_scalar(128512) { Ok(bytes) => println(bytes[0] == 240 && bytes[3] == 128), Err(_) => println(false) }
+    match encode_utf16_scalar(128512) { Ok(units) => println(units[0] == 55357 && units[1] == 56832), Err(_) => println(false) }
+    match encode_utf8_scalar(55296) { Ok(_) => println(false), Err(e) => println(e == 1) }
+    match ascii_equal_text("café","CAFé") { Ok(v) => println(v), Err(code) => println(false) }
+    println(!eq_ignore_ascii_case(233,201))
+    match adler32("he") { Ok(seed) => { match adler32_update(seed,"llo") { Ok(v) => println(v == 103547413), Err(code) => println(false) } }, Err(code) => println(false) }
+    match djb2_32("he") { Ok(seed) => { match djb2_32_update(seed,"llo") { Ok(v) => println(v == 261238937), Err(code) => println(false) } }, Err(code) => println(false) }
+    match fnv1a32("hello") { Ok(v) => println(v == 1335831723), Err(code) => println(false) }
+    match fnv1a32("he") { Ok(seed) => { match fnv1a32_update(seed,"llo") { Ok(v) => println(v == 1335831723), Err(code) => println(false) } }, Err(code) => println(false) }
+    println(leading_zeros(0) == 64 && leading_zeros(1) == 63 && leading_zeros(-1) == 0)
+    println(trailing_zeros(0) == 64 && trailing_zeros(8) == 3 && trailing_zeros(int_min()) == 63)
+    println(rotate_left(1,63) == int_min())
+    println(rotate_right(1,1) == int_min())
+    println(rotate_left(-1,7) == -1)
+    println(swap_bytes(1) == 72057594037927936)
+    println(swap_bytes(-2) == -72057594037927937)
+    println(in_range(5,0,10) && compare_bool(false,true) == -1)
+    println(wrapping_add(int_max(),1) == int_min())
+    println(wrapping_add(int_min(),-1) == int_max())
+    println(wrapping_add(int_min(),int_min()) == 0)
+    println(wrapping_sub(int_min(),1) == int_max())
+    println(wrapping_neg(int_min()) == int_min())
+    println(wrapping_mul(int_max(),2) == -2)
+    println(wrapping_mul(3,-2) == -6)
+    println(wrapping_mul(-3,-2) == 6)
+    println(wrapping_mul(3,int_min()) == int_min())
+    match checked_div_euclid(-7,3) { Ok(v) => println(v == -3), Err(code) => println(false) }
+    match checked_rem_euclid(-7,-3) { Ok(v) => println(v == 2), Err(code) => println(false) }
+    match try_i64(int_min()) { Ok(v) => println(v == int_min()), Err(code) => println(false) }
+    match try_nonnegative_int(-1) { Ok(_) => println(false), Err(e) => println(e == 1) }
+    match try_nonzero_int(0) { Ok(_) => println(false), Err(e) => println(e == 1) }
+    println(int_is_zero(0) && int_is_odd(-3) && int_bytes()==8)
+    println(bool_and(true,true) && bool_or(false,true))
+    match repeat_text_bytes("ab",32769) { Ok(_) => println(false), Err(e) => println(e == 1) }
+    match count_text("a","") { Ok(_) => println(false), Err(e) => println(e == 2) }
+    match fnv1a32_update(-1,"") { Ok(_) => println(false), Err(e) => println(e == 2) }
+}

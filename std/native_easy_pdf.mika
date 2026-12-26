@@ -75,6 +75,24 @@ class PdfDocument {
         b.free()
         return result
     }
+    int ellipse(page: int,cx: int,cy: int,rx: int,ry: int,color: int,fill: bool) {
+        b = Buffer::alloc(48)
+        if !b.valid() { return -9 }
+        b.writeInt64LE(0,cx)
+        b.writeInt64LE(8,cy)
+        b.writeInt64LE(16,rx)
+        b.writeInt64LE(24,ry)
+        b.writeInt64LE(32,color)
+        mut flag = 0
+        if fill { flag = 1 }
+        b.writeInt64LE(40,flag)
+        result = native_service(1554,self.handle,page,__mika_buffer_base(b,48),48)
+        b.free()
+        return result
+    }
+    int circle(page: int,cx: int,cy: int,radius: int,color: int,fill: bool) {
+        return self.ellipse(page,cx,cy,radius,radius,color,fill)
+    }
     int image(page: int,x: int,y: int,width: int,height: int,path: &str) {
         n = path.byte_len()
         if n == 0 || n > 4096 { return -3 }
@@ -104,6 +122,12 @@ class PdfDocument {
     }
     int setTitle(value: &str) { return self.setMetadata(0,value) }
     int setAuthor(value: &str) { return self.setMetadata(1,value) }
+    int setSubject(value: &str) { return self.setMetadata(2,value) }
+    int setKeywords(value: &str) { return self.setMetadata(3,value) }
+    int setCreator(value: &str) { return self.setMetadata(4,value) }
+    str subject() { return self.metadata(2) }
+    str keywords() { return self.metadata(3) }
+    str creator() { return self.metadata(4) }
     int metadataLength(key: int) { return native_service(1169,self.handle,key,0,0) }
     str metadata(key: int) { return __mika_pdf_output(1169,self.handle,key) }
     str title() { return self.metadata(0) }

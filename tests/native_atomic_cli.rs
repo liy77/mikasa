@@ -308,3 +308,42 @@ func main() {
         }
     }
 }
+
+#[test]
+fn atomic_rmw_and_fences_emit_and_execute_real_machine_code() {
+    let f = Fixture::new();
+    f.source(include_str!("../examples/native/atomic_extended.mika"));
+    let elf = f.build("linux-x86_64", "rmw.native");
+    let pe = f.build("windows-x86_64", "rmw.exe");
+    for path in [&elf, &pe] {
+        let code = fs::read(path).unwrap();
+        assert!(code.windows(5).any(|x| x == [0xf0, 0x48, 0x0f, 0xb1, 0x0a]));
+    }
+    #[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+    {
+        let host = if cfg!(windows) { &pe } else { &elf };
+        assert_eq!(
+            ok(Command::new(host).output().unwrap()),
+            "15\n3\n11\n10\n-3\n-9\n17\n17\n17\n8000\n"
+        );
+    }
+}
+
+#[test]
+#[cfg(all(target_arch = "x86_64", any(windows, target_os = "linux")))]
+fn atomic_extended_bad_index_traps() {
+    let f = Fixture::new();
+    f.source(
+        "import { atomic_fetch_xor } from @atomic\nfunc main() { println(atomic_fetch_xor(64,7)) }",
+    );
+    let target = if cfg!(windows) {
+        "windows-x86_64"
+    } else {
+        "linux-x86_64"
+    };
+    let bad = f.build(target, "rmw-bad.exe");
+    let result = Command::new(bad).output().unwrap();
+    assert!(!result.status.success());
+    assert!(result.stdout.is_empty());
+    assert!(log(&result).contains("atomic index must be 0..63"));
+}

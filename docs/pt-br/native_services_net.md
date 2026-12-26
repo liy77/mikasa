@@ -182,3 +182,16 @@ func main() {
     status = socket_close(listener)
 }
 ```
+
+## Subfaixas de Buffer gerenciado sem fatia extra
+
+`TcpSocket.readIntoAt(buffer,index,count)`, `readExactIntoAt`, `writeFromAt`,
+`writeAllFromAt` e `peekIntoAt`, além de `UdpSocket.sendFromAt`, `receiveIntoAt`
+e `peekIntoAt` em UDP conectado, transferem diretamente para uma subfaixa validada
+de um Buffer existente, sem alocar uma fatia temporária ou copiar os bytes na aplicação; as cópias normais do SO e do transporte de serviços continuam existindo.
+Faixas inválidas retornam -3 e buffers inválidos/encerrados retornam -2 antes de I/O.
+Índices e contagens são de bytes, não caracteres; leitura/peek preservam bytes fora
+da faixa. Leitura exata e escrita completa TCP preservam os timeouts e a semântica
+de transferência parcial do socket; um erro posterior pode ocorrer após I/O parcial.
+UDP mantém os limites de datagramas. Os métodos de Buffer inteiro usam as mesmas
+validações. Veja o [exemplo loopback real](../../examples/native/network_ranges.mika).

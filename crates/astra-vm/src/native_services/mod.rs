@@ -18,9 +18,11 @@ mod effect;
 mod events;
 mod formats;
 mod gpu;
+mod http_server;
 mod image;
 mod io;
 mod js;
+mod kv;
 mod math;
 mod mqtt;
 mod net;
@@ -71,6 +73,7 @@ pub(crate) struct ServiceState {
     process: process::ProcessRegistry,
     pubsub: pubsub::PubsubState,
     io: io::IoState,
+    http_server: http_server::HttpServerState,
     js: js::JsState,
     mqtt: mqtt::MqttState,
     quic: quic::QuicState,
@@ -124,8 +127,10 @@ impl ServiceState {
             736..=744 => Ok(path::invoke(op, args, bank)),
             1250..=1261 => Ok(path::pathbuf_invoke(&mut self.paths, op, args, bank)),
             700..=735 | 745..=749 => self.system.invoke(op, args, bank),
-            1400..=1429 => self.system.invoke(op, args, bank),
+            1400..=1431 => self.system.invoke(op, args, bank),
+            1530..=1535 => Ok(kv::invoke(op, args, bank)),
             1500..=1512 => Ok(self.containers.invoke(op, args, bank)),
+            1540..=1549 => Ok(self.http_server.invoke(op, args, bank)),
             760..=779 => {
                 let result = self.ws.invoke(op, args, bank)?;
                 self.events.ws_result(op, args, result, bank);
@@ -148,11 +153,13 @@ impl ServiceState {
             }
             900..=919 => self.events.invoke(op, args, bank),
             920..=939 => self.gpu.invoke(op, args, bank),
-            940..=959 => self.cpu.invoke(op, args, bank),
+            940..=959 | 1432 => self.cpu.invoke(op, args, bank),
             960..=989 => self.tasks.invoke(op, args, bank),
-            1000..=1019 | 1210..=1225 | 1490..=1499 => self.images.invoke(op, args, bank),
-            1160..=1177 => self.pdfs.invoke(op, args, bank),
-            1040..=1059 => self.c.invoke(op, args, bank),
+            1000..=1019 | 1210..=1225 | 1490..=1499 | 1550..=1553 => {
+                self.images.invoke(op, args, bank)
+            }
+            1160..=1177 | 1554 => self.pdfs.invoke(op, args, bank),
+            1040..=1059 | 1450..=1453 => self.c.invoke(op, args, bank),
             1060..=1070 => self.js.invoke(op, args, bank),
             1080..=1099 => process::process(&mut self.process, op, args, bank),
             1100..=1109 | 1240..=1246 => process::terminal(op, args, bank),
@@ -161,7 +168,7 @@ impl ServiceState {
             1147 => Ok(effect::effect_now()),
             1148..=1152 => self.schema.invoke(op, args, bank),
             1180..=1187 => self.browsers.invoke(op, args, bank),
-            1290..=1298 => Ok(self.shared_int.invoke(op, args, bank)),
+            1290..=1299 => Ok(self.shared_int.invoke(op, args, bank)),
             _ => Err("native services: unknown operation".into()),
         }
     }

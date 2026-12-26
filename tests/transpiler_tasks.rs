@@ -97,4 +97,30 @@ fn portable_async_fixture_runs_unchanged_on_tokio() {
         String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
         "true\n".repeat(6)
     );
+    fs::write(
+        f.0.join("main.mika"),
+        include_str!("../examples/native/task_groups.mika"),
+    )
+    .unwrap();
+    let emitted = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .current_dir(&f.0)
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_NET_OFFLINE", "true")
+        .args(["build", "--backend", "rust", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(emitted.status.success(), "{emitted:?}");
+    let out = Command::new("cargo")
+        .current_dir(f.0.join("dist/rust"))
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", f.0.join("cargo-target"))
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+        "true\n".repeat(13)
+    );
 }

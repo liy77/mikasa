@@ -39,3 +39,51 @@ cargo run --locked --release -p astra-vm --example kv_bench
 ```
 
 On Linux with overlay storage, using 256 values of 256 bytes and seven samples after warm-up, median time was **244.92 ms** for 256 separate `put` calls (229.25–323.11 ms) and **1.32 ms** for a single `put_many` (1.05–3.02 ms). Separate calls perform 256 commits; the batch performs one. This test measures that difference in commit semantics, not general database throughput or production SSD performance.
+
+## Native service-backed AOT
+
+Import `KvStore` by itself from `@kv` (the older function imports remain
+available for their documented source routes). The hosted implementation
+uses the **same** on-disk file format, UTF-8 validation, locking, snapshot
+limits and atomic replacement logic as the ordinary KV module. It is a
+trusted host service: the supplied path is accessed on the host, and this
+does not create a filesystem sandbox.
+
+```mika
+import { Buffer } from @buffer
+import { KvStore } from @kv
+
+func main() {
+    if KvStore::put("example.kv", "city", "Lisbon") != 0 { return }
+    output = Buffer::alloc(64)
+    size = KvStore::getInto("example.kv", "city", output)
+    if size >= 0 {
+        output.truncate(size)
+        println(output.toString())
+    }
+    output.free()
+    return
+}
+```
+
+Run in a disposable working directory with `mikasa vm run main.mika`
+or `mikasa vm native-services main.mika` (x86-64 Windows/Linux).
+The ordinary standalone PE/ELF compiler does not include host services,
+and the Rust backend retains the original KV functions. The stored file
+persists between executions; this is not an in-memory emulation.
+
+| Method | Return |
+| --- | --- |
+| `getInto(path,key,output)` | Written byte count, including zero for an empty value; -2 missing, -6 insufficient capacity. On failure output unchanged. |
+| `put(path,key,value)` | 0 on successful insertion/replacement. |
+| `delete(path,key)` | 1 removed; 0 missing. |
+| `compareExchange(path,key,expected,value)` | 1 matched and committed; 0 did not match. |
+| `putIfAbsent(path,key,value)` | 1 inserted; 0 already present. |
+| `countPrefix(path,prefix)` | Number of matching keys; empty prefix counts all. |
+
+All methods return -3 on invalid parameters, -5 on store/OS errors and
+-11 if the managed buffer cannot be allocated. The path/key cap is 4096
+UTF-8 bytes; values up to 1 MiB; store up to 16 MiB/100,000 entries.
+Output is not automatically truncated; use the returned length.
+The class uses explicit status codes, not the legacy Result/Option signatures,
+and does not yet implement native batch insertion or cursors.

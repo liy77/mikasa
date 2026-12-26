@@ -32,3 +32,17 @@ func int to_ascii_lowercase(value: int) {
     if value >= 65 && value <= 90 { return value + 32 }
     return value
 }
+
+func bool eq_ignore_ascii_case(left: int, right: int) {
+    return to_ascii_lowercase(left) == to_ascii_lowercase(right)
+}
+func Result<bool,int> ascii_equal_text(left: &str, right: &str) {
+    n = left.byte_len()
+    m = right.byte_len()
+    if n > 65536 || m > 65536 { return Err(1) }
+    if n != m { return Ok(false) }
+    for i in 0..n {
+        if !eq_ignore_ascii_case(left.byte_at(i),right.byte_at(i)) { return Ok(false) }
+    }
+    return Ok(true)
+}

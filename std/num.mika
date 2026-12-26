@@ -101,3 +101,53 @@ func int saturating_abs(value: int) {
     if value < 0 { return saturating_neg(value) }
     return value
 }
+
+func int wrapping_add(a: int,b: int) {
+    if b > 0 && a > 9223372036854775807-b {
+        return (-9223372036854775807-1)+(a-(9223372036854775807-b))-1
+    }
+    if b < 0 && a < (-9223372036854775807-1)-b {
+        return (a - (-9223372036854775807-1)) + (b - (-9223372036854775807-1))
+    }
+    return a+b
+}
+func int wrapping_sub(a: int,b: int) {
+    if b == (-9223372036854775807-1) { return wrapping_add(wrapping_add(a,9223372036854775807),1) }
+    return wrapping_add(a,-b)
+}
+func int wrapping_neg(value: int) { return wrapping_sub(0,value) }
+func int wrapping_mul(a: int,b: int) {
+    mut result = 0
+    mut power = a
+    mut n = b
+    if n < 0 {
+        if a%2 != 0 { result = (-9223372036854775807-1) }
+        n -= (-9223372036854775807-1)
+    }
+    while n > 0 {
+        if n%2 == 1 { result = wrapping_add(result,power) }
+        n /= 2
+        if n > 0 { power = wrapping_add(power,power) }
+    }
+    return result
+}
+func Result<int,int> checked_div_euclid(a: int,b: int) {
+    if b == 0 { return Err(2) }
+    if a == (-9223372036854775807-1) && b == -1 { return Err(1) }
+    q = a/b
+    if a%b < 0 {
+        if b > 0 { return Ok(q-1) }
+        return Ok(q+1)
+    }
+    return Ok(q)
+}
+func Result<int,int> checked_rem_euclid(a:int,b:int) {
+    if b == 0 { return Err(2) }
+    if a == (-9223372036854775807-1) && b == -1 { return Err(1) }
+    r = a%b
+    if r < 0 {
+        if b > 0 { return Ok(r+b) }
+        return Ok(r-b)
+    }
+    return Ok(r)
+}

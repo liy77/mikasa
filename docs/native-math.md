@@ -4,6 +4,66 @@
 
 Import named functions from the reserved `@math` library. This is Astra-native numerical computation, not Rust transpilation. Scalar f64/f32 functions use the common runtime's host math facilities; bulk kernels execute a whole vector or matrix per gateway call. The f32 lane stores actual binary32 words, accumulates in f64, and rounds the returned result or stored elements to f32. The existing JIT scalar ABI widens f32 values internally; these math boundary conversions explicitly round to binary32.
 
+## Standalone geometry for 3D applications
+
+The fixed-size value classes below require no GPU, Buffer, math broker or Rust
+transpilation. Import only these names for a standalone x86-64 executable.
+The same classes and algorithms also transpile to Rust, with Rust providing only the exact bit conversions. Mixing names with existing service-based math still selects the hosted Astra route.
+
+```mika
+import { Vec3F64, QuaternionF64, transform_point_f64 } from @math
+
+func main() {
+    point = Vec3F64::new(1.0, 2.0, 3.0)
+    scale = Vec3F64::new(2.0, 2.0, 2.0)
+    rotation = QuaternionF64::new(0.0, 0.0, 1.0, 0.0)
+    origin = Vec3F64::new(10.0, 10.0, 10.0)
+    result = transform_point_f64(point, scale, rotation, origin)
+    println(result.valid() && result.x() == 8.0 && result.y() == 6.0 && result.z() == 16.0)
+}
+```
+
+- **Vec3F64:** new(x,y,z), invalid(), valid(), x(), y(), z(), add, sub,
+  scaled, hadamard, cross, dot, length, distance, normalized, reflected, lerp.
+- **QuaternionF64:** new(x,y,z,w), invalid(), identity(), valid(), x(), y(), z(),
+  w(), normalized, conjugate, multiply, rotate, fromAxisHalfAngle(axis,sine,cosine).
+- **geometry_f64_from_bits(bits), geometry_f64_bits(value):** exact binary64 interchange, including sign, subnormals and NaN.
+- **transform_point_f64(point,scale,rotation,translation):** component-wise scale,
+  then rotation, then translation, with right-handed column-vector convention.
+
+Quaternion multiplication is ordered: q.multiply(r) applies r before q when
+both are unit rotations. The rotate method normalizes its quaternion before
+rotating. fromAxisHalfAngle accepts precomputed sine and cosine of the half-angle,
+not an angle in radians; it normalizes that pair and the axis.
+
+All components store exact binary64 words in fixed-size value records. Do not
+edit the backing fields; use the class methods. Constructors and vector-returning
+operations reject NaN/infinity and return invalid values on nonfinite results.
+Normalization rejects zero length, uses max-component scaling to avoid squaring
+large or tiny values, and a fixed Newton iteration on the scaled sum. Invalid
+values have zero components; always inspect valid() rather than using zero as a
+sentinel. Scalar dot/length return IEEE values (NaN for invalid inputs,
+infinity on overflow). Distance returns NaN if a component difference is
+nonfinite. Intermediate overflow in extreme cross, reflect or rotate
+can invalidate an otherwise representable mathematical result. Lerp accepts
+finite extrapolation t. There is no claim of exact rounding of a libm sqrt or
+general arbitrary matrix/graphics support.
+
+The [geometry conformance fixture](../examples/native/math_geometry.mika)
+covers transformations, invalid/nonfinite and extreme inputs. Run with VM or
+compile without services:
+
+```sh
+mikasa vm run examples/native/math_geometry.mika
+mikasa vm build examples/native/math_geometry.mika --native --target linux-x86_64 -o geometry
+./geometry
+```
+
+Expected output: 23 lines of `true`. The same file also runs with
+`mikasa run --backend rust examples/native/math_geometry.mika`. Existing
+bank-based VectorF64 and MatrixF64 APIs continue to use hosted kernels, not
+the generated Rust route. JIT for the new fixed-size classes is unverified.
+
 ## Example: vectors and matrices without bank offsets
 
 Use the native vector/matrix classes rather than manually selecting storage offsets. They own typed managed Buffer storage and expose scalar indices and dimensions.

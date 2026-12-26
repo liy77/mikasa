@@ -1,0 +1,24 @@
+import { File, FileInfo, Fs } from @io
+import { Buffer } from @buffer
+
+func main() {
+    file = File::openExclusive("exact.bin")
+    println(file.valid())
+    println(file.writeText("abc") == 3)
+    println(file.sync() == 0 && file.close() == 0)
+    inFile = File::openRead("exact.bin")
+    println(inFile.info().isFile() && inFile.info().size == 3)
+    target = Buffer::alloc(4)
+    target.fill(77)
+    println(inFile.readIntoAt(target,3,2) == -1)
+    println(inFile.position() == 0)
+    println(inFile.readExactInto(target) == -6)
+    println(target.get(0) == 77 && target.get(3) == 77)
+    println(inFile.position() == 3)
+    println(inFile.rewind() == 0)
+    println(inFile.readExactIntoAt(target,1,3) == 3)
+    println(target.get(0) == 77 && target.get(1) == 97 && target.get(3) == 99)
+    println(inFile.seekEnd(-1) == 2 && inFile.close() == 0)
+    target.free()
+    println(Fs::removeFile("exact.bin") == 0)
+}

@@ -82,11 +82,19 @@ func void test_tls() {
     peer = Buffer::alloc(128)
     println(stream.peerAddress(peer) > 0)
     peer.free()
-    body = Buffer::fromBytes([0,255,128,1])
-    println(stream.writeAll(body) == 4 && stream.flush() == 0)
+    body = Buffer::fromBytes([77,0,255,128,1,88])
+    println(stream.writeAllFromAt(body,5,2) == -3 && stream.writeAllFromAt(body,1,4) == 4 && stream.flush() == 0)
     body.free()
-    result = Buffer::alloc(4)
-    println(stream.receive(result) == 4 && result.get(0) == 1 && result.get(1) == 128 && result.get(2) == 255 && result.get(3) == 0)
+    result = Buffer::alloc(6)
+    result.fill(99)
+    invalid = stream.readIntoAt(result,5,2)
+    mut received = 0
+    while received < 4 {
+        n = stream.readIntoAt(result,1+received,4-received)
+        if n <= 0 { break }
+        received += n
+    }
+    println(invalid == -3 && received == 4 && result.get(0) == 99 && result.get(1) == 1 && result.get(2) == 128 && result.get(3) == 255 && result.get(4) == 0 && result.get(5) == 99)
     result.free()
     println(stream.close() == 0 && !stream.valid())
 }

@@ -102,6 +102,7 @@ class JsResult {
     handle: int
     bool valid() { return native_service(1063,self.handle,1,0,0) == 1 }
     int status() { return native_service(1063,self.handle,0,0,0) }
+    bool ok() { return self.valid() && self.status() == 0 }
     int stdoutLen() { return native_service(1063,self.handle,2,0,0) }
     int stderrLen() { return native_service(1063,self.handle,3,0,0) }
     Result<Vec<int>,str> stdoutBytes(offset: int, maximum: int) { return __mika_js_read(self.handle,0,offset,maximum) }
@@ -118,6 +119,16 @@ class JsValue {
     bool valid() { return self.status() == 0 }
     int status() { return native_service(1069,self.handle,0,0,0) }
     int kind() { return native_service(1069,self.handle,1,0,0) }
+    bool isUndefined() { return self.valid() && self.kind() == 0 }
+    bool isNull() { return self.valid() && self.kind() == 1 }
+    bool isBool() { return self.valid() && self.kind() == 2 }
+    bool isNumber() { return self.valid() && (self.kind() == 3 || self.kind() == 4) }
+    bool isString() { return self.valid() && self.kind() == 5 }
+    bool isArray() { return self.valid() && self.kind() == 6 }
+    bool isObject() { return self.valid() && self.kind() == 7 }
+    bool isBigInt() { return self.valid() && self.kind() == 8 }
+    bool isBytes() { return self.valid() && self.kind() == 9 }
+    bool fitsInt() { return self.valid() && native_service(1069,self.handle,5,0,0) == 1 }
     str json() { return __mika_js_text(self.handle,0) }
     str asString() {
         if !self.valid() { return "" }
@@ -171,6 +182,8 @@ class JsModule {
     JsValue callNumber(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,4) }
     JsValue callBool(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,2) }
     JsValue callString(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,5) }
+    JsValue call0(name: &str,timeout_ms: int) { return self.call(name,"[]",timeout_ms) }
+    JsValue call0Int(name: &str,timeout_ms: int) { return self.callInt(name,"[]",timeout_ms) }
     JsValue get(name: &str, timeout_ms: int) { return __mika_js_request(self.handle,1,name,"",timeout_ms,-1) }
     JsValue exports(timeout_ms: int) { return __mika_js_request(self.handle,2,"","",timeout_ms,6) }
     JsValue setJson(name: &str,value: &str,timeout_ms: int) { return __mika_js_request(self.handle,3,name,value,timeout_ms,2) }
@@ -182,6 +195,9 @@ func JsModule requireWithTimeout(path: &str,timeout_ms: int) { return JsModule {
 
 class JavaScript {
     handle: int
+    static JavaScript node() { return JavaScript::withRuntime("node","node") }
+    static JavaScript bun() { return JavaScript::withRuntime("bun","bun") }
+    static JavaScript deno() { return JavaScript::withRuntime("deno","deno") }
     static JavaScript withExecutable(spec: &str) {
         return JavaScript {handle:__mika_js_runtime(spec,-1)}
     }

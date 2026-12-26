@@ -66,3 +66,15 @@ func main() {
 ```
 
 [Teste binário](../../examples/native/fs_bytes.mika) mostra leitura limitada, recusa de overflow e listagem ordenada no Astra. O [exemplo escalar](../../examples/native/fs_classes.mika) usa o mesmo fonte no nativo/VM/Rust. Consulte a [API de I/O completa](native_services_io.md) para handles independentes, leitura/escrita/seek/flush/sync, processos e streams padrão. As APIs têm autoridade normal do host; não são sandbox.
+
+## Registros exatos e cursor de arquivo
+
+`File.readExactInto(buffer)` e `readExactIntoAt(buffer,index,count)` usam uma chamada de
+serviço e retornam o número de bytes ou -6 no EOF inesperado. Um registro incompleto avança
+o cursor pelos bytes realmente lidos, mas não modifica o destino. `readIntoAt` e `writeFromAt`
+rejeitam índices negativos/inválidos e buffers encerrados antes de tocar no arquivo.
+`File.rewind()`, `seekEnd(delta)`, `writeText(text)` e `info() -> FileInfo` simplificam
+movimento do cursor, escrita de texto e metadados do handle aberto. O
+[exemplo executável](../../examples/native/io_exact.mika) verifica registro incompleto,
+destino intacto, cursor, metadados e leitura exata de uma subfaixa. Esses métodos File usam
+o runtime de serviços verificado, não AOT standalone nem Rust gerado.

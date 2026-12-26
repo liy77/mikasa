@@ -226,3 +226,128 @@ class ZipArchive {
         return native_service(753,self.handle,0,0,0)
     }
 }
+
+// Packed, fixed-capacity builder for the existing ZIP32 multi-entry provider.
+// Owns one managed allocation: a 32-byte header, a reserved 32-byte-per-entry
+// descriptor table, and a name/data payload. It never accesses the filesystem.
+func int __mika_zip_builder_new(maxEntries: int, payloadCapacity: int) {
+    if maxEntries < 1 || maxEntries > 256 || payloadCapacity < 0 || payloadCapacity > 8650752 { return -4 }
+    start = 32 + maxEntries*32
+    data = Buffer::alloc(start+payloadCapacity)
+    data.writeInt64LE(0,0)
+    data.writeInt64LE(8,start)
+    data.writeInt64LE(16,maxEntries)
+    data.writeInt64LE(24,0)
+    return data.handle
+}
+
+func int __mika_zip_builder_status(handle: int) {
+    if handle < 0 { return handle }
+    data = Buffer { handle: handle }
+    if !data.valid() { return -4 }
+    size = data.length()
+    if size < 32 { return -4 }
+    count = data.readInt64LE(0)
+    cursor = data.readInt64LE(8)
+    maxEntries = data.readInt64LE(16)
+    rawTotal = data.readInt64LE(24)
+    if maxEntries < 1 || maxEntries > 256 || count < 0 || count > maxEntries { return -4 }
+    if cursor < 32+maxEntries*32 || cursor > size || rawTotal < 0 || rawTotal > 8388608 { return -4 }
+    return 0
+}
+
+class ZipBuilder {
+    handle: int
+
+    static ZipBuilder new(maxEntries: int, payloadCapacity: int) {
+        return ZipBuilder { handle: __mika_zip_builder_new(maxEntries,payloadCapacity) }
+    }
+    int status() { return __mika_zip_builder_status(self.handle) }
+    bool valid() { return self.status() == 0 }
+
+    int count() {
+        status = self.status()
+        if status < 0 { return status }
+        data = Buffer { handle: self.handle }
+        return data.readInt64LE(0)
+    }
+    int remaining() {
+        status = self.status()
+        if status < 0 { return status }
+        data = Buffer { handle: self.handle }
+        return data.length()-data.readInt64LE(8)
+    }
+    int add(name: &str, input: Buffer) {
+        status = self.status()
+        if status < 0 { return status }
+        if !input.valid() || input.handle == self.handle { return -4 }
+        name_n = name.byte_len()
+        n = input.length()
+        if name_n < 1 || name_n > 1024 || n > 1048576 { return -7 }
+        data = Buffer { handle: self.handle }
+        count = data.readInt64LE(0)
+        cursor = data.readInt64LE(8)
+        maxEntries = data.readInt64LE(16)
+        rawTotal = data.readInt64LE(24)
+        if count >= maxEntries || n > 8388608-rawTotal { return -7 }
+        if name_n+n > data.length()-cursor { return -6 }
+        base = __mika_buffer_base(data,data.length())
+        slot = 32+count*32
+        // All capacity checks precede mutation. Add takes its own snapshot of
+        // input, so freeing or modifying the caller's input cannot change it.
+        data.write(name,cursor)
+        if n > 0 { input.copyTo(data,cursor+name_n,0,n) }
+        data.writeInt64LE(slot,base+cursor)
+        data.writeInt64LE(slot+8,name_n)
+        data.writeInt64LE(slot+16,base+cursor+name_n)
+        data.writeInt64LE(slot+24,n)
+        data.writeInt64LE(0,count+1)
+        data.writeInt64LE(8,cursor+name_n+n)
+        data.writeInt64LE(24,rawTotal+n)
+        return 0
+    }
+
+    int addText(name: &str, text: &str) {
+        if text.byte_len() > 1048576 { return -7 }
+        input = Buffer::from(text)
+        result = self.add(name,input)
+        input.free()
+        return result
+    }
+
+    int finishInto(output: Buffer, level: int) {
+        status = self.status()
+        if status < 0 { return status }
+        if level < 0 || level > 12 || !output.valid() || output.handle == self.handle { return -4 }
+        data = Buffer { handle: self.handle }
+        count = data.readInt64LE(0)
+        table = __mika_buffer_base(data,data.length())+32
+        // The reader accepts at most 1 MiB archive bytes; enforce that limit
+        // here even if caller provides a larger buffer.
+        mut cap = output.length()
+        if cap > 1048576 { cap = 1048576 }
+        descriptor = __mika_buffer_words([table,count,level])
+        at = __mika_buffer_base(descriptor,24)
+        result = native_service(800,at,__mika_buffer_base(output,cap),cap,0)
+        descriptor.free()
+        return result
+    }
+
+    ZipArchive finish(capacity: int, level: int) {
+        if capacity < 22 || capacity > 1048576 { return ZipArchive { handle: -4 } }
+        output = Buffer::alloc(capacity)
+        n = self.finishInto(output,level)
+        if n < 0 {
+            output.free()
+            return ZipArchive { handle: n }
+        }
+        output.truncate(n)
+        return ZipArchive { handle: output.handle }
+    }
+
+    int close() {
+        status = self.status()
+        if status < 0 { return status }
+        return native_service(753,self.handle,0,0,0)
+    }
+}

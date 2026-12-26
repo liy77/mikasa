@@ -22,7 +22,11 @@ const CSTD_NATIVE: &str = include_str!("../../../../std/path_lookup.rs");
 // `.crs` surface plus a native `.rs` of helpers.
 const NET_SOURCE: &str = include_str!("../../../../std/net.mika");
 const HTTP_SOURCE: &str = include_str!("../../../../std/http.mika");
-const URL_SOURCE: &str = include_str!("../../../../std/url.mika");
+const URL_SOURCE: &str = concat!(
+    include_str!("../../../../std/url.mika"),
+    "\n",
+    include_str!("../../../../std/url_checked.mika")
+);
 const JSON_SOURCE: &str = include_str!("../../../../std/json.mika");
 const CHECKED_JSON: &str = include_str!("../../../../std/json_checked.rs");
 const CSV_TEXT: &str = include_str!("../../../../std/csv_text.rs");
@@ -5824,6 +5828,7 @@ impl Parser {
                 | "csv_text"
                 | "native_tasks"
                 | "native_image"
+                | "native_math"
                 | "native_pdf"
                 | "native_uikit"
                 | "native_path"
@@ -5866,6 +5871,10 @@ impl Parser {
                 ),
             )),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),
+            "native_math" => Some((
+                include_str!("../../../../std/math_geometry.mika"),
+                "fn native_math_to_bits64(value: f64) -> i64 { value.to_bits() as i64 }\nfn native_math_from_bits64(bits: i64) -> f64 { f64::from_bits(bits as u64) }",
+            )),
             "native_ai" => Some((
                 "",
                 concat!(
@@ -5986,8 +5995,12 @@ impl Parser {
         // same implementation, adapt only these return type spellings.
         let source = if mod_name == "fmt" {
             crs_source
-                .replace("class Fmt {", "type FmtBytes = Vec<int>\nclass Fmt {")
+                .replace(
+                    "class Fmt {",
+                    "type FmtBytes = Vec<int>\ntype FmtCheckedBytes = Result<Vec<int>,int>\nclass Fmt {",
+                )
                 .replace("static Vec<int>", "static FmtBytes")
+                .replace("static Result<Vec<int>,int>", "static FmtCheckedBytes")
         } else {
             crs_source.to_owned()
         };
@@ -6045,7 +6058,11 @@ impl Parser {
                 let promote = if trimmed.starts_with("pub ") {
                     false
                 } else if trimmed.starts_with("fn ") {
-                    !in_no_promote && expose_fn(trimmed)
+                    !in_no_promote
+                        && !(mod_name == "native_math"
+                            && depth == 0
+                            && trimmed.starts_with("fn __geo_"))
+                        && expose_fn(trimmed)
                 } else if innermost_is_struct {
                     // A field line (`name: Type,`); not the closing brace.
                     trimmed.contains(':') && !trimmed.starts_with('}')

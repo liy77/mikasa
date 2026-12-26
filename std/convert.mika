@@ -34,3 +34,13 @@ func Result<bool,int> try_bool(value: int) {
     if value == 1 { return Ok(true) }
     return Err(1)
 }
+
+func Result<int,int> try_i64(value: int) { return Ok(value) }
+func Result<int,int> try_nonnegative_int(value: int) {
+    if value < 0 { return Err(1) }
+    return Ok(value)
+}
+func Result<int,int> try_nonzero_int(value: int) {
+    if value == 0 { return Err(1) }
+    return Ok(value)
+}

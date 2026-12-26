@@ -73,7 +73,7 @@ fn reply(mut stream: TcpStream) -> Value {
         } else {
             "hello world"
         };
-        ("application/json",json!({"choices":[{"message":{"content":content},"finish_reason":"stop"}],"usage":{"total_tokens":4}}).to_string())
+        ("application/json",json!({"choices":[{"message":{"content":content},"finish_reason":"stop"}],"usage": if input.get("response_format").is_some() {json!({"prompt_tokens":-2,"completion_tokens":3.5,"total_tokens":"4"})} else {json!({"prompt_tokens":1,"completion_tokens":3,"total_tokens":4})}}).to_string())
     };
     write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).unwrap();
     input
@@ -83,7 +83,7 @@ fn reply(mut stream: TcpStream) -> Value {
 fn real_loopback_ai_http_and_sse_on_public_backends() {
     let root = Scratch(std::env::temp_dir().join(format!("mikasa-ai-{}", std::process::id())));
     fs::create_dir(&root.0).unwrap();
-    let expected="true\ntrue\ntrue\ntrue\nhello world\nstop\ntrue\ntrue\n{\"answer\":42}\ntrue\n[0.25,-0.5]\ntrue\ntrue\ntrue\ntrue\none\ntwo\ntrue\ntrue\ntrue\ntrue\n";
+    let expected="true\ntrue\ntrue\ntrue\nhello world\nstop\ntrue\ntrue\ntrue\ntrue\n{\"answer\":42}\ntrue\ntrue\n[0.25,-0.5]\ntrue\ntrue\ntrue\ntrue\ntrue\none\ntwo\ntrue\ntrue\ntrue\ntrue\n";
     let modes = [
         vec!["run", "--backend", "vm"],
         vec!["run", "--backend", "vm", "--owned"],
@@ -95,7 +95,10 @@ fn real_loopback_ai_http_and_sse_on_public_backends() {
         listener.set_nonblocking(true).unwrap();
         let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
         let source = include_str!("../examples/native/ai.mika")
-            .replace("http://127.0.0.1:59999/v1", &endpoint);
+            .replace("http://127.0.0.1:59999/v1", &endpoint)
+            .replace("    _a = answer.close()", "    println(answer.promptTokens()==1 && answer.completionTokens()==3 && answer.totalTokens()==4)\n    _a = answer.close()\n    println(answer.totalTokens()==-1)")
+            .replace("    _b = object.close()", "    println(object.promptTokens()==-1 && object.completionTokens()==-1 && object.totalTokens()==-1)\n    _b = object.close()")
+            .replace("    _c = embedding.close()", "    println(embedding.promptTokens()==-1 && embedding.completionTokens()==-1 && embedding.totalTokens()==-1)\n    _c = embedding.close()");
         fs::write(root.0.join("main.mika"), source).unwrap();
         fs::write(
             root.0.join("properties.kson"),

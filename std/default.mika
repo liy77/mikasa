@@ -9,3 +9,12 @@ func Vec<bool> default_vec_bool() {
     values: Vec<bool> = []
     return values
 }
+
+func int default_int_or(value: int, absent: bool, fallback: int) {
+    if absent { return fallback }
+    return value
+}
+func bool default_bool_or(value: bool, absent: bool, fallback: bool) {
+    if absent { return fallback }
+    return value
+}

@@ -204,3 +204,28 @@ examples do not imply generic Rust formatting compatibility.
 reserved imports still resolve to actual Rust std modules. Compiler/runtime
 facilities such as arbitrary formatting traits, Any/reflection, Pin,
 marker traits, optimizer hints and backtraces are not implied.
+
+### Typed formatting, byte sizes and diagnostic contexts
+
+For portable integer template formatting, `Fmt::template("jobs: {}", [42])`
+returns checked UTF-8 bytes. `{}` consumes one integer, `{{` and `}}` emit
+literal braces. Every supplied value must be consumed; malformed braces or
+incorrect arity return error 1. More than 65,536 output bytes returns error 2,
+without partial output. `Fmt::byteSize(1536,true)` returns `1.5 KiB`; false uses
+decimal units (`kB`, `MB`, etc.). Nonnegative values through i64::MAX are rounded
+to one decimal using exact integer arithmetic, promoting across unit boundaries.
+The low-level alternatives are `fmt_template_ints_bytes` and
+`fmt_byte_size_bytes`. `Fmt::fixed`, `scientific`, `align`, `truncate` and
+`quote` expose the existing checked operations through the typed class.
+
+`ErrorInfo::new(code,domain,detail)` keeps application-defined numeric status,
+domain and detail. Check `isError()`, `isSuccess()`, `kind()` or
+`matches(domain,code)`. `error_first(primary,cleanup)` preserves the first
+nonzero status; `error_require_int(condition,value,code)` returns an explicit
+Result. Dynamic message fields are not claimed for standalone records yet.
+`panic_assert_message` and `panic_with_message` write a caller's diagnostic to
+stderr before checked fatal termination; `panic_assert_eq_int` and
+`panic_assert_ne_int` enforce integer comparisons. No unwind or catch emulation.
+
+See the [complete conformance example](../../examples/mikasa/fmt-errors-native.mika)
+for matching Native AOT and VM outputs and boundary examples.

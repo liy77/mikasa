@@ -22,6 +22,10 @@ fn main() {
     match args.first().map(String::as_str) {
         Some("--version") => println!("fixture 1"),
         Some("ps") if args == ["ps", "--all"] => println!("list"),
+        Some("pause") if args == ["pause", "--", "demo"] => println!("pause"),
+        Some("unpause") if args == ["unpause", "--", "demo"] => println!("unpause"),
+        Some("network") if args == ["network", "ls"] => println!("networks"),
+        Some("volume") if args == ["volume", "ls"] => println!("volumes"),
         Some("inspect") if args == ["inspect", "--", "space ; & | $(not a shell)"] => println!("exact argv"),
         Some("fail") => { eprintln!("error text"); std::process::exit(7); },
         Some("wait") => std::thread::sleep(std::time::Duration::from_secs(1)),
@@ -75,6 +79,18 @@ func main() {
     println(output.valid() && output.stdoutLen() == 2 && output.stdoutText() == "" && data[0] == 255 && data[1] == 0)
     output.close()
     binary.close()
+    paused = engine.pause("demo",5000)
+    println(paused.valid() && paused.status()==0)
+    paused.close()
+    resumed = engine.unpause("demo",5000)
+    println(resumed.valid() && resumed.status()==0)
+    resumed.close()
+    networks = engine.networks(5000)
+    println(networks.valid() && networks.status()==0)
+    networks.close()
+    volumes = engine.volumes(5000)
+    println(volumes.valid() && volumes.status()==0)
+    volumes.close()
     println(engine.close() == 0 && !engine.valid())
     return
 }
@@ -87,7 +103,7 @@ func main() {
     )
     .unwrap();
     let exe = env!("CARGO_BIN_EXE_mikasa");
-    let expected = "true\n".repeat(14);
+    let expected = "true\n".repeat(18);
     #[allow(unused_mut)]
     let mut routes: Vec<&[&str]> = vec![
         &["vm", "run"],
@@ -279,6 +295,7 @@ fn main(){
             match name {
                 "docker"=>println!("{}",r#"{"MemUsage":"2.5MiB / 1GiB","CPUPerc":"120.25%","PIDs":"7","MemPerc":"0.25%","NetIO":"1.2kB / 0B","BlockIO":"0B / 1MB"}"#),
                 "podman"=>println!("{}",r#"[{"mem_usage":"3.092 MB / 16.7 GB","cpu_percent":"--","pids":"2","mem_percent":"0.02%","netio":"-- / --","blocki":"-- / --"}]"#),
+                "podman-current"=>println!("{}",r#"[{"mem_usage":"3.092 MB / 16.7 GB","cpu_percent":"--","pids":"2","mem_percent":"0.02%","net_io":"1.2kB / 3kB","block_io":"4kB / 2MB"}]"#),
                 "bad"=>println!("{}",r#"[{},{}]"#),
                 "failed"=>std::process::exit(17),
                 "large"=>println!("{}","x".repeat(65537)),
@@ -323,6 +340,11 @@ func main() {
     p = engine.sample("podman",5000)
     println(p.valid() && p.memoryUsedBytes()==3092000 && p.memoryLimitBytes()==16700000000)
     println(p.cpuMilliPercent()==-1 && p.pids()==2 && p.networkReceivedBytes()==-1)
+    println(p.networkSentBytes()==-1 && p.blockReadBytes()==-1 && p.blockWrittenBytes()==-1)
+    current = engine.sample("podman-current",5000)
+    println(current.valid() && current.memoryUsedBytes()==3092000 && current.memoryLimitBytes()==16700000000 && current.pids()==2)
+    println(current.networkReceivedBytes()==1200 && current.networkSentBytes()==3000)
+    println(current.blockReadBytes()==4000 && current.blockWrittenBytes()==2000000)
     bad = engine.sample("bad",5000)
     println(!bad.valid() && bad.memoryUsedBytes()==-1)
     failed = engine.sample("failed",5000)
@@ -361,7 +383,7 @@ func main() {
     )
     .unwrap();
     let exe = env!("CARGO_BIN_EXE_mikasa");
-    let expected = "true\n".repeat(19);
+    let expected = "true\n".repeat(23);
     #[allow(unused_mut)]
     let mut routes: Vec<&[&str]> = vec![
         &["vm", "run"],

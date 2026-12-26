@@ -1,0 +1,9 @@
+import { VecDeque, deque_new, deque_push_back, deque_is_empty, deque_clear } from @generic_collections
+
+func main() {
+    mut q: VecDeque<bool> = deque_new::<bool>(false)
+    q = deque_push_back::<bool>(q,true)
+    println(!deque_is_empty::<bool>(&q))
+    deque_clear::<bool>(&mut q)
+    println(deque_is_empty::<bool>(&q))
+}

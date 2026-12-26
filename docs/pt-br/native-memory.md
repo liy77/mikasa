@@ -71,3 +71,26 @@ func main() {
 O [exemplo de regressão](../../examples/mikasa/native-memory.mika) cobre
 limites, byte inválido, alocação vazia e máxima, alinhamento, overflow,
 sobreposição nas duas direções e extremos little-endian com sinal.
+
+## Composição de layouts e ordem dos bytes
+
+A API standalone ampliada compõe layouts lógicos verificados sem expor
+endereços físicos. Copia, une e recorta vetores de bytes; lê e grava
+inteiros com sinal de 8/16/32/64 bits ou sem sinal de 8/16/32 bits, nas
+duas ordens de bytes. Largura/faixa inválida retorna Err(1), elemento
+fora dos bytes Err(2), alinhamento inválido Err(3), e valor fora da
+representação Err(4). Um inteiro sem sinal de 64 bits não cabe no
+resultado int com sinal e não é aceito.
+
+| Módulo | Funções adicionais |
+| --- | --- |
+| @mem | layout_extend_offset, layout_extend_size, layout_max_alignment, align_down, ranges_overlap |
+| @alloc | clone_bytes, concat_bytes, slice_bytes |
+| @ptr | read_signed(data,offset,width,big_endian), read_unsigned, write_signed(data,offset,width,value,big_endian), write_unsigned, fill_range_bytes |
+
+Por exemplo, read_signed(&bytes,0,2,true) interpreta dois bytes como um
+inteiro com sinal big-endian. A gravação devolve um novo vetor; o
+original permanece intacto. A extensão do layout não inclui padding
+final; use align_up na extensão com o maior alinhamento se necessário.
+
+Veja a [regressão standalone ampliada](../../examples/mikasa/native-memory-extended.mika).

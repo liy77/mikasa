@@ -117,3 +117,21 @@ fn rust_generic_types_are_not_silently_lowered_to_handle_classes() {
         );
     }
 }
+
+#[test]
+fn weak_int_tokens_do_not_keep_values_alive() {
+    let p = Project::new();
+    for (id, mode) in modes().into_iter().enumerate() {
+        let out = p.run(
+            &mode,
+            include_str!("../../../examples/native/shared_weak_example.mika"),
+            id,
+        );
+        assert!(out.status.success(), "mode {mode:?}: {out:?}");
+        assert_eq!(
+            String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+            "true\n".repeat(17),
+            "mode {mode:?}"
+        );
+    }
+}

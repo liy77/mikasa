@@ -321,7 +321,7 @@ impl IoState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
-        if !(200..=230).contains(&op) {
+        if !(200..=231).contains(&op) {
             return Err(format!("unknown native I/O operation {op}"));
         }
         Ok(self.dispatch(op, args, bank).unwrap_or_else(|code| code))
@@ -359,6 +359,25 @@ impl IoState {
                     .read(&mut bank[dst])
                     .map(|n| n as i64)
                     .map_err(error)
+            }
+            231 => {
+                if d != 0 {
+                    return Err(INVALID);
+                }
+                let dst = range(bank, b, c)?;
+                let file = self.file(a)?;
+                // A short read advances the file cursor, but never publishes a
+                // partial record into the destination. The live bank bounds
+                // the temporary allocation.
+                let mut record = vec![0; dst.len()];
+                match file.read_exact(&mut record) {
+                    Ok(()) => {
+                        bank[dst].copy_from_slice(&record);
+                        Ok(c)
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => Err(CAPACITY),
+                    Err(e) => Err(error(e)),
+                }
             }
             202 => {
                 let src = range(bank, b, c)?;
@@ -616,6 +635,14 @@ mod tests {
         assert_eq!(call(&mut s, &mut bank, 201, [h1, 2055, 4, 0]), 3);
         assert_eq!(&bank[2055..2058], &[3, 4, 5]);
         assert_eq!(call(&mut s, &mut bank, 201, [h1, 2055, 4, 0]), 0);
+        bank[2055..2059].fill(77);
+        assert_eq!(call(&mut s, &mut bank, 203, [h1, 2, 0, 0]), 2);
+        assert_eq!(call(&mut s, &mut bank, 231, [h1, 2055, 4, 0]), CAPACITY);
+        assert_eq!(&bank[2055..2059], &[77; 4]);
+        assert_eq!(call(&mut s, &mut bank, 203, [h1, 0, 1, 0]), 5);
+        assert_eq!(call(&mut s, &mut bank, 203, [h1, 2, 0, 0]), 2);
+        assert_eq!(call(&mut s, &mut bank, 231, [h1, 2055, 3, 0]), 3);
+        assert_eq!(&bank[2055..2059], &[3, 4, 5, 77]);
         assert_eq!(call(&mut s, &mut bank, 207, [h1, 2070, 24, 0]), 24);
         assert_eq!(i64::from_le_bytes(bank[2070..2078].try_into().unwrap()), 1);
         assert_eq!(i64::from_le_bytes(bank[2078..2086].try_into().unwrap()), 5);

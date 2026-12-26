@@ -98,3 +98,129 @@ func Result<int,int> parse_int(text: &str) {
     if negative { return Ok(value) }
     return Ok(-value)
 }
+
+// Build prefix table once; linear-time KMP including overlapping prefixes.
+func Vec<int> str_prefix_table(pattern: &str) {
+    n = pattern.byte_len()
+    mut table: Vec<int> = []
+    mut matched = 0
+    if n == 0 { return table }
+    table.push(0)
+    for i in 1..n {
+        b = pattern.byte_at(i)
+        while matched > 0 && b != pattern.byte_at(matched) {
+            matched = table[(matched - 1) as usize]
+        }
+        if b == pattern.byte_at(matched) { matched += 1 }
+        table.push(matched)
+    }
+    return table
+}
+func Result<int,int> find_text(text: &str, pattern: &str) {
+    size = text.byte_len()
+    n = pattern.byte_len()
+    if size > 65536 || n > 65536 { return Err(1) }
+    if n == 0 { return Ok(0) }
+    if n > size { return Ok(-1) }
+    table = str_prefix_table(pattern)
+    mut matched = 0
+    for i in 0..size {
+        b = text.byte_at(i)
+        while matched > 0 && b != pattern.byte_at(matched) {
+            matched = table[(matched - 1) as usize]
+        }
+        if b == pattern.byte_at(matched) { matched += 1 }
+        if matched == n { return Ok(i + 1 - n) }
+    }
+    return Ok(-1)
+}
+func Result<int,int> count_text(text: &str, pattern: &str) {
+    size = text.byte_len()
+    n = pattern.byte_len()
+    if size > 65536 || n > 65536 { return Err(1) }
+    if n == 0 { return Err(2) }
+    table = str_prefix_table(pattern)
+    mut matched = 0
+    mut count = 0
+    for i in 0..size {
+        b = text.byte_at(i)
+        while matched > 0 && b != pattern.byte_at(matched) { matched = table[(matched - 1) as usize] }
+        if b == pattern.byte_at(matched) { matched += 1 }
+        if matched == n { count += 1; matched = 0 }
+    }
+    return Ok(count)
+}
+// ASCII case conversion preserves all non-ASCII UTF-8 bytes.
+func Result<Vec<int>,int> uppercase_ascii_bytes(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    mut out: Vec<int> = []
+    for i in 0..size {
+        mut b = text.byte_at(i)
+        if b >= 97 && b <= 122 { b -= 32 }
+        out.push(b)
+    }
+    return Ok(out)
+}
+func Result<Vec<int>,int> lowercase_ascii_bytes(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    mut out: Vec<int> = []
+    for i in 0..size {
+        mut b = text.byte_at(i)
+        if b >= 65 && b <= 90 { b += 32 }
+        out.push(b)
+    }
+    return Ok(out)
+}
+func bool str_ascii_space(b: int) { return b == 32 || (b >= 9 && b <= 13) }
+func Result<Vec<int>,int> trim_ascii_bytes(text: &str) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    mut start = 0
+    mut end = size
+    while start < end && str_ascii_space(text.byte_at(start)) { start += 1 }
+    while end > start && str_ascii_space(text.byte_at(end-1)) { end -= 1 }
+    mut out: Vec<int> = []
+    for i in start..end { out.push(text.byte_at(i)) }
+    return Ok(out)
+}
+func Result<Vec<int>,int> repeat_text_bytes(text: &str, count: int) {
+    size = text.byte_len()
+    if size > 65536 { return Err(1) }
+    if count < 0 { return Err(2) }
+    mut out: Vec<int> = []
+    if size == 0 { return Ok(out) }
+    if count > 65536 / size { return Err(1) }
+    for j in 0..count { for i in 0..size { out.push(text.byte_at(i)) } }
+    return Ok(out)
+}
+func Result<Vec<int>,int> replace_text_bytes(text: &str, pattern: &str, replacement: &str) {
+    size = text.byte_len()
+    n = pattern.byte_len()
+    r = replacement.byte_len()
+    if size > 65536 || n > 65536 || r > 65536 { return Err(1) }
+    if n == 0 { return Err(2) }
+    table = str_prefix_table(pattern)
+    mut out: Vec<int> = []
+    mut matched = 0
+    mut start = 0
+    mut written = 0
+    for i in 0..size {
+        b = text.byte_at(i)
+        while matched > 0 && b != pattern.byte_at(matched) { matched = table[(matched-1) as usize] }
+        if b == pattern.byte_at(matched) { matched += 1 }
+        if matched == n {
+            stop = i + 1 - n
+            if written + stop - start + r > 65536 { return Err(1) }
+            for k in start..stop { out.push(text.byte_at(k)) }
+            for k in 0..r { out.push(replacement.byte_at(k)) }
+            written += stop - start + r
+            start = i + 1
+            matched = 0
+        }
+    }
+    if written + size - start > 65536 { return Err(1) }
+    for k in start..size { out.push(text.byte_at(k)) }
+    return Ok(out)
+}

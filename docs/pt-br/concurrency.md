@@ -75,6 +75,9 @@ se substituiu o valor esperado; atomic_fence emite a barreira.
 A ordenação das sete funções originais é SeqCst: instruções XCHG, LOCK XADD, LOCK CMPXCHG ou MFENCE,
 e leitura alinhada com barreira. As quatro funções adicionais `atomic_load_relaxed(index)`, `atomic_load_acquire(index)`, `atomic_store_relaxed(index,value)` e `atomic_store_release(index,value)` emitem MOV alinhado de 64 bits sem MFENCE/XCHG; o TSO de x86-64 fornece a semântica acquire/release. Não aceitam um argumento enum Ordering nem ponteiros.
 
+As dez novas operações nomeadas ampliam a API para 21 funções. `atomic_fetch_and/or/xor/nand/min/max(index,value)` retornam o valor anterior, usando um ciclo CAS SeqCst real; min/max usam comparação i64 com sinal. `atomic_compare_exchange_value(index,expected,value)` devolve o valor observado mesmo quando a troca falha. `atomic_fence_acquire()`, `atomic_fence_release()` e `atomic_fence_acq_rel()` preservam a ordenação de instruções no x86-64 TSO sem MFENCE; `atomic_fence()` permanece SeqCst. O enum Ordering genérico continua restrito ao Rust. [Exemplo concorrente](../../examples/native/atomic_extended.mika).
+
+
 ```mikasa
 import { atomic_load, atomic_store, atomic_fetch_add } from @atomic
 

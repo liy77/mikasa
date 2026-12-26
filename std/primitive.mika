@@ -12,3 +12,9 @@ func int int_signum(value: int) {
 func bool int_is_even(value: int) { return value % 2 == 0 }
 func bool bool_not(value: bool) { return !value }
 func bool bool_xor(a: bool, b: bool) { return a != b }
+
+func bool int_is_zero(value: int) { return value == 0 }
+func bool int_is_odd(value: int) { return value % 2 != 0 }
+func int int_bytes() { return 8 }
+func bool bool_and(a:bool,b:bool) { return a && b }
+func bool bool_or(a:bool,b:bool) { return a || b }

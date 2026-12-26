@@ -194,3 +194,29 @@ genérica com formatação do Rust.
 Precise continua importando os módulos reais do Rust. Traits de formatação
 arbitrários, Any/reflexão, Pin, marker, hints de otimização e backtraces
 não estão implícitos.
+
+### Formatação tipada, unidades de bytes e contexto de erros
+
+`Fmt::template("tarefas: {}", [42])` retorna bytes UTF-8 verificados. Cada
+`{}` consome um inteiro; `{{` e `}}` produzem chaves literais. Todos os valores
+precisam ser consumidos. Chaves inválidas ou aridade incorreta retornam erro 1.
+Mais de 65.536 bytes de saída retorna erro 2, sem resultado parcial.
+`Fmt::byteSize(1536,true)` retorna `1.5 KiB`; false utiliza unidades decimais
+(`kB`, `MB`, etc.). Valores não negativos até i64::MAX são arredondados para
+uma casa decimal por aritmética inteira exata, promovendo a unidade quando
+necessário. As funções de nível inferior são `fmt_template_ints_bytes` e
+`fmt_byte_size_bytes`. `Fmt::fixed`, `scientific`, `align`, `truncate` e
+`quote` expõem as operações verificadas existentes pela classe tipada.
+
+`ErrorInfo::new(code,domain,detail)` preserva status, domínio e detalhe numéricos
+definidos pelo aplicativo. Consulte `isError()`, `isSuccess()`, `kind()` ou
+`matches(domain,code)`. `error_first(primary,cleanup)` preserva o primeiro
+status diferente de zero; `error_require_int(condition,value,code)` retorna
+Result explícito. Campos de mensagem dinâmica ainda não são suportados para
+records standalone. `panic_assert_message` e `panic_with_message` escrevem o
+diagnóstico fornecido em stderr antes da terminação fatal verificada;
+`panic_assert_eq_int` e `panic_assert_ne_int` verificam comparações de inteiros.
+Não simulam unwind ou catch.
+
+Veja o [exemplo completo de conformidade](../../examples/mikasa/fmt-errors-native.mika)
+com saídas equivalentes no Native AOT e na VM e exemplos de limites.

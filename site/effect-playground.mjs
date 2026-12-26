@@ -59,6 +59,7 @@ export async function renderEffectPlayground(stage) {
     </div>
   </div>
   <p class="bench-note">${t('Pure examples run through the shared WebAssembly Effect implementation. Live browser timers and Promises produce real host events and use the same WASM terminal constructors. Native-only examples are explicitly labeled; OS task workers are not emulated.','Exemplos puros executam com a implementação compartilhada de Effect em WebAssembly. Temporizadores e Promises reais do navegador produzem eventos do host e utilizam os mesmos construtores finais WASM. Exemplos exclusivos do nativo são identificados; workers do SO não são emulados.')}</p>
+  <p class="bench-note">${t('The new retryWithin, RetryPolicy::fixed and RetryPolicy::immediate examples run locally with native Mikasa; this browser WASM build does not execute these new methods.','Os novos exemplos retryWithin, RetryPolicy::fixed e RetryPolicy::immediate são executados localmente com o Mikasa nativo; esta versão WASM do navegador não executa esses métodos novos.')}</p>
   <noscript><p>${t('JavaScript is required for the interactive lab. The complete examples below remain readable.','O laboratório interativo exige JavaScript. Os exemplos completos abaixo continuam disponíveis.')}</p></noscript>
 </section>`;
     const heading=/<h1\b[^>]*>[\s\S]*?<\/h1>/;

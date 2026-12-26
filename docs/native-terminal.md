@@ -190,3 +190,12 @@ func main() {
 ```
 
 Validated: `mikasa check`, VM, ownership-checked VM and hosted PE AOT produced identical redirected output. Generated Rust compiled and ran in a real Linux PTY with RGB, a table, a 75% progress bar and Enter. This capture is not a performance measurement; table timings are example data. To reproduce the image after compiling the Rust backend, run `scripts/capture-terminal-dashboard.py` on Linux/WSL with the generated executable and an installed Chromium. The script saves the exact ANSI bytes, reconstructed HTML and an optional PNG without changing the user's terminal.
+
+### Style composition
+
+`Style.valid()` checks colors and flags; `style.has(bit)` checks one
+of flags 1, 2, 4, 8, 16 or 32; `style.without(bit)` removes it from a
+new value without changing the original. `Terminal.paintLine(text,style)`
+prints styled text followed by a newline. `Terminal.rule(width,style)`
+prints a 1–240-column ASCII hyphen rule. Invalid styles fail explicitly;
+redirected streams receive no ANSI escapes.

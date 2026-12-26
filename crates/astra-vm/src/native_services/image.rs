@@ -181,6 +181,10 @@ impl Images {
                 let [offset, len, stride, format] = bitmap_words(bank, a[1], a[2])?;
                 self.bitmap_write(a[0], stride, format, &bank[range(bank, offset, len)?])
             }
+            1550 if a[2] == 0 && a[3] == 0 => self.gamma(a[0], f64::from_bits(a[1] as u64)),
+            1551 if a[3] == 0 => self.levels(a[0], a[1], a[2]),
+            1552 if a[2] == 0 && a[3] == 0 => self.channel(a[0], a[1]),
+            1553 if a[1..] == [0, 0, 0] => self.equalize_rgb(a[0]),
             _ => Err(INVALID),
         })();
         Ok(result.unwrap_or_else(|e| e))

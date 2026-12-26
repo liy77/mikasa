@@ -1,0 +1,48 @@
+import { HttpServer, ServerRequest } from @http
+import { TcpSocket } from @net
+import { Buffer } from @buffer
+
+func main() {
+    server = HttpServer::listen("127.0.0.1:0")
+    println(server.valid())
+    println(server.accept(10).status() == -4)
+    client = TcpSocket::connect(server.address(),1000)
+    println(client.valid())
+    println(client.writeText("POST /api?q=1 HTTP/1.1\r\nHost: localhost\r\nX-Test: a\r\nX-Test: b\r\nContent-Length: 3\r\n\r\nabc") > 0)
+    request = server.accept(1000)
+    println(request.valid())
+    println(request.method() == "POST" && request.target() == "/api?q=1")
+    println(request.bodyLength() == 3)
+    small = Buffer::alloc(2)
+    small.fill(77)
+    println(request.bodyInto(small) == -6 && small.get(0) == 77)
+    small.free()
+    body = Buffer::alloc(3)
+    println(request.bodyInto(body) == 3 && body.toString() == "abc")
+    header = Buffer::alloc(8)
+    println(request.headerInto("x-TEST",1,header) == 1 && header.toString() == "b")
+    println(request.respondText(200,"text/plain\r\nFake: bad","bad",1000) == -3 && request.valid())
+    println(request.respond(201,"text/plain",body,1000) == 0 && !request.valid())
+    response = Buffer::alloc(4096)
+    _timeout = client.readTimeout(1000)
+    mut received = 0
+    mut reading = true
+    while reading {
+        chunk = Buffer::alloc(512)
+        n = client.readInto(chunk)
+        if n <= 0 { reading = false }
+        else { chunk.copyTo(response,received,0,n); received += n }
+        chunk.free()
+    }
+    response.truncate(received)
+    println(response.toString() == "HTTP/1.1 201 \r\nContent-Type: text/plain\r\nContent-Length: 3\r\nConnection: close\r\n\r\nabc")
+    _closed = client.close()
+    bad = TcpSocket::connect(server.address(),1000)
+    _send = bad.writeText("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\na")
+    println(server.accept(1000).status() == -13)
+    _closeBad = bad.close()
+    println(server.close() == 0 && !server.valid())
+    response.free()
+    body.free()
+    header.free()
+}

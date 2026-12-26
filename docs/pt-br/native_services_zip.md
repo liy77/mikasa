@@ -217,3 +217,54 @@ Os testes leem arquivos ZIP produzidos de forma independente por Python, inclusi
 ## Força da compressão e velocidade
 
 Use o nível máximo apenas quando a redução de tamanho justificar o custo de CPU. Em benchmark release local de 373.846 bytes de JSON Lines, libdeflate reutilizado nível 12 produziu 42.301 bytes zlib contra 54.568 no miniz nível 9 (22,5% menor), mas a ~3,15 MiB/s contra ~16,07 MiB/s. Libdeflate nível 9 produziu 44.920 bytes. Em dados mistos, nível 9 atingiu ~106,9 MiB/s contra miniz ~12,45 MiB/s com tamanho comprimido quase idêntico. Os valores medem a saída do codec (incluindo invólucro zlib), não o ZIP completo, e não representam desempenho universal. Veja o [benchmark e tutorial zlib rápido](native_services_zlib_fast.md) para metodologia e comparações com zlib do sistema.
+
+
+## ZipBuilder com vários membros
+
+O builder gerenciado usa o provedor ZIP32 validado existente, não um segundo
+codec nem um extrator de arquivos no disco. Possui uma única alocação de
+capacidade fixa com tabela de descritores, nomes UTF-8 e bytes de membros
+compactados no buffer. `add` copia os bytes da entrada uma vez, portanto
+alterar ou liberar o buffer do chamador não altera o arquivo.
+Os níveis 0–12 continuam disponíveis.
+
+```mika
+import { ZipBuilder, ZipArchive } from @zip
+
+func main() {
+    builder = ZipBuilder::new(4,4096)
+    if builder.addText("a.txt","hello") == 0 && builder.addText("b.txt","world") == 0 {
+        archive = builder.finish(8192,6)
+        if archive.valid() {
+            println(archive.verify())
+            archive.free()
+        }
+    }
+    builder.close()
+    return
+}
+```
+
+Saída esperada: 2. [Fixture completo](https://github.com/liy77/mikasa/blob/main/examples/native/zip_builder.mika).
+
+| Método | Resultado em caso de sucesso / finalidade |
+| --- | --- |
+| `ZipBuilder::new(maxEntries,payloadCapacity)` | Builder proprietário com entradas reservadas e capacidade conjunta de nomes/membros |
+| `valid(), status()` | Estado gerenciado válido / 0 ou status negativo |
+| `count(), remaining()` | Quantidade de membros / bytes restantes |
+| `add(name,input)`, `addText(name,text)` | 0 ao aceitar o membro; a entrada continua pertencendo ao chamador |
+| `finishInto(output,level)` | Grava bytes do ZIP e retorna o comprimento; o chamador trunca o buffer |
+| `finish(capacity,level)` | ZipArchive independente com tamanho exato; status negativo em falha |
+| `close()` | 0 ao liberar builder; aliases ficam inválidos, arquivo final continua independente |
+
+Até 256 membros, 1.024 bytes UTF-8 no nome, 1 MiB bruto por membro,
+8 MiB brutos no total e 1 MiB de ZIP final. A capacidade inclui nomes e dados.
+Add verifica limites antes de gravar (-6 capacidade insuficiente, -7 limite
+de membro, -4 handle inválido); o provedor ZIP valida segurança do caminho
+relativo, nomes duplicados, conteúdo de diretório e compressão no finish.
+Assim, um nome pode ser aceito por add e falhar no finish. Erros de finish
+não alteram a saída do chamador. O CRC do arquivo é verificado por
+`archive.verify()` ou na extração, não pelo builder sozinho.
+O esgotamento da alocação Buffer continua sendo diagnóstico em tempo de
+execução. É ZIP32 limitado em memória, não I/O em streaming nem ZIP64, e
+não expõe extração para disco. Feche builders e libere arquivos independentes.

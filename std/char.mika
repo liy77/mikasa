@@ -30,3 +30,34 @@ func Result<int,int> from_digit(digit: int, radix: int) {
     if digit < 10 { return Ok(digit + 48) }
     return Ok(digit + 87)
 }
+
+func bool is_unicode_whitespace(value: int) {
+    return (value >= 9 && value <= 13) || value == 32 || value == 133 || value == 160 || value == 5760 ||
+        (value >= 8192 && value <= 8202) || value == 8232 || value == 8233 || value == 8239 || value == 8287 || value == 12288
+}
+func bool is_unicode_control(value: int) {
+    return (value >= 0 && value <= 31) || (value >= 127 && value <= 159)
+}
+func Result<Vec<int>,int> encode_utf8_scalar(value: int) {
+    if !is_scalar(value) { return Err(1) }
+    mut out: Vec<int> = []
+    if value < 128 { out.push(value) }
+    else if value < 2048 {
+        out.push(192 + value / 64); out.push(128 + value % 64)
+    } else if value < 65536 {
+        out.push(224 + value / 4096); out.push(128 + value / 64 % 64); out.push(128 + value % 64)
+    } else {
+        out.push(240 + value / 262144); out.push(128 + value / 4096 % 64); out.push(128 + value / 64 % 64); out.push(128 + value % 64)
+    }
+    return Ok(out)
+}
+func Result<Vec<int>,int> encode_utf16_scalar(value: int) {
+    if !is_scalar(value) { return Err(1) }
+    mut out: Vec<int> = []
+    if value < 65536 { out.push(value) }
+    else {
+        n = value - 65536
+        out.push(55296 + n / 1024); out.push(56320 + n % 1024)
+    }
+    return Ok(out)
+}

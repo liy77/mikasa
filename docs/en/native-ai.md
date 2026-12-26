@@ -42,3 +42,15 @@ func main() {
 ```
 
 The stream reads actual SSE incrementally and reports premature EOF as an error. Text/event reads consume the same sequence. This API is blocking and operations are serialized per runtime, not a full AI SDK clone or a coroutine runtime. Inputs are limited to 128 KiB, buffered JSON 256 KiB, SSE events 32 KiB and total stream traffic 8 MiB. Close resources; a runtime supports at most 64 live handles. Connection/request timeouts are 1–60,000 ms; OS DNS resolution may not be interruptible. Optional token limit 0–65,536, temperature 0–2000 thousandths. [Loopback fixture](../../examples/native/ai.mika). Reference: [AI SDK Core](https://ai-sdk.dev/docs/ai-sdk-core/overview).
+
+
+## Provider-reported token counts
+
+`AiResult.promptTokens()`, `completionTokens()`, `totalTokens()` read
+the corresponding integer fields of the provider's `usage` object. They
+return -1 when the field is missing, negative, noninteger, out of i64 range,
+the result failed, or its handle was closed. Zero is a valid reported count.
+The methods do not estimate tokenization, add counts together, calculate
+cost, consume SSE events, or make a new request. Streaming usage is not
+inferred from partial responses. `usageJson()` remains available for the
+provider's original usage object.

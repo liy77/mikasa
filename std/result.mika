@@ -17,3 +17,12 @@ func Result<int,int> result_require_range(value: int, lower: int, upper: int, er
     if lower > upper || value < lower || value > upper { return Err(error) }
     return Ok(value)
 }
+
+func Result<int,int> result_require_positive(value: int, error: int) {
+    if value <= 0 { return Err(error) }
+    return Ok(value)
+}
+func Result<int,int> result_require_index(length: int, index: int, error: int) {
+    if index < 0 || index >= length { return Err(error) }
+    return Ok(index)
+}

@@ -293,6 +293,22 @@ impl<'target> Visited<'target> {
                 }
             }
         }
+        if self.bundled_sources.contains(&URL_CHECKED_MODULE.name) {
+            let mut seen = HashSet::new();
+            for item in &program.items {
+                let Item::Function { name, .. } = item else {
+                    continue;
+                };
+                if (URL_CHECKED_MODULE.exports.contains(&name.as_str())
+                    || name.starts_with("__url_checked_"))
+                    && !seen.insert(name.as_str())
+                {
+                    return Err(format!(
+                        "checked URL function {name:?} collides with a project declaration"
+                    ));
+                }
+            }
+        }
         for library in portable_std::LIBRARIES {
             if !self.bundled_sources.contains(&library.name) {
                 continue;
@@ -696,7 +712,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             name: "easy_process",
             label: "bundled std/native_easy_process.mika",
             source: include_str!("../../../std/native_easy_process.mika"),
-            exports: &["Command", "Child"],
+            exports: &["Command", "Child", "ProcessCapture"],
         },
     ),
     (
@@ -753,6 +769,11 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "Color",
                 "Anchor",
                 "RadioButton",
+                "Grid",
+                "Scroll",
+                "ListView",
+                "TabBar",
+                "TabItem",
             ],
         },
     ),
@@ -825,7 +846,13 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             name: "easy_events",
             label: "bundled std/native_easy_events.mika",
             source: include_str!("../../../std/native_easy_events.mika"),
-            exports: &["EventEmitter", "EventSubscription", "Event", "EventText"],
+            exports: &[
+                "EventEmitter",
+                "EventSubscription",
+                "Event",
+                "EventText",
+                "EventBinary",
+            ],
         },
     ),
     (
@@ -850,6 +877,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "EventSubscription",
                 "Event",
                 "EventText",
+                "EventBinary",
                 "ws_open",
                 "ws_listen_on",
                 "ws_open_ca",
@@ -889,6 +917,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "pubsub_receive_into",
                 "PubSubReceived",
                 "PubSubMessage",
+                "PubSubBinary",
             ],
         },
     ),
@@ -964,6 +993,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             source: include_str!("../../../std/native_easy_zip.mika"),
             exports: &[
                 "ZipArchive",
+                "ZipBuilder",
                 "zip_create_single",
                 "zip_create_text",
                 "zip_count_buffer",
@@ -1095,6 +1125,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             source: include_str!("../../../std/native_easy_http.mika"),
             exports: &[
                 "HttpRequest",
+                "HttpServer",
+                "ServerRequest",
                 "HttpResponse",
                 "http_request_url",
                 "http_header_text",
@@ -1165,6 +1197,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
             source: include_str!("../../../std/native_easy_system.mika"),
             exports: &[
                 "System",
+                "ProcessUsage",
+                "FilesystemUsage",
                 "Win32",
                 "MacOS",
                 "IOS",
@@ -1189,12 +1223,40 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
     ),
 ];
 
+// Fixed-size geometry is standalone even when imported through @math.
+// Keep it separate from hosted bank kernels so pure imports need no broker.
+const GEOMETRY_MATH: SourceModule = SourceModule {
+    name: "math_geometry",
+    label: "bundled std/math_geometry.mika",
+    source: include_str!("../../../std/math_geometry.mika"),
+    exports: &[
+        "Vec3F64",
+        "QuaternionF64",
+        "transform_point_f64",
+        "geometry_f64_from_bits",
+        "geometry_f64_bits",
+    ],
+};
+
 const SERVICE_MODULES: &[SourceModule] = &[
+    SourceModule {
+        name: "native_kv",
+        label: "bundled std/native_kv.mika",
+        source: include_str!("../../../std/native_kv.mika"),
+        exports: &["KvStore"],
+    },
     SourceModule {
         name: "native_shared_int",
         label: "bundled std/native_shared_int.mika",
         source: include_str!("../../../std/native_shared_int.mika"),
-        exports: &["RcInt", "CellInt", "RefCellInt", "IntBorrow", "IntAccess"],
+        exports: &[
+            "RcInt",
+            "WeakInt",
+            "CellInt",
+            "RefCellInt",
+            "IntBorrow",
+            "IntAccess",
+        ],
     },
     SourceModule {
         name: "native_path",
@@ -1274,7 +1336,9 @@ const SERVICE_MODULES: &[SourceModule] = &[
         name: "native_c",
         label: "bundled std/native_c.mika",
         source: include_str!("../../../std/native_c.mika"),
-        exports: &["CLibrary", "CI32", "CI64", "CF32", "CF64"],
+        exports: &[
+            "CLibrary", "CI32", "CI64", "CF32", "CF64", "CVoid", "CF64I32", "CI32F64",
+        ],
     },
     SourceModule {
         name: "native_browser",
@@ -1320,6 +1384,7 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "cpu_set_affinity",
             "cpu_restore_affinity",
             "cpu_affinity_supported",
+            "cpu_has_feature",
         ],
     },
     SourceModule {
@@ -1903,6 +1968,8 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "system_refresh",
             "system_process_resident_memory",
             "system_process_virtual_memory",
+            "system_process_usage_into",
+            "system_filesystem_usage_into",
             "system_abi_id",
             "system_pointer_bits",
             "system_page_size",
@@ -1975,6 +2042,18 @@ const PORTABLE_DATA_MODULE: SourceModule = SourceModule {
     label: "bundled std/portable_data.mika",
     source: portable_data::SOURCE,
     exports: portable_data::EXPORTS,
+};
+
+const URL_CHECKED_MODULE: SourceModule = SourceModule {
+    name: "url_checked",
+    label: "bundled std/url_checked.mika",
+    source: include_str!("../../../std/url_checked.mika"),
+    exports: &[
+        "url_percent_encode",
+        "url_percent_decode",
+        "url_percent_encode_bytes",
+        "url_percent_decode_bytes",
+    ],
 };
 
 fn merge_source_library(
@@ -2804,6 +2883,37 @@ fn collect(
                 continue;
             }
 
+            // Strict percent-byte functions opt into the portable source.
+            // Mixed named imports retain their legacy URL dispatch.
+            if module == "url" {
+                if let ImportKind::Items(names) = kind {
+                    let checked = &URL_CHECKED_MODULE;
+                    let selected = names
+                        .iter()
+                        .filter(|n| checked.exports.contains(&n.as_str()))
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    if !selected.is_empty() {
+                        if visited.owned_files.is_some() || visited.source_trace.is_some() {
+                            return Err("checked URL helpers require an explicit local copy in owned artifacts or source locks".into());
+                        }
+                        merge_source_library(checked, &ImportKind::Items(selected), out, visited)?;
+                        let legacy = names
+                            .iter()
+                            .filter(|n| !checked.exports.contains(&n.as_str()))
+                            .cloned()
+                            .collect::<Vec<_>>();
+                        if !legacy.is_empty() {
+                            if let Item::Import { kind, .. } = &mut item {
+                                *kind = ImportKind::Items(legacy);
+                            }
+                            out.push(item);
+                        }
+                        continue;
+                    }
+                }
+            }
+
             // Preserve legacy filesystem imports while exposing the managed File
             // object from @fs as well as @io.
             if module == "fs" {
@@ -2852,6 +2962,20 @@ fn collect(
                 }
             }
 
+            // The class is an explicit opt-in to bounded native services;
+            // retain the existing Result/Option functions in the source VM.
+            if module == "kv" && matches!(kind, ImportKind::Items(names) if names == &["KvStore"]) {
+                if visited.owned_files.is_some() || visited.source_trace.is_some() {
+                    return Err("native KV class requires ordinary source execution".into());
+                }
+                merge_buffer_object(out, visited)?;
+                let library = SERVICE_MODULES
+                    .iter()
+                    .find(|library| library.name == "native_kv")
+                    .unwrap();
+                merge_source_library(library, kind, out, visited)?;
+                continue;
+            }
             // Preserve typed json imports; new document symbols opt in to the
             // shared service. Split mixed named imports without changing the
             // older json identities or bare local file resolution.
@@ -2927,6 +3051,40 @@ fn collect(
                 if visited.owned_files.is_some() || visited.source_trace.is_some() {
                     return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));
                 }
+                let geometry_rest;
+                let kind = if library.name == "native_math" {
+                    if let ImportKind::Items(names) = kind {
+                        let pure: Vec<String> = names
+                            .iter()
+                            .filter(|name| GEOMETRY_MATH.exports.contains(&name.as_str()))
+                            .cloned()
+                            .collect();
+                        if !pure.is_empty() {
+                            merge_source_library(
+                                &GEOMETRY_MATH,
+                                &ImportKind::Items(pure),
+                                out,
+                                visited,
+                            )?;
+                            let rest: Vec<String> = names
+                                .iter()
+                                .filter(|name| !GEOMETRY_MATH.exports.contains(&name.as_str()))
+                                .cloned()
+                                .collect();
+                            if rest.is_empty() {
+                                continue;
+                            }
+                            geometry_rest = ImportKind::Items(rest);
+                            &geometry_rest
+                        } else {
+                            kind
+                        }
+                    } else {
+                        kind
+                    }
+                } else {
+                    kind
+                };
                 if library.name == "native_effect" {
                     merge_buffer_object(out, visited)?;
                     let tasks = &EASY_SERVICES
@@ -2952,7 +3110,11 @@ fn collect(
                 }
                 if matches!(
                     library.name,
-                    "native_schema" | "native_ai" | "native_browser" | "native_shared_int"
+                    "native_schema"
+                        | "native_ai"
+                        | "native_browser"
+                        | "native_shared_int"
+                        | "native_kv"
                 ) {
                     merge_buffer_object(out, visited)?;
                 }

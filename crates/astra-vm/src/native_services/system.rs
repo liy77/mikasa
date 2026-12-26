@@ -63,6 +63,39 @@ impl SystemState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
+        if op == 1430 || op == 1431 {
+            let result = match op {
+                1430 if args[2..] == [0, 0] => {
+                    crate::system_platform::process_usage().and_then(|values| {
+                        let mut bytes = [0u8; 72];
+                        for (chunk, value) in bytes.chunks_exact_mut(8).zip(values) {
+                            chunk.copy_from_slice(&value.to_le_bytes());
+                        }
+                        output(bank, args[0], args[1], &bytes)
+                    })
+                }
+                1431 => (|| {
+                    let start = usize::try_from(args[0]).map_err(|_| INVALID)?;
+                    let size = usize::try_from(args[1]).map_err(|_| INVALID)?;
+                    if size > 4096 {
+                        return Err(INVALID);
+                    }
+                    let end = start
+                        .checked_add(size)
+                        .filter(|&end| end <= bank.len())
+                        .ok_or(INVALID)?;
+                    let path = std::str::from_utf8(&bank[start..end]).map_err(|_| ENCODING)?;
+                    let values = crate::system_platform::filesystem_usage(path)?;
+                    let mut bytes = [0u8; 48];
+                    for (chunk, value) in bytes.chunks_exact_mut(8).zip(values) {
+                        chunk.copy_from_slice(&value.to_le_bytes());
+                    }
+                    output(bank, args[2], args[3], &bytes)
+                })(),
+                _ => Err(INVALID),
+            };
+            return Ok(result.unwrap_or_else(|code| code));
+        }
         if (1400..=1429).contains(&op) {
             let result = if matches!(op, 1407 | 1408 | 1428 | 1429) {
                 if args[2..] != [0, 0] {
@@ -156,6 +189,41 @@ mod tests {
         if !cfg!(target_os = "ios") {
             assert_eq!(call(&mut s, 1408, [0, 16, 0, 0], &mut bank), -11);
             assert_eq!(bank, [0x55; 16]);
+        }
+    }
+
+    #[test]
+    fn resource_snapshots_have_exact_sizes_and_do_not_write_on_failure() {
+        let mut state = SystemState::default();
+        let mut bank = [0x55; 128];
+        let failed = call(&mut state, 1430, [0, 71, 0, 0], &mut bank);
+        assert!(failed < 0);
+        assert_eq!(bank, [0x55; 128]);
+        assert_eq!(call(&mut state, 1430, [0, 72, 1, 0], &mut bank), INVALID);
+        assert_eq!(bank, [0x55; 128]);
+        bank[..3].copy_from_slice(b"bad");
+        let before = bank;
+        assert!(call(&mut state, 1431, [0, 3, 8, 48], &mut bank) < 0);
+        assert_eq!(bank, before);
+        #[cfg(any(
+            target_os = "linux",
+            target_os = "android",
+            target_os = "macos",
+            target_os = "ios"
+        ))]
+        {
+            assert_eq!(call(&mut state, 1430, [8, 72, 0, 0], &mut bank), 72);
+            let expected = crate::system_platform::process_usage().unwrap();
+            let actual = |bank: &[u8], index: usize| {
+                i64::from_le_bytes(bank[8 + index * 8..16 + index * 8].try_into().unwrap())
+            };
+            assert!(actual(&bank, 0) <= expected[0] && actual(&bank, 1) <= expected[1]);
+            assert!(actual(&bank, 2) > 0 && actual(&bank, 2) <= expected[2]);
+            bank[0] = b'/';
+            assert_eq!(call(&mut state, 1431, [0, 1, 8, 48], &mut bank), 48);
+            let expected = crate::system_platform::filesystem_usage("/").unwrap();
+            assert_eq!(actual(&bank, 0), expected[0]);
+            assert_eq!(actual(&bank, 1), expected[1]);
         }
     }
 

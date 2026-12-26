@@ -433,3 +433,34 @@ Status -1 invalid argument, -2 path/runtime unavailable, -5 host/protocol I/O,
 -7 closed handle, -8 timeout, -9 capacity/limit, -10 encoding, -12 JavaScript
 exception, -13 requested type mismatch. One-shot status also preserves the
 actual child exit code.
+
+
+## Runtime and value convenience methods
+
+`JavaScript::node()`, `JavaScript::bun()` and `JavaScript::deno()` use the
+explicitly named runtime from PATH; they do not install software or silently
+select another runtime. `JsResult.ok()` means a valid captured execution
+with exit status zero. `JsModule.call0(name,timeout)` and
+`call0Int(name,timeout)` pass an empty argument array through the existing
+checked persistent-module protocol.
+
+Use `JsValue.isUndefined()`, `isNull()`, `isBool()`, `isNumber()`,
+`isString()`, `isArray()`, `isObject()`, `isBigInt()`, `isBytes()`
+to distinguish results without memorizing the kind codes. All predicates
+return false for failed or closed values. `fitsInt()` verifies the exact
+signed 64-bit representation, including representable BigInts; it is distinct
+from JavaScript's Number type. No interpolation of a caller string into a
+JavaScript program is introduced by these helpers.
+
+```mika
+import { JavaScript } from @js
+func main() {
+    js = JavaScript::node()
+    if !js.valid() { return }
+    result = js.eval("console.log(42)",5000)
+    println(result.ok())
+    println(result.stdoutText())
+    _r = result.close()
+    _j = js.close()
+}
+```

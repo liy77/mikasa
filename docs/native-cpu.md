@@ -205,3 +205,16 @@ NUL is written. The CPU service does not enumerate arbitrary processes or
 change clock rates, voltages, boot configuration, priority or system affinity.
 Use trusted programs; the guarded execution and Pure contracts do not grant
 these native service effects. See [shared services](native-services.md).
+
+### Query one CPU feature
+
+`Cpu::hasFeature(name)` uses actual runtime detection on x86/x86-64/AArch64 without parsing JSON. Returns 1 if available, 0 for a recognized but unavailable feature, -1 for invalid names, -13 for unsupported architecture. Accepted names: sse, sse2, sse3, ssse3, sse4.1, sse4.2, popcnt, aes, pclmulqdq, avx, avx2, fma, bmi1, bmi2, lzcnt, adx, rdrand, rdseed, sha, avx512f, avx512bw, avx512vl, fp, neon, sha2, crc, lse, dotprod and sve. The query describes the host, not the guest architecture.
+
+`cpu_has_feature(offset,size)` (operation 1432) accepts a 1–32-byte ASCII feature name at the bank offset and returns the same status.
+
+```mika
+import { Cpu } from @cpu
+func main() {
+    if Cpu::hasFeature("avx2") == 1 { println("AVX2") }
+}
+```

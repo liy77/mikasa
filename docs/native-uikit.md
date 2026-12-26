@@ -575,3 +575,14 @@ and [separate virtual shadows](https://github.com/liy77/mocida/blob/1dce82437695
 Builder/serialization tests are not screenshots or GPU render measurements;
 real hardware map/PCF presentation must be tested in a matching Windows
 renderer session.
+
+### Typed nested containers
+
+`Grid::new(columns,gap,cellHeight)`, `Scroll::new(width,height,gap)`,
+`ListView::new(width,height,itemHeight)` and
+`TabBar::new(width,height,selected,eventId)` produce reusable nested layouts.
+Pass these to `app.begin(layout)` and close with `app.end()`.
+`TabItem::new(label)` is a one-shot descriptor used inside a TabBar.
+The root `app.layout(...)` still accepts HStack, VStack or ZStack only.
+These factories use the existing checked Mocida document-builder routes;
+renderer availability and platform support still apply.

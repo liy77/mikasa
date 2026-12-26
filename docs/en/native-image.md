@@ -268,3 +268,41 @@ Bits arguments are IEEE f64 bit patterns in i64; descriptors are four little-end
 ## Performance
 
 The image engine performs pixel transforms and codecs in compiled Rust host code shared by all routes. Box blur uses two sliding-sum passes O(pixels), without radius-proportional per-pixel work. Gaussian filtering is more expensive; use blur when speed matters. Native guest code crosses the service ABI once per bulk operation; use resize, crop, fill and byte-buffer transfers rather than per-pixel broker round trips for large images. The engine uses real image-rs filters, not simulated results. Image-specific speedup against another implementation has not been established; compare exact dimensions, filters, input/output format and actual timing before claiming a performance advantage.
+
+### Tonal adjustments and channel extraction
+
+These operations create an independent image: the original pixels and handle
+are unchanged. These four methods are in the native SDK; the current WebAssembly playground does not expose them. They run through the native image engine (service-backed AOT,
+VM, owned VM, JIT, and the generated Rust backend share this implementation).
+Check the new handle before use and close it when done.
+
+| Method | Behavior |
+| --- | --- |
+| `image.gamma(gamma)` | 0.1–10.0, finite; RGB mapping `round(255 * (channel / 255)^(1/gamma))`. Greater than 1 lightens midtones. |
+| `image.levels(low,high)` | Integer endpoints 0–255, low < high. Clamps and linearly maps that range to 0–255. |
+| `image.channel(channel)` | 0 red, 1 green, 2 blue, 3 alpha, 4 luma; outputs opaque grayscale for inspection. |
+| `image.equalizeRgb()` | Per-channel histogram equalization; constant channels stay unchanged, and transparent pixel RGB values participate in the histogram. |
+
+Gamma, levels and equalization preserve the alpha samples exactly. Gamma and
+levels build one 256-entry lookup table; equalization uses three bounded
+histograms and lookup tables, followed by a linear pixel pass (no per-pixel
+transcendental operations or repeated image-sized allocations). The existing
+image handle and resource limits still apply. Invalid arguments return a
+negative status; no partially processed image is returned.
+
+```mika
+import { Image } from @image
+func main() {
+    source = Image::open("input.png")
+    if !source.valid() { return }
+    corrected = source.gamma(1.4)
+    if corrected.valid() {
+        println(corrected.savePng("corrected.png"))
+        _close = corrected.close()
+    }
+    _close = source.close()
+}
+```
+
+See the [advanced image and PDF fixture](../../examples/native/image_pdf_advanced.mika)
+for exact pixel and PDF drawing assertions.

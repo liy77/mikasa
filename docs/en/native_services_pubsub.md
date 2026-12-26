@@ -236,3 +236,12 @@ func main() {
     println(status == 0 && pubsub_close(publisher) == 0)
 }
 ```
+
+### Managed binary messages
+
+`Publisher.publishBinary(topic,Vec<int>)` accepts byte values 0–255 and
+at most 65536 bytes. `Subscriber.receiveBinary(timeoutMs)` returns
+`PubSubBinary`, preserving NUL and non-UTF-8. Access independent copies
+with `topicBytes()` and `payloadBytes()`; `topic_len`, `payload_len`,
+`status`, `valid()` and `close()` provide status and lifecycle.
+An empty payload succeeds with status 1. Closing invalidates aliases.

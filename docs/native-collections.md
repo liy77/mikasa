@@ -116,3 +116,49 @@ not executed on a different backend. The Rust transpiler has separate real
 compiler never invokes those implementations.
 
 The complete example was also transpiled, Cargo-built and run; its 27 output lines matched native PE, ELF, VM and bytecode.
+
+## Expanded native collection algorithms
+
+The [standalone conformance example](../examples/native/collections_expanded.mika)
+also exercises the following named imports:
+
+| Library | Operations |
+| --- | --- |
+| @collections | upper_bound_ints, count_sorted_ints, is_sorted_ints, merge_sorted_ints |
+| @iter | last_position, sum_checked, collect_equal, collect_between |
+| @slice | compare_ints, find_subsequence_ints |
+| @array | array_fill_ints, array_reverse_ints |
+| @vec | vec_replace_range_ints, vec_retain_not_equal_ints, vec_rotate_left_ints |
+| @option | option_positive_int, option_find_int |
+| @result | result_require_positive, result_require_index |
+| @default | default_int_or, default_bool_or |
+| @ops | ops_ceil_div, ops_divisible |
+| @generic_collections | iterator_collect_not_equal, iterator_reset, iterator_skip, deque_is_empty, deque_clear |
+
+Sorted bounds require an ascending input; merge is linear, and upper bound is
+logarithmic. Slice search returns the first contiguous occurrence, including
+zero for an empty needle; the search is O(n*m) in the worst case. Array fill
+and reverse consume the input, preserving its length. Vector replacement
+copies the half-open range [start,end) into a new result and leaves both inputs
+unchanged. Rotation accepts a nonnegative count modulo the length. Checked
+vector/array operations use Err(1) for invalid bounds and Err(2) for output
+beyond 65,536 elements. A checked sum returns Err(1) on signed overflow.
+Ceiling division rounds toward positive infinity; divisibility returns
+Ok(1) or Ok(0), and zero divisor returns Err(2). The explicit default helpers
+choose fallback only when absent is true. Typed iterators support int/bool
+lanes, and skip clamps to remaining items (negative count does nothing).
+Deque clear retains its allocation and drops the logical queue contents.
+
+Compile and execute without a host-service broker:
+
+```sh
+mikasa build --target linux-x86_64 examples/native/collections_expanded.mika -o collections
+./collections
+mikasa build --target linux-x86_64 examples/native/collections_deque_expanded.mika -o deque
+./deque
+mikasa run --backend vm examples/native/collections_expanded.mika
+```
+
+The main example prints 34 true assertions and the [deque example](../examples/native/collections_deque_expanded.mika) prints 2. A combined checked-ownership VM fixture currently fails with an owner-shadow diagnostic; keep the deque witness separate in that profile. These are source-level checked
+operations, not arbitrary generic Rust traits or callbacks. Native support
+still uses the documented scalar-lane collection representation.

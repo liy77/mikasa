@@ -389,6 +389,46 @@ impl Pdfs {
         let p = page_id(d, page)?;
         append(d, p, ops)
     }
+    pub(crate) fn ellipse(&mut self, id: i64, page: i64, v: [i64; 6]) -> Result<i64, i64> {
+        let [cx, cy, rx, ry, color, fill] = v;
+        point(cx)?;
+        point(cy)?;
+        positive(rx, 14400)?;
+        positive(ry, 14400)?;
+        if !(0..=1).contains(&fill) {
+            return Err(INVALID);
+        }
+        let (cx, cy, rx, ry) = (cx as f32, cy as f32, rx as f32, ry as f32);
+        let (kx, ky) = (rx * 0.552_284_8, ry * 0.552_284_8);
+        let coords = |v: &[f32]| v.iter().copied().map(Object::Real).collect();
+        let ops = vec![
+            Operation::new(if fill == 1 { "rg" } else { "RG" }, rgb(color)?),
+            Operation::new("w", vec![1.into()]),
+            Operation::new("m", coords(&[cx + rx, cy])),
+            Operation::new(
+                "c",
+                coords(&[cx + rx, cy + ky, cx + kx, cy + ry, cx, cy + ry]),
+            ),
+            Operation::new(
+                "c",
+                coords(&[cx - kx, cy + ry, cx - rx, cy + ky, cx - rx, cy]),
+            ),
+            Operation::new(
+                "c",
+                coords(&[cx - rx, cy - ky, cx - kx, cy - ry, cx, cy - ry]),
+            ),
+            Operation::new(
+                "c",
+                coords(&[cx + kx, cy - ry, cx + rx, cy - ky, cx + rx, cy]),
+            ),
+            Operation::new("h", vec![]),
+            Operation::new(if fill == 1 { "f" } else { "S" }, vec![]),
+        ];
+        self.reserve(1024)?;
+        let d = self.edit(id)?;
+        let p = page_id(d, page)?;
+        append(d, p, ops)
+    }
     pub(crate) fn image(
         &mut self,
         id: i64,
@@ -690,6 +730,21 @@ impl PdfDocument {
             )
         })
     }
+    pub fn ellipse(
+        &self,
+        page: i64,
+        cx: i64,
+        cy: i64,
+        rx: i64,
+        ry: i64,
+        color: i64,
+        fill: bool,
+    ) -> i64 {
+        access(|s| s.ellipse(self.handle, page, [cx, cy, rx, ry, color, i64::from(fill)]))
+    }
+    pub fn circle(&self, page: i64, cx: i64, cy: i64, radius: i64, color: i64, fill: bool) -> i64 {
+        self.ellipse(page, cx, cy, radius, radius, color, fill)
+    }
     pub fn image(
         &self,
         page: i64,
@@ -712,6 +767,24 @@ impl PdfDocument {
     }
     pub fn setAuthor(&self, value: impl AsRef<str>) -> i64 {
         self.setMetadata(1, value)
+    }
+    pub fn setSubject(&self, value: impl AsRef<str>) -> i64 {
+        self.setMetadata(2, value)
+    }
+    pub fn setKeywords(&self, value: impl AsRef<str>) -> i64 {
+        self.setMetadata(3, value)
+    }
+    pub fn setCreator(&self, value: impl AsRef<str>) -> i64 {
+        self.setMetadata(4, value)
+    }
+    pub fn subject(&self) -> String {
+        self.metadata(2)
+    }
+    pub fn keywords(&self) -> String {
+        self.metadata(3)
+    }
+    pub fn creator(&self) -> String {
+        self.metadata(4)
     }
     pub fn metadataLength(&self, key: i64) -> i64 {
         access(|s| s.info(self.handle, key).map(|v| v.len() as i64))

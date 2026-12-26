@@ -1,0 +1,63 @@
+import { upper_bound_ints, count_sorted_ints, is_sorted_ints, merge_sorted_ints } from @collections
+import { last_position, sum_checked, collect_equal, collect_between } from @iter
+import { compare_ints, find_subsequence_ints } from @slice
+import { array_fill_ints, array_reverse_ints } from @array
+import { vec_replace_range_ints, vec_retain_not_equal_ints, vec_rotate_left_ints } from @vec
+import { option_positive_int, option_find_int } from @option
+import { result_require_positive, result_require_index } from @result
+import { default_int_or, default_bool_or } from @default
+import { ops_ceil_div, ops_divisible } from @ops
+import { ScalarIterator, iterator_new, iterator_current, iterator_remaining, iterator_collect_not_equal, iterator_skip, iterator_reset } from @generic_collections
+
+func main() {
+    a: Vec<int> = [1,2,2,4]
+    b: Vec<int> = [2,3,5]
+    empty: Vec<int> = []
+    unsorted: Vec<int> = [2,1]
+    high: Vec<int> = [9223372036854775807,1]
+    low: Vec<int> = [(-9223372036854775807 - 1),-1]
+    needle: Vec<int> = [2,2]
+    absent: Vec<int> = [2,4,9]
+    println(upper_bound_ints(&a,2) == 3)
+    println(count_sorted_ints(&a,2) == 2 && count_sorted_ints(&a,0) == 0 && count_sorted_ints(&empty,0) == 0)
+    println(is_sorted_ints(&a) && is_sorted_ints(&empty) && !is_sorted_ints(&unsorted))
+    match merge_sorted_ints(&a,&b) { Ok(result23) => { println(result23.len() == 7 && result23[0] == 1 && result23[3] == 2 && result23[4] == 3 && result23[6] == 5) } Err(_) => { println(false) } }
+    match last_position(&a,2) { Ok(result24) => { println(result24 == 2) } Err(_) => { println(false) } }
+    match last_position(&a,9) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    match sum_checked(&a) { Ok(result26) => { println(result26 == 9) } Err(_) => { println(false) } }
+    match sum_checked(&high) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    match sum_checked(&low) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    eq = collect_equal(&a,2)
+    between = collect_between(&a,2,3)
+    println(eq.len() == 2 && eq[0] == 2 && eq[1] == 2)
+    println(between.len() == 2 && between[1] == 2)
+    println(compare_ints(&a,&b) == -1 && compare_ints(&b,&a) == 1 && compare_ints(&a,&a) == 0)
+    match find_subsequence_ints(&a,&needle) { Ok(result34) => { println(result34 == 1) } Err(_) => { println(false) } }
+    match find_subsequence_ints(&a,&absent) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    match find_subsequence_ints(&a,&empty) { Ok(result36) => { println(result36 == 0) } Err(_) => { println(false) } }
+    match array_fill_ints([1,2,3],8) { Ok(result37) => { println(result37.len() == 3 && result37[0] == 8 && result37[2] == 8) } Err(_) => { println(false) } }
+    match array_reverse_ints([1,2,3]) { Ok(result38) => { println(result38.len() == 3 && result38[0] == 3 && result38[2] == 1) } Err(_) => { println(false) } }
+    match vec_replace_range_ints(&a,1,3,&b) { Ok(result39) => { println(result39.len() == 5 && result39[0] == 1 && result39[3] == 5 && result39[4] == 4) } Err(_) => { println(false) } }
+    match vec_replace_range_ints(&a,-1,3,&b) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    match vec_retain_not_equal_ints(&a,2) { Ok(result41) => { println(result41.len() == 2 && result41[0] == 1 && result41[1] == 4) } Err(_) => { println(false) } }
+    match vec_rotate_left_ints([1,2,3],4) { Ok(result42) => { println(result42[0] == 2 && result42[1] == 3 && result42[2] == 1) } Err(_) => { println(false) } }
+    match vec_rotate_left_ints([1,2,3],-1) { Ok(_) => { println(false) } Err(e) => { println(e == 1) } }
+    match option_positive_int(0) { Some(_) => { println(false) } None => { println(true) } }
+    match option_find_int(&a,2) { Some(v) => { println(v == 1) } None => { println(false) } }
+    match result_require_positive(7,90) { Ok(result46) => { println(result46 == 7) } Err(_) => { println(false) } }
+    match result_require_index(4,4,90) { Ok(_) => { println(false) } Err(e) => { println(e == 90) } }
+    println(default_int_or(7,true,9) == 9 && default_int_or(7,false,9) == 7 && !default_bool_or(true,true,false))
+    match ops_ceil_div(-7,3) { Ok(result49) => { println(result49 == -2) } Err(_) => { println(false) } }
+    match ops_ceil_div(7,3) { Ok(result50) => { println(result50 == 3) } Err(_) => { println(false) } }
+    match ops_ceil_div(1,0) { Ok(_) => { println(false) } Err(e) => { println(e == 2) } }
+    match ops_divisible((-9223372036854775807 - 1),-1) { Ok(result52) => { println(result52 == 1) } Err(_) => { println(false) } }
+    flags: Vec<bool> = [true,false,true]
+    remaining = iterator_collect_not_equal::<bool>(&flags,true)
+    println(remaining.len() == 1 && !remaining[0])
+    mut cursor: ScalarIterator<int> = iterator_new::<int>(&a,0)
+    iterator_skip::<int>(&mut cursor,100)
+    println(iterator_remaining::<int>(&cursor) == 0)
+    iterator_reset::<int>(&mut cursor)
+    iterator_skip::<int>(&mut cursor,-1)
+    match iterator_current::<int>(&cursor) { Ok(result61) => { println(result61 == 1) } Err(_) => { println(false) } }
+}

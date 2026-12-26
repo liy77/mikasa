@@ -24,3 +24,10 @@ func Result<int,int> clamp(value: int, lower: int, upper: int) {
     if value > upper { return Ok(upper) }
     return Ok(value)
 }
+
+func bool in_range(value: int, lower: int, upper: int) { return value >= lower && value <= upper }
+func int compare_bool(left: bool, right: bool) {
+    if left == right { return 0 }
+    if left { return 1 }
+    return -1
+}

@@ -238,3 +238,11 @@ func main() {
 `setRestartPolicy(name, policy, maxRetries, timeoutMs)` aceita "no", "always", "unless-stopped" ou "on-failure". Apenas on-failure permite tentativas diferentes de zero, 1–1.000. Zero omite essa contagem. As duas APIs de alteração retornam o ContainerResult existente, com código de saída e diagnóstico real; código 0 significa aceite, não comprovação da aplicação pelo cgroup. A política de reinício pode provocar reinicializações futuras; alterar recursos pode interromper um aplicativo ativo. Esses métodos não são um mecanismo de isolamento.
 
 As amostras tipadas aceitam até 65.536 bytes de JSON; respostas grandes, malformadas ou de vários contêineres falham, e erros do processo preservam seu código. Valem os limites de captura e timeout de 1–60.000 ms. Consulte as referências oficiais [Docker stats](https://docs.docker.com/reference/cli/docker/container/stats/), [Docker update](https://docs.docker.com/reference/cli/docker/container/update/), [Podman stats](https://docs.podman.io/en/stable/markdown/podman-stats.1.html) e [Podman update](https://docs.podman.io/en/stable/markdown/podman-update.1.html) para as diferenças por plataforma. Os testes executam um subprocesso real que fornece JSON conhecido e valida os argumentos exatos, não um daemon.
+
+### Operações adicionais do motor
+
+`pause(name,timeoutMs)` e `unpause(name,timeoutMs)` pausam e retomam
+um container existente. `networks(timeoutMs)` e `volumes(timeoutMs)`
+listam redes e volumes. São chamadas reais ao CLI configurado, sem shell,
+com o nome depois de `--`; feche o resultado. As métricas estruturadas
+também reconhecem os campos Podman `net_io` e `block_io`.

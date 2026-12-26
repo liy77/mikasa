@@ -96,3 +96,108 @@ func Result<Vec<int>,int> zero_range_bytes(data: &Vec<int>, offset: int, count: 
     }
     return Ok(out)
 }
+
+// Fixed-width two's complement integers; 1, 2, 4 or 8 bytes in either
+// byte order. Unsigned 64-bit values are not representable as int.
+func Result<int,int> read_signed(data: &Vec<int>, offset: int, width: int, big_endian: bool) {
+    if width != 1 && width != 2 && width != 4 && width != 8 { return Err(1) }
+    len_usize = data.len()
+    if !ptr_valid_range(len_usize as i64,offset,width) { return Err(1) }
+    if !ptr_valid_bytes(data) { return Err(2) }
+    mut index = offset+width-1
+    if big_endian { index = offset }
+    mut value = data[index as usize]
+    if value >= 128 { value -= 256 }
+    mut i = 1
+    while i < width {
+        index = offset+width-1-i
+        if big_endian { index = offset+i }
+        value = value*256+data[index as usize]
+        i += 1
+    }
+    return Ok(value)
+}
+
+func Result<int,int> read_unsigned(data: &Vec<int>, offset: int, width: int, big_endian: bool) {
+    if width != 1 && width != 2 && width != 4 { return Err(1) }
+    len_usize = data.len()
+    if !ptr_valid_range(len_usize as i64,offset,width) { return Err(1) }
+    if !ptr_valid_bytes(data) { return Err(2) }
+    mut value = 0
+    mut i = 0
+    while i < width {
+        mut index = offset+width-1-i
+        if big_endian { index = offset+i }
+        value = value*256+data[index as usize]
+        i += 1
+    }
+    return Ok(value)
+}
+
+func Result<Vec<int>,int> write_signed(data: &Vec<int>, offset: int, width: int, value: int, big_endian: bool) {
+    if width != 1 && width != 2 && width != 4 && width != 8 { return Err(1) }
+    len_usize = data.len()
+    len = len_usize as i64
+    if !ptr_valid_range(len,offset,width) { return Err(1) }
+    if !ptr_valid_bytes(data) { return Err(2) }
+    if width == 1 && (value < (0-128) || value > 127) { return Err(4) }
+    if width == 2 && (value < (0-32768) || value > 32767) { return Err(4) }
+    if width == 4 && (value < (0-2147483648) || value > 2147483647) { return Err(4) }
+    mut encoded: Vec<int> = []
+    mut n = value
+    mut i = 0
+    while i < width {
+        mut low = n%256
+        if low < 0 { low += 256 }
+        encoded.push(low)
+        n = (n-low)/256
+        i += 1
+    }
+    mut out: Vec<int> = []
+    i = 0
+    while i < len {
+        if i >= offset && i-offset < width {
+            mut index = i-offset
+            if big_endian { index = width-1-index }
+            out.push(encoded[index as usize])
+        } else { out.push(data[i as usize]) }
+        i += 1
+    }
+    return Ok(out)
+}
+func Result<Vec<int>,int> write_unsigned(data: &Vec<int>, offset: int, width: int, value: int, big_endian: bool) {
+    if width != 1 && width != 2 && width != 4 { return Err(1) }
+    len_usize = data.len()
+    if !ptr_valid_range(len_usize as i64,offset,width) { return Err(1) }
+    if !ptr_valid_bytes(data) { return Err(2) }
+    if value < 0 { return Err(4) }
+    mut signed_value = value
+    if width == 1 {
+        if value > 255 { return Err(4) }
+        if value >= 128 { signed_value -= 256 }
+    }
+    if width == 2 {
+        if value > 65535 { return Err(4) }
+        if value >= 32768 { signed_value -= 65536 }
+    }
+    if width == 4 {
+        if value > 4294967295 { return Err(4) }
+        if value >= 2147483648 { signed_value -= 4294967296 }
+    }
+    return write_signed(data,offset,width,signed_value,big_endian)
+}
+
+func Result<Vec<int>,int> fill_range_bytes(data: &Vec<int>, offset: int, count: int, value: int) {
+    len_usize = data.len()
+    len = len_usize as i64
+    if !ptr_valid_range(len,offset,count) { return Err(1) }
+    if value < 0 || value > 255 || !ptr_valid_bytes(data) { return Err(2) }
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < len {
+        if i >= offset && i-offset < count { out.push(value) }
+        else { out.push(data[i as usize]) }
+        i += 1
+    }
+    return Ok(out)
+}

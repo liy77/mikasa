@@ -121,13 +121,48 @@ fn count(n: usize) -> R<i64> {
     i64::try_from(n).map_err(|_| LIMIT)
 }
 
-fn detected_features() -> Vec<&'static str> {
-    #[allow(unused_mut)]
-    let mut names = Vec::new();
+const FEATURE_NAMES: &[&str] = &[
+    "sse",
+    "sse2",
+    "sse3",
+    "ssse3",
+    "sse4.1",
+    "sse4.2",
+    "popcnt",
+    "aes",
+    "pclmulqdq",
+    "avx",
+    "avx2",
+    "fma",
+    "bmi1",
+    "bmi2",
+    "lzcnt",
+    "adx",
+    "rdrand",
+    "rdseed",
+    "sha",
+    "avx512f",
+    "avx512bw",
+    "avx512vl",
+    "fp",
+    "neon",
+    "sha2",
+    "crc",
+    "lse",
+    "dotprod",
+    "sve",
+];
+
+fn feature_available(name: &str) -> R<bool> {
+    if !FEATURE_NAMES.contains(&name) {
+        return Err(INVALID);
+    }
     #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
     {
-        macro_rules! add { ($($f:tt),*) => { $(if std::is_x86_feature_detected!($f) {names.push($f);})* }; }
-        add!(
+        macro_rules! detect {
+            ($($f:tt),*) => { match name { $($f => std::is_x86_feature_detected!($f),)* _ => false } };
+        }
+        Ok(detect!(
             "sse",
             "sse2",
             "sse3",
@@ -150,14 +185,27 @@ fn detected_features() -> Vec<&'static str> {
             "avx512f",
             "avx512bw",
             "avx512vl"
-        );
+        ))
     }
     #[cfg(target_arch = "aarch64")]
     {
-        macro_rules! add { ($($f:tt),*) => { $(if std::arch::is_aarch64_feature_detected!($f) {names.push($f);})* }; }
-        add!("fp", "neon", "aes", "sha2", "crc", "lse", "dotprod", "sve");
+        macro_rules! detect {
+            ($($f:tt),*) => { match name { $($f => std::arch::is_aarch64_feature_detected!($f),)* _ => false } };
+        }
+        Ok(detect!(
+            "fp", "neon", "aes", "sha2", "crc", "lse", "dotprod", "sve"
+        ))
     }
-    names
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64", target_arch = "aarch64")))]
+    Err(UNSUPPORTED)
+}
+
+fn detected_features() -> Vec<&'static str> {
+    FEATURE_NAMES
+        .iter()
+        .copied()
+        .filter(|name| feature_available(name) == Ok(true))
+        .collect()
 }
 
 fn range(bank: &[u8], off: i64, len: i64) -> R<std::ops::Range<usize>> {
@@ -317,7 +365,7 @@ impl CpuState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
-        if !(940..=959).contains(&op) {
+        if !(940..=959).contains(&op) && op != 1432 {
             return Err(format!("unknown CPU service operation {op}"));
         }
         Ok(self.dispatch(op, args, bank).unwrap_or_else(|e| e))
@@ -337,6 +385,19 @@ impl CpuState {
             return Err(UNSUPPORTED);
         }
         match op {
+            1432 => {
+                if !(1..=32).contains(&b) {
+                    return Err(INVALID);
+                }
+                let name = std::str::from_utf8(&bank[range(bank, a, b)?]).map_err(|_| INVALID)?;
+                if !name
+                    .bytes()
+                    .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == b'.')
+                {
+                    return Err(INVALID);
+                }
+                Ok(i64::from(feature_available(name)?))
+            }
             940 => self.sample()?.refresh(),
             941 => count(self.sample()?.sys.cpus().len()),
             942 => count(

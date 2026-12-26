@@ -1,0 +1,11 @@
+import { byte_count, char_count } from @str
+func void counts(text: &str) {
+    match byte_count(text) { Ok(bytes) => println(bytes), Err(e) => println(e) }
+    match char_count(text) { Ok(scalars) => println(scalars), Err(e) => println(e) }
+}
+func main() {
+    counts("ação")
+    counts("ação")
+    counts("👩🏽‍💻")
+    counts("a\0b")
+}

@@ -44,3 +44,50 @@ Use match explícito de Result para portabilidade nativa. O
 exercita Unicode, ASCII, limites, sinais e vetores de checksum conhecidos.
 Consulte também [números e coleções](stdlib-numeric.md) e
 [importações Precise](precise-stdlib.md), o dialeto distinto do compilador Rust.
+
+## Texto portátil avançado e hashing incremental
+
+Os exports seguintes usam a biblioteca portátil standalone em código Mikasa.
+Offsets de texto são **bytes** UTF-8, não índices de escalares Unicode. As
+operações que produzem texto retornam `Result<Vec<int>,int>` de bytes UTF-8
+(use `utf8_from_bytes` de `@text_data` para decodificar). O limite permanece
+65.536 bytes por entrada/saída: `Err(1)` indica excesso e `Err(2)` parâmetro
+inválido, sem truncamento silencioso.
+
+- `@str` / `@string`: `find_text(text,pattern)` (busca linear com tabela
+  de prefixos, -1 quando ausente, 0 para padrão vazio),
+  `count_text(text,pattern)` e `replace_text_bytes(text,pattern,replacement)`
+  (sem sobreposição; rejeitam padrão vazio), `repeat_text_bytes(text,count)`,
+  `trim_ascii_bytes(text)`, `uppercase_ascii_bytes(text)`,
+  `lowercase_ascii_bytes(text)`. Trim remove espaço e U+0009–U+000D das
+  extremidades. Conversões de caixa ASCII preservam os demais bytes UTF-8,
+  não são case folding Unicode.
+- `@char`: `is_unicode_whitespace`, `is_unicode_control`,
+  `encode_utf8_scalar`, `encode_utf16_scalar`. A codificação rejeita
+  escalares inválidos (incluindo surrogates) com `Err(1)`. UTF-16 retorna
+  unidades de código, não bytes serializados; não há BOM.
+- `@ascii`: `eq_ignore_ascii_case` para escalares e
+  `ascii_equal_text` para texto, ignorando apenas caixa ASCII.
+- `@hash`: `adler32_update(state,text)`, `djb2_32_update(state,text)`,
+  `fnv1a32(text)` e `fnv1a32_update(seed,text)`. Inicie com 1, 5381 e
+  2166136261 respectivamente, passando o resultado anterior a cada bloco.
+  O checksum u32 é representado como int; estados inválidos retornam
+  `Err(2)`. São algoritmos **não criptográficos**.
+
+```mika
+import { find_text, replace_text_bytes } from @str
+import { utf8_from_bytes } from @text_data
+func main() {
+    match find_text("café","é") { Ok(index) => println(index), Err(code) => println(code) }
+    match replace_text_bytes("hello hello","hello","oi") {
+        Ok(bytes) => println(utf8_from_bytes(bytes).unwrap()),
+        Err(code) => println(code),
+    }
+}
+```
+
+Saída esperada: `3` e `oi oi`.
+
+O [exemplo de conformidade UTF-8](../../examples/mikasa/utf8-scalar-boundaries.mika)
+distingue bytes e valores escalares Unicode: ação precomposto (6/4), ação decomposto
+(8/6), 👩🏽‍💻 (15/4) e a-NUL-b (3/3). Não são contagens de grafemas nem normalização.

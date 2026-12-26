@@ -181,3 +181,11 @@ func main() {
     );
     native_routes(&p, &"true\n".repeat(10));
 }
+
+#[test]
+fn binary_events_and_pubsub_preserve_embedded_nul_and_non_utf8() {
+    let p = Project::new(include_str!("../examples/native/messaging_binary.mika"));
+    let expected = "true\n".repeat(18);
+    native_routes(&p, &expected);
+    rust_route(&p, &expected);
+}

@@ -507,6 +507,25 @@ impl ContainerEngine {
         cmd.close();
         result
     }
+    pub fn pause(&self, name: &str, timeout_ms: i64) -> ContainerResult {
+        self.subject("pause", name, timeout_ms)
+    }
+    pub fn unpause(&self, name: &str, timeout_ms: i64) -> ContainerResult {
+        self.subject("unpause", name, timeout_ms)
+    }
+    pub fn networks(&self, timeout_ms: i64) -> ContainerResult {
+        self.list("network", timeout_ms)
+    }
+    pub fn volumes(&self, timeout_ms: i64) -> ContainerResult {
+        self.list("volume", timeout_ms)
+    }
+    fn list(&self, kind: &str, timeout_ms: i64) -> ContainerResult {
+        let command = self.command(kind);
+        command.arg("ls");
+        let result = command.run(timeout_ms);
+        command.close();
+        result
+    }
     pub fn restart(&self, name: &str, timeout_ms: i64) -> ContainerResult {
         self.subject("restart", name, timeout_ms)
     }

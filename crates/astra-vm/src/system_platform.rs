@@ -399,6 +399,115 @@ pub(crate) fn text(op: i64) -> Result<Vec<u8>, i64> {
     }
 }
 
+// POSIX current-process resource accounting, never another PID. The OS
+// reports the counters as a single snapshot. Convert timeval and RSS units
+// before publishing any output; an unsupported host is explicit.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios"
+))]
+pub(crate) fn process_usage() -> Result<[i64; 9], i64> {
+    let mut usage = std::mem::MaybeUninit::<libc::rusage>::uninit();
+    // SAFETY: getrusage initializes the caller-owned structure on success.
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, usage.as_mut_ptr()) } != 0 {
+        return Err(OS_ERROR);
+    }
+    let usage = unsafe { usage.assume_init() };
+    fn nanos(t: libc::timeval) -> Result<i64, i64> {
+        let sec = i128::from(t.tv_sec);
+        let micros = i128::from(t.tv_usec);
+        if sec < 0 || !(0..1_000_000).contains(&micros) {
+            return Err(OS_ERROR);
+        }
+        checked_i64(sec * 1_000_000_000 + micros * 1_000)
+    }
+    fn nonnegative<T: TryInto<i64>>(n: T) -> Result<i64, i64> {
+        let n = checked_i64(n)?;
+        if n < 0 {
+            Err(OS_ERROR)
+        } else {
+            Ok(n)
+        }
+    }
+    let peak = nonnegative(usage.ru_maxrss)?;
+    // Darwin reports bytes; Linux and Android report KiB.
+    let peak = if cfg!(any(target_os = "linux", target_os = "android")) {
+        peak.checked_mul(1024).ok_or(LIMIT)?
+    } else {
+        peak
+    };
+    Ok([
+        nanos(usage.ru_utime)?,
+        nanos(usage.ru_stime)?,
+        peak,
+        nonnegative(usage.ru_minflt)?,
+        nonnegative(usage.ru_majflt)?,
+        nonnegative(usage.ru_nvcsw)?,
+        nonnegative(usage.ru_nivcsw)?,
+        nonnegative(usage.ru_inblock)?,
+        nonnegative(usage.ru_oublock)?,
+    ])
+}
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios"
+)))]
+pub(crate) fn process_usage() -> Result<[i64; 9], i64> {
+    Err(UNSUPPORTED)
+}
+
+// Explicit path, read-only metadata, no directory walking or content reads.
+#[cfg(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios"
+))]
+pub(crate) fn filesystem_usage(path: &str) -> Result<[i64; 6], i64> {
+    if path.is_empty() || path.len() > 4096 || !std::path::Path::new(path).is_absolute() {
+        return Err(INVALID);
+    }
+    let path = std::ffi::CString::new(path).map_err(|_| INVALID)?;
+    let mut stats = std::mem::MaybeUninit::<libc::statvfs>::uninit();
+    // SAFETY: both pointers refer to valid caller-owned strings/structures.
+    if unsafe { libc::statvfs(path.as_ptr(), stats.as_mut_ptr()) } != 0 {
+        return Err(OS_ERROR);
+    }
+    let stats = unsafe { stats.assume_init() };
+    let block = if stats.f_frsize == 0 {
+        stats.f_bsize
+    } else {
+        stats.f_frsize
+    };
+    let bytes = |count: u128| -> Result<i64, i64> {
+        checked_i64(count.checked_mul(block as u128).ok_or(LIMIT)?)
+    };
+    if block == 0 {
+        return Err(OS_ERROR);
+    }
+    Ok([
+        checked_i64(block)?,
+        bytes(stats.f_blocks as u128)?,
+        bytes(stats.f_bfree as u128)?,
+        bytes(stats.f_bavail as u128)?,
+        checked_i64(stats.f_files)?,
+        checked_i64(stats.f_favail)?,
+    ])
+}
+#[cfg(not(any(
+    target_os = "linux",
+    target_os = "android",
+    target_os = "macos",
+    target_os = "ios"
+)))]
+pub(crate) fn filesystem_usage(_path: &str) -> Result<[i64; 6], i64> {
+    Err(UNSUPPORTED)
+}
+
 pub(crate) fn scalar(op: i64) -> Result<i64, i64> {
     match op {
         1400 => Ok(abi_id()),

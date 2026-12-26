@@ -1,0 +1,21 @@
+import { Effect, RetryPolicy, Deadline } from @effect
+func main() {
+    fixed = RetryPolicy::fixed(3,10)
+    println(fixed.valid() && fixed.delayMs(1)==10 && fixed.delayMs(2)==10)
+    immediate = RetryPolicy::immediate(3)
+    println(immediate.delayMs(1)==0 && immediate.delayMs(2)==0)
+    invalid = RetryPolicy::fixed(0,10)
+    invalid_result = Effect::succeedPlan(42).retryWithin(invalid,100)
+    println(invalid_result.status==-3)
+    zero = Effect::succeedPlan(42).retryWithin(immediate,0)
+    println(zero.status==-8)
+    good = Effect::succeedPlan(42).retryWithin(immediate,5000)
+    println(good.ok() && good.value==42)
+    failure = Effect::failPlan(7).retryWithin(immediate,5000)
+    println(failure.status==7 && failure.isFailure())
+    defect = Effect::diePlan(9).retryWithin(immediate,5000)
+    println(defect.defect==9 && defect.isDefect())
+    slow = Effect::failPlan(7).retryWithin(RetryPolicy::fixed(3,1000),10)
+    println(slow.status==-8)
+    return
+}

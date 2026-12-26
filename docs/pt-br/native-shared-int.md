@@ -3,12 +3,12 @@
 [English](../en/native-shared-int.md)
 
 Os três módulos nomeados oferecem o mesmo serviço AOT hospedado e exportam
-`RcInt`, `CellInt`, `RefCellInt`, `IntBorrow` e `IntAccess`.
+`RcInt`, `WeakInt`, `CellInt`, `RefCellInt`, `IntBorrow` e `IntAccess`.
 O estado i64 gerenciado é real, sem ponteiros brutos. No backend Precise
 Rust/Cargo, os mesmos nomes de módulos importam os tipos reais de
 `std::rc`, `std::cell` e `std::borrow`. As classes de inteiros formam
 um subconjunto deliberadamente distinto: não são Rc, RefCell e Borrow/Cow
-genéricos do Rust, Weak, RAII automático ou atomics de memória compartilhada.
+genéricos do Rust, Weak genérico, RAII automático ou atomics de memória compartilhada.
 
 ```mikasa
 import { RcInt } from @rc
@@ -64,3 +64,15 @@ Limites de 128 objetos e 512 tokens ativos. A leitura separa status de todo
 valor i64, inclusive negativos, sem confundir erro com dado. Não há
 exposição de memória arbitrária do host.
 Veja o [exemplo](../../examples/native/shared_int_example.mika).
+
+## Referências fracas
+
+RcInt.downgrade() devolve um WeakInt, token que não mantém o valor.
+retain() cria outro token fraco; strongCount() retorna zero depois que
+o último proprietário forte fecha, alive() é falso, e upgrade() falha
+com RcInt de status -2. Enquanto o valor vive, upgrade() cria um novo
+proprietário forte. WeakInt.valid() verifica o token, não o valor.
+close() libera o token; feche-o mesmo após a expiração. Um token fraco
+não lê nem modifica o i64 diretamente. O ID nunca é reutilizado.
+
+Veja a [regressão de ciclo de vida](../../examples/native/shared_weak_example.mika).

@@ -115,3 +115,50 @@ implementação separada usando `std::collections`; o compilador nativo nunca
 invoca essa implementação.
 
 O exemplo completo tambem foi transpilado, compilado pelo Rust e executado: as 27 linhas coincidiram com PE, ELF, VM e bytecode.
+
+## Algoritmos nativos ampliados de coleções
+
+O [exemplo de conformidade independente](../../examples/native/collections_expanded.mika)
+também exercita as importações nomeadas abaixo:
+
+| Biblioteca | Operações |
+| --- | --- |
+| @collections | upper_bound_ints, count_sorted_ints, is_sorted_ints, merge_sorted_ints |
+| @iter | last_position, sum_checked, collect_equal, collect_between |
+| @slice | compare_ints, find_subsequence_ints |
+| @array | array_fill_ints, array_reverse_ints |
+| @vec | vec_replace_range_ints, vec_retain_not_equal_ints, vec_rotate_left_ints |
+| @option | option_positive_int, option_find_int |
+| @result | result_require_positive, result_require_index |
+| @default | default_int_or, default_bool_or |
+| @ops | ops_ceil_div, ops_divisible |
+| @generic_collections | iterator_collect_not_equal, iterator_reset, iterator_skip, deque_is_empty, deque_clear |
+
+Os limites de busca exigem entradas crescentes; merge é linear e upper bound
+é logarítmico. A busca de fatia encontra a primeira ocorrência contígua,
+inclusive zero para uma sequência vazia; custo O(n*m) no pior caso.
+Preenchimento e inversão consomem o array, preservando o comprimento.
+A substituição de vetor copia o intervalo semiaberto [start,end) para um novo
+resultado e não modifica as entradas. A rotação aceita contagem não negativa
+módulo o comprimento. Operações verificadas de vetor/array retornam Err(1) por
+limites inválidos e Err(2) por saída acima de 65.536 elementos. A soma retorna
+Err(1) em overflow com sinal. A divisão ceil arredonda para o infinito
+positivo; divisibilidade retorna Ok(1) ou Ok(0), e divisor zero retorna Err(2).
+Os auxiliares de valor padrão escolhem fallback somente quando absent é true.
+Iteradores tipados suportam int/bool; skip limita a quantidade aos itens
+restantes e ignora contagens negativas. Deque clear mantém a alocação e
+remove o conteúdo lógico da fila.
+
+Compile e execute sem broker de serviços:
+
+```sh
+mikasa build --target linux-x86_64 examples/native/collections_expanded.mika -o collections
+./collections
+mikasa build --target linux-x86_64 examples/native/collections_deque_expanded.mika -o deque
+./deque
+mikasa run --backend vm examples/native/collections_expanded.mika
+```
+
+O exemplo principal imprime 34 verificações true e o [exemplo deque](../../examples/native/collections_deque_expanded.mika) imprime 2. Um exemplo combinado na VM com ownership verificado ainda apresenta diagnóstico de sombreamento do dono; mantenha o teste deque separado nesse perfil. Essas operações verificadas de
+linguagem não representam traits genéricas Rust nem callbacks arbitrários.
+O suporte nativo mantém a representação escalar de coleções documentada.

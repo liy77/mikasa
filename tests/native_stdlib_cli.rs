@@ -116,3 +116,11 @@ fn conversion_and_slice_bounds_are_native_not_host_imports() {
     routes(include_str!("../examples/mikasa/native-convert-slice.mika"),
         "127\n-1\n-32768\n-1\n2147483647\n-1\n255\n-1\n65535\n-1\n4294967295\n-1\n0\n1\n-1\ntrue\ntrue\nfalse\ntrue\n20\n0\n-1\n-1\n");
 }
+
+#[test]
+fn memory_extended_layout_and_endian_operations() {
+    routes(
+        include_str!("../examples/mikasa/native-memory-extended.mika"),
+        &"true\n".repeat(33),
+    );
+}

@@ -66,3 +66,15 @@ func main() {
 ```
 
 On Astra, [binary round trip](../../examples/native/fs_bytes.mika) demonstrates bounded reads, overflow rejection, and sorted names. [Scalar fixture](../../examples/native/fs_classes.mika) uses the same source on native/VM/Rust. See [full I/O API](native_services_io.md) for independent stream handles, read/write/seek/flush/sync, processes and standard streams. These APIs have normal host authority; they are not a sandbox.
+
+## Exact records and file cursor
+
+`File.readExactInto(buffer)` and `readExactIntoAt(buffer,index,count)` perform one service
+call, returning the byte count or -6 on unexpected EOF. An incomplete record advances
+the file cursor by bytes actually read but leaves the entire destination unchanged.
+`readIntoAt` and `writeFromAt` now reject negative/out-of-range indices and stale buffers
+before touching the file. `File.rewind()`, `seekEnd(delta)`, `writeText(text)`, and
+`info() -> FileInfo` simplify cursor movement, text writing, and metadata on an open handle.
+The [executable fixture](../../examples/native/io_exact.mika) checks an incomplete
+record, unchanged destination, cursor, metadata and exact subrange read. These File methods
+use the checked service runtime, not freestanding AOT or generated Rust.

@@ -279,3 +279,20 @@ The Android ABI string is the device's primary ABI property, not the
 architecture of the running process.
 
 [Advanced shared ABI example](../../examples/native/system_abi_advanced.mika).
+
+## Real POSIX resource usage
+
+`System::processUsage()` returns a `ProcessUsage` record from getrusage on the current host process: status, userNanos, kernelNanos, peakResidentBytes (maximum RSS converted from OS units), minorFaults, majorFaults, voluntarySwitches, involuntarySwitches, blockInputs and blockOutputs. The last six fields are OS counters, not bytes. `System::filesystemUsage(path)` calls statvfs on an explicit absolute path and returns FilesystemUsage: status, blockBytes, totalBytes, freeBytes, availableBytes, totalInodes and availableInodes. No file contents are read. Status 0 means success; on negative status all other fields are zero. Linux, Android, macOS and iOS use POSIX implementations; Windows and other targets return -11 (unsupported). In hosted AOT the measured process is the broker, not the PE/ELF guest.
+
+- `system_process_usage_into(offset,capacity)`: operation 1430 writes exactly 72 bytes containing nine little-endian i64 values (not status), in the stated order.
+- `system_filesystem_usage_into(path_offset,path_length,offset,capacity)`: operation 1431 writes 48 bytes containing six i64 values in the stated order. UTF-8 input is limited to 4096 bytes; errors do not modify output.
+
+```mika
+import { System, ProcessUsage, FilesystemUsage } from @system
+func main() {
+    usage = System::processUsage()
+    if usage.status == 0 { println(usage.peakResidentBytes) }
+    disk = System::filesystemUsage(System::currentDirectory())
+    if disk.status == 0 { println(disk.availableBytes) }
+}
+```

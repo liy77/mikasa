@@ -97,3 +97,46 @@ func main() {
 ```
 
 Runnable file: [http_buffer_get.mika](../examples/native/http_buffer_get.mika). Prints `200`, `5`, `hello`.
+
+## HTTP/1.1 server (Native AOT with services)
+
+```mika
+import { HttpServer, ServerRequest } from @http
+func main() {
+    server = HttpServer::listen("127.0.0.1:8080")
+    if !server.valid() { println(server.status()); return }
+    req = server.accept(10000)
+    if req.valid() {
+        println(req.target())
+        status = req.respondText(200,"text/plain","Hello",1000)
+        println(status)
+    }
+    _closed = server.close()
+}
+```
+
+The same server classes are available in Astra VM, owned VM, and the service-backed
+Native AOT profile (no Rust transpilation). Build with `astra native-services main.mika`.
+See the [loopback test](../examples/native/http_server.mika) for a complete
+client/server exchange in one process. Feature-enabled JIT is covered by the same test
+when enabled; generated Rust and Precise do not implement these classes.
+
+- `HttpServer::listen(address)`: explicit numerical IPv4 or IPv6 socket address,
+  including port 0; `address()` reports the bound port. Bind loopback by default.
+- `accept(timeoutMs)`: deadline covers accept, request headers and complete body.
+  Returns `ServerRequest`; `status()/valid()` work for both handles.
+- `method(), target(), bodyLength(), bodyInto(Buffer)` expose the request;
+  `headerInto(name, occurrence, Buffer)` is case-insensitive and preserves duplicates.
+- `respond(status, contentType, Buffer, timeoutMs)` or `respondText(...)` sends a
+  response and closes the exchange. HEAD omits the body. Invalid preflight arguments
+  leave the request open; a write failure consumes it. `close()` discards a request
+  or listener; aliases share the same handle.
+- Each exchange is one HTTP/1.1 request with an origin-form target. Up to 16 KiB headers,
+  64 header fields, 1 MiB body, and 32 total handles; timeouts 1–60,000 ms. Negative
+  statuses: -2 stale/wrong kind, -3 bad argument, -4 timeout, -5 I/O, -6 buffer too small,
+  -11 limit, -13 malformed framing, -15 missing header. No partial destination write
+  on insufficient capacity. The parser rejects duplicate Content-Length, Transfer-Encoding,
+  Expect, upgrade, missing Host, non-CRLF and absolute-form requests.
+- No TLS listener, HTTP/2, chunked request body, persistent/pipelined connections,
+  custom response headers or automatic concurrent routing. This is a bounded HTTP/1.1
+  origin-server API, not a production reverse proxy or sandbox.
