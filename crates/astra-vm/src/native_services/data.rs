@@ -201,6 +201,155 @@ fn aes_cbc(encrypt: bool, key: &[u8], iv: &[u8], data: &[u8]) -> Option<Vec<u8>>
     Some(out)
 }
 
+/// How many bytes of the HMAC-SHA256 close a sealed file.
+const FILE_MAC: usize = 10;
+const FILE_CHUNK: usize = 256 * 1024;
+
+fn file_path(bytes: &[u8]) -> Option<&std::path::Path> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    (!text.is_empty() && !text.contains('\0')).then(|| std::path::Path::new(text))
+}
+
+/// Fills `buffer` from `source` until it is full or the source ends.
+fn read_full(source: &mut impl std::io::Read, buffer: &mut [u8]) -> std::io::Result<usize> {
+    let mut n = 0;
+    while n < buffer.len() {
+        match source.read(&mut buffer[n..]) {
+            Ok(0) => break,
+            Ok(k) => n += k,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(n)
+}
+
+/// Writes `target` through a neighbour file that takes its name only when the
+/// whole work succeeded, so a failure leaves nothing half done.
+fn write_whole<T>(
+    target: &std::path::Path,
+    work: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> Option<T>,
+) -> Option<T> {
+    use std::io::Write;
+    let mut name = target.file_name()?.to_owned();
+    name.push(format!(".{}.part", std::process::id()));
+    let part = target.with_file_name(name);
+    let done = (|| {
+        let mut out = std::io::BufWriter::new(std::fs::File::create(&part).ok()?);
+        let value = work(&mut out)?;
+        out.flush().ok()?;
+        drop(out);
+        std::fs::rename(&part, target).ok()?;
+        Some(value)
+    })();
+    if done.is_none() {
+        let _ = std::fs::remove_file(&part);
+    }
+    done
+}
+
+/// AES-256-CBC of a whole file followed by the first bytes of
+/// HMAC-SHA256(iv || ciphertext), a piece at a time so its size does not matter.
+/// Returns SHA-256 of the plain file and of the sealed one.
+fn seal_file(
+    key: &[u8],
+    iv: &[u8],
+    mac_key: &[u8],
+    source: &std::path::Path,
+    target: &std::path::Path,
+) -> Option<Vec<u8>> {
+    use aws_lc_rs::cipher::{EncryptionContext, StreamingEncryptingKey, UnboundCipherKey, AES_256};
+    use std::io::Write;
+    let iv: [u8; 16] = iv.try_into().ok()?;
+    let unbound = UnboundCipherKey::new(&AES_256, key).ok()?;
+    let mut cipher =
+        StreamingEncryptingKey::less_safe_cbc_pkcs7(unbound, EncryptionContext::Iv128(iv.into()))
+            .ok()?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(mac_key).ok()?;
+    mac.update(&iv);
+    let mut input = std::fs::File::open(source).ok()?;
+    write_whole(target, |out| {
+        let (mut plain_sum, mut sealed_sum) = (Sha256::new(), Sha256::new());
+        let mut plain = vec![0u8; FILE_CHUNK];
+        let mut sealed = vec![0u8; FILE_CHUNK + 16];
+        loop {
+            let n = read_full(&mut input, &mut plain).ok()?;
+            plain_sum.update(&plain[..n]);
+            let update = cipher.update(&plain[..n], &mut sealed).ok()?;
+            let ready = update.written();
+            mac.update(ready);
+            sealed_sum.update(ready);
+            out.write_all(ready).ok()?;
+            if n < plain.len() {
+                break;
+            }
+        }
+        let (_, last) = cipher.finish(&mut sealed).ok()?;
+        let last = last.written();
+        mac.update(last);
+        sealed_sum.update(last);
+        out.write_all(last).ok()?;
+        let tag = mac.finalize().into_bytes();
+        sealed_sum.update(&tag[..FILE_MAC]);
+        out.write_all(&tag[..FILE_MAC]).ok()?;
+        let mut sums = plain_sum.finalize().to_vec();
+        sums.extend(sealed_sum.finalize());
+        Some(sums)
+    })
+}
+
+/// Opens what `seal_file` made. The target appears only if the whole file is
+/// authentic. Returns SHA-256 of the plain file.
+fn open_file(
+    key: &[u8],
+    iv: &[u8],
+    mac_key: &[u8],
+    source: &std::path::Path,
+    target: &std::path::Path,
+) -> Option<Vec<u8>> {
+    use aws_lc_rs::cipher::{DecryptionContext, StreamingDecryptingKey, UnboundCipherKey, AES_256};
+    use std::io::{Read, Write};
+    let iv: [u8; 16] = iv.try_into().ok()?;
+    let file = std::fs::File::open(source).ok()?;
+    let body = file.metadata().ok()?.len().checked_sub(FILE_MAC as u64)?;
+    if body == 0 || !body.is_multiple_of(16) {
+        return None;
+    }
+    let unbound = UnboundCipherKey::new(&AES_256, key).ok()?;
+    let mut cipher =
+        StreamingDecryptingKey::cbc_pkcs7(unbound, DecryptionContext::Iv128(iv.into())).ok()?;
+    let mut mac = Hmac::<Sha256>::new_from_slice(mac_key).ok()?;
+    mac.update(&iv);
+    let mut input = file.take(body);
+    write_whole(target, |out| {
+        let mut sum = Sha256::new();
+        let mut sealed = vec![0u8; FILE_CHUNK];
+        let mut plain = vec![0u8; FILE_CHUNK + 16];
+        let mut seen = 0u64;
+        loop {
+            let n = read_full(&mut input, &mut sealed).ok()?;
+            seen += n as u64;
+            mac.update(&sealed[..n]);
+            let update = cipher.update(&sealed[..n], &mut plain).ok()?;
+            sum.update(update.written());
+            out.write_all(update.written()).ok()?;
+            if n < sealed.len() {
+                break;
+            }
+        }
+        if seen != body {
+            return None;
+        }
+        let mut tag = [0u8; FILE_MAC];
+        input.get_mut().read_exact(&mut tag).ok()?;
+        mac.verify_truncated_left(&tag).ok()?;
+        let last = cipher.finish(&mut plain).ok()?;
+        sum.update(last.written());
+        out.write_all(last.written()).ok()?;
+        Some(sum.finalize().to_vec())
+    })
+}
+
 /// Inflates zlib `input` and keeps only output bytes `skip..skip + cap`, so a
 /// result larger than the Buffer pool can be read in pieces. Empty past the end.
 fn zlib_range(input: &[u8], skip: usize, cap: usize) -> Result<Vec<u8>, i64> {
@@ -521,6 +670,8 @@ fn x3dh_seal(identity: [u8; 32], peer: &[u8], plain: &[u8]) -> Option<Vec<u8>> {
     let mut out = x25519_public(base).to_vec();
     out.extend(&step[..32]);
     out.extend(ratchet);
+    // The chain key of the next message, so the session can go on without another exchange.
+    out.extend(sign(&Key::new(HMAC_SHA256, &step[32..]), &[2]).as_ref());
     out.extend(message);
     out.extend(&mac.as_ref()[..8]);
     Some(out)
@@ -828,6 +979,19 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
             }
             out
         }
+        529 | 530 => {
+            let Some([key, iv, mac_key, source, target]) = descriptor::<5>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let (Some(source), Some(target)) = (file_path(&source), file_path(&target)) else {
+                return Ok(BAD_DATA);
+            };
+            let work = if op == 529 { seal_file } else { open_file };
+            match work(&key, &iv, &mac_key, source, target) {
+                Some(v) => v,
+                None => return Ok(BAD_DATA),
+            }
+        }
         525 => {
             let Some([data, skip]) = descriptor::<2>(bank, input)? else {
                 return Ok(BAD_DATA);
@@ -1129,7 +1293,7 @@ mod tests {
         assert!(records[1].is_empty(), "a forged signature is refused");
         for (record, one_time) in [(records[0], true), (records[2], false)] {
             let base: [u8; 32] = record[..32].try_into().unwrap();
-            let message = &record[96..];
+            let message = &record[128..];
             let mut secret = vec![0xffu8; 32];
             secret.extend(x25519_shared(signed, x25519_public(me)));
             secret.extend(x25519_shared(them, base));
@@ -1144,6 +1308,8 @@ mod tests {
             assert_eq!(&step[..32], &record[32..64]);
             let private: [u8; 32] = record[64..96].try_into().unwrap();
             assert_eq!(x25519_public(private), ratchet);
+            let next = sign(&Key::new(HMAC_SHA256, &step[32..]), &[2]);
+            assert_eq!(&record[96..128], next.as_ref());
             let seed = sign(&Key::new(HMAC_SHA256, &step[32..]), &[1]);
             let keys = hkdf_sha256(&[0; 32], seed.as_ref(), b"WhisperMessageKeys", 80).unwrap();
             let (body, mac) = message.split_at(message.len() - 8);
@@ -1190,6 +1356,43 @@ mod tests {
             s
         });
         assert_eq!(invoke(524, [200, 48, 64, 32], &mut bank).unwrap(), BAD_DATA);
+    }
+
+    #[test]
+    fn whole_files_are_sealed_and_opened_in_pieces() {
+        let dir = std::env::temp_dir().join(format!("mika-seal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (key, iv, mac_key) = ([7u8; 32], [9u8; 16], [3u8; 32]);
+        // Empty, exact blocks, the edges of a piece and several pieces.
+        for size in [0, 1, 16, FILE_CHUNK - 1, FILE_CHUNK, FILE_CHUNK + 1, 700_001] {
+            let plain: Vec<u8> = (0..size).map(|i| (i * 31 % 251) as u8).collect();
+            let (a, b, c) = (dir.join("a"), dir.join("b"), dir.join("c"));
+            std::fs::write(&a, &plain).unwrap();
+            let sums = seal_file(&key, &iv, &mac_key, &a, &b).unwrap();
+            // The same bytes the in-memory ciphers give.
+            let mut whole = aes_cbc(true, &key, &iv, &plain).unwrap();
+            let mut mac = Hmac::<Sha256>::new_from_slice(&mac_key).unwrap();
+            mac.update(&iv);
+            mac.update(&whole);
+            whole.extend(&mac.finalize().into_bytes()[..FILE_MAC]);
+            assert_eq!(std::fs::read(&b).unwrap(), whole, "size {size}");
+            assert_eq!(sums[..32], Sha256::digest(&plain)[..]);
+            assert_eq!(sums[32..], Sha256::digest(&whole)[..]);
+            let sum = open_file(&key, &iv, &mac_key, &b, &c).unwrap();
+            assert_eq!(sum[..], sums[..32]);
+            assert_eq!(std::fs::read(&c).unwrap(), plain);
+            // One changed byte, or a missing one: no file at all.
+            std::fs::remove_file(&c).unwrap();
+            let mut bad = whole.clone();
+            bad[size / 2] ^= 1;
+            std::fs::write(&b, &bad).unwrap();
+            assert!(open_file(&key, &iv, &mac_key, &b, &c).is_none());
+            std::fs::write(&b, &whole[..whole.len() - 1]).unwrap();
+            assert!(open_file(&key, &iv, &mac_key, &b, &c).is_none());
+            assert!(!c.exists());
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     /// libsignal (WhatsApp phones) does not negate the key; it stores the Edwards

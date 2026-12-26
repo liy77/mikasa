@@ -27,6 +27,8 @@ For new programs, import `Buffer` from `@buffer` and library classes. `Buffer::a
 
 The physical bank is 32 MiB (33,554,432 bytes): the first MiB is reserved for direct service offsets and the remaining 31 MiB for managed Buffer allocations. Service calls can access only the direct area and the live managed extent; do not use manually chosen offsets in the pool. Offsets and lengths are bytes, not Unicode scalar indices. All physical buffer accesses are checked; the library never hands out raw pointers or OS descriptors. Incoming text is UTF-8. Library functions return integers: sizes, status values or positive library-local handles, with negative values for expected failures. Invalid ABI calls may trap. Each library documents its negative codes. Always check a handle or length before using it. An output capacity is explicit and does not include a trailing NUL.
 
+On Windows the launcher maps the bank section of the program image, so a service call passes only its numbers over the pipe and both sides read and write the same bank. Where the section cannot be mapped, and on Linux, the live extent travels with each call. The program sees no difference beyond speed.
+
 Use @buffer to write/read bytes, fill and copy ranges, write UTF-8 text and encode/decode little-endian signed i64 descriptor fields. Do not reuse overlapping active input/output descriptors except where the reference explicitly allows it. Handles are not interchangeable among libraries and must be closed.
 
 ## Libraries

@@ -134,5 +134,7 @@ These helpers use text or managed objects from [@buffer](native_services_buffer.
 - `http_request_url(method: &str, url: &str) -> int`
 - `http_header_text(handle: int, name: &str, value: &str) -> int`
 - `http_set_body_buffer(handle: int, data: Buffer) -> int`
+- `http_set_body_file(handle: int, path: &str) -> int` (service 664)
+- `http_send_to_file(handle: int, path: &str, limit: int) -> int` (service 665)
 - `http_read_body_into(handle: int, data: Buffer) -> int`
 - `http_add_root_buffer(handle: int, data: Buffer) -> int`

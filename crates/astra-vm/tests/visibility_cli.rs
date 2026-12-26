@@ -222,3 +222,15 @@ fn explicit_restricted_member_visibility_is_rejected_not_ignored() {
         assert!(e.contains("member visibility is not supported"), "{e}");
     }
 }
+#[test]
+fn entry_helpers_may_share_a_name_with_exports_they_never_imported() {
+    let p = Project::new();
+    p.put(
+        "tools.mika",
+        "import { exposed } from helpers\npub func int total() { return exposed() + 1 }\n",
+    );
+    p.put("main.mika","import { total } from tools\nfunc int exposed() { return 7 }\nfunc int twice(exposed: int) { return exposed * 2 }\nfunc main() { println(total()); println(exposed()); println(twice(exposed())) }\n");
+    assert_eq!(ok(p.run(&["run", "main.mika"])), "43\n7\n14\n");
+    p.put("both.mika","import { exposed } from helpers\nfunc int exposed() { return 7 }\nfunc main() { println(exposed()) }\n");
+    assert!(!p.run(&["check", "--native", "both.mika"]).status.success());
+}

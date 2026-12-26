@@ -18,6 +18,8 @@ freestanding AOT, or the origin-restricted http_guarded API. See the
 | header(name, value) | Append a text header; 0 or error |
 | headerBytes(name, value: Buffer) | Append a binary header |
 | body(data: Buffer), bodyText(text) | Replace body with copied bytes |
+| bodyFile(path) | Sends a file as the body, read while it goes out (no size limit) |
+| sendToFile(path, limit) | Like send(), but a 2xx answer goes to the file, whole or not at all; other answers stay in the response |
 | timeout(milliseconds) | Set whole-request deadline; 1–86,400,000 ms |
 | redirects(limit) | Same-origin redirect limit 0–10 |
 | addRoot(certificate: Buffer) | Add trusted DER root CA |

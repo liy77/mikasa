@@ -27,6 +27,8 @@ Para programas novos, importe `Buffer` de `@buffer` e as classes da biblioteca. 
 
 O banco físico contém 32 MiB (33.554.432 bytes): o primeiro MiB é reservado a offsets diretos de serviços e os 31 MiB restantes ao pool de `Buffer`. Chamadas de serviço só acessam a área direta e a extensão gerenciada ativa; não use offsets manuais no pool. Offsets e comprimentos são bytes, não caracteres Unicode. Todo acesso físico ao banco é verificado; a API não expõe ponteiros ou descritores do SO. Texto usa UTF-8. As funções retornam inteiros: tamanhos, status ou handles positivos da biblioteca, com valores negativos para falhas previstas. Chamadas inválidas do ABI podem causar erro de execução. Cada biblioteca documenta seus códigos. Verifique o handle ou comprimento antes de usá-lo. A capacidade de saída é explícita, sem NUL final.
 
+No Windows, o lançador mapeia a seção do banco na imagem do programa: a chamada de serviço passa só os números pelo canal, e os dois lados leem e escrevem no mesmo banco. Onde a seção não pode ser mapeada, e no Linux, a extensão ativa viaja em cada chamada. Para o programa, só muda a velocidade.
+
 Use @buffer para ler e escrever bytes, preencher e copiar intervalos, escrever texto UTF-8 e codificar/decodificar campos i64 little-endian de descritores. Não sobreponha descritores ativos de entrada/saída salvo quando a referência permitir. Handles de bibliotecas diferentes não são intercambiáveis e devem ser fechados.
 
 ## Bibliotecas

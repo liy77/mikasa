@@ -234,7 +234,7 @@ impl StreamOp {
 // The bank starts after the saved initial stack pointer and the encoded input
 // fd. 0 means inherited stdin; n>0 denotes the open file descriptor n-1.
 const INPUT_FD: u8 = 8;
-const BANK: u8 = 16;
+pub(crate) const BANK: u8 = 16;
 
 pub(super) struct Stream {
     data: Label,

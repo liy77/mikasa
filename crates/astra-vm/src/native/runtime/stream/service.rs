@@ -56,9 +56,24 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.branch(Cond::NotEqual, stream.service_error);
     // Validate all three reply lengths before forming a pointer or installing
     // the next extent. Even a malformed private pipe reply must fail closed.
-    c.emit(&[0x48, 0x8b, 0x44, 0x24, 32, 0x48, 0x3d]); // rax=next
+    // A bank shared with the launcher never crosses the pipe: its extent is 0 from the
+    // greeting on, and only then may a reply ask for 0.
+    let shared = c.label();
+    let extent_ok = c.label();
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 32]); // rax=next
+    data_ptr(stream, c);
+    c.emit(&[0x48, 0x8b, 0x8e]); // mov rcx,[rsi+length]
+    c.emit(&stream.service_length_offset().to_le_bytes());
+    c.emit(&[0x48, 0x85, 0xc9]); // test rcx,rcx
+    c.branch(Cond::Equal, shared);
+    c.emit(&[0x48, 0x3d]); // cmp rax,floor
     c.emit(&(crate::native_services::BANK_FLOOR as u32).to_le_bytes());
     c.branch(Cond::Below, stream.service_error);
+    c.jump(extent_ok);
+    c.bind(shared);
+    c.emit(&[0x48, 0x85, 0xc0]); // test rax,rax
+    c.branch(Cond::NotEqual, stream.service_error);
+    c.bind(extent_ok);
     c.emit(&[0x48, 0x3d]);
     c.emit(&StreamOp::CAPACITY.to_le_bytes());
     c.branch(Cond::Above, stream.service_error);
@@ -178,9 +193,19 @@ fn windows_hello(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.bind(ready);
     c.emit(&[0x48, 0x8d, 0x74, 0x24, 72, 0xba, 8, 0, 0, 0]);
     c.call(stream.service_read_exact);
+    let greeted = c.label();
     imm64(c, protocol::HELLO);
     c.emit(&[0x48, 0x39, 0x44, 0x24, 72]);
+    c.branch(Cond::Equal, greeted);
+    imm64(c, protocol::HELLO_SHARED);
+    c.emit(&[0x48, 0x39, 0x44, 0x24, 72]);
     c.branch(Cond::NotEqual, stream.service_error);
+    // The launcher maps the bank of this very image: calls carry no bytes.
+    data_ptr(stream, c);
+    c.emit(&[0x48, 0xc7, 0x86]); // mov qword [rsi+length],0
+    c.emit(&stream.service_length_offset().to_le_bytes());
+    c.emit(&[0, 0, 0, 0]);
+    c.bind(greeted);
     imm64(c, protocol::ACK);
     c.emit(&[0x48, 0x89, 0x04, 0x24]);
     write_stack(c, rt, 8);

@@ -68,6 +68,7 @@ fn indexed_diagnostics_preserve_regions_and_identifier_boundaries() {
             "// é: unused\n",
             "func int unused() { return 1; }\n",
             "func int used() { return 7; }\n",
+            "pub func int offered() { return 2; }\n",
         "func int café() { return 4; }\n",
             "func int uses_used() { return used(); }\n",
             "func main() { println(\"{ unused} uses_usedness\"); println(uses_used() + café()); }\n",

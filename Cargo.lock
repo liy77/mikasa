@@ -183,6 +183,7 @@ dependencies = [
  "crossterm",
  "curve25519-dalek",
  "hmac",
+ "http-body",
  "httparse",
  "image",
  "jpeg-encoder",

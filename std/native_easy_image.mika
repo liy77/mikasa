@@ -125,6 +125,17 @@ class Image {
     static Image open(path: &str) {
         return Image { handle: __mika_image_open(path) }
     }
+    // Any camera size, turned the way it was taken, at most `side` wide and high.
+    static Image openFit(path: &str,side: int) {
+        n = path.byte_len()
+        if n == 0 || n > 4096 { return Image { handle: -3 } }
+        temp = Buffer::alloc(n)
+        if !temp.valid() { return Image { handle: -9 } }
+        _written = temp.write(path,0)
+        result = native_service(1226,__mika_buffer_base(temp,n),n,side,0)
+        temp.free()
+        return Image { handle: result }
+    }
     static Image fromRgba(width: int,height: int,data: Buffer) {
         n = __mika_buffer_size(data)
         if n < 0 { return Image { handle: n } }

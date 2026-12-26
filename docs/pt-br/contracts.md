@@ -2,7 +2,7 @@
 
 [English](../en/contracts.md)
 
-Use `requires` antes do corpo, `ensures` após retornos normais e `ghost` para valores locais ao contrato. As cláusulas rodam em execução e são diferentes do verificador opcional `mikasa verify`.
+Use `requires` antes do corpo, `ensures` após retornos normais e `ghost` para valores locais ao contrato. As cláusulas rodam em execução e são diferentes do verificador opcional `mikasa verify`. `vetor.len()` é a única chamada permitida: num parâmetro é o tamanho na entrada, em `result` o tamanho devolvido. O AOT nativo também executa contratos inteiros, booleanos e de tamanho.
 
 [Guia completo, exemplos e limitações por backend](checked-programs.md).
 

@@ -479,3 +479,60 @@ fn lowers_records_options_methods_and_field_contracts() {
     }
     reject("unsafe func main() { println(1) }", "unsafe");
 }
+
+#[test]
+fn contracts_read_the_length_of_vectors() {
+    check(
+        r#"
+        func Vec<int> cut(v: &Vec<int>, first: int, end: int)
+            requires { first >= 0 && end <= v.len() }
+            ghost { size = v.len() }
+            ensures { result.len() == end - first && result.len() <= size }
+        {
+            mut out = [0]
+            out.truncate(0)
+            mut i = first
+            if first == end { return out }
+            while i < end {
+                out.push(v[i])
+                i = i + 1
+            }
+            return out
+        }
+        func void main() {
+            v = [1, 2, 3]
+            part = cut(&v, 1, 3)
+            println(part.len())
+        }"#,
+    )
+    .unwrap();
+    reject(
+        "func int f(x: int) requires { x.len() > 0 } { return x }\nfunc void main() { println(f(1)) }",
+        "needs a vector",
+    );
+}
+
+#[test]
+fn only_the_function_result_meets_its_ensures() {
+    check(
+        r#"
+        func Vec<int> marks(v: &Vec<int>)
+            ensures { result.len() == v.len() }
+        {
+            mut out = [0]
+            out.truncate(0)
+            mut i = 0
+            while i < v.len() {
+                if v[i] > 1 { out.push(1) } else { out.push(0) }
+                i = i + 1
+            }
+            return out
+        }
+        func void main() {
+            v = [1, 2, 3]
+            m = marks(&v)
+            println(m.len())
+        }"#,
+    )
+    .unwrap();
+}
