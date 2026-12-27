@@ -640,7 +640,14 @@ mod tests {
         let r = h.op(677, q, 0, 0, 0);
         assert!(r > 0);
         assert_eq!(h.op(663, r, 0, 0, 0), 2);
-        while h.op(678, r, 1000, 0, 0) < 2 {}
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let ready = h.op(678, r, 1000, 0, 0);
+            if ready == 2 {
+                break;
+            }
+            assert!(ready >= 0 && Instant::now() < deadline, "wait: {ready}");
+        }
         assert_eq!(h.op(656, r, 0, 0, 0), 200);
         assert_eq!(h.op(662, r, 0, 0, 0), NO_HEADER);
         assert_eq!(h.op(676, r, 0, 64, 0), 3);
@@ -651,6 +658,10 @@ mod tests {
         assert_eq!(&h.bank[..9], b"long line");
         assert_eq!(h.op(676, r, 0, 64, 0), NO_HEADER);
         assert_eq!(h.op(659, r, 0, 0, 0), 0);
+        // EOF signals the end of the body, not completion of Hyper's async
+        // pool check-in. Allow that task to run even on a busy CI worker.
+        // The peer still accepts exactly one socket for both requests.
+        thread::sleep(Duration::from_millis(100));
         let q = h.request("GET", &format!("{url}/next"));
         h.bank[0] = b'q';
         h.bank[1..4].copy_from_slice(b"a b");
@@ -658,7 +669,9 @@ mod tests {
         h.bank[1032..1040].copy_from_slice(&3i64.to_le_bytes());
         assert_eq!(h.op(673, q, 0, 1, 1024), 0);
         let r = h.op(655, q, 0, 0, 0);
+        assert!(r > 0, "follow-up GET failed: {r}");
         assert_eq!(h.op(658, r, 0, 8, 0), 2);
+        assert_eq!(&h.bank[..2], b"ok");
         worker.join().unwrap();
     }
 }

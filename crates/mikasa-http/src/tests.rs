@@ -158,20 +158,37 @@ fn refusals_are_answers_and_redirects_are_opt_in() {
 
 #[test]
 fn lines_arrive_one_by_one() {
-    let (at, _) = server();
+    // Require a callback before sending the next chunk. This detects buffering
+    // without assuming that the OS will schedule the reader within 100 ms.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    let (ack, received) = std::sync::mpsc::channel();
+    let peer = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        read_request(&mut BufReader::new(socket.try_clone().unwrap())).unwrap();
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n")
+            .unwrap();
+        for n in 0..3 {
+            let part = format!("data: {n}\r\n\n");
+            write!(socket, "{:x}\r\n{part}\r\n", part.len()).unwrap();
+            received.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+        socket.write_all(b"0\r\n\r\n").unwrap();
+    });
     let never = AtomicBool::new(false);
-    let start = Instant::now();
     let mut seen = Vec::new();
     let r = HttpRequest::get(&format!("{at}/lines")).sendLines(&never, |l| {
         if !l.is_empty() {
-            seen.push((l.to_owned(), start.elapsed()));
+            seen.push(l.to_owned());
+            ack.send(()).unwrap();
         }
         true
     });
+    peer.join().unwrap();
     assert!(r.ok());
-    let lines: Vec<&str> = seen.iter().map(|s| s.0.as_str()).collect();
-    assert_eq!(lines, ["data: 0", "data: 1", "data: 2"]);
-    assert!(seen[2].1 - seen[0].1 > Duration::from_millis(100));
+    assert_eq!(seen, ["data: 0", "data: 1", "data: 2"]);
+    let (at, _) = server();
     let r = HttpRequest::get(&format!("{at}/bad")).sendLines(&never, |_| true);
     assert_eq!((r.status(), r.text().as_str()), (429, "{\"error\":1}"));
     let r = HttpRequest::get(&format!("{at}/lines")).sendLines(&never, |_| false);
