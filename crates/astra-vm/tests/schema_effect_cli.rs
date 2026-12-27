@@ -157,7 +157,7 @@ fn race_selects_first_success_and_preserves_ownership() {
         );
         assert_eq!(
             String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
-            "true\n".repeat(9),
+            "true\n".repeat(25),
             "{args:?}"
         );
     }

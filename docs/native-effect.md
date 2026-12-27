@@ -107,6 +107,38 @@ func main() {
 
 Rejection or cancellation of one task leaves the others in the race. If all fail, the last observed failure wins. Already completed tasks are checked in input order. The group shares a single 0–60,000 ms deadline. Zero polls the current state. Timeout returns -8. The caller owns cancellation and closing. The lab cancels unfinished tasks and marks them in orange.
 
+## Error handling and deadlines
+
+Browse **Concurrency**, **Schedule**, **Error handling**, **Constructors** and **Scope**. Search accepts both `raceAll` and `Effect::race_all`. Use snake_case in Mikasa code. Icons represent integer values and bubbles describe failures.
+
+```mikasa
+import { Effect } from @effect
+
+func main() {
+    shoot = Effect::fail_plan(-7)
+    question = Effect::succeed_plan(42)
+    answer = Effect::catch(shoot, question)
+    println(answer.value)
+
+    pizza = Effect::sleep(1400)
+    delivery = Effect::timeout(pizza, 1000)
+    println(delivery.status)
+}
+```
+
+- `Effect::catch(plan, fallback)` runs the fallback only after a recoverable failure with clean finalization. The example returns 42. Defects pass through.
+- `Effect::timeout(plan, ms)` uses the same limit as `plan.timeout(ms)`. Delivery exceeds 1,000 ms and returns -8. Valid limits range from 0 to 60,000 ms. Caller-supplied tasks remain caller-owned.
+- `Effect::for_each(values, op, operand)` applies a `sync` operation to up to 64 integers in order, stopping on the first error. Close the returned `EffectBatch`. Operation 0 adds the offset to every reading.
+- `Effect::partition(plans, passed, errors)` runs the plans in order and stores values and error codes in separate lists. The result contains the success count.
+- `Effect::validate(plans, errors)` collects all recoverable errors and returns the first failure or the success count. Both methods require open, empty output lists distinct from each other and the input. Use `at(i)` and run the returned value plan to read an entry. Defects and cleanup errors stop collection. Close all lists.
+
+## Scheduling and scopes
+
+- `Effect::retry(plan, policy)` retries recoverable failures with policy delays. `Effect::eventually(plan, attempts)` retries with no extra delay. The limit of 1 to 64 attempts includes the first. Each attempt in the copyable example waits up to 360 ms on the same task.
+- `Effect::repeat(plan, times, spacing_ms)` runs 1 to 64 times while successful, with fixed spacing and a 60-second admission window. `Effect::repeat_while(plan, times, spacing_ms, budget_ms)` sets that window explicitly. Valid inputs always allow the first run. Expiry blocks new runs and preserves the last outcome. Spacing and budget range from 0 to 60,000 ms.
+- `Effect::add_finalizer(scope, cleanup)` registers a cleanup plan in an `EffectList` and returns 0 on success. `Effect::acquire_release(scope, acquire, release)` runs acquisition, registers release on success and releases immediately if registration fails.
+- `Effect::scoped(scope, program)` runs the program, executes all finalizers in reverse order and closes the list. It preserves the program outcome and first cleanup error. Use a dedicated scope exactly once. The interrupt option represents status -10. The example uses local plans to demonstrate release order.
+
 ## Retry, timeout and ensuring
 
 ```mikasa

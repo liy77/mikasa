@@ -107,6 +107,38 @@ func main() {
 
 Uma rejeição ou um cancelamento individual permite continuar a corrida. Se todas falharem, prevalece a última falha observada. Entre tarefas já concluídas, vale a ordem da lista. O prazo de 0 a 60.000 ms é compartilhado. Zero consulta o estado atual. Um prazo esgotado retorna -8. Quem criou as tarefas continua responsável por cancelar as pendentes e fechar os identificadores. O laboratório faz isso nas corridas e marca as interrupções em laranja.
 
+## Tratamento de erros e prazos
+
+Os exemplos estão agrupados em **Concorrência**, **Agendamento**, **Erros**, **Construtores** e **Escopo**. A busca aceita `raceAll` e `Effect::race_all`. Use os nomes em snake_case no código Mikasa. Os ícones representam valores inteiros e os balões explicam as falhas.
+
+```mikasa
+import { Effect } from @effect
+
+func main() {
+    shoot = Effect::fail_plan(-7)
+    question = Effect::succeed_plan(42)
+    answer = Effect::catch(shoot, question)
+    println(answer.value)
+
+    pizza = Effect::sleep(1400)
+    delivery = Effect::timeout(pizza, 1000)
+    println(delivery.status)
+}
+```
+
+- `Effect::catch(plan, fallback)` executa o segundo plano somente se o primeiro terminar com falha recuperável e sem erro de limpeza. O exemplo retorna 42. Um defeito continua sendo um defeito.
+- `Effect::timeout(plan, ms)` usa o mesmo prazo de `plan.timeout(ms)`. A entrega excede 1.000 ms e retorna -8. O limite aceita de 0 a 60.000 ms. Uma tarefa recebida do chamador continua sob responsabilidade dele.
+- `Effect::for_each(values, op, operand)` aplica a operação de `sync` a até 64 inteiros em ordem e para no primeiro erro. Feche o `EffectBatch` retornado. A operação 0 soma o ajuste a cada leitura.
+- `Effect::partition(plans, passed, errors)` executa os planos em ordem e grava valores e códigos de erro em duas listas separadas. O resultado indica o número de sucessos.
+- `Effect::validate(plans, errors)` guarda todos os erros recuperáveis e retorna a primeira falha ou a quantidade de sucessos. As listas de saída de ambos os métodos devem estar vazias, abertas e distintas da entrada e entre si. Leia cada registro com `at(i)` e execute o plano de valor retornado. Defeitos e erros de limpeza interrompem a coleta. Feche todas as listas.
+
+## Agendamento e escopo
+
+- `Effect::retry(plan, policy)` repete após falhas recuperáveis com o intervalo da política. `Effect::eventually(plan, attempts)` tenta novamente sem intervalo adicional. O limite de 1 a 64 tentativas inclui a primeira. No exemplo copiável, cada tentativa aguarda a mesma tarefa por até 360 ms.
+- `Effect::repeat(plan, times, spacing_ms)` executa de 1 a 64 vezes enquanto houver sucesso, com intervalo fixo e janela de 60 segundos para iniciar execuções. `Effect::repeat_while(plan, times, spacing_ms, budget_ms)` permite ajustar essa janela. A primeira execução sempre acontece para parâmetros válidos. O prazo impede novas execuções e preserva a última resposta. A janela e o intervalo aceitam de 0 a 60.000 ms.
+- `Effect::add_finalizer(scope, cleanup)` registra uma ação de limpeza em uma `EffectList`. Retorna 0 ao registrar. `Effect::acquire_release(scope, acquire, release)` executa a aquisição, registra a liberação após sucesso e libera imediatamente se o registro falhar.
+- `Effect::scoped(scope, program)` executa o programa, roda todas as limpezas em ordem inversa e fecha a lista. Preserva o resultado e o primeiro erro de limpeza. Passe uma lista exclusiva e use o escopo uma única vez. A opção de interrupção representa o status -10. O exemplo usa planos locais para demonstrar a ordem de liberação.
+
 ## Retry, timeout e ensuring
 
 ```mikasa

@@ -494,3 +494,36 @@
  .effect-choice>div button{padding:.4rem .15rem;font-size:.68rem;overflow-wrap:anywhere}
  .effect-choice{width:100%}
 }
+
+/* Example families and their method selectors share the same width. */
+.effect-demo-groups:not([hidden]){display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--paper);border-bottom:1px solid var(--line)}
+.effect-playground .effect-demo-groups button{font:600 .77rem/1.3 var(--mono);letter-spacing:.045em;text-transform:uppercase;padding:.9rem .3rem;background:none;border:0;min-width:0;border-radius:0;color:var(--fx-quiet)}
+.effect-demo-groups button:is(:hover,[aria-pressed=true]){color:var(--ink);background:var(--surface-muted)}
+.effect-demo-groups button[aria-pressed=true]{box-shadow:inset 0 -2px var(--fx-blue)}
+.effect-playground .effect-shortcuts{border-radius:0}
+.effect-playground .effect-live-flow .effect-node[data-state=timeout] b{background:var(--fx-stop)}
+.effect-playground .effect-live-flow .effect-node[data-state=fatal] b{background:#991b23}
+.effect-playground:is([data-mode="57"],[data-mode="58"],[data-mode="64"],[data-mode="65"],[data-mode="66"],[data-mode="70"],[data-mode="72"]) .effect-live-flow .effect-node[data-state=success] b{font-size:calc(var(--tile)*.52)}
+.effect-playground .effect-live-flow:has(.effect-kaboom){padding-top:3.45rem}
+.effect-live-flow .effect-node:first-child .effect-kaboom{left:max(50%,calc(3.6rem - var(--fx-side)))}
+.effect-live-flow .effect-node .effect-kaboom{line-height:1.25;max-width:9rem;text-align:center}
+.effect-finalizers{border-block:1px solid var(--line);display:flex;align-items:center;flex-wrap:wrap;gap:.65rem;padding:.8rem var(--fx-side);margin-bottom:.75rem;font:600 .82rem/1.4 var(--mono)}
+.effect-finalizers span{font-size:.75rem;text-transform:uppercase;letter-spacing:.04em;color:var(--fx-quiet)}
+.effect-finalizers b{padding:.4rem .65rem;background:var(--fx-ok);color:white;border-radius:.45rem}
+.effect-playground .effect-demo-tools [data-demo-input]{width:5.3rem}
+.effect-playground .effect-demo-tools [data-demo-input=parallel]{width:4rem}
+@container effect (max-width:760px){
+ .effect-demo-groups:not([hidden]){display:flex;flex-wrap:wrap}
+ .effect-playground .effect-demo-groups button{flex:1 1 31%;font-size:.68rem;padding:.6rem .15rem}
+ .effect-playground .effect-shortcuts button{flex:1 1 30%;font-size:.72rem}
+}
+@container effect (max-width:490px){
+ .effect-playground .effect-demo-groups button{flex-basis:45%}
+ .effect-playground .effect-shortcuts button{flex-basis:45%}
+ .effect-playground:is([data-mode="57"],[data-mode="58"],[data-mode="64"],[data-mode="65"],[data-mode="66"],[data-mode="69"],[data-mode="71"],[data-mode="72"]) .effect-live-flow{display:flex;gap:.72rem}
+ .effect-playground[data-mode="67"] .effect-live-flow{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:3rem}
+ .effect-playground[data-mode="67"] .effect-node:last-child{grid-column:2/4}
+ .effect-playground[data-mode="68"] .effect-live-flow{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .effect-live-flow .effect-node:first-child .effect-kaboom{left:calc(50% + 1.15rem)}
+ .effect-live-flow .effect-node:first-child .effect-kaboom::after{left:calc(50% - 1.15rem)}
+}

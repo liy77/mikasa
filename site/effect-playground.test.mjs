@@ -106,10 +106,10 @@ test('every public @effect method has a real selectable example',async()=>{
    const name=titleFor(className,method[1]);if(!name)continue;
    count++;if(!labels.has(name))missing.push(className+'.'+method[1]);
  }
- assert.equal(count,57);assert.deepEqual(missing,[]);
+ assert.equal(count,69);assert.deepEqual(missing,[]);
  for(const example of exampleCatalog()){
    const code=exampleCode(example.tab,example.state);
-   const method=example.mode===55?"all":example.mode===56?"should_retry":example.title.split(/::|\./).at(-1);
+   const method=example.mode===55?"all":example.mode===72?"retry":example.title.split(/::|\./).at(-1);
    assert.ok(code.includes(method+'('),example.title+' must actually call its method');
  }
 });
@@ -225,7 +225,7 @@ test('primary UI transients are bounded PCM, with explicit CC0 fallback routes',
 
 test('all browser examples execute with the real WASM adapter',async()=>{
   const catalog=exampleCatalog();
-  assert.equal(catalog.length,61);
+  assert.equal(catalog.length,73);
   for(const {tab,state,engine,title} of catalog){
     assert.ok(['wasm','browser'].includes(engine),title);
     if(tab!=='outcome')continue;
@@ -317,8 +317,44 @@ test('first success wins, losers are interrupted, and failures do not win',async
 });
 test('alarm schedule respects transient failure count, limits and exponential delays',async()=>{
  const state=exampleCatalog().find(e=>e.mode===56).state;
- const [fixed,exponential,failed]=await Promise.all([{},{backoff:1},{tries:1,misses:2}].map(extra=>runBrowserPlan(e,{...state,spacing:100,...extra})));
+ const [fixed,exponential,failed]=await Promise.all([{},{mode:72},{tries:1,misses:2}].map(extra=>runBrowserPlan(e,{...state,spacing:100,...extra})));
  assert.deepEqual(fixed.result.history.map(h=>h.delay),[100,100,0]);
  assert.deepEqual(exponential.result.history.map(h=>h.delay),[100,200,0]);
- assert.equal(fixed.result.ok,true);assert.equal(failed.result.status,-7);
+ assert.equal(fixed.result.ok,true);assert.equal(failed.result.status,-8);
+});
+
+test('catch runs only the recoverable fallback and timeout distinguishes the winning timer',async()=>{
+ const sample=exampleCatalog().find(e=>e.mode===57).state;
+ const run=async patch=>{
+   const phases=[];
+   const data=await runBrowserPlan(e,{...sample,...patch},new AbortController().signal,step=>phases.push(step.phase));
+   return {...data,phases};
+ };
+ const [recovered,hit,fatal,slow,fast]=await Promise.all([
+   run({}),run({catchCase:1}),run({catchCase:2}),run({mode:58,delivery:100,limitMs:5}),run({mode:58,delivery:10,limitMs:500})
+ ]);
+ assert.equal(recovered.result.value,42);assert.deepEqual(recovered.phases,['running','failure','running','success']);
+ assert.equal(hit.result.value,1);assert.equal(hit.phases.at(-1),'skipped');
+ assert.equal(fatal.result.defect,-7);assert.equal(fatal.phases.at(-1),'skipped');
+ assert.equal(slow.reason,'timeout');assert.equal(slow.result.status,-8);
+ assert.equal(fast.result.ok,true);
+});
+
+test('collection, schedules and scope examples expose real results and finalizer order',async()=>{
+ const s=exampleCatalog().find(e=>e.mode===59).state;
+ const run=async(mode,x={})=>(await runBrowserPlan(e,{...s,mode,...x})).result;
+ const [mapped,partition,validation,valid,scope,limited,eventual]=await Promise.all([
+  run(59),run(67),run(68),run(68,{validCase:1}),run(70,{scopeCase:2}),run(65,{budget:0}),run(66,{misses:1})
+ ]);
+ assert.deepEqual(mapped.values,[29,18,23]);
+ assert.deepEqual(partition.values,[1,3,5]);assert.deepEqual(partition.errors,[-2,-4]);assert.equal(partition.ok,true);
+ assert.deepEqual(validation.errors,[-1,-3]);assert.equal(validation.status,-1);assert.equal(valid.ok,true);
+ assert.deepEqual(scope.released,['logger','cache','database']);assert.equal(scope.defect,-12);
+ assert.equal(limited.history.length,1);assert.equal(eventual.history.length,2);
+ const controller=new AbortController(),released=[];
+ const pending=runBrowserPlan(e,{...s,mode:70},controller.signal,step=>{
+   if(step.phase==='success'&&step.i===1)controller.abort();
+   if(step.phase==='released')released.push(step.name);
+ });
+ await assert.rejects(pending,{name:'AbortError'});assert.deepEqual(released,['cache','database']);
 });

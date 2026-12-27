@@ -267,6 +267,32 @@ func EffectResult __effect_race_pending(pending: Buffer, count: int, deadline: D
     }
     return Effect::fail(-3)
 }
+func int __effect_cleanup_code(done: EffectResult) {
+    if done.cleanup_status != 0 { return done.cleanup_status }
+    return done.status
+}
+func EffectResult __effect_collect(plans: EffectList, passed: EffectList, errors: EffectList, validate: bool) {
+    n = plans.count()
+    if n < 0 { return Effect::fail(n) }
+    if errors.handle == plans.handle || errors.count() != 0 { return Effect::fail(-3) }
+    if !validate && (passed.handle == plans.handle || passed.handle == errors.handle || passed.count() != 0) { return Effect::fail(-3) }
+    mut first = 0
+    mut count = 0
+    for i in 0..n {
+        plan = plans.at(i)
+        item = plan.run()
+        if item.is_defect() || item.cleanup_status != 0 { return item }
+        if item.is_failure() {
+            if first == 0 { first = item.status }
+            errors.push(Effect::succeed_plan(item.status))
+        } else {
+            count += 1
+            if !validate { passed.push(Effect::succeed_plan(item.value)) }
+        }
+    }
+    if validate && first != 0 { return Effect::fail(first) }
+    return Effect::succeed(count)
+}
 class Effect {
     marker: int
     static EffectResult succeed(value: int) { return EffectResult { status: 0, value: value, cleanup_status: 0, defect: 0 } }
@@ -307,6 +333,77 @@ class Effect {
         result = __effect_race_pending(pending,n,deadline)
         released = native_service(753,pending.handle,0,0,0)
         return result.with_cleanup(released)
+    }
+    // Fallback plans run only for recoverable failures with clean finalization.
+    static EffectResult catch(plan: EffectPlan, fallback: EffectPlan) {
+        result = plan.run()
+        if result.is_failure() && result.cleanup_status == 0 { return fallback.run() }
+        return result
+    }
+    static EffectResult timeout(plan: EffectPlan, ms: int) { return plan.timeout(ms) }
+    static EffectResult retry(plan: EffectPlan, policy: RetryPolicy) { return plan.retry(policy) }
+    static EffectResult eventually(plan: EffectPlan, attempts: int) {
+        return plan.retry(RetryPolicy::immediate(attempts))
+    }
+    static EffectResult repeat(plan: EffectPlan, times: int, spacing_ms: int) {
+        return Effect::repeat_while(plan,times,spacing_ms,60000)
+    }
+    // A zero budget permits one execution. The budget limits admission, not
+    // an already running plan. Never sleep after the last admitted run.
+    static EffectResult repeat_while(plan: EffectPlan, times: int, spacing_ms: int, budget_ms: int) {
+        if times < 1 || times > 64 || spacing_ms < 0 || spacing_ms > 60000 || budget_ms < 0 || budget_ms > 60000 { return Effect::fail(-3) }
+        deadline = Deadline::after(budget_ms)
+        for i in 0..times {
+            last = plan.run()
+            if !last.ok() || i+1 >= times || deadline.remaining_ms() <= spacing_ms { return last }
+            if spacing_ms > 0 {
+                waited = Effect::sleep(spacing_ms).run()
+                if !waited.ok() { return waited }
+            }
+            if deadline.remaining_ms() <= 0 { return last }
+        }
+        return Effect::die(-3)
+    }
+    static EffectBatch for_each(values: Vec<int>, op: int, operand: int) {
+        n = values.len()
+        if n > 64 { return EffectBatch { status: -11, defect: 0, cleanup_status: 0, count: 0, handle: -11 } }
+        plans = EffectList::create()
+        if !plans.valid() { return EffectBatch { status: -9, defect: 0, cleanup_status: 0, count: 0, handle: -9 } }
+        for i in 0..n { plans.push(Effect::sync(op,values[i],operand)) }
+        batch = Effect::all(plans)
+        plans.close()
+        return batch
+    }
+    static EffectResult partition(plans: EffectList, passed: EffectList, errors: EffectList) {
+        return __effect_collect(plans,passed,errors,false)
+    }
+    static EffectResult validate(plans: EffectList, errors: EffectList) {
+        return __effect_collect(plans,plans,errors,true)
+    }
+    static int add_finalizer(scope: EffectList, cleanup: EffectPlan) { return scope.push(cleanup) }
+    static EffectResult acquire_release(scope: EffectList, acquire: EffectPlan, release: EffectPlan) {
+        opened = acquire.run()
+        if !opened.ok() { return opened }
+        status = Effect::add_finalizer(scope,release)
+        if status == 0 { return opened }
+        // Registration failed, so no scope owns this release.
+        closed = release.run()
+        return Effect::fail(status).with_cleanup(__effect_cleanup_code(closed))
+    }
+    // Consume the scope exactly once, even when the program fails or dies.
+    static EffectResult scoped(scope: EffectList, program: EffectPlan) {
+        n = scope.count()
+        if n < 0 { return Effect::fail(n) }
+        result = program.run()
+        mut first_error = 0
+        for i in 0..n {
+            cleanup = scope.at(n-1-i)
+            closed = cleanup.run()
+            if first_error == 0 { first_error = __effect_cleanup_code(closed) }
+        }
+        released = scope.close()
+        if first_error == 0 { first_error = released }
+        return result.with_cleanup(first_error)
     }
     static EffectPair all_pure(first: EffectPlan,second: EffectPlan) {
         a = first.run_pure()

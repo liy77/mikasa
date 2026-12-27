@@ -31,7 +31,12 @@ impl EffectPlan {
                 let _ = task.cancel();
             }
             let code = task.close();
-            return task_effect(result.status, result.value).with_cleanup(if code == 1 {
+            let status = if result.status == 1 && self.a > ms {
+                0
+            } else {
+                result.status
+            };
+            return task_effect(status, result.value).with_cleanup(if code == 1 {
                 0
             } else {
                 code
@@ -104,6 +109,160 @@ impl EffectPlan {
     }
 }
 impl Effect {
+    pub fn catch(plan: EffectPlan, fallback: EffectPlan) -> EffectResult {
+        let result = plan.run();
+        if result.is_failure() && result.cleanup_status == 0 {
+            fallback.run()
+        } else {
+            result
+        }
+    }
+    pub fn timeout(plan: EffectPlan, ms: i64) -> EffectResult {
+        plan.timeout(ms)
+    }
+    pub fn retry(plan: EffectPlan, policy: RetryPolicy) -> EffectResult {
+        plan.retry(policy)
+    }
+    pub fn eventually(plan: EffectPlan, attempts: i64) -> EffectResult {
+        plan.retry(RetryPolicy::immediate(attempts))
+    }
+    pub fn repeat(plan: EffectPlan, times: i64, spacing_ms: i64) -> EffectResult {
+        Self::repeat_while(plan, times, spacing_ms, 60000)
+    }
+    pub fn repeat_while(
+        plan: EffectPlan,
+        times: i64,
+        spacing_ms: i64,
+        budget_ms: i64,
+    ) -> EffectResult {
+        if !(1..=64).contains(&times)
+            || !(0..=60000).contains(&spacing_ms)
+            || !(0..=60000).contains(&budget_ms)
+        {
+            return Self::fail(-3);
+        }
+        let deadline = Deadline::after(budget_ms);
+        let mut last = plan.run();
+        for _ in 1..times {
+            if !last.ok() || deadline.remaining_ms() <= spacing_ms {
+                break;
+            }
+            if spacing_ms > 0 {
+                let waited = Self::sleep(spacing_ms).run();
+                if !waited.ok() {
+                    return waited;
+                }
+            }
+            if deadline.remaining_ms() <= 0 {
+                break;
+            }
+            last = plan.run();
+        }
+        last
+    }
+    pub fn for_each(values: Vec<i64>, op: i64, operand: i64) -> EffectBatch {
+        let failed = |status| EffectBatch {
+            status,
+            defect: 0,
+            cleanup_status: 0,
+            count: 0,
+            handle: status,
+        };
+        if values.len() > 64 {
+            return failed(-11);
+        }
+        let plans = EffectList::create();
+        if !plans.valid() {
+            return failed(-9);
+        }
+        for value in values {
+            plans.push(Self::sync(op, value, operand));
+        }
+        let batch = Self::all(plans);
+        plans.close();
+        batch
+    }
+    fn collect(plans: EffectList, passed: Option<EffectList>, errors: EffectList) -> EffectResult {
+        let n = plans.count();
+        if n < 0 {
+            return Self::fail(n);
+        }
+        if errors.handle == plans.handle
+            || errors.count() != 0
+            || passed.is_some_and(|out| {
+                out.handle == plans.handle || out.handle == errors.handle || out.count() != 0
+            })
+        {
+            return Self::fail(-3);
+        }
+        let mut first = 0;
+        let mut count = 0;
+        for i in 0..n {
+            let item = plans.at(i).run();
+            if item.is_defect() || item.cleanup_status != 0 {
+                return item;
+            }
+            let status = if item.is_failure() {
+                if first == 0 {
+                    first = item.status;
+                }
+                errors.push(Self::succeed_plan(item.status))
+            } else {
+                count += 1;
+                passed.map_or(0, |out| out.push(Self::succeed_plan(item.value)))
+            };
+            if status != 0 {
+                return Self::fail(status);
+            }
+        }
+        if passed.is_none() && first != 0 {
+            Self::fail(first)
+        } else {
+            Self::succeed(count)
+        }
+    }
+    pub fn partition(plans: EffectList, passed: EffectList, errors: EffectList) -> EffectResult {
+        Self::collect(plans, Some(passed), errors)
+    }
+    pub fn validate(plans: EffectList, errors: EffectList) -> EffectResult {
+        Self::collect(plans, None, errors)
+    }
+    pub fn add_finalizer(scope: EffectList, cleanup: EffectPlan) -> i64 {
+        scope.push(cleanup)
+    }
+    fn cleanup_code(done: EffectResult) -> i64 {
+        if done.cleanup_status != 0 {
+            done.cleanup_status
+        } else {
+            done.status
+        }
+    }
+    pub fn acquire_release(
+        scope: EffectList,
+        acquire: EffectPlan,
+        release: EffectPlan,
+    ) -> EffectResult {
+        let opened = acquire.run();
+        if !opened.ok() {
+            return opened;
+        }
+        let status = Self::add_finalizer(scope, release);
+        if status == 0 {
+            return opened;
+        }
+        Self::fail(status).with_cleanup(Self::cleanup_code(release.run()))
+    }
+    pub fn scoped(scope: EffectList, program: EffectPlan) -> EffectResult {
+        let n = scope.count();
+        if n < 0 {
+            return Self::fail(n);
+        }
+        let mut result = program.run();
+        for i in (0..n).rev() {
+            result = result.with_cleanup(Self::cleanup_code(scope.at(i).run()));
+        }
+        result.with_cleanup(scope.close())
+    }
     /// Wait for the first successful task. Handles remain owned by the caller.
     pub fn race(first: Task, second: Task, timeout_ms: i64) -> EffectResult {
         Self::race_all(vec![first.id(), second.id()], timeout_ms)

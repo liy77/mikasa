@@ -83,7 +83,7 @@ try {
    assert.deepEqual(await outcome(),[0,10,0,0]);
    assert.equal(await js('document.querySelector(".effect-method").textContent'),'Effect::succeed');
    assert.equal(await js('document.querySelector(".effect-node:last-child b").textContent'),'10');
-   await js('document.querySelector("[data-mode=\\"2\\"]").click()');
+   await change("mode",2); // legacy recovery remains in the full selector
    assert.equal(await js('document.querySelector(".effect-method").textContent'),'recover');
    assert.equal(await js('document.querySelector(".effect-node:last-child b").textContent'),'42');
    assert.deepEqual(await outcome(),[0,42,0,0]);
@@ -107,7 +107,7 @@ try {
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'true');
    assert.ok(await js('document.querySelectorAll(".effect-picker-option > svg").length')>=30);
    assert.equal(await js('document.querySelectorAll(".effect-picker-group").length'),7);
-   assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),51);
+   assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),63);
    assert.ok(await js('document.querySelector(".effect-picker-list").scrollHeight>document.querySelector(".effect-picker-list").clientHeight'));
    assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));
    for(const name of ['Effect::die','Effect::succeed','Effect::promise','Effect::sleep','Effect::sync','Effect::all','Effect::all_pure','Effect::try_promise','map','flat_map','or_else']){
@@ -259,6 +259,16 @@ try {
    assert.equal(await js('document.querySelectorAll(".effect-live-board .effect-skull").length'),2);
    await change('mode',56);await run();await completed('retry');
    assert.equal(await js('document.querySelectorAll(".effect-live-track b").length'),3);
+   await js('document.querySelector(".effect-demo-groups [data-group=\\"55\\"]").click()');
+   await js('document.querySelector(".effect-shortcuts [data-mode=\\"57\\"]").click()');
+   await run();await completed('catch');
+   assert.deepEqual(await phases(),['failure','success','success']);
+   assert.equal(await js('document.querySelector(".effect-live-flow .effect-kaboom").textContent'),locale==='en'?'Out of Ammo!':'Sem munição!');
+   assert.equal(await js('document.querySelector(".effect-live-flow .effect-node:last-child b").textContent'),'💬');
+   await change('mode',58);await run();await completed('timeout');
+   assert.deepEqual(await phases(),['timeout','timeout']);
+   await change('mode',70);await run();await completed('scope');
+   assert.equal(await js('document.querySelectorAll(".effect-finalizers b").length'),3);
    await change('mode',31);await change('operation2',3);await change('right2',0);
    assert.deepEqual(await outcome(),[-2,23,0,1,0,0]);await change('operation2',2);await change('right2',7);
    // Exercise each entry through its own controls, including previously gated plans.
@@ -364,7 +374,7 @@ try {
     const picker=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(out,'effect-operations-'+locale+'-'+width+'.png'),Buffer.from(picker.data,'base64'));
     await press('Escape');
    }
-   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, all 57 methods, secondary icons, fatal cue, state motion, dark/light themes and layout OK');
+   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, all 69 methods, secondary icons, fatal cue, state motion, dark/light themes and layout OK');
   }
  }
  assert.deepEqual(exceptions.filter(x=>x.includes('effect-playground')),[]);
