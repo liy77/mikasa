@@ -1328,7 +1328,7 @@ const SERVICE_MODULES: &[SourceModule] = &[
         name: "native_ai",
         label: "bundled std/native_ai.mika",
         source: include_str!("../../../std/native_ai.mika"),
-        exports: &["AiClient", "AiResult", "AiStream"],
+        exports: &["AiClient", "AiRequest", "AiResult", "AiStream"],
     },
     SourceModule {
         name: "native_uikit",

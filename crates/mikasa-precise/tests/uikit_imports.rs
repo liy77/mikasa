@@ -41,3 +41,13 @@ func void update(bridge: &mut SignalBridge<'_>) {
 fn precise_uikit_does_not_alias_the_hosted_builder() {
     assert!(to_rust("import {Window} from @uikit\n").is_err());
 }
+
+#[test]
+fn precise_ai_imports_use_the_engine_of_the_library() {
+    let generated = to_rust("import {AiClient, AiEvent} from @ai\n").expect("translation");
+    assert!(
+        generated.contains("use ::mikasa_ai:: {AiClient, AiEvent}"),
+        "{generated}"
+    );
+    assert!(to_rust("import {AiSecret} from @ai\n").is_err());
+}

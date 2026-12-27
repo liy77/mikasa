@@ -27,7 +27,7 @@ func main() {
     println(tool.tool_calls_json() == "[{\"function\":{\"arguments\":\"{}\",\"name\":\"lookup\"},\"id\":\"call_1\",\"type\":\"function\"}]")
     _tool = tool.close()
 
-    invalid = ai.chat_json("{\"messages\":[],\"endpoint\":\"not-allowed\"}")
+    invalid = ai.chat_json("{\"messages\":[],\"model\":\"other\"}")
     println(!invalid.ok() && invalid.status() == 0)
     _invalid = invalid.close()
 

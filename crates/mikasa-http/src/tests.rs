@@ -327,6 +327,10 @@ fn direct_reads_keep_limits_and_updated_queries() {
     let reply = q.send();
     assert!(reply.final_url().ends_with("/echo?term=a+b"));
     assert_eq!(reply.status(), 404);
+    assert_eq!(q.address("GET", &format!("{at}/echo")), 0);
+    let moved = q.send();
+    assert_eq!(moved.status(), 200);
+    assert!(moved.text().starts_with("GET /echo HTTP/1.1"));
     assert_eq!(taken.load(Ordering::SeqCst), 1);
     let mut q = HttpRequest::get(&format!("{at}/lines"));
     q.limit(9);

@@ -19,6 +19,7 @@ unicode-width = "=0.2.2"
 mikasa-syntax = { path = "../mikasa-syntax" }
 mikasa-tools = { path = "../mikasa-tools" }
 mikasa-http = { path = "../mikasa-http" }
+mikasa-ai = { path = "../mikasa-ai" }
 clap = { version = "4", features = ["derive"] }
 # stdlib nativa (json/crypto/http) — mesmos crates que o cforge injeta.
 serde = { version = "1", features = ["derive"] }

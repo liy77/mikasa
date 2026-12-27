@@ -79,6 +79,133 @@ fn reply(mut stream: TcpStream) -> Value {
     input
 }
 
+/// Answers the requests of examples/native/ai_chat.mika.
+fn converse(mut stream: TcpStream) {
+    let mut reader = BufReader::new(stream.try_clone().unwrap());
+    let mut line = String::new();
+    let (mut size, mut titled) = (0, false);
+    reader.read_line(&mut line).unwrap();
+    assert_eq!(line, "POST /v1/chat/completions HTTP/1.1\r\n");
+    while line != "\r\n" {
+        line.clear();
+        reader.read_line(&mut line).unwrap();
+        let lower = line.to_ascii_lowercase();
+        if let Some(v) = lower.strip_prefix("content-length:") {
+            size = v.trim().parse().unwrap();
+        }
+        titled |= lower.trim() == "x-title: fixture";
+    }
+    assert!(titled);
+    let mut data = vec![0; size];
+    reader.read_exact(&mut data).unwrap();
+    let input: Value = serde_json::from_slice(&data).unwrap();
+    let messages = input["messages"].as_array().unwrap();
+    let last = messages.last().unwrap();
+    let (kind, body) = if input["stream"] == true {
+        let deltas = if input.get("tools").is_some() {
+            assert_eq!(
+                input["tools"][0]["function"]["description"],
+                "Weather of a city"
+            );
+            json!([{"content":"Let me see."},
+                {"tool_calls":[{"index":0,"id":"c1","function":{"name":"weather","arguments":"{\"city\":"}}]},
+                {"tool_calls":[{"index":0,"function":{"arguments":"\"Recife\"}"}}]}])
+        } else {
+            thread::sleep(Duration::from_millis(if last["content"] == "two" {
+                300
+            } else {
+                1
+            }));
+            json!([{"content":last["content"]}])
+        };
+        let mut body = String::new();
+        for delta in deltas.as_array().unwrap() {
+            body += &format!("data: {}\n\n", json!({"choices":[{"delta":delta}]}));
+        }
+        if input.get("tools").is_some() {
+            body += "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n";
+        }
+        ("text/event-stream", body + "data: [DONE]\n\n")
+    } else {
+        let text = if last["role"] == "tool" {
+            assert_eq!(
+                messages[2]["tool_calls"][0]["function"]["arguments"],
+                "{\"city\":\"Recife\"}"
+            );
+            assert_eq!(last["tool_call_id"], "c1");
+            format!("It is {}.", last["content"].as_str().unwrap())
+        } else {
+            last["content"].as_str().unwrap().into()
+        };
+        (
+            "application/json",
+            json!({"choices":[{"message":{"content":text},"finish_reason":"stop"}]}).to_string(),
+        )
+    };
+    write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
+}
+
+#[test]
+fn conversations_tools_streams_and_backups_on_public_backends() {
+    let root = Scratch(std::env::temp_dir().join(format!("mikasa-ai-chat-{}", std::process::id())));
+    fs::create_dir(&root.0).unwrap();
+    let expected = "true\ntrue\ntrue\ntrue\ntrue\nLet me see.\nweather\n{\"city\":\"Recife\"}\ntrue\ntool_calls\n1\ntrue\nIt is sunny.\n0\none\ntwo\ntrue\ntrue\none\n1\ntrue\n";
+    let modes = [
+        vec!["run", "--backend", "vm"],
+        vec!["run", "--backend", "vm", "--owned"],
+        vec!["run", "--services"],
+        vec!["build", "--backend", "rust"],
+    ];
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            thread::spawn(move || converse(stream.unwrap()));
+        }
+    });
+    let source = include_str!("../examples/native/ai_chat.mika")
+        .replace("http://127.0.0.1:59999/v1", &endpoint);
+    fs::write(root.0.join("main.mika"), source).unwrap();
+    fs::write(
+        root.0.join("properties.kson"),
+        "name = 'mikasa_ai_chat'\nversion = '0.1.0'\nedition = 2021\n",
+    )
+    .unwrap();
+    for mode in modes {
+        let output = finished(&root.0, &mode);
+        if mode.as_slice() == ["run", "--services"] && !hosted_native::supported() {
+            hosted_native::assert_unavailable(&output);
+            continue;
+        }
+        assert!(output.status.success(), "{mode:?}: {output:?}");
+        let text = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(text.replace("\r\n", "\n"), expected, "{mode:?}");
+    }
+}
+
+/// Runs `main.mika` of the project to its end.
+fn finished(root: &std::path::Path, mode: &[&str]) -> std::process::Output {
+    let output = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .current_dir(root)
+        .args(mode)
+        .arg("main.mika")
+        .env_remove("CFORGE_TARGET")
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_NET_OFFLINE", "true")
+        .output()
+        .unwrap();
+    if mode[0] != "build" || !output.status.success() {
+        return output;
+    }
+    Command::new("cargo")
+        .current_dir(root.join("dist/rust"))
+        .args(["run", "--offline", "--quiet"])
+        .env_remove("CARGO_BUILD_TARGET")
+        .env("CARGO_TARGET_DIR", root.join("cargo-target"))
+        .output()
+        .unwrap()
+}
+
 #[test]
 fn real_loopback_ai_http_and_sse_on_public_backends() {
     let root = Scratch(std::env::temp_dir().join(format!("mikasa-ai-{}", std::process::id())));
@@ -123,24 +250,7 @@ fn real_loopback_ai_http_and_sse_on_public_backends() {
             }
             n
         });
-        let mut output = Command::new(env!("CARGO_BIN_EXE_mikasa"))
-            .current_dir(&root.0)
-            .args(&mode)
-            .arg("main.mika")
-            .env_remove("CFORGE_TARGET")
-            .env_remove("CARGO_BUILD_TARGET")
-            .env("CARGO_NET_OFFLINE", "true")
-            .output()
-            .unwrap();
-        if mode[0] == "build" && output.status.success() {
-            output = Command::new("cargo")
-                .current_dir(root.0.join("dist/rust"))
-                .args(["run", "--offline", "--quiet"])
-                .env_remove("CARGO_BUILD_TARGET")
-                .env("CARGO_TARGET_DIR", root.0.join("cargo-target"))
-                .output()
-                .unwrap();
-        }
+        let output = finished(&root.0, &mode);
         stop.store(true, std::sync::atomic::Ordering::Relaxed);
         let count = server.join().unwrap();
         if mode.as_slice() == ["run", "--services"] && !hosted_native::supported() {

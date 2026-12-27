@@ -612,6 +612,11 @@ impl<'a> Translator<'a> {
                 "mikasa_http",
                 Some(&["HttpRequest", "HttpResponse", "HttpStream"]),
             ),
+            // The engine of @ai (crates/mikasa-ai), likewise.
+            "ai" => (
+                "mikasa_ai",
+                Some(&["AiClient", "AiEvent", "AiRequest", "AiResult", "AiStream"]),
+            ),
             name => match library(name) {
                 Some(path) => (path, None),
                 None => {

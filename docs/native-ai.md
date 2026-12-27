@@ -1,6 +1,6 @@
 # Native AI model clients (`@ai`)
 
-The built-in `@ai` library offers an AI SDK-style interface for **OpenAI-compatible Chat Completions and Embeddings HTTP APIs**. It uses a native Rust HTTP transport and real incremental server-sent events (SSE); no Node.js or external CLI is required. Astra VM, checked VM, JIT and service-backed native PE/ELF use the same host core as the generated Rust backend. It is not an implementation of every provider or every AI SDK feature.
+`@ai` talks to language models: text, conversations, pictures, tools, JSON objects, embeddings and streams. The same engine ([crates/mikasa-ai](../crates/mikasa-ai/src/lib.rs)) runs under Astra VM, checked VM, JIT, service-backed AOT, generated Rust and precise projects. It sends its requests through `@http`: connections stay open between requests and are shared (HTTP/1.1 and HTTP/2), and any number of answers can arrive at the same time. No Node.js and no external program is involved.
 
 ```mikasa
 import { AiClient } from @ai
@@ -15,33 +15,46 @@ func main() {
 }
 ```
 
-Use your own compatible provider's base URL and model ID. HTTPS is required except for loopback HTTP. If authentication is required, supply the key explicitly with `ai.api_key(key)` from your secret store or environment; the library does not read credentials or proxy configuration implicitly and never follows redirects. Never put live credentials in checked-in programs.
+## Who it talks to
+
+`create(endpoint, model)` takes the base address of the API. The format follows from the host; `wire(name)` chooses another.
+
+| `wire` | Format | Used by itself for |
+| --- | --- | --- |
+| `chat` | Chat Completions, copied by most providers and by local servers (Ollama, LM Studio, llama.cpp, vLLM, OpenRouter, Groq...) | every other host |
+| `responses` | OpenAI Responses | |
+| `anthropic` | Anthropic Messages | `api.anthropic.com` |
+| `gemini` | Gemini `generateContent` | `generativelanguage.googleapis.com` |
+
+The program is the same for all of them: system prompt, pictures, tools, schema, effort, counts and the reason an answer ended have one form here.
+
+HTTPS is required, except on this computer and in the local network. The library reads no key by itself: give it with `api_key(key)`. It goes only to the endpoint, redirects are not followed, and it is taken out of error messages.
 
 ## `AiClient`
 
+Setters return 0, or -1 when the value is no good.
+
 | Method | Purpose |
 | --- | --- |
-| `create(endpoint, model)` | Independent configured client; check `.valid()` |
-| `api_key(key)` | Explicit bearer credential, empty clears it |
-| `system(prompt)` | Default system instruction |
-| `schema(schema_json)` | Set an object JSON Schema sent to compatible providers; empty clears it |
-| `timeout(ms)` | Total request timeout, 1–60,000 ms |
-| `max_tokens(n)` | Optional output token limit, zero omits it |
-| `temperature_milli(n)` | Temperature in thousandths, 0–2000 |
-| `generate_text(prompt)` | `AiResult` for a text completion |
-| `generate_object(prompt)` | Request JSON object mode, or JSON Schema if configured |
-| `chat_json(request_json)` | Advanced messages, tool definitions, tool choice and generation options |
-| `embed(text)` | Real embeddings API request |
-| `stream_text(prompt)` | `AiStream` for an incremental completion |
-| `close()` | Release the client configuration |
+| `api_key(key)`, `header(name, value)` | Key, in the header the provider wants, and headers of your own |
+| `wire(name)` | See above |
+| `system(prompt)`, `cache_system(on)` | System prompt; `cache_system` asks Anthropic to keep it for the next request, others do so by themselves |
+| `max_tokens(n)`, `temperature_milli(n)`, `effort(level)` | Longest answer, temperature in thousandths (0-2000), how much a reasoning model thinks |
+| `schema(json)` | JSON Schema for `generate_object`; empty clears it |
+| `extra(json)` | Fields of the provider's own, laid over the request; `null` takes a field away |
+| `timeout(ms)`, `idle_timeout(ms)` | Longest time in total (none unless set) and longest silence (60000 unless set, 0 for none) |
+| `retries(n)` | How often a request is sent again after 408, 409, 429, 5xx or a cut connection, 2 unless set. It waits as long as the provider asks, and never repeats an answer that has begun |
+| `proxy(url)`, `system_roots()` | As in `@http` |
+| `warm()` | Opens the connection in the background, before the first question |
+| `generate_text(prompt)`, `generate_object(prompt)` | `AiResult` |
+| `stream_text(prompt)` | `AiStream`, at once |
+| `request()` | `AiRequest`: a conversation |
+| `embed(text)`, `embed_many(json_list)` | Embeddings, many texts in one request |
+| `models()` | Names the key may use: `models_json()` |
+| `chat_json(json)`, `stream_chat_json(json)` | A whole Chat Completions request of your own, without `model` and `stream` |
+| `call(path, json)` | Any other part of the API: posts JSON under the endpoint, the answer is in `raw_json()`; empty JSON asks with GET |
 
-Configuration methods return zero on success, negative on invalid inputs. `chat_json` accepts an object with `messages`, optional `tools`, `tool_choice`, `response_format`, `max_tokens`, `temperature`, `top_p`, `stop`, and `seed`. The client controls its model and streaming flag; SDK calls do not automatically execute returned tool calls. The provider must support the requested features. `generate_object` checks that the returned content is a valid JSON object; it does not claim to verify every JSON Schema constraint locally.
-
-For local validation, use `Schema.safe_parse(answer.output_json())` from `@schema` with a Mikasa schema descriptor (distinct from the provider's JSON Schema).
-
-## Results and streaming
-
-`AiResult` exposes `status()` (HTTP status, zero for transport/local failure), `ok()`, `text()`, `output_json()`, `embedding_json()`, `raw_json()`, `usage_json()`, `tool_calls_json()`, `finish_reason()`, `error()` and `close()`. Check `.ok()` before consuming output; server status alone is not proof of a valid result.
+## Streams
 
 ```mikasa
 import { AiClient } from @ai
@@ -49,9 +62,8 @@ import { AiClient } from @ai
 func main() {
     ai = AiClient::create("http://127.0.0.1:8080/v1", "local-model")
     stream = ai.stream_text("Say hello.")
-    while !stream.done() {
-        text = stream.next_text()
-        if text != "" { println(text) }
+    while stream.next() {
+        if stream.kind() == 1 { println(stream.text()) }
     }
     if !stream.ok() { println(stream.error()) }
     _closed = stream.close()
@@ -59,20 +71,59 @@ func main() {
 }
 ```
 
-`next_text()` returns the next non-empty delta and waits only for real SSE events. `next_event()` returns the next JSON event verbatim, `last_event()` exposes its JSON, `done()` signals termination and `error()` distinguishes failure/truncation from the provider's `[DONE]` marker. Choose either text or event consumption; each call advances the stream. `close()` drops its response immediately. The API is blocking and operations are serialized per runtime, not a freestanding coroutine runtime. OS DNS resolution may not be interruptible by the connection/request timeout.
+`next()` waits for the next event and returns false after the last one. `kind()` tells what it is: 1 text, 2 thinking, 3 a part of a tool call, 4 a whole tool call (`tool_id()`, `tool_name()`, its arguments in `text()`).
 
-Inputs are bounded (128 KiB), buffered response JSON (256 KiB), SSE events (32 KiB) and complete stream traffic (8 MiB). At most 64 resources may be open in one runtime. Handles alias a single checked resource; close finished results and streams. This client is not a sandbox or an automatic agent/tool execution loop.
+`next_text()` returns only text, `next_event()` each event as the provider wrote it. `finish()` waits for the rest and returns the whole answer as an `AiResult`. `cancel()` and `close()` end the request at once.
 
-See [the reproducible loopback example](../examples/native/ai.mika). The production transport is the same implementation exercised by the local test server, without live credentials or paid API calls. API design inspiration: [AI SDK Core](https://ai-sdk.dev/docs/ai-sdk-core/overview).
+A stream arrives in the background, so several can be open together. `wait(ms)` looks at one without stopping for it: 0 nothing yet, 1 `next()` has something, 2 complete.
 
+```mikasa
+first = ai.stream_text("one")
+second = ai.stream_text("two")
+a = first.finish()
+b = second.finish()
+```
 
-## Provider-reported token counts
+A stream that stops before the answer is complete is not `ok()`; what arrived stays in `text()`.
 
-`AiResult.prompt_tokens()`, `completion_tokens()`, `total_tokens()` read
-the corresponding integer fields of the provider's `usage` object. They
-return -1 when the field is missing, negative, noninteger, out of i64 range,
-the result failed, or its handle was closed. Zero is a valid reported count.
-The methods do not estimate tokenization, add counts together, calculate
-cost, consume SSE events, or make a new request. Streaming usage is not
-inferred from partial responses. `usage_json()` remains available for the
-provider's original usage object.
+## Conversations and tools
+
+```mikasa
+chat = ai.request()
+_a = chat.user("Weather in Recife?")
+_b = chat.tool("weather", "Weather of a city", "{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}")
+answer = chat.send()
+if answer.tool_count() > 0 {
+    println(answer.tool_arguments(0))
+    _c = chat.reply(answer)
+    _d = chat.tool_result(answer.tool_id(0), "sunny")
+    println(chat.send().text())
+}
+```
+
+`AiRequest` has `system`, `user`, `image(media_type, base64)`, `image_url`, `assistant`, `tool(name, about, schema_json)`, `tool_choice` (`auto`, `none`, `required` or a name), `tool_result(id, text)`, `extra`, and `send()`, `send_object()` or `start()`. `reply(answer)` puts an answer into the conversation with what the provider signed in it, which reasoning models want back; an answer of one provider can also go on with another. Tools are never run by themselves: that decision is the program's.
+
+`backup(other, ms)` asks another request too when nothing has come after so many milliseconds, or at once when the first one fails. Whoever speaks first answers, the rest are cancelled, and `winner()` tells who it was. Both may be billed.
+
+## `AiResult`
+
+`ok()`, `text()`, `thinking()`, `finish_reason()` (`stop`, `length`, `tool_calls`, `content_filter` or the provider's word), `output_json()`, `embedding_json()`, `embeddings_json()`, `models_json()`, `tool_calls_json()` (Chat Completions form, whoever answered), `tool_count()`, `tool_id(i)`, `tool_name(i)`, `tool_arguments(i)`, `raw_json()`.
+
+When something went wrong: `error()` with the provider's words, `error_code()`, `status()` (HTTP, 0 when no answer came), `failure()` (the numbers of `@http`: -4 too slow, -9 cut, -16 cancelled), `retry_after()`.
+
+`prompt_tokens()`, `completion_tokens()`, `total_tokens()`, `cached_tokens()` and `reasoning_tokens()` are the provider's own counts, -1 when it did not count; nothing is estimated. `first_millis()` and `total_millis()` tell how long it took.
+
+`generate_object` checks that the answer is a JSON object, not every rule of the schema: for that use `Schema.safe_parse(answer.output_json())` from `@schema`.
+
+There is no fixed limit on inputs, answers or open requests; close what is done with. Texts go through the memory bank of the VM (32 MiB) there. Runnable: [ai.mika](../examples/native/ai.mika), [ai_chat.mika](../examples/native/ai_chat.mika).
+
+## Precise projects
+
+`import {AiClient, AiEvent} from @ai` also works with `syntax = "precise"`. Add the engine to `properties.kson`: `mikasa-ai = { path = "../mikasa/crates/mikasa-ai" }`. The methods are the same with Rust types and without `close()`: dropping a stream cancels it. A request can hand its events to a function, and a flag of another thread stops it within milliseconds, also while the provider is silent:
+
+```mika
+answer = chat.each(&cancel, |event| {
+    if let AiEvent::Text(piece) = event { print!("{piece}"); }
+    true
+})
+```

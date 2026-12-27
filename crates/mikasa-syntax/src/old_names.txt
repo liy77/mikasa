@@ -81,6 +81,7 @@ blockWrittenBytes block_written_bytes
 blueValue blue_value
 bodyFile body_file
 bodyInto body_into
+bodyJson body_json
 bodyLength body_length
 bodyText body_text
 bootTime boot_time
@@ -97,6 +98,8 @@ buttonEvent button_event
 byteLength byte_length
 byteSize byte_size
 bytesPerPixel bytes_per_pixel
+cacheSystem cache_system
+cachedTokens cached_tokens
 call0Int call0_int
 callBool call_bool
 callInt call_int
@@ -169,7 +172,9 @@ dyMilli dy_milli
 dzMilli dz_milli
 effectiveGid effective_gid
 effectiveUid effective_uid
+embedMany embed_many
 embeddingJson embedding_json
+embeddingsJson embeddings_json
 emitBytes emit_bytes
 emitEmpty emit_empty
 emitText emit_text
@@ -203,6 +208,7 @@ finalUrl final_url
 finishInto finish_into
 finishReason finish_reason
 firstAllowedCore first_allowed_core
+firstMillis first_millis
 firstOr first_or
 fitsInt fits_int
 flatMap flat_map
@@ -249,6 +255,8 @@ hkdfSha256 hkdf_sha256
 hkdfSha256Each hkdf_sha256_each
 hmacSha256Into hmac_sha256_into
 iccBytes icc_bytes
+idleTimeout idle_timeout
+imageUrl image_url
 inputValue input_value
 insertText insert_text
 inspectResources inspect_resources
@@ -342,6 +350,8 @@ minDigits min_digits
 minLength min_length
 minorFaults minor_faults
 modPow mod_pow
+modelNames model_names
+modelsJson models_json
 modifiedNs modified_ns
 monotonicMillis monotonic_millis
 monotonicNanos monotonic_nanos
@@ -446,6 +456,7 @@ readLine read_line
 readPixels read_pixels
 readRgba read_rgba
 readTimeout read_timeout
+reasoningTokens reasoning_tokens
 receiveBinary receive_binary
 receiveBytes receive_bytes
 receiveDatagram receive_datagram
@@ -474,6 +485,7 @@ restartMaxRetries restart_max_retries
 restartMode restart_mode
 restoreAffinity restore_affinity
 restoreCursor restore_cursor
+retryAfter retry_after
 retryWithin retry_within
 rootLayout root_layout
 rotateWith rotate_with
@@ -507,6 +519,7 @@ sendBinary send_binary
 sendChecked send_checked
 sendDatagram send_datagram
 sendFromAt send_from_at
+sendObject send_object
 sendText send_text
 sendTo send_to
 sendToFile send_to_file
@@ -552,6 +565,7 @@ stdoutLen stdout_len
 stdoutText stdout_text
 stdoutTextStatus stdout_text_status
 stemInto stem_into
+streamChatJson stream_chat_json
 streamOffset stream_offset
 streamText stream_text
 strengthPercent strength_percent
@@ -583,7 +597,13 @@ toBytes to_bytes
 toImage to_image
 toString to_string
 toneMap tone_map
+toolArguments tool_arguments
 toolCallsJson tool_calls_json
+toolChoice tool_choice
+toolCount tool_count
+toolId tool_id
+toolName tool_name
+toolResult tool_result
 topCenter top_center
 topLeading top_leading
 topLeft top_left
@@ -592,6 +612,7 @@ topTrailing top_trailing
 topicBytes topic_bytes
 totalBytes total_bytes
 totalInodes total_inodes
+totalMillis total_millis
 totalPhysicalMemory total_physical_memory
 totalTokens total_tokens
 tryPollEvent try_poll_event
