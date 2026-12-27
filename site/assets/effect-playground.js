@@ -1,7 +1,7 @@
 /* Effect lab — UI for the exact std/native_effect.rs WebAssembly adapter.
    No network requests, user-code execution, synthetic task or retry runner. */
 const initial=Object.freeze({
-  outcome:{mode:6,status:7,value:10,nextStatus:0,nextValue:42,sourceKind:0,mapOperation:0,operation:0,left:21,right:2,operation2:2,left2:6,right2:7,duration:350,timeout:1000,cleanup:0,attempts:3,initial:20,maximum:100,index:0},
+  outcome:{mode:6,status:7,value:10,nextStatus:0,nextValue:42,sourceKind:0,mapOperation:0,operation:0,left:21,right:2,operation2:2,left2:6,right2:7,duration:350,timeout:1000,cleanup:0,attempts:3,initial:20,maximum:100,index:0,rio:27,berlin:12,tokyo:21,london:16,failAt:-1,pending:false},
   cleanup:{status:7,value:10,cleanup:-5,cleanupAgain:-6,nextValue:42,mode:3},
   retry:{mode:50,attempts:5,initial:100,maximum:250,status:7,cleanup:0,sourceKind:0,attempt:1},
   deadline:{mode:60,duration:1500},
@@ -18,16 +18,16 @@ const operationGroups={
   transform:['Transform & inspect','Transformar e inspecionar'],
   pure:['Pure execution · WASM','Execução pura · WASM'],
   browser:['Browser host · live timers','Host do navegador · relógios reais'],
-  native:['Native runtime · examples','Runtime nativo · exemplos'],
-  resource:['Native collections & handles','Coleções e handles nativos'],
+  policy:['Retry & cleanup','Retentativas e liberação'],
+  resource:['Lists & batches','Listas e lotes'],
 };
 const outcomeChoices=[
   [0,'Effect::from_status','create'],[5,'Effect::fail','create'],[6,'Effect::succeed','create'],[7,'Effect::die','create'],
   [1,'and_then','compose'],[2,'recover','compose'],[8,'flat_map','compose'],[9,'tap','compose'],[10,'catch_all','compose'],[28,'or_else','compose'],
   [11,'as_value','transform'],[12,'map_add','transform'],[13,'map_multiply','transform'],[27,'map','transform'],[19,'is_failure','transform'],[20,'is_defect','transform'],[33,'EffectResult.ok','transform'],[32,'with_cleanup','transform'],
   [14,'Effect::sync','pure'],[29,'Effect::try_sync','pure'],[24,'Effect::succeed_plan','pure'],[25,'Effect::fail_plan','pure'],[26,'Effect::die_plan','pure'],[15,'Effect::all_pure','pure'],[18,'Effect::all','pure'],[31,'Effect::all2','pure'],[34,'plan.run_pure','pure'],[35,'plan.run','pure'],[36,'EffectPair.ok','pure'],
-  [16,'Effect::sleep','browser'],[17,'Effect::promise','browser'],[30,'Effect::try_promise','browser'],[21,'plan.timeout','browser'],[22,'plan.retry','native'],[23,'plan.ensuring','native'],
-  [37,'plan.retry_within','native'],[38,'RetryPolicy::fixed','native'],[39,'RetryPolicy::immediate','native'],
+  [16,'Effect::sleep','browser'],[17,'Effect::promise','browser'],[30,'Effect::try_promise','browser'],[21,'plan.timeout','browser'],[22,'plan.retry','browser'],[23,'plan.ensuring','policy'],
+  [37,'plan.retry_within','browser'],[38,'RetryPolicy::fixed','policy'],[39,'RetryPolicy::immediate','policy'],
   [40,'EffectList::create','resource'],[41,'list.valid','resource'],[42,'list.count','resource'],[43,'list.push','resource'],[44,'list.at','resource'],[45,'list.close','resource'],[46,'EffectBatch.ok','resource'],[47,'batch.value_at','resource'],[48,'batch.close','resource'],
 ];
 const operationNotes={
@@ -42,27 +42,37 @@ const operationNotes={
   29:['Run a checked calculation; divide by zero to inspect a recoverable failure.','Execute um cálculo verificado; divida por zero para observar uma falha recuperável.'],
   15:['Execute two pure plans in order. A failed first plan prevents running the second; count reports completed values.','Execute dois planos puros em ordem. Uma falha no primeiro impede o segundo; count indica os valores concluídos.'],
   16:['Wait on an actual browser timer. The copyable native program uses a host timer instead.','Espere um temporizador real do navegador. O programa nativo copiável utiliza o relógio do host.'],
-  17:['Settle a real Web Promise. Enter a negative rejection code to see the shared Effect defect.','Resolva uma Promise real da Web. Digite um código de rejeição negativo para ver o defeito compartilhado de Effect.'],
-  30:['Reject a real Web Promise as an ordinary failure, unlike promise.','Rejeite uma Promise real da Web como uma falha ordinária, diferente de promise.'],
-  18:['Run the two entered pure plans in WASM, stopping at the first failure. The native code builds and closes an EffectList (up to 64 plans).','Execute os dois planos puros informados em WASM, interrompendo na primeira falha. O código nativo cria e fecha um EffectList (até 64 planos).'],
+  17:['Resolve the Promise, reject it as a defect or leave it pending until timeout.','Resolva a Promise, rejeite com um defeito ou deixe pendente até o tempo esgotar.'],
+  30:['A rejection becomes a recoverable failure.','Uma rejeição vira uma falha recuperável.'],
+  18:['Collect four city temperatures in order. A failure stops the remaining readings.','Reúna as temperaturas de quatro cidades em ordem. Uma falha interrompe as próximas leituras.'],
   31:['Run the two pure plans in order through the shared all_pure implementation. The native code uses all2.','Execute os dois planos puros em ordem com a implementação compartilhada all_pure. O código nativo utiliza all2.'],
   21:['Race the real browser timer against a second real timeout. This is different from inspecting a deadline.','Dispute o temporizador real do navegador com um segundo limite de tempo real. É diferente de apenas inspecionar um prazo.'],
-  22:['Retry a native plan with the bounded policy. This example executes attempts rather than only listing delays.','Repita um plano nativo com a política limitada. Este exemplo executa tentativas em vez de apenas listar atrasos.'],
+  22:['Repeat failed calculations with exponential backoff.','Repita cálculos que falharam com esperas exponenciais.'],
   23:['Execute a cleanup plan after the original plan; its error remains separate.','Execute um plano de liberação após o plano original; seu erro permanece separado.'],
   32:['Record a cleanup code on an existing outcome without losing its original status or defect.','Registre um código de liberação num resultado sem perder o status ou defeito original.'],
   33:['Inspect ok directly; a successful status, no cleanup error and no defect are required.','Inspecione ok diretamente; exige status de sucesso, sem erro de liberação ou defeito.'],
   34:['Execute a bounded deferred integer plan via run_pure, without host tasks.','Execute um plano inteiro adiado e limitado via run_pure, sem tarefas do host.'],
   35:['For this pure calculation, the browser runs the exact run_pure subset. The native program calls the full run method.','Neste cálculo puro, o navegador executa o subconjunto exato run_pure. O programa nativo chama o método run completo.'],
   36:['Inspect the actual ok flag of an ordered pair of pure plans.','Inspecione o sinal ok real de um par ordenado de planos puros.'],
-  37:['Share a single monotonic deadline between retries and backoffs in native Mikasa. Copy and run locally; this browser build does not implement retry_within.','Compartilhe um único prazo monotônico entre tentativas e esperas no Mikasa nativo. Copie e execute localmente; esta versão do navegador não implementa retry_within.'],
-  38:['Create a constant-delay retry policy. The new fixed constructor is shown as native code only in this browser build.','Crie uma política de retentativas com atraso constante. Nesta versão do navegador, o novo construtor fixed aparece somente como código nativo.'],
-  39:['Create a retry policy with no delay. The new immediate constructor is shown as native code only in this browser build.','Crie uma política de retentativas sem atraso. Nesta versão do navegador, o novo construtor immediate aparece somente como código nativo.'],
+  37:['Share one deadline across attempts and delays.','Use um prazo único para todas as tentativas e esperas.'],
+  38:['Keep the same delay between attempts.','Use o mesmo intervalo entre tentativas.'],
+  39:['Retry without waiting between attempts.','Repita sem esperar entre as tentativas.'],
+  40:['Open an empty list, check it and close it.','Crie uma lista vazia, verifique e feche.'],
+  41:['Compare validity before and after close.','Compare a validade antes e depois de fechar a lista.'],
+  42:['Count plans before and after two insertions.','Conte os planos antes e depois de duas inserções.'],
+  43:['Store two calculations without running them.','Guarde dois cálculos sem executá-los.'],
+  44:['Run the plan at the selected zero-based index.','Execute o plano no índice escolhido, começando em zero.'],
+  45:['Close the list and check whether it is still valid.','Feche a lista e confira se ainda é válida.'],
+  46:['Check whether both calculations succeeded.','Verifique se os dois cálculos tiveram sucesso.'],
+  47:['Read a completed value by its zero-based index.','Leia um valor concluído pelo índice, começando em zero.'],
+  48:['Close the batch and inspect the next read.','Feche o lote e veja o status da próxima leitura.'],
 };
 const browserAsync=new Set(outcomeChoices.filter(choice=>choice[2]==='browser').map(choice=>choice[0]));
-const nativeOnly=new Set(outcomeChoices.filter(choice=>choice[2]==='native'||choice[2]==='resource').map(choice=>choice[0]));
 const binaryChoices=[[0,['Add (+)','Somar (+)']],[1,['Subtract (−)','Subtrair (−)']],[2,['Multiply (×)','Multiplicar (×)']],[3,['Divide (÷)','Dividir (÷)']],[4,['Inclusive sum (Σ)','Soma inclusiva (Σ)']]];
 const sourceChoices=[[0,['Status','Status']],[1,['Defect / die','Defeito / die']]];
 const inputs={
+  rio:{label:['Rio (°C)','Rio (°C)']},berlin:{label:['Berlin (°C)','Berlim (°C)']},
+  tokyo:{label:['Tokyo (°C)','Tóquio (°C)']},london:{label:['London (°C)','Londres (°C)']},
   modeOutcome:{label:['Operation','Operação'],choices:outcomeChoices},
   modeCleanup:{label:['After cleanup','Após liberar'],choices:[[3,'recover'],[4,'with_cleanup']]},
   modeRetry:{label:['Retry method','Método de retentativa'],choices:[[50,'RetryPolicy::exponential'],[51,'policy.valid'],[52,'policy.should_retry'],[53,'policy.delay_ms']]},
@@ -90,7 +100,7 @@ const inputs={
   duration:{label:['Duration (ms)','Duração (ms)'],min:-1,max:60001},
 };
 const fields={
-  outcome:['modeOutcome','sourceKind','status','value','nextStatus','nextValue','mapOperation','operation','left','right','operation2','left2','right2','duration','timeout','cleanup','attempts','initial','maximum','index'],
+  outcome:['modeOutcome','rio','berlin','tokyo','london','sourceKind','status','value','nextStatus','nextValue','mapOperation','operation','left','right','operation2','left2','right2','duration','timeout','cleanup','attempts','initial','maximum','index'],
   cleanup:['modeCleanup','status','value','cleanup','cleanupAgain','nextValue'],
   retry:['modeRetry','attempts','initial','maximum','sourceKind','status','cleanup','attempt'],
   deadline:['modeDeadline','duration'],
@@ -220,9 +230,78 @@ function fromBrowserEvent(engine,event){
   const mode=event.kind==='success'?6:event.kind==='defect'?7:5;
   return readOutcome(engine,{mode,status:event.code??0,value:event.value??0,nextStatus:0,nextValue:0});
 }
-export async function runBrowserPlan(engine,state,signal=new AbortController().signal){
+const cities=['rio','berlin','tokyo','london'];
+export function readCollection(engine,state){
+  const {mode,operation,left,right,operation2,left2,right2,index,failAt}=state;
+  const args=mode===18?[0,state.rio,state.berlin,0,state.tokyo,state.london,0]:
+    [operation,left,right,operation2,left2,right2,index];
+  engine.collection(mode,...args.map(bi),failAt);
+  const get=i=>numeric(engine.output_field(i));
+  const result=decodeResult(get);
+  if(mode===18||mode>=46){
+    const count=get(8);
+    const values=mode===48?[]:Array.from({length:count},(_,i)=>get(9+i));
+    const info=mode===48?{close:get(13),'value_at(0).status':get(9)}:
+      mode===47?{index,value:result.value,status:result.status}:
+      {ok:!!get(7),count,status:result.status,values:'['+values.join(', ')+']'};
+    return {...result,values,info};
+  }
+  const info={
+    40:{valid:!!get(7),count:get(8),close:get(14)},
+    41:{valid:!!get(7),close:get(14),'valid() →':!!get(15)},
+    42:{'count()':get(8),'push(1)':get(9),'push(2)':get(10),'count() →':get(11)},
+    43:{'push(0)':get(9),'push(1)':get(10),count:get(11)},
+    44:{index,value:result.value,status:result.status,defect:result.defect},
+    45:{close:get(14),valid:!!get(15)}
+  }[mode];
+  return {...result,info};
+}
+
+export function readExample(engine,state){
+  const m=state.mode;
+  if(m===18||(m>=40&&m<=48))return readCollection(engine,state);
+  if(m===23)return decodeResult(field=>engine.ensuring(bi(state.operation),bi(state.left),bi(state.right),bi(state.cleanup),field));
+  if(m===38||m===39){
+    const field=(attempt,key)=>Number(engine.policy(m,bi(state.attempts),bi(state.initial),bi(attempt),key));
+    const valid=!!field(1,0);
+    return {ok:valid,defect:0,cleanup_status:0,status:valid?0:-3,value:field(1,1),
+      info:{valid,'delay_ms(1)':field(1,1)},delays:Array.from({length:valid?state.attempts:1},(_,i)=>field(i+1,1))};
+  }
+  if([14,29,34,35].includes(m))return readPurePlan(engine,state);
+  if([15,31,36].includes(m))return readPurePair(engine,state);
+  return readOutcome(engine,state);
+}
+
+async function runRetry(engine,state,signal,notify,start){
+  const bounded=state.mode===37;
+  const remaining=()=>readDeadline(engine,Math.floor(start),state.timeout,Math.floor(performance.now())).remaining;
+  const history=[];
+  const finish=(result,reason='settled')=>({result:{...result,history},reason,elapsedMs:Math.floor(performance.now()-start)});
+  const failure=code=>finish(fromBrowserEvent(engine,{kind:'failure',code}),code===-8?'timeout':'invalid');
+  const policy={...state,status:0,cleanup:0,sourceKind:0};
+  if(!readRetry(engine,policy).valid||(bounded&&!boundedMs(state.timeout)))return failure(-3);
+  for(let attempt=1;attempt<=state.attempts;attempt++){
+    if(signal.aborted)throw abortError();
+    const budget=bounded?remaining():60000;
+    if(budget<=0)return failure(-8);
+    const before=Math.floor(performance.now());
+    const result=readPurePlan(engine,state);
+    if(result.ok&&Math.floor(performance.now())-before>budget)return failure(-8);
+    const decision=readRetryAt(engine,{...policy,status:result.status,sourceKind:Number(result.is_defect),cleanup:result.cleanup_status},attempt);
+    history.push({attempt,status:result.status,delay:0});
+    if(!decision.retry)return finish(result);
+    if(bounded&&decision.delay>=remaining())return failure(-8);
+    history.at(-1).delay=decision.delay;
+    notify(attempt,decision.delay);
+    await checkedDelay(decision.delay,signal);
+  }
+  throw Error('Retry policy exceeded attempt limit');
+}
+
+export async function runBrowserPlan(engine,state,signal=new AbortController().signal,notify=()=>{}){
   const start=performance.now(),mode=state.mode;
   if(signal.aborted)throw abortError();
+  if(mode===22||mode===37)return runRetry(engine,state,signal,notify,start);
   let event;
   if(mode===16||mode===21){
     const duration=state.duration,timeout=mode===21?state.timeout:60000;
@@ -231,7 +310,12 @@ export async function runBrowserPlan(engine,state,signal=new AbortController().s
       local=>checkedDelay(duration,local).then(()=>({kind:'success',value:0})),timeout,signal);
   }else if(mode===17||mode===30){
     if(!boundedMs(state.timeout))event={kind:'failure',code:-3};
-    else{
+    else if(state.pending){
+      // No producer settles this Promise. Only the deadline or cancellation can end the wait.
+      event=await raceBrowserTimeout(local=>new Promise((_,reject)=>{
+        local.addEventListener('abort',()=>reject(abortError()),{once:true});
+      }),state.timeout,signal);
+    }else{
       // The native example settles its Promise before waiting. This real
       // Web Promise settles on a microtask and is then raced with the timeout.
       event=await raceBrowserTimeout(()=>new Promise((resolve,reject)=>{
@@ -294,13 +378,17 @@ export function exampleCode(tab,s){
     }else if(m===16){
       body=['plan = Effect::sleep('+s.duration+')','result = plan.run()'];
     }else if(m===17||m===30){
-      body=['promise = Promise::pending()',s.status<0?'println(promise.reject('+s.status+'))':'println(promise.resolve('+s.value+'))','plan = Effect::'+(m===30?'try_promise':'promise')+'(promise.task(), '+s.timeout+')','result = plan.run()',...outputs,'println(promise.close())'];
+      body=['promise = Promise::pending()',...s.pending?[]:[s.status<0?'println(promise.reject('+s.status+'))':'println(promise.resolve('+s.value+'))'],'plan = Effect::'+(m===30?'try_promise':'promise')+'(promise.task(), '+s.timeout+')','result = plan.run()',...outputs,'println(promise.close())'];
       return 'import { Effect } from @effect\nimport { Promise } from @async\n\nfunc main() {\n'+body.map(line=>'    '+line).join('\n')+'\n}';
     }else if(m===31){
       body=['first = '+plan(s.operation,s.left,s.right),'second = '+plan(s.operation2,s.left2,s.right2),'result = Effect::all2(first, second)','println(result.ok())','println(result.status)','println(result.defect)','println(result.cleanup_status)','println(result.count)','println(result.first)','println(result.second)'];
     }else if(m===18){
       imports='Effect, EffectList';
-      body=['list = EffectList::create()','println(list.push('+plan(s.operation,s.left,s.right)+'))','println(list.push('+plan(s.operation2,s.left2,s.right2)+'))','result = Effect::all(list)','println(result.ok())','println(result.status)','println(result.defect)','println(result.cleanup_status)','println(result.count)','if result.count > 0 {','    firstValue = result.value_at(0)','    println(firstValue.value)','}','if result.count > 1 {','    secondValue = result.value_at(1)','    println(secondValue.value)','}','println(result.close())','println(list.close())'];
+      const names=cities.map((city,i)=>city+' = Effect::'+(i===s.failAt?'fail_plan(-7)':'succeed_plan('+s[city]+')'));
+      body=[...names,'list = EffectList::create()',...cities.map(city=>'list.push('+city+')'),
+        'result = Effect::all(list)','println(result.status)','println(result.count)',
+        'for i in 0..result.count {','    reading = result.value_at(i)','    println(reading.value)','}',
+        'println(result.close())','println(list.close())'];
     }else if(m===21){
       body=['plan = Effect::sleep('+s.duration+')','result = plan.timeout('+s.timeout+')'];
     }else if(m===22){
@@ -360,7 +448,7 @@ export function exampleCode(tab,s){
 // CLI integration tests. Entries are the same selections rendered by the UI.
 export function exampleCatalog(){
   return [['outcome',inputs.modeOutcome],['cleanup',inputs.modeCleanup],['retry',inputs.modeRetry],['deadline',inputs.modeDeadline]]
-    .flatMap(([tab,spec])=>spec.choices.map(([mode,title])=>({tab,mode,title,engine:tab==='outcome'&&nativeOnly.has(mode)?'native':tab==='outcome'&&browserAsync.has(mode)?'browser':'wasm',state:{...initial[tab],mode}})));
+    .flatMap(([tab,spec])=>spec.choices.map(([mode,title])=>({tab,mode,title,engine:tab==='outcome'&&browserAsync.has(mode)?'browser':'wasm',state:{...initial[tab],mode}})));
 }
 
 function create(tag,attrs={},text=''){
@@ -550,14 +638,15 @@ export async function mount(root){
     if(!highlight){code.textContent=codeText;return;}
     // Each generated statement is a complete line, with no multiline literals.
     const lines=codeText.split('\n');
-    const focus=lines.findLastIndex(line=>/^\s*(?:result|policy|deadline) = /.test(line));
+    const method=find('[data-effect-method]').textContent.split(/::|\./).at(-1);
+    const focus=lines.findIndex(line=>line.includes('.'+method+'(')||line.includes('::'+method+'('));
     code.innerHTML=lines.map((line,i)=>{
       const html=highlight(line,'mikasa');
       return i===focus?'<span class="effect-current">'+html+'</span>':html;
     }).join('\n');
   }
   const shortcuts=find('[data-effect-shortcuts]');
-  const featured={outcome:[6,5,7,2],cleanup:[3,4],retry:[50,51,52,53],deadline:[60,61,62,63]};
+  const featured={outcome:[18,17,30,6,7,2],cleanup:[3,4],retry:[50,51,52,53],deadline:[60,61,62,63]};
   function methodName(node,name){
     node.textContent=name;
     const prefix=name.match(/^.+(?:::|\.)/)?.[0];
@@ -608,7 +697,64 @@ export async function mount(root){
     const bubble=create('span',{class:'effect-kaboom','aria-hidden':'true'},fatal?'KABOOM!':'Kaboom!');
     tile.append(bubble);
   }
+  function scene(result,kind){
+    const s=states.outcome,m=s.mode;
+    const row=create('div',{class:'effect-flow effect-scene'});
+    const tile=(name,text,state,delay=0)=>{
+      const cell=create('div',{class:'effect-node','data-state':state});
+      cell.style.setProperty('--delay',delay+'ms');
+      const box=create('b',{},String(text));
+      if(String(text).length>4)box.classList.add('long-value');
+      if(state==='waiting')box.innerHTML=glyph('<path fill="currentColor" stroke="none" d="M12 1Q13 1 14 9Q23 11 23 12T14 15Q13 23 12 23T10 15Q1 13 1 12T10 9Q11 1 12 1"/>');
+      if(state==='failure'||state==='fatal'||state==='cleanup'){
+        row.classList.add('has-error');errorTile(box,state,text);
+      }
+      cell.append(box,create('span',{},name));row.append(cell);
+    };
+    const arrow=()=>row.append(create('span',{class:'effect-arrow','aria-hidden':'true'},'➜'));
+    const label=t('result','resultado');
+    const terminal=(value,delay=0)=>tile(label,result?.ok?value:result?.cleanup_status||result?.status||'',kind,delay);
+    if([18,15,31,36,46].includes(m)){
+      const names=m===18?(pt?['Rio','Berlim','Tóquio','Londres']:['Rio','Berlin','Tokyo','London']):[t('first','primeiro'),t('second','segundo')];
+      const values=result?.values??(result?[result.first,result.second].slice(0,result.count):[]);
+      names.forEach((name,i)=>{
+        if(!result)tile(name,'','waiting');
+        else if(i<values.length)tile(name,values[i]+(m===18?'°':''),'success',i*205);
+        else if(i===values.length)tile(name,result.status,kind,i*205);
+        else tile(name,'—','skipped');
+      });
+      arrow();
+      if(!result)tile(label,'','waiting');
+      else if(result.ok)terminal('['+values.join(', ')+']',names.length*205);
+      else tile(label,'×','stopped',(values.length+1)*205);
+    }else if([17,30].includes(m)){
+      tile('Promise',result?(s.pending?'pending':s.status<0?'reject':'resolve'):'',result?'input':'waiting');
+      arrow();terminal(result?.value,430);
+    }else if([22,37].includes(m)){
+      const path=result?.history??[];
+      for(const step of path.slice(0,5))tile('#'+step.attempt,step.status||'✓',step.status?'stopped':'success',step.attempt*90);
+      if(path.length>5)tile('…','+'+(path.length-5),'input');
+      if(path.length)arrow();
+      terminal(result?.value,Math.min(6,path.length)*90);
+    }else if(result?.delays){
+      result.delays.slice(0,5).forEach((ms,i)=>tile('#'+(i+1),ms<0?'—':ms+' ms',ms<0?'skipped':'input',i*80));
+      arrow();terminal('✓',400);
+    }else if(m===23){
+      tile('plan',result.status||result.value,result.status?'stopped':'input');
+      tile('cleanup',result.cleanup_status,result.cleanup_status?'stopped':'input',170);
+      arrow();terminal(result.value,340);
+    }else if(result?.info){
+      Object.entries(result.info).forEach(([key,value],i)=>tile(key,value,'input',i*95));
+      arrow();terminal('✓',300);
+    }else{
+      tile('sleep',s.duration+' ms','input');
+      if(m===21)tile('timeout',s.timeout+' ms','input');
+      arrow();terminal('✓');
+    }
+    return row;
+  }
   function diagram(result,kind){
+    if(tab==='outcome'&&([15,16,17,18,21,22,23,30,31,36,37].includes(states.outcome.mode)||result.info))return scene(result,kind);
     const row=create('div',{class:'effect-flow'});
     const node=(caption,value,state)=>{
       const cell=create('div',{class:'effect-node','data-state':state});
@@ -646,20 +792,47 @@ export async function mount(root){
     }
     return chart;
   }
+  const scenarios=create('div',{class:'effect-scenarios'});
+  options.before(scenarios);
+  function refreshScenarios(){
+    const s=states.outcome,m=s.mode;
+    root.dataset.mode=String(states[tab].mode);
+    const all=m===18,promise=m===17||m===30,retry=m===22||m===37;
+    scenarios.hidden=tab!=='outcome'||!(all||promise||retry);
+    if(scenarios.hidden)return;
+    const choices=all?[[t('Success','Sucesso'),-1],[t('Berlin fails','Falha em Berlim'),1],[t('Tokyo fails','Falha em Tóquio'),2]]:
+      promise?[[t('Resolve','Resolver'),0],[t('Reject','Rejeitar'),-7],[t('Pending','Pendente'),1]]:
+      [[t('Success','Sucesso'),0],[t('Divide by zero','Dividir por zero'),3]];
+    const current=all?s.failAt:promise?(s.pending?1:s.status<0?-7:0):s.operation===3&&s.right===0?3:s.operation===0?0:null;
+    if(scenarios.dataset.mode!==String(m)){
+      scenarios.dataset.mode=String(m);
+      scenarios.replaceChildren(create('span',{},all?t('Sequential · °C','Sequencial · °C'):promise?'Promise':t('Calculation','Cálculo')));
+      for(const [label,value] of choices){
+        const button=create('button',{type:'button','data-scenario':String(value)},label);
+        button.addEventListener('click',event=>{
+          const state=states.outcome;
+          if(all)state.failAt=value;
+          else if(promise){state.pending=value===1;state.status=value<0?value:0;}
+          else Object.assign(state,{operation:value,right:value===3?0:2});
+          renderFields();evaluate(event);
+        });
+        scenarios.append(button);
+      }
+    }
+    for(const button of scenarios.querySelectorAll('button'))button.setAttribute('aria-pressed',String(Number(button.dataset.scenario)===current));
+  }
   function updateOperationControls(){
+    refreshScenarios();
     refreshMethods();
-    const host=tab==='outcome'&&nativeOnly.has(states.outcome.mode),web=tab==='outcome'&&browserAsync.has(states.outcome.mode);
-    const badge=find('.effect-engine-badge');badge.dataset.engine=host?'native':web?'browser':'wasm';badge.lastChild.textContent=host?' '+t('Native example','Exemplo nativo'):web?' '+t('Browser host + WASM','Host do navegador + WASM'):' WebAssembly';
-    run.disabled=!engine||host;
-    find('[data-effect-run] span').textContent=host?t('Run locally','Executar localmente'):web?t('Run in browser','Executar no navegador'):tab==='deadline'?t('Start deadline','Iniciar prazo'):t('Run example','Executar exemplo');
-    if(host){
-      description.textContent=t('This example requires the native Mikasa runtime. Copy the complete program and run it locally.','Este exemplo exige o runtime nativo do Mikasa. Copie o programa completo e execute localmente.');
-      note.textContent=t('Host tasks, timers and resource handles are not mocked by this WebAssembly lab.','Tarefas, relógios e handles do host não são simulados neste laboratório WebAssembly.');
-    }else if(web){
-      note.textContent=t('Live Web timers and Promise settlement run in the browser, with terminal values constructed by WASM. The native program uses host workers or the native Task registry.','Temporizadores e Promises reais da Web executam no navegador, com valores finais construídos pelo WASM. O programa nativo usa workers do host ou o registro nativo de Task.');
-    }else if(tab==='outcome'){
-      description.textContent=t('Choose a constructor, composition, transformation or deferred pure plan. Every browser result comes from the shared Effect implementation.','Escolha um construtor, composição, transformação ou plano puro adiado. Cada resultado do navegador vem da implementação compartilhada de Effect.');
-      note.textContent=t('Outcome methods consume already evaluated values; run_pure executes a bounded scalar plan. Host-only examples are labeled separately.','Métodos de resultado recebem valores já avaliados; run_pure executa um plano escalar limitado. Exemplos exclusivos do host são identificados separadamente.');
+    const web=tab==='outcome'&&browserAsync.has(states.outcome.mode);
+    const badge=find('.effect-engine-badge');
+    badge.dataset.engine=web?'browser':'wasm';
+    badge.lastChild.textContent=web?' '+t('Browser + WASM','Navegador + WASM'):' WebAssembly';
+    run.disabled=!engine;
+    find('[data-effect-run] span').textContent=tab==='deadline'?t('Start deadline','Iniciar prazo'):t('Run example','Executar exemplo');
+    if(tab==='outcome'){
+      description.textContent=t('Inspect the result of this operation.','Confira o resultado desta operação.');
+      note.textContent=web?t('The browser supplies real timers and Promises. WASM computes the results.','O navegador fornece temporizadores e Promises reais. O WASM calcula os resultados.'):t('The example uses the shared Effect core compiled to WebAssembly.','O exemplo usa o núcleo compartilhado de Effect compilado para WebAssembly.');
     }
     if(tab==='outcome'&&operationNotes[states.outcome.mode])description.textContent=t(...operationNotes[states.outcome.mode]);
   }
@@ -677,11 +850,12 @@ export async function mount(root){
       if([1,2,8,9,10,28].includes(mode))add('nextStatus','nextValue');
       if([11,12,13,27].includes(mode))add('nextValue');
       if(mode===27)add('mapOperation');
-      if([14,15,18,22,23,29,31,34,35,36,37,43,44,46,47,48].includes(mode))add('operation','left','right');
-      if([15,18,31,36,43,44,46,47,48].includes(mode))add('operation2','left2','right2');
+      if(mode===18)add(...cities);
+      if([14,15,22,23,29,31,34,35,36,37,43,44,46,47,48].includes(mode))add('operation','left','right');
+      if([15,31,36,43,44,46,47,48].includes(mode))add('operation2','left2','right2');
       if([16,21].includes(mode))add('duration');
       if([17,21,30,37].includes(mode))add('timeout');
-      if([17,30].includes(mode))add('value','status');
+      if([17,30].includes(mode)&&!states.outcome.pending)add(states.outcome.status<0?'status':'value');
       if([22,37].includes(mode))add('attempts','initial','maximum');
       if(mode===38)add('attempts','initial');
       if(mode===39)add('attempts');
@@ -756,8 +930,10 @@ export async function mount(root){
     const keys=['status','value','cleanup_status','defect'];if('count' in result)keys.splice(1,1,'first','second','count');
     if('elapsedMs' in result)keys.push('elapsedMs');
     if(tab==='outcome'&&[19,20,33,36].includes(states.outcome.mode))keys.push(states.outcome.mode===19?'is_failure':states.outcome.mode===20?'is_defect':'ok');
-    for(const key of keys){
-      const entry=create('div');entry.append(create('dt',{},key),create('dd',{},String(result[key])));dl.append(stagger(entry,dl.children.length+1));
+    const details=result.info??Object.fromEntries(keys.map(key=>[key,result[key]]));
+    if(result.history)details[t('attempts','tentativas')]=result.history.length;
+    for(const [key,value] of Object.entries(details)){
+      const entry=create('div');entry.append(create('dt',{},key),create('dd',{},String(value)));dl.append(stagger(entry,dl.children.length+1));
     }
     wrapper.append(diagram(result,kind),stagger(badge,0),dl);return wrapper;
   }
@@ -839,9 +1015,7 @@ export async function mount(root){
     return result.valid&&!result.expired;
   }
   function readyBrowser(){
-    const node=create('div',{class:'effect-native-example'});
-    node.append(create('strong',{},t('Ready for live browser execution','Pronto para execução real no navegador')),create('p',{},t('Press Run in browser. The code shown remains the native Mikasa equivalent.','Pressione Executar no navegador. O código exibido continua sendo o equivalente nativo em Mikasa.')));
-    present(node,'idle');setStatus('Ready','Pronto');
+    present(scene(null,'waiting'),'idle');setStatus('Ready','Pronto');
   }
   async function startBrowser(event){
     const controller=new AbortController(),state={...states.outcome};browserRun=controller;
@@ -852,9 +1026,9 @@ export async function mount(root){
     const line=create('div',{class:'effect-browser-elapsed'});
     line.append(create('span',{},t('Elapsed time','Tempo decorrido')),elapsed);
     const progress=create('progress',{'aria-label':t('Browser execution','Execução no navegador')});
-    const limit=state.mode===16?state.duration:state.mode===21?Math.min(state.duration,state.timeout):0;
+    const limit=state.mode===16?state.duration:state.mode===21?Math.min(state.duration,state.timeout):[17,30].includes(state.mode)&&state.pending?state.timeout:0;
     if(boundedMs(limit)&&limit>0){progress.max=limit;progress.value=0;}
-    wrapper.append(title,line,progress);
+    wrapper.append(scene(null,'waiting'),title,line,progress);
     present(wrapper,'deadline');setStatus('Browser running','Navegador executando','running');
     cancel.hidden=false;cancel.disabled=false;
     feedback('run',event);
@@ -863,7 +1037,9 @@ export async function mount(root){
       if(progress.hasAttribute('value'))progress.value=Math.min(ms,limit);
     },50);
     try{
-      const data=await runBrowserPlan(engine,state,controller.signal);
+      const data=await runBrowserPlan(engine,state,controller.signal,(attempt,delay)=>{
+        line.firstChild.textContent=t('Attempt ','Tentativa ')+attempt+' · +'+delay+' ms';
+      });
       if(browserRun!==controller)return;
       browserRun=null;stop();
       const result={...data.result,elapsedMs:data.elapsedMs},kind=resultKind(result,data.reason);
@@ -877,12 +1053,9 @@ export async function mount(root){
   function evaluate(event=null,explicitRun=false){
     if(!engine)return;
     stop();refreshCode();
+    if(tab==='outcome'&&states.outcome.mode===18&&!explicitRun){readyBrowser();return;}
     if(tab==='outcome'&&browserAsync.has(states.outcome.mode)){
       if(explicitRun)void startBrowser(event);else{readyBrowser();if(event?.isTrusted)feedback('click',event);}return;
-    }
-    if(tab==='outcome'&&nativeOnly.has(states.outcome.mode)){
-      const panel=create('div',{class:'effect-native-example'});panel.append(create('strong',{},t('Native runtime required','Runtime nativo necessário')),create('p',{},t('Save the generated code as main.mika and run it with the native host services enabled. No browser output is fabricated.','Salve o código gerado como main.mika e execute com os serviços nativos habilitados. Nenhum resultado do navegador é inventado.')),create('code',{},'mikasa run --services main.mika'));
-      present(panel,'idle');setStatus('Host example','Exemplo nativo');if(event?.isTrusted)feedback('click',event);return;
     }
     try{
       if(tab==='deadline'){
@@ -895,8 +1068,7 @@ export async function mount(root){
         setStatus(data.valid?'WASM · Policy valid':'WASM · Invalid policy',data.valid?'WASM · Política válida':'WASM · Política inválida',data.valid?'success':'failure');
         resultCue(data.valid?'success':'failure',event,explicitRun);
       }else{
-        const mode=states[tab].mode;
-        const result=tab==='outcome'&&[14,29,34,35].includes(mode)?readPurePlan(engine,states.outcome):tab==='outcome'&&[15,18,31,36].includes(mode)?readPurePair(engine,states.outcome):readOutcome(engine,states[tab],tab==='cleanup');
+        const result=tab==='outcome'?readExample(engine,states.outcome):readOutcome(engine,states[tab],true);
         const kind=resultKind(result);present(outcomePanel(result,kind),kind);resultStatus(kind);
         resultCue(cueFor(kind),event,explicitRun);
       }
@@ -942,7 +1114,7 @@ export async function mount(root){
     const cancelled=create('div',{class:'effect-cancelled'});cancelled.append(resultBadge('cancelled'),create('p',{},t('Browser example cancelled. No terminal Effect result was produced.','Exemplo do navegador cancelado. Nenhum resultado final de Effect foi produzido.')));
     present(cancelled,'cancelled');setStatus('Cancelled','Cancelado','cancelled');feedback('click',event);run.focus();
   });
-  reset.addEventListener('click',event=>{feedback('click',event);states[tab]={...initial[tab]};select(tab);});
+  reset.addEventListener('click',event=>{feedback('click',event);states[tab]={...initial[tab],mode:states[tab].mode};select(tab);});
   copy.addEventListener('click',async event=>{
     feedback('click',event);
     try {
@@ -995,7 +1167,7 @@ export async function mount(root){
       results.hidden=false;search.setAttribute('aria-expanded','true');
       for(const [i,item] of matches.entries()){
         const link=create('button',{type:'button',id:'effect-match-'+i,role:'option',tabindex:'-1'},item.title);
-        link.append(create('small',{},item.engine==='native'?t('Native','Nativo'):item.engine==='browser'?t('Browser','Navegador'):'WASM'));
+        link.append(create('small',{},item.engine==='browser'?t('Browser','Navegador'):'WASM'));
         link.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse')event.preventDefault();});
         link.addEventListener('click',event=>{
           feedback('click',event);

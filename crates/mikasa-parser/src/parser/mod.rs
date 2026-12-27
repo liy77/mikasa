@@ -5878,7 +5878,9 @@ impl Parser {
                 concat!(
                     include_str!("../../../../std/native_effect.rs"),
                     "\n",
-                    include_str!("../../../../std/native_effect_host.rs")
+                    include_str!("../../../../std/native_effect_host.rs"),
+                    "\n",
+                    include_str!("../../../../std/native_effect_collections.rs")
                 ),
             )),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),

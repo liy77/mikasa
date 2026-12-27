@@ -226,18 +226,43 @@ try {
    await change('status',0);await change('timeout',0);await run();
    await eventually(()=>js('Boolean(document.querySelector(".effect-values"))'),'real resolved promise');
    assert.deepEqual((await outcome()).slice(0,4),[0,10,0,0]);
-   await change('mode',18);assert.deepEqual(await outcome(),[0,23,42,2,0,0]);
+   await change('timeout',25);
+   await js('document.querySelector(".effect-scenarios button:last-child").click()');await run();
+   await eventually(()=>js('document.querySelector("[data-effect-output]").dataset.resultKind==="timeout"'),'unsettled promise');
+   assert.equal((await outcome())[0],-8);
+   await js('document.querySelector(".effect-scenarios button").click()');
+   await change('mode',18);await run();
+   assert.equal(await js('document.querySelector(".effect-values dd:last-child").textContent'),'true');
+   assert.equal(await js('document.querySelector(".effect-scene .effect-node:last-child b").textContent'),'[27, 12, 21, 16]');
+   await js('document.querySelector("[data-scenario=\\"1\\"]").click()');await run();
+   assert.equal(await js('document.querySelectorAll(".effect-scene [data-state=skipped]").length'),2);
    assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Effect::all\(list\)/);
    await change('mode',31);await change('operation2',3);await change('right2',0);
    assert.deepEqual(await outcome(),[-2,23,0,1,0,0]);await change('operation2',2);await change('right2',7);
-   // Native-only execution remains clearly distinguished, not mocked.
-   await change('mode',22);
-   assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),true);
-   assert.equal(await js('document.querySelectorAll(".effect-values").length'),0);
-   assert.match(await js('document.querySelector("[data-effect-output]").textContent'),/mikasa run --services main.mika/);
+   // Exercise each entry through its own controls, including previously gated plans.
+   for(const group of ['outcome','cleanup','retry','deadline']){
+     await select(group);
+     const ids=await js('Array.from(document.querySelector("[data-effect-field=mode]").options,o=>Number(o.value))');
+     for(const id of ids){
+       await change('mode',id);
+       if(group==='outcome'&&id===16)await change('duration',10);
+       assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),false,String(id));
+       await run();
+       await eventually(()=>js('!!document.querySelector(".effect-values,.effect-deadline,.effect-retry-table")'),'live method '+id);
+       assert.equal(await js('!!document.querySelector(".effect-error")'),false,String(id));
+       assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'),'width '+width+' mode '+id);
+     }
+   }
+   await select('outcome');
+   await change('mode',22);await change('operation',3);await change('right',0);await run();
+   await eventually(()=>js('!!document.querySelector(".effect-values")'),'three attempts');
+   assert.equal((await outcome()).at(-1),3);
+   await change('mode',37);await change('timeout',5);await run();
+   await eventually(()=>js('document.querySelector("[data-effect-output]").dataset.resultKind==="timeout"'),'budget');
+   await change('operation',0);await change('right',2);
    await change('mode',44);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/list\.at\(0\)/);
    await change('mode',47);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/batch\.value_at\(0\)/);
-   assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),true);
+   assert.equal((await outcome())[1],23);
    await change('status',7);
    await change('mode',1);assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),false);assert.deepEqual(await outcome(),[7,0,0,0]);
    await select('cleanup');assert.deepEqual(await outcome(),[7,0,-5,0]);
@@ -311,7 +336,7 @@ try {
     const picker=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(out,'effect-operations-'+locale+'-'+width+'.png'),Buffer.from(picker.data,'base64'));
     await press('Escape');
    }
-   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, all 52 methods, secondary icons, fatal cue, state motion, dark/light themes and layout OK');
+   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, all 55 methods, secondary icons, fatal cue, state motion, dark/light themes and layout OK');
   }
  }
  assert.deepEqual(exceptions.filter(x=>x.includes('effect-playground')),[]);

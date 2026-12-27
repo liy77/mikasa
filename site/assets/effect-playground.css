@@ -123,16 +123,12 @@
 @media(prefers-reduced-motion:reduce){.effect-result-enter,.effect-result-step{animation:none!important;transform:none!important;opacity:1!important}}
 
 /* Grouped method picker: compact headings, clear iconography, scroll bounded
-   on small screens, and native examples distinctly labeled from WASM. */
+   on small screens, with a shared browser runtime. */
 .effect-picker-list{max-block-size:min(19rem,50vh);scroll-padding-block:.3rem}
 .effect-picker-group+.effect-picker-group{border-top:1px solid var(--line);margin-block-start:.3rem;padding-block-start:.25rem}
 .effect-picker-group-title{font:700 .66rem/1.35 var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:.5rem .5rem .2rem}
 .effect-picker-option[data-active]{box-shadow:inset 0 0 0 1px var(--line)}
 .effect-values{grid-template-columns:repeat(2,minmax(0,1fr))}
-.effect-native-example{display:grid;gap:.55rem;font:.8rem/1.55 var(--sans);min-inline-size:0}
-.effect-native-example p{margin:0!important;color:var(--muted)}
-.effect-native-example strong{font:700 .8rem var(--sans);color:var(--ink)}
-.effect-native-example code{display:block;white-space:normal;overflow-wrap:anywhere;padding:.55rem .6rem;border:1px solid var(--line);background:var(--paper);border-radius:7px;font:.76rem/1.4 var(--mono)}
 @media(max-width:420px){.effect-values{grid-template-columns:minmax(0,1fr)}}
 
 .effect-frame{overflow:visible}.effect-tabs{border-radius:17px 17px 0 0}
@@ -142,7 +138,6 @@
 .effect-output-header{order:0;border-top:0;padding-top:0}
 .effect-output{order:1}.effect-code-header{order:2;margin-top:1rem}.effect-code{order:3}
 .effect-fields label{align-content:end}
-.effect-engine-badge[data-engine=native]>span{background:#c58b42}
 
 .effect-actions button[hidden]{display:none}
 .effect-engine-badge[data-engine=browser]>span{background:#6d9cf3}
@@ -347,4 +342,51 @@
  .effect-node b{min-width:2.85rem;min-height:2.85rem;font-size:1rem}
  .effect-playground .effect-output-header,.effect-playground .effect-code-header{padding:.75rem .8rem 0}
  .effect-playground pre.effect-code{padding:.7rem .8rem 1rem}
+}
+
+/* Visual Effect examples: each step represents a real value or a skipped plan. */
+.effect-scenarios:not([hidden]){
+ display:flex;align-items:center;gap:.25rem;flex-wrap:wrap;padding:.8rem 1.25rem;
+ background:var(--surface);border-bottom:1px solid var(--line);font:500 .78rem var(--mono)
+}
+.effect-scenarios>span{text-transform:uppercase;letter-spacing:.075em;color:var(--fx-quiet);margin-right:.55rem}
+.effect-scenarios button{font:inherit;cursor:pointer;background:var(--surface-muted);border:1px solid transparent;color:var(--fx-quiet);border-radius:6px;padding:.48rem .72rem}
+.effect-scenarios button:is(:hover,[aria-pressed=true]){background:var(--paper);border-color:var(--line);color:var(--ink)}
+.effect-scenarios button[aria-pressed=true]{font-weight:700;box-shadow:0 1px 3px #0002}
+.effect-scene{gap:clamp(.5rem,2cqi,1.35rem);max-width:100%}
+.effect-scene .effect-node{min-width:0;max-width:100%;gap:.52rem}
+.effect-scene .effect-node>span{overflow-wrap:anywhere}
+.effect-scene .effect-node b{box-sizing:border-box;min-width:3.5rem;min-height:3.5rem;max-width:100%;overflow-wrap:anywhere}
+.effect-scene .effect-node:is([data-state=waiting],[data-state=skipped]) b{
+ background:color-mix(in srgb,var(--ink) 3%,var(--paper));border:1px solid var(--line);color:var(--muted);box-shadow:none
+}
+.effect-scene .effect-node[data-state=waiting] svg{width:1.5rem;height:1.5rem;opacity:.68}
+.effect-scene .effect-node[data-state=stopped] b{background:#973748}
+.effect-scene .effect-node[data-state=skipped] b{border-style:dashed}
+.effect-scene .effect-node:is([data-state=failure],[data-state=fatal]){padding-inline:.55rem}
+.effect-scene .effect-node[data-state=fatal] b{background:#120b10}
+.effect-playground[data-mode="18"] .effect-fields[data-count]{grid-template-columns:repeat(4,minmax(0,1fr))}
+.effect-playground[data-mode="18"] .effect-fields[data-count]>[data-field]:not(.is-wide){grid-column:span 1}
+.effect-playground[data-mode="18"] .effect-fields[data-count]>[data-field].is-wide{grid-column:1/-1}
+@container effect (min-width:700px){
+ .effect-shortcuts button{flex:1 1 0;font-size:.75rem}
+ .effect-shortcuts .effect-prefix{display:none}
+ .effect-playground:is([data-mode="17"],[data-mode="30"]) .effect-fields[data-count]>[data-field]{grid-column:span 2}
+}
+@container effect (max-width:560px){
+ .effect-scenarios:not([hidden]){padding:.75rem .85rem;font-size:.72rem}
+ .effect-scenarios>span{flex-basis:100%;margin-bottom:.25rem}
+ .effect-scenarios button{padding:.45rem .5rem}
+ .effect-playground[data-mode="18"] .effect-fields[data-count]>[data-field]:not(.is-wide){grid-column:span 2}
+ .effect-scene .effect-node b{min-width:2.7rem;min-height:2.7rem;font-size:1rem}
+ .effect-scene .effect-node>span{font-size:.66rem}
+ .effect-scene{gap:.55rem}
+}
+@media(prefers-reduced-motion:no-preference){
+ .effect-scene .effect-node:not([data-state=waiting],[data-state=skipped]) b{
+  animation:effect-reveal .32s cubic-bezier(.2,.82,.25,1.34) var(--delay) backwards
+ }
+ .effect-browser-pending .effect-scene [data-state=waiting] svg{animation:effect-wait 1s linear infinite}
+ @keyframes effect-reveal{from{opacity:.12;transform:scale(.65) translateY(5px)}to{opacity:1;transform:scale(1)}}
+ @keyframes effect-wait{to{transform:rotate(180deg)}}
 }

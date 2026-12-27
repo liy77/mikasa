@@ -1,11 +1,15 @@
-// The browser only supplies bounded integers and a monotonic clock reading.
-// Every browser-visible outcome, pure plan, policy and deadline uses the same
-// core as Mikasa's native and Rust backends; host-only plans are not emulated.
-#[path = "../../../std/native_effect.rs"]
+// The UI constructs only pure, bounded plans for the collection and cleanup demos.
 #[allow(dead_code)]
-mod effect;
-
-use effect::{Deadline, Effect, EffectResult, RetryPolicy};
+mod effect {
+    include!("../../../std/native_effect.rs");
+    include!("../../../std/native_effect_collections.rs");
+    impl EffectPlan {
+        pub fn run(&self) -> EffectResult {
+            self.run_pure()
+        }
+    }
+}
+use effect::{Deadline, Effect, EffectList, EffectResult, RetryPolicy};
 
 fn result_field(result: EffectResult, field: i32) -> i64 {
     match field {
@@ -127,4 +131,104 @@ pub extern "C" fn deadline(start: i64, duration: i64, now: i64, field: i32) -> i
         2 => i64::from(deadline.expired_at(now)),
         _ => i64::MIN,
     }
+}
+
+#[no_mangle]
+pub extern "C" fn policy(mode: i32, attempts: i64, delay: i64, attempt: i64, field: i32) -> i64 {
+    let policy = match mode {
+        38 => RetryPolicy::fixed(attempts, delay),
+        39 => RetryPolicy::immediate(attempts),
+        _ => return i64::MIN,
+    };
+    if field == 0 {
+        i64::from(policy.valid())
+    } else {
+        policy.delay_ms(attempt)
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn ensuring(op: i64, a: i64, b: i64, cleanup: i64, field: i32) -> i64 {
+    let done = if cleanup == 0 {
+        Effect::succeed_plan(0)
+    } else {
+        Effect::fail_plan(cleanup)
+    };
+    result_field(Effect::sync(op, a, b).ensuring(done), field)
+}
+
+// One invocation per demo, followed by scalar reads. No handle crosses into JS.
+thread_local! {
+    static OUTPUT: std::cell::Cell<[i64; 16]> = const { std::cell::Cell::new([0; 16]) };
+}
+
+#[no_mangle]
+pub extern "C" fn output_field(field: usize) -> i64 {
+    OUTPUT.with(|cell| cell.get()[field])
+}
+
+#[no_mangle]
+pub extern "C" fn collection(
+    mode: i32,
+    op1: i64,
+    a: i64,
+    b: i64,
+    op2: i64,
+    c: i64,
+    d: i64,
+    index: i64,
+    fail_at: i32,
+) {
+    let mut out = [0; 16];
+    let list = EffectList::create();
+    out[7] = i64::from(list.valid());
+    out[8] = list.count();
+    let mut result = Effect::succeed(0);
+    if mode == 42 {
+        out[9] = list.push(Effect::succeed_plan(1));
+        out[10] = list.push(Effect::succeed_plan(2));
+    } else if mode == 18 {
+        for (i, temperature) in [a, b, c, d].into_iter().enumerate() {
+            list.push(if i as i32 == fail_at {
+                Effect::fail_plan(-7)
+            } else {
+                Effect::succeed_plan(temperature)
+            });
+        }
+    } else if matches!(mode, 43 | 44 | 46..=48) {
+        out[9] = list.push(Effect::sync(op1, a, b));
+        out[10] = list.push(Effect::sync(op2, c, d));
+    }
+    out[11] = list.count();
+    if mode == 44 {
+        result = list.at(index).run_pure();
+    } else if matches!(mode, 18 | 46..=48) {
+        let batch = Effect::all(list);
+        out[7] = i64::from(batch.ok());
+        out[8] = batch.count;
+        for i in 0..batch.count {
+            out[9 + i as usize] = batch.value_at(i).value;
+        }
+        result = if mode == 47 {
+            batch.value_at(index)
+        } else {
+            EffectResult {
+                status: batch.status,
+                value: batch.count,
+                defect: batch.defect,
+                cleanup_status: batch.cleanup_status,
+            }
+        };
+        out[13] = batch.close();
+        if mode == 48 {
+            out[9] = batch.value_at(0).status;
+            result = Effect::from_status(out[13], out[13]);
+        }
+    }
+    out[14] = list.close();
+    out[15] = i64::from(list.valid());
+    for field in 0..7 {
+        out[field as usize] = result_field(result, field);
+    }
+    OUTPUT.with(|cell| cell.set(out));
 }

@@ -4,7 +4,7 @@ import {readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {renderEffectPlayground} from './effect-playground.mjs';
-import {readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,cueFor,cueAssetName,exampleCode,exampleCatalog} from './assets/effect-playground.js';
+import {readExample,readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,cueFor,cueAssetName,exampleCode,exampleCatalog} from './assets/effect-playground.js';
 
 const bytes=await readFile(new URL('./assets/effect-playground.wasm',import.meta.url));
 const {instance,module}=await WebAssembly.instantiate(bytes);
@@ -113,11 +113,11 @@ test('every public @effect method has a real selectable example',async()=>{
    assert.ok(code.includes(method+'('),example.title+' must actually call its method');
  }
 });
-test('new deadline and retry constructors are selectable native examples, not fake WASM results',()=>{
+test('retry constructors are selectable and executable',()=>{
  const catalog=exampleCatalog();
  for(const name of ['plan.retry_within','RetryPolicy::fixed','RetryPolicy::immediate']){
   const entry=catalog.find(item=>item.title===name);
-  assert.ok(entry,name);assert.equal(entry.engine,'native',name);
+  assert.ok(entry,name);assert.equal(entry.engine,name==='plan.retry_within'?'browser':'wasm',name);
   assert.equal(entry.tab,'outcome');
   const code=exampleCode(entry.tab,{...entry.state,attempts:3,initial:20,maximum:60,timeout:200});
   assert.ok(code.includes(name.split(/::|\./).at(-1)+'('),code);
@@ -187,7 +187,7 @@ test('both locales expose the accessible lab and local assets',async()=>{
    assert.match(html,/data-effect-sound/);
    assert.match(html,/data-effect-cancel/);
    assert.match(html,/WebAssembly/);
-   assert.match(html,lang?/esta versão WASM do navegador não executa esses métodos novos/:/this browser WASM build does not execute these new methods/);
+   assert.match(html,lang?/Todos os exemplos rodam aqui/:/Every example runs here/);
   }
   assert.ok((await readFile(join(dir,'assets','effect-playground-highlight.js'))).length>1000);
  }finally{await rm(dir,{recursive:true,force:true})}
@@ -221,4 +221,66 @@ test('primary UI transients are bounded PCM, with explicit CC0 fallback routes',
   assert.equal(bytes.readInt16LE(44),0);
   assert.equal(bytes.readInt16LE(bytes.length-2),0);
  }
+});
+
+test('all browser examples execute with the real WASM adapter',async()=>{
+  const catalog=exampleCatalog();
+  assert.equal(catalog.length,57);
+  for(const {tab,state,engine,title} of catalog){
+    assert.ok(['wasm','browser'].includes(engine),title);
+    if(tab!=='outcome')continue;
+    const data=engine==='browser'?(await runBrowserPlan(e,{...state,duration:1})).result:readExample(e,state);
+    assert.equal(typeof data.ok,'boolean',title);
+    assert.ok(Number.isSafeInteger(data.status),title);
+  }
+});
+test('shared list and batch handles close even for partial results',()=>{
+  const run=(mode,patch={})=>readExample(e,{...exampleCatalog().find(x=>x.mode===mode).state,...patch});
+  for(let i=0;i<100;i++){
+    assert.deepEqual(run(18).values,[27,12,21,16]);
+    assert.deepEqual(run(18,{failAt:1}).values,[27]);
+    assert.equal(run(18,{failAt:0}).status,-7);
+  }
+  assert.equal(run(40).info.count,0);
+  assert.equal(run(41).info['valid() →'],false);
+  assert.equal(run(42).info['count() →'],2);
+  assert.equal(run(43).info.count,2);
+  assert.equal(run(44,{index:1}).value,42);
+  assert.equal(run(44,{index:-1}).defect,-3);
+  assert.equal(run(45).info.valid,false);
+  assert.deepEqual(run(46,{operation2:3,right2:0}).values,[23]);
+  assert.equal(run(47,{index:2}).status,-3);
+  assert.equal(run(47,{index:1}).value,42);
+  assert.equal(run(48).info['value_at(0).status'],-2);
+  assert.equal(run(48,{operation:3,right:0}).info['value_at(0).status'],-3);
+  assert.equal(run(23,{operation:3,right:0,cleanup:-7}).status,-2);
+  assert.equal(run(23,{operation:3,right:0,cleanup:-7}).cleanup_status,-7);
+  assert.deepEqual(run(38).delays,[20,20,-1]);
+  assert.deepEqual(run(39).delays,[0,0,-1]);
+  assert.equal(run(38,{initial:-1}).ok,false);
+});
+test('real retry attempts respect backoff, cancellation and the shared deadline',async()=>{
+  const s={...exampleCatalog().find(x=>x.mode===22).state,operation:3,right:0,initial:6};
+  const data=await runBrowserPlan(e,s);
+  assert.equal(data.result.status,-2);
+  assert.deepEqual(data.result.history.map(x=>x.delay),[6,12,0]);
+  assert.ok(data.elapsedMs>=18);
+  assert.equal((await runBrowserPlan(e,{...s,right:1})).result.history.length,1);
+  assert.equal((await runBrowserPlan(e,{...s,attempts:0})).result.status,-3);
+  for(const timeout of [0,5,6]){
+    const timed=await runBrowserPlan(e,{...s,mode:37,timeout});
+    assert.equal(timed.reason,'timeout');assert.equal(timed.result.status,-8);
+    assert.equal(timed.result.history.length,timeout?1:0);
+  }
+  const cancel=new AbortController();
+  const pending=runBrowserPlan(e,{...s,initial:100},cancel.signal);
+  cancel.abort();await assert.rejects(pending,{name:'AbortError'});
+});
+
+test('a pending Promise reaches the real timeout without a producer',async()=>{
+  const state={mode:17,pending:true,timeout:15,status:0,value:42};
+  const data=await runBrowserPlan(e,state);
+  assert.equal(data.reason,'timeout');assert.equal(data.result.status,-8);
+  assert.ok(data.elapsedMs>=15);
+  assert.doesNotMatch(exampleCode('outcome',state),/promise\.(resolve|reject)/);
 });
