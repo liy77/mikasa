@@ -88,16 +88,21 @@ fn try_submit(
     // Park early on the next call. Probe periodically so a transient stall
     // does not permanently force short calls through the pipe. Offset 104
     // is private guest scratch in the Linux 4096-byte mailbox page.
-    c.emit(&[0xb9, 0, 32, 0, 0]); // ecx = 8192
     if target == Target::LinuxX64 {
+        // A dense PAUSE loop can cause the hypervisor to deschedule a
+        // vCPU even when the reply is ready. Bound both the number of
+        // polls and the number of PAUSE instructions in a wait.
+        c.emit(&[0xb9, 0, 0, 2, 0]); // ecx = 131072
         let ready = c.label();
         c.emit(&[0x49, 0x83, 0x7a, 8, 2]); // previous reply via pipe?
         c.branch(Cond::NotEqual, ready);
         c.emit(&[0x41, 0xfe, 0x42, 104]); // inc byte [r10+104]
-        c.emit(&[0x41, 0xf6, 0x42, 104, 15]); // probe every 16th slow reply
+        c.emit(&[0x41, 0xf6, 0x42, 104, 63]); // probe every 64th slow reply
         c.branch(Cond::Equal, ready);
-        c.emit(&[0xb9, 64, 0, 0, 0]); // ecx = 64
+        c.emit(&[0xb9, 0, 4, 0, 0]); // ecx = 1024
         c.bind(ready);
+    } else {
+        c.emit(&[0xb9, 0, 32, 0, 0]); // ecx = 8192
     }
     c.emit(&[0x49, 0xc7, 0x42, 8, 0, 0, 0, 0]); // response pending
     c.emit(&[
@@ -109,7 +114,16 @@ fn try_submit(
     c.bind(wait);
     c.emit(&[0x49, 0x83, 0x7a, 8, 1]);
     c.branch(Cond::Equal, done);
-    c.emit(&[0xf3, 0x90, 0xff, 0xc9]);
+    if target == Target::LinuxX64 {
+        let step = c.label();
+        c.emit(&[0xf6, 0xc1, 127]); // test cl,127
+        c.branch(Cond::NotEqual, step);
+        c.emit(&[0xf3, 0x90]); // pause once per 128 polls
+        c.bind(step);
+    } else {
+        c.emit(&[0xf3, 0x90]);
+    }
+    c.emit(&[0xff, 0xc9]);
     c.branch(Cond::NotEqual, wait);
     c.emit(&[0x31, 0xc0, 0xf0, 0x49, 0x0f, 0xb1, 0x52, 8]); // response 0 -> 2
     c.branch(Cond::Equal, read);

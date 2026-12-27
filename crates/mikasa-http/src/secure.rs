@@ -118,6 +118,9 @@ async fn serve_tcp(
     config: Arc<rustls::ServerConfig>,
     tx: SyncSender<Exchange>,
 ) {
+    // Flush the last short TLS record immediately. Waiting for a delayed
+    // ACK here can stall an entire HTTP/2 stream at a frame boundary.
+    let _ = socket.set_nodelay(true);
     let Ok(tls) = tokio_rustls::TlsAcceptor::from(config).accept(socket).await else {
         return;
     };
