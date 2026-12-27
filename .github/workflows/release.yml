@@ -32,7 +32,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             suffix: windows-x86_64
             exe_ext: ".exe"
-          - os: macos-latest
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             suffix: macos-x86_64
             exe_ext: ""

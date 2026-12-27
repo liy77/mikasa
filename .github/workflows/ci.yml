@@ -148,7 +148,7 @@ jobs:
             target: x86_64-pc-windows-msvc
             artifact_name: mikasa.exe
             asset_name: mikasa-windows-dev.exe
-          - os: macos-latest
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             artifact_name: mikasa
             asset_name: mikasa-macos-dev
