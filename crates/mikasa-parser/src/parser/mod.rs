@@ -5875,23 +5875,7 @@ impl Parser {
                 include_str!("../../../../std/math_geometry.mika"),
                 "fn native_math_to_bits64(value: f64) -> i64 { value.to_bits() as i64 }\nfn native_math_from_bits64(bits: i64) -> f64 { f64::from_bits(bits as u64) }",
             )),
-            "native_ai" => Some((
-                "",
-                concat!(
-                    "mod engine {\n#![allow(dead_code, unused_imports, non_snake_case, deprecated)]\nmod http {\n",
-                    include_str!("../../../../crates/mikasa-http/src/lib.rs"),
-                    "\n}\nmod client {\n",
-                    include_str!("../../../../crates/mikasa-ai/src/client.rs"),
-                    "\n}\nmod live {\n",
-                    include_str!("../../../../crates/mikasa-ai/src/live.rs"),
-                    "\n}\nmod wire {\n",
-                    include_str!("../../../../crates/mikasa-ai/src/wire.rs"),
-                    "\n}\nmod handles {\n",
-                    include_str!("../../../../crates/mikasa-ai/src/handles.rs"),
-                    "\n}\npub use handles::Handles;\n}\n",
-                    include_str!("../../../../std/native_ai.rs")
-                ),
-            )),
+            "native_ai" => Some(("", native_ai_source())),
             "native_pdf" => Some(("", include_str!("../../../../std/native_pdf.rs"))),
             "native_uikit" => Some(("", include_str!("../../../../std/native_uikit.rs"))),
             "native_path" => Some((
@@ -6152,9 +6136,16 @@ impl Parser {
                 "rustls@!0.23+ring+std+tls12",
                 "rustls-native-certs@0.8",
                 "webpki-roots@1",
-                "tokio@1.52.3+rt+rt-multi-thread+net+time",
+                "tokio@1.52.3+rt+rt-multi-thread+net+time+sync+macros",
                 "bytes@1",
                 "http-body@1",
+                "hyper@1+client+http1+http2+server",
+                "hyper-util@0.1+client-legacy+http1+tokio",
+                "http-body-util@0.1",
+                "h3@0.0.8",
+                "h3-quinn@0.0.10",
+                "quinn@!=0.11.11+runtime-tokio+rustls-ring",
+                "tokio-rustls@!0.26+ring+tls12",
                 "serde_json@1",
             ],
             "native_pdf" => &["lopdf@!=0.38.0", "image@!=0.25.10+jpeg+png"],
@@ -6923,4 +6914,58 @@ fn is_chain_breaker(kind: TokenKind, value: &str) -> bool {
         TokenKind::Operator => value != ".",
         _ => false,
     }
+}
+
+/// The engine of `@ai` as one file for a generated project: its crates become modules of it.
+fn native_ai_source() -> &'static str {
+    static WHOLE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+        let mut http = include_str!("../../../../crates/mikasa-http/src/lib.rs").to_owned();
+        for (name, source) in [
+            (
+                "direct",
+                include_str!("../../../../crates/mikasa-http/src/direct.rs"),
+            ),
+            (
+                "quic_client",
+                include_str!("../../../../crates/mikasa-http/src/quic_client.rs"),
+            ),
+            (
+                "secure",
+                include_str!("../../../../crates/mikasa-http/src/secure.rs"),
+            ),
+        ] {
+            let (declared, inline) = (
+                format!("mod {name};"),
+                format!("mod {name} {{\n{source}\n}}"),
+            );
+            assert!(http.contains(&declared), "@http has no module {name}");
+            http = http.replacen(&declared, &inline, 1);
+        }
+        let mut all = String::from(
+            "mod engine {\n#![allow(dead_code, unused_imports, non_snake_case, deprecated)]\n",
+        );
+        for (name, source) in [
+            ("http", http.as_str()),
+            (
+                "client",
+                include_str!("../../../../crates/mikasa-ai/src/client.rs"),
+            ),
+            (
+                "live",
+                include_str!("../../../../crates/mikasa-ai/src/live.rs"),
+            ),
+            (
+                "wire",
+                include_str!("../../../../crates/mikasa-ai/src/wire.rs"),
+            ),
+            (
+                "handles",
+                include_str!("../../../../crates/mikasa-ai/src/handles.rs"),
+            ),
+        ] {
+            all += &format!("mod {name} {{\n{source}\n}}\n");
+        }
+        all + "pub use handles::Handles;\n}\n" + include_str!("../../../../std/native_ai.rs")
+    });
+    &WHOLE
 }
