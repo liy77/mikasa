@@ -89,6 +89,20 @@ fn encode_lane(ty: &Type, value: Expr, span: Span) -> Expr {
     }
 }
 
+// A single integer lane already fits the scalar return ABI. Keep nominal
+// checks in this pass but avoid allocating a vector just to read slot zero.
+// Enums retain their tagged representation, even with no payload.
+fn scalar_result(def: &Def, layout: &[Type]) -> bool {
+    matches!(def, Def::Record(_)) && layout == [Type::Int]
+}
+fn result_type(def: &Def, layout: &[Type]) -> Type {
+    if scalar_result(def, layout) {
+        Type::Int
+    } else {
+        Type::Vec(Box::new(Type::Int))
+    }
+}
+
 fn index_of(owner: &str, index: i64, span: Span) -> Expr {
     Expr::new(
         E::Index {
@@ -388,8 +402,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                     if layouts[result].contains(&Type::Float) {
                         return Err(error(body.span, "packed record returns with f64 fields are not supported; keep the record local or pass it by value"));
                     }
-                    *return_type = Some(Type::Vec(Box::new(Type::Int)));
-                    let _ = result;
+                    *return_type = Some(result_type(&defs[result], &layouts[result]));
                 }
                 let mut pass = Pass {
                     layouts: &layouts,
@@ -464,7 +477,18 @@ impl Pass<'_> {
         for (index, lane) in lanes {
             fields[index] = encode_lane(&types[index], lane, span);
         }
+        if scalar_result(&self.defs[result], &types) {
+            return Ok(fields.remove(0));
+        }
         Ok(Expr::new(E::Array(fields), span))
+    }
+
+    fn result_lane(&self, record: &str, packed: &str, index: usize, span: Span) -> Expr {
+        if scalar_result(&self.defs[record], &self.layouts[record]) {
+            var(packed, span)
+        } else {
+            index_of(packed, index as i64, span)
+        }
     }
     fn width(&self, ty: &Type) -> usize {
         named(Some(ty), self.defs).map_or(1, |n| self.layouts[n].len())
@@ -970,7 +994,10 @@ impl Pass<'_> {
                                 b.stmts.push(Stmt::Let {
                                     name: packed.clone(),
                                     mutable: false,
-                                    ty: Some(Type::Vec(Box::new(Type::Int))),
+                                    ty: Some(result_type(
+                                        &self.defs[&record],
+                                        &self.layouts[&record],
+                                    )),
                                     value: Some(call),
                                     span,
                                 });
@@ -978,7 +1005,8 @@ impl Pass<'_> {
                                     .iter()
                                     .enumerate()
                                     .map(|(index, ty)| {
-                                        let loaded = index_of(&packed, index as i64, span);
+                                        let loaded =
+                                            self.result_lane(&record, &packed, index, span);
                                         if *ty == Type::Bool {
                                             Expr::new(
                                                 E::Binary {
@@ -1055,7 +1083,7 @@ impl Pass<'_> {
                         b.stmts.push(Stmt::Let {
                             name: packed.clone(),
                             mutable: false,
-                            ty: Some(Type::Vec(Box::new(Type::Int))),
+                            ty: Some(result_type(&self.defs[&n], &self.layouts[&n])),
                             value: Some(call),
                             span: *span,
                         });
@@ -1063,7 +1091,7 @@ impl Pass<'_> {
                         let mut slots = vec![String::new(); types.len()];
                         for (index, ty) in types.iter().enumerate() {
                             let slot = self.fresh();
-                            let loaded = index_of(&packed, index as i64, *span);
+                            let loaded = self.result_lane(&n, &packed, index, *span);
                             let decoded = if *ty == Type::Bool {
                                 Expr::new(
                                     E::Binary {

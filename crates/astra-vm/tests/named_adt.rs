@@ -210,3 +210,34 @@ fn projected_record_can_initialize_another_aggregate_without_consuming_origin() 
         "reordered record",
     );
 }
+
+#[test]
+fn single_integer_record_results_preserve_nominal_type_and_evaluate_once() {
+    let src = r#"
+struct Ticket { value: int }
+struct Other { value: int }
+func Ticket ticket(v: int) {
+    println(v)
+    return Ticket { value: v }
+}
+func main() {
+    mut current = ticket(9223372036854775806)
+    println(current.value)
+    current = ticket(-9)
+    println(current.value)
+}
+"#;
+    let p = parse_program(src);
+    assert!(p.errors.is_empty(), "{:?}", p.errors);
+    let out = Rc::new(RefCell::new(String::new()));
+    Interpreter::with_output(Rc::clone(&out))
+        .run_owned_program(&p)
+        .unwrap();
+    assert_eq!(
+        &*out.borrow(),
+        "9223372036854775806\n9223372036854775806\n-9\n-9\n"
+    );
+    let wrong = parse_program(&src.replace("return Ticket {", "return Other {"));
+    assert!(wrong.errors.is_empty());
+    assert!(native_contract::prepare(&wrong).is_err());
+}

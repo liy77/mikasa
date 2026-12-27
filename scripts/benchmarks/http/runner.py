@@ -121,6 +121,7 @@ def main():
                       "std/native_easy_http.mika", "Cargo.lock", "crates/astra-vm/src/interp.rs",
                       "crates/astra-vm/src/env.rs", "crates/astra-vm/src/native_services/mod.rs",
                       "crates/astra-vm/src/native_services/http_client.rs",
+                      "crates/astra-vm/src/native_contract/named_adt.rs",
                       "crates/astra-vm/src/hosted_native_services.rs",
                       "crates/astra-vm/src/hosted_native_services/mailbox.rs",
                       "crates/astra-vm/src/loader.rs", "std/native_easy_tls.mika",
