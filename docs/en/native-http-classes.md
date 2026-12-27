@@ -48,7 +48,7 @@ Configuration and close methods return 0 on success. Negative values indicate [s
 | system_roots() | int | Include the operating system’s trusted certificates alongside the bundled roots. |
 | limit(bytes: int) | int | Bound the decoded response in bytes. Zero removes the bound. An oversized reply fails with -6. |
 | compressed() | int | Negotiate gzip and decompress the response. Lengths refer to decoded bytes when known. |
-| proxy(url: &str) | int | Use a proxy URL. An empty string selects system settings. By default the client connects directly. |
+| proxy(url: &str) | int | Connections are direct by default. For HTTP/1.1 and HTTP/2 pass the proxy URL or an empty string for system settings. HTTP/3 requires SOCKS5 with UDP ASSOCIATE when using a proxy. |
 | connect_ahead() | int | Schedule a background HEAD to the origin root without the request path, query, headers or body. Success does not guarantee a connection. |
 | start() | [HttpResponse](#httpresponse) | Start immediately and return a streaming response. Use wait and read_into or read_line. Closing the response cancels pending work. |
 | download(path: &str) | [HttpResponse](#httpresponse) | Stream a 2xx body to the path and report bytes via body_length. An incomplete file is removed. Use send_to_file to preserve an existing file. |

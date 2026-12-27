@@ -48,7 +48,7 @@ Os métodos de configuração e fechamento retornam 0 em caso de sucesso. Um res
 | system_roots() | int | Inclui os certificados de confiança do sistema junto às raízes da biblioteca. |
 | limit(bytes: int) | int | Limita a resposta descomprimida em bytes. Zero remove o limite. Uma resposta maior falha com -6. |
 | compressed() | int | Negocia gzip e descomprime a resposta. Os tamanhos conhecidos se referem aos bytes descomprimidos. |
-| proxy(url: &str) | int | Define a URL do proxy. Texto vazio usa as configurações do sistema. Por padrão a conexão é direta. |
+| proxy(url: &str) | int | Por padrão o cliente se conecta diretamente. HTTP/1.1 e HTTP/2 aceitam uma URL de proxy ou texto vazio para as configurações do sistema. HTTP/3 exige SOCKS5 com UDP ASSOCIATE quando há proxy. |
 | connect_ahead() | int | Agenda um HEAD em segundo plano para a raiz da origem, sem caminho original, consulta, cabeçalhos ou corpo. O retorno não garante conexão. |
 | start() | [HttpResponse](#httpresponse) | Inicia o envio e devolve a resposta em fluxo. Use wait e read_into ou read_line. Fechar a resposta cancela o trabalho pendente. |
 | download(path: &str) | [HttpResponse](#httpresponse) | Grava o corpo 2xx no caminho e informa os bytes em body_length. Remove o arquivo incompleto. Para preservar um arquivo anterior, use send_to_file. |

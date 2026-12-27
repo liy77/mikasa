@@ -34,3 +34,11 @@ test('copyable Mikasa comparisons use current names in both languages', () => {
   const image = read('site/assets/image-playground.js');
   assert.match(image, /Image::from_rgba\([^\n]*\brgba_bytes\)/);
 });
+
+test('result builder examples match the standard method spelling', () => {
+  for (const lang of ['', 'pt-br/']) {
+    const html = read('site/docs/' + lang + 'advanced/index.html');
+    assert.match(html, /build_block\(parts:/);
+    assert.doesNotMatch(html, /buildBlock/);
+  }
+});
