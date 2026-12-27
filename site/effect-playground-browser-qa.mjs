@@ -123,6 +123,7 @@ try {
    await eventually(()=>js('window.effectMedia.at(-1).played'),'trusted failure sample decoded');
    assert.equal(await js('window.effectMedia.at(-1).volume'),.78);
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).animationName'),'effect-failure-nudge');
+   assert.ok(await js('!!document.querySelector(".effect-node[data-state=failure] .effect-skull svg")'));
    const click=async selector=>{
      const pos=await js('(()=>{const e=document.querySelector('+JSON.stringify(selector)+');e.scrollIntoView({block:"center"});const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()');
      await call('Input.dispatchMouseEvent',{type:'mousePressed',...pos,button:'left',clickCount:1});await call('Input.dispatchMouseEvent',{type:'mouseReleased',...pos,button:'left',clickCount:1});
@@ -164,6 +165,7 @@ try {
    await change('mode',7);assert.deepEqual(await outcome(),[7,0,0,7]);
    assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'fatal');
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).animationName'),'effect-fatal-impact');
+   assert.equal(await js('document.querySelector(".effect-node[data-state=fatal] .effect-kaboom").textContent'),'KABOOM!');
    assert.equal(await js('document.querySelectorAll(".effect-state-mark svg circle").length'),2);await hearRun('fatal');
    await js('document.querySelector("[data-effect-output]").scrollIntoView({block:"center"})');await capture('effect-fatal-dark');
    await change('mode',6);assert.deepEqual(await outcome(),[0,10,0,0]);
@@ -247,6 +249,8 @@ try {
    await change('cleanup',0);assert.deepEqual(await outcome(),[7,0,-6,0]);
    await change('cleanupAgain',0);assert.deepEqual(await outcome(),[0,42,0,0]);
    await select('retry');
+   assert.ok(await js('Array.from(document.querySelectorAll(".effect-picker-value, .effect-method, .effect-shortcuts button")).filter(e=>e.offsetWidth).every(e=>e.scrollWidth<=e.clientWidth+1)'),'method names fit');
+   assert.ok(await js('document.querySelector(".effect-shortcuts button").getBoundingClientRect().height < 54'),'retry shortcut uses one line');
    const rows=await js('Array.from(document.querySelectorAll(".effect-retry-table tbody tr")).map(row=>row.lastElementChild.textContent)');
    assert.deepEqual(rows,['100 ms','200 ms','250 ms','250 ms','—']);
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-retry-table tbody tr")).animationName'),'effect-table-enter');
@@ -270,6 +274,8 @@ try {
    await select('deadline');await change('duration',120);await run();
    await eventually(()=>js('document.querySelector(".effect-deadline strong")?.textContent==="0 ms"'),'deadline elapsed');
    assert.match(await js('document.querySelector(".effect-deadline").textContent'),/expired: true/);
+   assert.equal(await js('document.querySelector(".effect-deadline").style.getPropertyValue("--elapsed")'),'100%');
+   assert.equal(await js('document.querySelector(".effect-ticks span:last-child").textContent'),'120 ms');
    await change('duration',-1);await run();
    assert.match(await js('document.querySelector(".effect-deadline").textContent'),/valid: false/);
    await hearRun('failure');

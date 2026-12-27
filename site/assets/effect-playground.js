@@ -145,7 +145,7 @@ const numeric=n=>Number(n);
 
 const resultGlyphs={
   success:'<circle cx="12" cy="12" r="9"/><path class="effect-check-stroke" d="m7.5 12 3 3 6-6"/>',
-  failure:'<circle cx="12" cy="12" r="9"/><path d="m8.5 8.5 7 7m0-7-7 7"/>',
+  failure:skull,
   fatal:skull,
   timeout:'<circle cx="12" cy="13" r="8"/><path d="M10 2h4M12 2v3m6 2 2-2M12 9v4l3 2"/>',
   cleanup:'<path d="M12 3 4 7v5c0 4 3 7 8 9 5-2 8-5 8-9V7zM12 8v5m0 3h.01"/>',
@@ -557,11 +557,19 @@ export async function mount(root){
     }).join('\n');
   }
   const shortcuts=find('[data-effect-shortcuts]');
-  const featured={outcome:[6,5,2,16],cleanup:[3,4],retry:[50,51,52,53],deadline:[60,61,62,63]};
+  const featured={outcome:[6,5,7,2],cleanup:[3,4],retry:[50,51,52,53],deadline:[60,61,62,63]};
+  function methodName(node,name){
+    node.textContent=name;
+    const prefix=name.match(/^.+(?:::|\.)/)?.[0];
+    if(prefix&&name.length>15){
+      node.replaceChildren(create('span',{class:'effect-prefix'},prefix),document.createTextNode(name.slice(prefix.length)));
+    }
+    if(node.tagName==='BUTTON')node.setAttribute('aria-label',name);
+  }
   function refreshMethods(){
     const mode=options.querySelector('[data-effect-field="mode"]');
     const chosen=mode.selectedOptions[0]?.textContent??'';
-    find('[data-effect-method]').textContent=chosen;
+    methodName(find('[data-effect-method]'),chosen);
     const active=Number(mode.value);
     const ids=[...featured[tab]];
     if(!ids.includes(active))ids[ids.length-1]=active;
@@ -573,6 +581,7 @@ export async function mount(root){
         const option=mode.querySelector('option[value="'+id+'"]');
         if(!option)continue;
         const link=create('button',{type:'button','data-mode':String(id)},option.textContent);
+        methodName(link,option.textContent);
         link.addEventListener('click',event=>{
           const picker=options.querySelector('[data-effect-field="mode"]');
           if(picker.value===String(id))return;
@@ -589,6 +598,16 @@ export async function mount(root){
 
   // Only display the input fields used by this operation. The terminal node
   // comes from the same completed WASM result as the detailed values below.
+  // Filled silhouette with cut-out eyes so the two severities stay
+  // distinguishable on light and dark themes without emoji fonts.
+  function errorTile(tile,kind,value){
+    const fatal=kind==='fatal';
+    tile.classList.add('effect-skull');
+    tile.setAttribute('aria-label',(fatal?t('Defect','Defeito'):t('Failure','Falha'))+' '+value);
+    tile.innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M24 4C12 4 5 11 5 22c0 6 2 10 9 12v6q0 3 3 3h3v-6h2v6h4v-6h2v6h3q3 0 3-3v-6c7-2 9-6 9-12C43 11 36 4 24 4ZM11 23a6 6 0 1 0 12 0a6 6 0 1 0-12 0Zm14 0a6 6 0 1 0 12 0a6 6 0 1 0-12 0Zm-1 5-3 5h6Z"/></svg>';
+    const bubble=create('span',{class:'effect-kaboom','aria-hidden':'true'},fatal?'KABOOM!':'Kaboom!');
+    tile.append(bubble);
+  }
   function diagram(result,kind){
     const row=create('div',{class:'effect-flow'});
     const node=(caption,value,state)=>{
@@ -611,6 +630,10 @@ export async function mount(root){
     if(row.children.length)row.append(create('span',{class:'effect-arrow','aria-hidden':'true'},'➜'));
     const value=kind==='success'?result.value??result.count:result.defect||result.cleanup_status||result.status;
     node(t('result','resultado'),value??'✓',kind);
+    if(['failure','fatal','cleanup'].includes(kind)){
+      row.classList.add('has-error');
+      errorTile(row.lastElementChild.firstElementChild,kind,value);
+    }
     return row;
   }
   function policyTimeline(data){
@@ -681,6 +704,7 @@ export async function mount(root){
       const wrapper=options.querySelector('[data-field=nextValue]');
       if(wrapper)wrapper.hidden=states.cleanup.mode!==3;
     }
+    options.dataset.count=String(options.querySelectorAll('[data-field]:not([hidden])').length);
   }
   function renderFields(){
     options.replaceChildren();
@@ -757,7 +781,7 @@ export async function mount(root){
     const duration=states.deadline.duration,now=Math.floor(performance.now());
     const result=readDeadline(engine,start,duration,now);
     const phase=result.valid?result.expired?'expired':'running':'invalid';
-    const label=result.valid?result.expired?t('Expired','Expirou'):t('Time remaining','Tempo restante'):t('Invalid duration','Duração inválida');
+    const label=result.valid?result.expired?t('Expired','Expirou'):t('Running','Em andamento'):t('Invalid duration','Duração inválida');
     // Create the real countdown view once for this run. Updating text/progress
     // in place preserves both animation progress and assistive-tech focus.
     const firstFrame=!deadlineView;
@@ -769,10 +793,17 @@ export async function mount(root){
       const caption=create('span',{class:'effect-deadline-caption'},t('REMAINING TIME','TEMPO RESTANTE'));
       const flags=stagger(create('span',{class:'effect-deadline-flags'}),3);
       let progress=null;
-      wrapper.append(title,caption,remaining);
+      const dial=create('div',{class:'effect-dial'});
+      const elapsed=create('span',{class:'effect-total'},result.valid?'/ '+duration+' ms':'');
+      dial.append(caption,remaining,elapsed);
+      wrapper.append(title,dial);
       if(result.valid){
         progress=stagger(create('progress',{max:String(Math.max(1,duration)),'aria-label':t('Remaining deadline time','Tempo restante do prazo')}),2);
-        wrapper.append(progress);
+        const axis=create('div',{class:'effect-axis','aria-hidden':'true'});
+        axis.append(create('i'),create('b'));
+        const ticks=create('div',{class:'effect-ticks','aria-hidden':'true'});
+        for(let i=0;i<=4;i++)ticks.append(create('span',{},i===4?duration+' ms':String(Math.round(duration*i/4))));
+        wrapper.append(progress,axis,ticks);
       }
       wrapper.append(flags);deadlineView={wrapper,title,remaining,progress,flags};
       present(wrapper,result.valid?result.expired?'expired':'deadline':'failure');
@@ -785,9 +816,16 @@ export async function mount(root){
     }
     const time=result.remaining<0?'-':result.remaining+' ms';
     if(remaining.textContent!==time)remaining.textContent=time;
-    if(progress)progress.value=result.remaining;
+    if(progress){
+      progress.value=result.remaining;
+      const fraction=duration?Math.max(0,Math.min(1,1-result.remaining/duration)):1;
+      wrapper.style.setProperty('--elapsed',(fraction*100)+'%');
+      progress.setAttribute('aria-valuetext',time);
+    }
     const validity='valid: '+result.valid+'  ·  expired: '+result.expired;
-    if(flags.textContent!==validity)flags.textContent=validity;
+    if(flags.textContent!==validity){
+      flags.replaceChildren(create('span',{},'valid: '+result.valid),document.createTextNode('  ·  '),create('span',{},'expired: '+result.expired));
+    }
     // A trusted Start authorizes exactly one completion cue. Intermediate
     // 50ms clock ticks are silent, and selecting another tab cancels it.
     if(!result.valid){
@@ -923,34 +961,68 @@ export async function mount(root){
     const wasm=await WebAssembly.instantiate(await response.arrayBuffer());engine=wasm.instance.exports;
     const catalog=exampleCatalog();
     const library=create('div',{class:'effect-library'});
-    const hint=t('Find an example','Buscar exemplo');
-    const search=create('input',{type:'search',placeholder:hint,'aria-label':hint,autocomplete:'off'});
-    const results=create('div',{class:'effect-matches'});
-    const count=create('span',{'aria-live':'polite'});
-    library.append(search,count,results);
+    const hint=t('Find a method','Buscar método');
+    const search=create('input',{type:'search',placeholder:hint,'aria-label':hint,autocomplete:'off',spellcheck:'false',role:'combobox','aria-controls':'effect-methods','aria-expanded':'false','aria-autocomplete':'list'});
+    const glass=create('span',{class:'effect-glass','aria-hidden':'true'});
+    glass.innerHTML=glyph('<circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>');
+    const results=create('div',{id:'effect-methods',role:'listbox','aria-label':hint,class:'effect-matches'});
+    const count=create('span',{class:'effect-count','aria-live':'polite'});
+    const shortcut=create('kbd',{'aria-hidden':'true'},'/');
+    library.append(glass,search,count,shortcut,results);
     find('.effect-playground-header').insertBefore(library,find('.effect-header-tools'));
+    const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[\s_:.-]/g,'');
+    let active=-1;
+    function closeResults(){
+      results.hidden=true;active=-1;
+      search.setAttribute('aria-expanded','false');
+      search.removeAttribute('aria-activedescendant');
+    }
+    function highlightResult(index,scroll=true){
+      const items=results.querySelectorAll('button');
+      if(!items.length)return;
+      active=(index+items.length)%items.length;
+      items.forEach((el,i)=>el.setAttribute('aria-selected',String(i===active)));
+      search.setAttribute('aria-activedescendant',items[active].id);
+      if(scroll)items[active].scrollIntoView({block:'nearest'});
+    }
     function filterExamples(){
-      const query=search.value.trim().toLowerCase().replace(/[_ ]/g,'');
-      const matches=catalog.filter(item=>[item.title,item.tab,item.engine].join(' ').toLowerCase().replace(/[_ ]/g,'').includes(query));
-      count.textContent=matches.length+' / '+catalog.length;
-      results.replaceChildren();
-      const shown=query?matches:[];
-      results.hidden=!query;
-      for(const item of shown){
-        const link=create('button',{type:'button'},item.title);
-        link.append(create('small',{},item.engine==='native'?t('Native code','Código nativo'):item.engine==='browser'?t('Browser','Navegador'):'WASM'));
-        link.addEventListener('click',()=>{
+      const query=normalize(search.value);
+      const matches=catalog.filter(item=>[item.title,item.tab,item.engine,labels[item.tab].description[pt?1:0]].some(v=>normalize(v).includes(query)));
+      closeResults();results.replaceChildren();
+      count.hidden=!query;shortcut.hidden=!!query;
+      count.textContent=query?String(matches.length):'';
+      if(!query)return;
+      results.hidden=false;search.setAttribute('aria-expanded','true');
+      for(const [i,item] of matches.entries()){
+        const link=create('button',{type:'button',id:'effect-match-'+i,role:'option',tabindex:'-1'},item.title);
+        link.append(create('small',{},item.engine==='native'?t('Native','Nativo'):item.engine==='browser'?t('Browser','Navegador'):'WASM'));
+        link.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse')event.preventDefault();});
+        link.addEventListener('click',event=>{
+          feedback('click',event);
           states[item.tab]={...item.state};
           search.value='';filterExamples();select(item.tab,true);
         });
         results.append(link);
       }
-      if(query&&!matches.length)results.append(create('span',{},t('No examples found','Nenhum exemplo encontrado')));
+      if(!matches.length)results.append(create('span',{},t('No matching methods','Nenhum método encontrado')));
+      else highlightResult(0,false);
     }
     search.addEventListener('input',filterExamples);
+    search.addEventListener('focus',filterExamples);
     search.addEventListener('keydown',event=>{
-      if(event.key==='Enter'){event.preventDefault();results.querySelector('button')?.click();}
-      if(event.key==='Escape'){search.value='';filterExamples();}
+      if(event.key==='Enter'&&!results.hidden){event.preventDefault();results.querySelector('[aria-selected=true]')?.click();}
+      if(event.key==='Escape'){event.preventDefault();search.value='';filterExamples();}
+      if(event.key==='ArrowDown'||event.key==='ArrowUp'){
+        event.preventDefault();
+        if(results.hidden)filterExamples();else highlightResult(active+(event.key==='ArrowDown'?1:-1));
+      }
+    });
+    document.addEventListener('pointerdown',event=>{if(!library.contains(event.target))closeResults();});
+    document.addEventListener('focusin',event=>{if(!library.contains(event.target))closeResults();});
+    document.addEventListener('keydown',event=>{
+      if(event.key!=='/'||event.ctrlKey||event.altKey||event.metaKey||event.defaultPrevented||event.target.closest?.('input,select,textarea,[contenteditable]'))return;
+      const box=root.getBoundingClientRect();
+      if(box.top<innerHeight&&box.bottom>0){event.preventDefault();search.focus();search.select();}
     });
     root.addEventListener('keydown',event=>{
       if((event.ctrlKey||event.metaKey)&&event.key==='Enter'&&!run.disabled){event.preventDefault();run.click();}
