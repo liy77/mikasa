@@ -1013,7 +1013,7 @@ impl<'a> Parser<'a> {
                     self.no_struct = false;
                     let inner = self.parse_prefix();
                     self.no_struct = true;
-                    return inner;
+                    inner
                 }
                 "(" => {
                     if let Some(lambda) = self.try_parse_arrow_lambda(span) {

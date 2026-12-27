@@ -27,12 +27,9 @@ extern "C" func *mut c_void identity(p: *mut c_void) { return p }
 A `c_void` pointer is an opaque raw address, not a Mikasa integer.
 Dereferencing it or invoking an unsafe foreign function still requires the
 appropriate Rust safety invariants. Precise uses Rust/Cargo; ordinary
-generated Rust also provides these named type imports. Raw addresses,
-callbacks, unsigned and arbitrary mixed signatures are **not** exposed
-by the existing checked Astra broker. The hosted VM/AOT link declarations do
-accept the exact spelling aliases `c_int` (i32), `c_longlong` (i64),
-`c_float` (f32), `c_double` (f64) directly in homogeneous signatures,
-without a type import. Other ABI spellings are rejected, not approximated.
+generated Rust also provides these named type imports. On the VM
+and hosted AOT, `#[link]` declarations accept the same `c_` names without a
+type import, and an address is an `int`: see [any C signature](#any-c-signature).
 The regular Mikasa wrappers keep their existing int/f32/f64 value semantics. In [Precise](en/precise-stdlib.md), the Rust compiler resolves the public names of the entire std::ffi module; the scalar broker remains separate.
 
 ## Call a C function
@@ -66,13 +63,45 @@ Use the real absolute path to a shared library (`.dll` on Windows, `.so` on Linu
 | function.close() | Invalidate that binding, including copies. |
 | library.close() | Invalidate its bindings before unloading its library reference. |
 
-For the four original classes, every argument and return has the same scalar C lane, and arity is 0–3. The Mikasa CI32 and CI64 classes return Mikasa int; CI32 narrows input with an explicit range check. CF32 and CF64 use Mikasa f32 and f64. This API does not pass raw addresses, C pointers, strings, structs, unsigned values, arbitrary mixed lanes, C++ mangled names, variadic functions, or callbacks. Use a small trusted C wrapper with one supported signature to adapt an existing API. Do not guess widths using `long`, which differs across platforms. Prefer fixed-width C integers.
+For the four original classes, every argument and return has the same scalar C lane, and arity is 0–3. The Mikasa CI32 and CI64 classes return Mikasa int; CI32 narrows input with an explicit range check. CF32 and CF64 use Mikasa f32 and f64. For anything else, use [any C signature](#any-c-signature) below.
 
 32 live libraries and 256 live bindings per registry; library paths up to 4096 UTF-8 bytes, export names up to 255 ASCII letters/digits/underscores, no ordinal lookup. IDs are monotonic, not pointer values. Closing a library invalidates all still-bound functions even if a copy exists. Invalid path, symbol, arity, range and stale handles stop execution with a diagnostic. Separate libraries are independent. The shared registry caches the typed function pointer at bind time; it never guesses functions or signatures.
 
 ### Additional scalar signatures
 
 `lib.bind_void(symbol,0)` returns CVoid for `void(void)`; arity 1 accepts `void(int32_t)`. Call `call0()` or `call1(value)`, with no result. `lib.bind_f64_i32(symbol)` and `lib.bind_i32_f64(symbol)` bind `double(double,int32_t)` and `double(int32_t,double)`; both offer `call2`. i32 arguments are range-checked before dispatch. These manual bindings do not enable arbitrary mixed ABIs or new #[link] signatures. See the [example](../examples/native/c_ffi_extended.mika).
+
+## Any C signature
+
+`CLibrary::bind(symbol, signature)` accepts up to 16 arguments of mixed types, on the VM, checked VM, JIT, hosted AOT and generated Rust. Write the result and then the arguments: `"i32(ptr,u32,f64)"`. The types are `void` (result only), `bool`, `i8`/`u8` to `i64`/`u64`, `isize`, `usize`, `char`, `long`, `ulong`, `f32`, `f64` and `ptr`. The width of `long` and the sign of `char` are the host's. Integers are range checked before the call; `u64` and pointers use all 64 bits of an `int`.
+
+A `#[link]` block takes the same types with their usual names, including `*mut T`, `*const T` and the `c_` names, and writes the wrappers for you. Use `name` for a library of the operating system: only the system's own folders are searched. `extern "system"` is accepted on the supported 64-bit hosts, where it is the C ABI.
+
+```mikasa
+import { CMemory } from @c
+
+#[link(name = "user32")]
+extern "system" {
+    func isize GetForegroundWindow();
+    func i32 GetWindowTextW(window: isize, text: *mut u16, size: i32);
+}
+
+func main() {
+    title = CMemory::alloc(512)
+    _size = GetWindowTextW(GetForegroundWindow(),title.address(),256)
+    println(title.get_utf16(0,256))
+    title.free()
+}
+```
+
+| Class | Purpose |
+| --- | --- |
+| CFunction | `call0`–`call3`; for more arguments, `push(a,b,c)` the first ones three at a time and call with the last. `CFunction::at(address,signature)` binds a function pointer, `CFunction::method(object,index,signature)` an entry of a COM-style interface. |
+| CBits | Floats travel to a CFunction as their bits: `of_f32`, `of_f64`, `to_f32`, `to_f64`. `#[link]` does it for you. |
+| CMemory | `alloc(size)` gives zeroed memory for structs and arrays, with bounds checks. `trusted(address)` reads and writes an address the C code gave, unchecked. `get_`/`set_` for each type take byte offsets; `set_text`, `get_text`, `set_utf16` and `get_utf16` handle zero-terminated text. |
+| CCallback | A function pointer for C. It keeps up to four integer or pointer arguments of each call, which the program reads after the C function returns, and answers a value chosen before: `returning(value)`, or `returning_for(value,calls,after)` to end an enumeration. |
+
+Pass structs by pointer, and compute the offsets of their fields as the C compiler does. Struct values as arguments, variadic functions, and callbacks that must run Mikasa code before they answer are not supported. In hosted AOT the memory and the callbacks belong to the companion process, and each access is a call to it. See the [complete example](../examples/native/c_abi.mika).
 
 ## Build and run the fixture
 
@@ -111,9 +140,9 @@ func main() {
 }
 ```
 
-The three outputs from the trusted fixture are 42, 1 and 2. The runtime opens the library on the first call, caches the typed symbol and keeps its reference alive until the registry ends. C globals therefore survive repeated calls. `#[link_name = "export"]` is optional; without it the Mikasa function name is the exact C export name. The foreign declarations specify i32, i64, f32 or f64 and 0–3 arguments of the same type. The generated callable Mikasa wrappers expose both integer widths as int (CI32 still checks narrowing) and preserve f32/f64. Declarations must end in semicolons and have no Mikasa body. Rust-style `fn add(a: i32,b: i32) -> i32;` and explicit `unsafe extern "C"` are equivalent accepted spellings.
+The three outputs from the trusted fixture are 42, 1 and 2. The runtime opens the library on the first call, caches the typed symbol and keeps its reference alive until the registry ends. C globals therefore survive repeated calls. `#[link_name = "export"]` is optional; without it the Mikasa function name is the exact C export name. Declarations take up to 16 arguments of any [supported type](#any-c-signature). The generated wrappers expose integers and pointers as int, check narrowing, and preserve bool, f32 and f64. Declarations must end in semicolons and have no Mikasa body. Rust-style `fn add(a: i32,b: i32) -> i32;` and explicit `unsafe extern "C"` are equivalent accepted spellings.
 
-`path` is required: use an absolute filesystem path to the trusted shared library; `kind = "dylib"` is optional. A linker search name, static linkage, other ABIs, variadic functions, pointers, mixed scalar lanes and unknown attributes are rejected. This attribute is **dynamic loading**, not Rust's link-time static-library directive. Astra freestanding AOT does not invoke a system linker; broker-backed native execution uses the actual C library instead.
+Give `path`, the absolute path of the trusted shared library, or `name`, a library of the operating system; `kind = "dylib"` is optional. Static linkage, other ABIs, variadic functions and unknown attributes are rejected. This attribute is **dynamic loading**, not Rust's link-time static-library directive. Astra freestanding AOT does not invoke a system linker; broker-backed native execution uses the actual C library instead.
 On supported native hosts use `mikasa run --services FILE.mika`, and use `--backend vm` or `--backend rust` explicitly for the other routes. The complete [link fixture](../examples/native/c_link.mika) checks all four lanes and repeated stateful calls with the same library. In code that manages the registry explicitly, `CLibrary::open_linked(path)` and `bind_linked_i32/I64/F32/F64(symbol,arity)` expose the same cached dynamic handles. Closing one of those handles invalidates it and subsequent linked calls will reopen/rebind as needed. Use ordinary `open_trusted` and `bind_i32/I64/F32/F64` for independent explicit lifetime management.
 
 The declaration's types are a promise about the **actual C ABI**. Symbols alone cannot verify that promise. Never load or link untrusted libraries, and do not try alternate signatures to discover a function's parameters.

@@ -185,10 +185,8 @@ impl Edit {
                             };
                         hit
                     };
-                    if hit {
-                        if *print {
-                            out.write_all(&line)?;
-                        }
+                    if hit && *print {
+                        out.write_all(&line)?;
                     }
                     if !quiet && (*print || !hit) {
                         out.write_all(&line)?;

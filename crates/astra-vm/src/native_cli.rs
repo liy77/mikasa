@@ -97,8 +97,7 @@ fn kept_artifact(
     let Some(place) = place else {
         return artifact(file, target, None, require_service).map(|(bytes, _)| bytes);
     };
-    let (resolved, seen) =
-        crate::loader::resolve_kept_native_source(file, config(file, target)?)?;
+    let (resolved, seen) = crate::loader::resolve_kept_native_source(file, config(file, target)?)?;
     let made = compile(resolved, target, false, require_service)?;
     if let Some(inputs) = seen.inputs() {
         place.store(&inputs, &made);

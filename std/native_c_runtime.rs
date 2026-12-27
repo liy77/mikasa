@@ -1092,7 +1092,10 @@ impl CRegistry {
         }
         Err("C: too many live callbacks".into())
     }
-    fn slot(&self, id: i64) -> Result<(usize, std::sync::MutexGuard<'static, CCallbackSlot>), String> {
+    fn slot(
+        &self,
+        id: i64,
+    ) -> Result<(usize, std::sync::MutexGuard<'static, CCallbackSlot>), String> {
         let n = usize::try_from(id - 1)
             .ok()
             .filter(|n| self.extra.callbacks.contains(n))

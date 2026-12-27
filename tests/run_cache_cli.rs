@@ -5,12 +5,18 @@ use std::{fs, path::Path, process::Command};
 
 fn run(dir: &Path, services: bool) -> String {
     let mut run = Command::new(env!("CARGO_BIN_EXE_mikasa"));
-    run.current_dir(dir).env("ASTRA_CACHE_DIR", dir.join("cache")).arg("run");
+    run.current_dir(dir)
+        .env("ASTRA_CACHE_DIR", dir.join("cache"))
+        .arg("run");
     if services {
         run.arg("--services");
     }
     let out = run.arg("main.mika").output().unwrap();
-    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
     String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
@@ -23,8 +29,16 @@ fn a_program_with_warnings_warns_at_every_run() {
     let dir = std::env::temp_dir().join(format!("mikasa-run-cache-warn-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
-    fs::write(dir.join("part.mika"), "@deprecated(\"Use next\") pub func int old() { return 3 }\n").unwrap();
-    fs::write(dir.join("main.mika"), "import { old } from part\nfunc main() {\n    println(old())\n}\n").unwrap();
+    fs::write(
+        dir.join("part.mika"),
+        "@deprecated(\"Use next\") pub func int old() { return 3 }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("main.mika"),
+        "import { old } from part\nfunc main() {\n    println(old())\n}\n",
+    )
+    .unwrap();
     for _ in 0..2 {
         let out = Command::new(env!("CARGO_BIN_EXE_mikasa"))
             .current_dir(&dir)
@@ -33,7 +47,10 @@ fn a_program_with_warnings_warns_at_every_run() {
             .output()
             .unwrap();
         let said = String::from_utf8_lossy(&out.stderr);
-        assert!(out.status.success() && said.contains("deprecated: old: Use next"), "{said}");
+        assert!(
+            out.status.success() && said.contains("deprecated: old: Use next"),
+            "{said}"
+        );
     }
     fs::remove_dir_all(dir).unwrap();
 }
@@ -41,13 +58,23 @@ fn a_program_with_warnings_warns_at_every_run() {
 #[test]
 fn a_change_in_any_source_is_seen_by_the_next_run() {
     for services in [false, true] {
-        let dir = std::env::temp_dir()
-            .join(format!("mikasa-run-cache-cli-{services}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "mikasa-run-cache-cli-{services}-{}",
+            std::process::id()
+        ));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let file = |name: &str, text: &str| fs::write(dir.join(name), text).unwrap();
-        let time = if services { "\n    _now = System::monotonic_millis()" } else { "" };
-        let import = if services { "import { System } from @system\n" } else { "" };
+        let time = if services {
+            "\n    _now = System::monotonic_millis()"
+        } else {
+            ""
+        };
+        let import = if services {
+            "import { System } from @system\n"
+        } else {
+            ""
+        };
         file("part.mika", "pub func int value() { return 41 }\n");
         file(
             "main.mika",
@@ -66,7 +93,10 @@ fn a_change_in_any_source_is_seen_by_the_next_run() {
             .args(["run", "main.mika"])
             .output()
             .unwrap();
-        assert!(!out.status.success(), "a broken program does not run its old image");
+        assert!(
+            !out.status.success(),
+            "a broken program does not run its old image"
+        );
         fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -143,13 +143,19 @@ mod tests {
         let run = |line: &str| {
             let argv = line.split(' ').map(Into::into).collect();
             let out = short_run(argv, commands, &["run", "--backend", "jit"]);
-            out.iter().map(|a| a.to_str().unwrap()).collect::<Vec<_>>().join(" ")
+            out.iter()
+                .map(|a| a.to_str().unwrap())
+                .collect::<Vec<_>>()
+                .join(" ")
         };
         for (line, expected) in [
             ("m main.mika a --jit", "m run main.mika a --jit"),
             ("m --jit main.mika a", "m run --backend jit main.mika a"),
             ("m run --jit main.mika", "m run --backend jit main.mika"),
-            ("m run --owned --jit x.ast", "m run --backend jit --owned x.ast"),
+            (
+                "m run --owned --jit x.ast",
+                "m run --backend jit --owned x.ast",
+            ),
             ("m --jit", "m run --backend jit"),
             ("m run main.mika --jit", "m run main.mika --jit"),
             ("m run -- --jit", "m run -- --jit"),

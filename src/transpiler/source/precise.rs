@@ -358,7 +358,7 @@ fn build_script(project_dir: &Path, rust_dir: &Path, props: &Value) {
     }
 }
 
-fn build_profile<'a>(props: &'a Value, release: bool) -> &'a str {
+fn build_profile(props: &Value, release: bool) -> &str {
     if !release {
         if let Some(profile) = props["development_profile"].as_str() {
             return profile;

@@ -365,7 +365,14 @@ impl Inflating {
     fn new(input: Vec<u8>) -> Self {
         use miniz_oxide::{inflate::stream::InflateState, DataFormat};
         let state = InflateState::new_boxed(DataFormat::Zlib);
-        Self { input, state, at: 0, given: 0, rest: Vec::new(), done: false }
+        Self {
+            input,
+            state,
+            at: 0,
+            given: 0,
+            rest: Vec::new(),
+            done: false,
+        }
     }
 
     /// Output bytes `skip..skip + cap`; `skip` is not before what was given already.
@@ -382,7 +389,12 @@ impl Inflating {
             if out.len() == cap || self.done {
                 return Ok(out);
             }
-            let r = inflate(&mut self.state, &self.input[self.at..], &mut scratch, MZFlush::None);
+            let r = inflate(
+                &mut self.state,
+                &self.input[self.at..],
+                &mut scratch,
+                MZFlush::None,
+            );
             self.at += r.bytes_consumed;
             self.rest.extend_from_slice(&scratch[..r.bytes_written]);
             match r.status {
@@ -1233,13 +1245,29 @@ mod tests {
             joined.extend_from_slice(&piece);
         }
         assert_eq!(joined, plain);
-        assert_eq!(zlib_range(packed.clone(), 299_990, 100).unwrap(), plain[299_990..]);
+        assert_eq!(
+            zlib_range(packed.clone(), 299_990, 100).unwrap(),
+            plain[299_990..]
+        );
         assert_eq!(zlib_range(b"not zlib".to_vec(), 0, 16), Err(BAD_DATA));
         // Any order: ahead, back, and another input in between.
         let other = crate::zlib_bytes::zlib_compress_bytes(vec![9; 100_000]).unwrap();
-        for (skip, cap) in [(0, 10), (10, 70_000), (200_000, 33), (200_033, 1), (5, 5), (299_999, 5), (300_000, 5), (0, 0)] {
+        for (skip, cap) in [
+            (0, 10),
+            (10, 70_000),
+            (200_000, 33),
+            (200_033, 1),
+            (5, 5),
+            (299_999, 5),
+            (300_000, 5),
+            (0, 0),
+        ] {
             let end = (skip + cap).min(plain.len());
-            assert_eq!(zlib_range(packed.clone(), skip, cap).unwrap(), plain[skip..end], "{skip} {cap}");
+            assert_eq!(
+                zlib_range(packed.clone(), skip, cap).unwrap(),
+                plain[skip..end],
+                "{skip} {cap}"
+            );
             if skip % 2 == 0 {
                 assert_eq!(zlib_range(other.clone(), 50_000, 10).unwrap(), [9; 10]);
             }

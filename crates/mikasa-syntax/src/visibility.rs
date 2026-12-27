@@ -95,7 +95,9 @@ pub fn scan_program(parsed: &Program) -> ModuleVisibility {
             continue;
         }
         let name = match value(k) {
-            Some("struct" | "class" | "enum" | "trait" | "type" | "const" | "static") => value(k + 1),
+            Some("struct" | "class" | "enum" | "trait" | "type" | "const" | "static") => {
+                value(k + 1)
+            }
             Some("func") => {
                 // Find the parameter-list opening outside generic arguments.
                 // The function name immediately precedes it, or its own <...>.

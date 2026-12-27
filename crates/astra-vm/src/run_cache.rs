@@ -31,8 +31,14 @@ pub(crate) struct Inputs {
 impl Inputs {
     fn current(&self) -> bool {
         self.probes.iter().all(|(p, was)| p.is_file() == *was)
-            && self.canonical.iter().all(|(p, was)| p.canonicalize().ok() == *was)
-            && self.reads.iter().all(|(p, was)| fs::read(p).is_ok_and(|now| hash(&now) == *was))
+            && self
+                .canonical
+                .iter()
+                .all(|(p, was)| p.canonicalize().ok() == *was)
+            && self
+                .reads
+                .iter()
+                .all(|(p, was)| fs::read(p).is_ok_and(|now| hash(&now) == *was))
     }
 }
 
@@ -53,7 +59,11 @@ impl Place {
         }
         let compiler = std::env::current_exe().ok()?;
         let about = fs::metadata(&compiler).ok()?;
-        let built = about.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH).ok()?;
+        let built = about
+            .modified()
+            .ok()?
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .ok()?;
         let mut key = Sha256::new();
         for part in [
             compiler.as_os_str().as_encoded_bytes(),
@@ -67,7 +77,9 @@ impl Place {
             key.update(part);
         }
         let name = format!("{:x}.run", key.finalize());
-        Some(Self { file: crate::wasm::cache_dir().ok()?.join("run").join(name) })
+        Some(Self {
+            file: crate::wasm::cache_dir().ok()?.join("run").join(name),
+        })
     }
 
     /// The kept image, when nothing it was made from changed and the file is whole.
@@ -82,12 +94,16 @@ impl Place {
             return None;
         }
         let image = 48usize.checked_add(about)?;
-        let (inputs, has_service): (Inputs, bool) = bincode::deserialize(all.get(48..image)?).ok()?;
+        let (inputs, has_service): (Inputs, bool) =
+            bincode::deserialize(all.get(48..image)?).ok()?;
         if !inputs.current() {
             return None;
         }
         all.drain(..image);
-        Some(NativeArtifact { bytes: all, has_service })
+        Some(NativeArtifact {
+            bytes: all,
+            has_service,
+        })
     }
 
     /// Keeps an image. Failing to is not an error: the next run compiles again.
@@ -118,7 +134,9 @@ impl Place {
         }
         make.create(dir).ok()?;
         // Whole or not at all, also when two runs finish together.
-        let fresh = self.file.with_extension(format!("{}.new", std::process::id()));
+        let fresh = self
+            .file
+            .with_extension(format!("{}.new", std::process::id()));
         let wrote = open.open(&fresh).and_then(|mut f| f.write_all(&all));
         if wrote.and_then(|()| fs::rename(&fresh, &self.file)).is_err() {
             let _ = fs::remove_file(&fresh);
@@ -151,14 +169,18 @@ mod tests {
     use super::*;
 
     fn place(name: &str) -> (PathBuf, Place) {
-        let dir = std::env::temp_dir().join(format!("mikasa-run-cache-{name}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("mikasa-run-cache-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("cache").join("one.run");
         (dir, Place { file })
     }
     fn image() -> NativeArtifact {
-        NativeArtifact { bytes: vec![7; 5000], has_service: true }
+        NativeArtifact {
+            bytes: vec![7; 5000],
+            has_service: true,
+        }
     }
 
     #[test]

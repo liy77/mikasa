@@ -491,7 +491,11 @@ fn parse_cli() -> Cli {
     // no-FILE spelling; let Clap handle all ordinary positional invocations.
     let argv = astra_vm::cli_tools::short_run(
         std::env::args_os().collect(),
-        |name| <Cli as clap::CommandFactory>::command().find_subcommand(name).is_some(),
+        |name| {
+            <Cli as clap::CommandFactory>::command()
+                .find_subcommand(name)
+                .is_some()
+        },
         &["jit"],
     );
     let mut raw = argv.into_iter();

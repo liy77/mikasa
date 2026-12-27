@@ -43,6 +43,7 @@ pub mod pqc_jit;
 mod pqc_profile;
 pub mod project_config;
 pub mod reflect;
+mod run_cache;
 mod rust_only_concurrency;
 pub mod script_args;
 pub mod source_packages;
@@ -59,6 +60,5 @@ mod text_data;
 pub mod value;
 pub mod wasm;
 pub mod watch;
-mod run_cache;
 #[path = "../../../std/zlib_bytes.rs"]
 mod zlib_bytes;
