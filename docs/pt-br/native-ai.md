@@ -9,7 +9,7 @@ import { AiClient } from @ai
 
 func main() {
     ai = AiClient::create("http://127.0.0.1:8080/v1", "local-model")
-    answer = ai.generateText("Explique ownership em uma frase.")
+    answer = ai.generateText("Explain ownership in one sentence.")
     if answer.ok() { println(answer.text()) }
     else { println(answer.error()) }
     _closed = answer.close()
@@ -63,7 +63,7 @@ import { AiClient } from @ai
 
 func main() {
     ai = AiClient::create("http://127.0.0.1:8080/v1", "local-model")
-    stream = ai.streamText("Diga oi.")
+    stream = ai.streamText("Say hello.")
     while stream.next() {
         if stream.kind() == 1 { println(stream.text()) }
     }
@@ -80,8 +80,8 @@ func main() {
 O stream chega em segundo plano, então vários podem ficar abertos juntos. `wait(ms)` olha um deles sem ficar parado nele: 0 nada ainda, 1 `next()` tem algo, 2 completo.
 
 ```mikasa
-first = ai.streamText("um")
-second = ai.streamText("dois")
+first = ai.streamText("one")
+second = ai.streamText("two")
 a = first.finish()
 b = second.finish()
 ```
@@ -92,13 +92,13 @@ Um stream que para antes do fim da resposta não é `ok()`; o que chegou continu
 
 ```mikasa
 chat = ai.request()
-_a = chat.user("Como está o tempo em Recife?")
-_b = chat.tool("weather", "Tempo de uma cidade", "{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}")
+_a = chat.user("Weather in Recife?")
+_b = chat.tool("weather", "Weather of a city", "{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}")
 answer = chat.send()
 if answer.toolCount() > 0 {
     println(answer.toolArguments(0))
     _c = chat.reply(answer)
-    _d = chat.toolResult(answer.toolId(0), "sol")
+    _d = chat.toolResult(answer.toolId(0), "sunny")
     println(chat.send().text())
 }
 ```

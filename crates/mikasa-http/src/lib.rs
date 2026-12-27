@@ -410,6 +410,7 @@ impl HttpRequest {
         let fresh = Self::create(method, url);
         self.state = fresh.state;
         self.method = fresh.method;
+        self.direct_uri.take();
         self.url = fresh.url;
         self.state
     }
