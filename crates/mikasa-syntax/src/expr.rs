@@ -300,6 +300,22 @@ pub enum Pattern {
     },
     /// `a | b`
     Or(Vec<Pattern>),
+    // Appended: the older discriminants stay where they were.
+    /// `0..=9`, `1..5`, `10..`, `..=3`: whole numbers, both ends included.
+    Range {
+        first: Option<i64>,
+        last: Option<i64>,
+    },
+    /// `(a, 2, _)`
+    Tuple(Vec<Pattern>),
+    /// `name @ pattern`
+    Bind(String, Box<Pattern>),
+    /// `Shape::Rect { w, h: 2, .. }`; `rust_forms` turns it into a `TupleStruct`.
+    Fields {
+        name: String,
+        fields: Vec<(String, Pattern)>,
+        rest: bool,
+    },
 }
 
 // ===========================================================================
@@ -993,6 +1009,12 @@ impl<'a> Parser<'a> {
                 }
             }
             _ => match t.value.as_str() {
+                "(" if self.no_struct => {
+                    self.no_struct = false;
+                    let inner = self.parse_prefix();
+                    self.no_struct = true;
+                    return inner;
+                }
                 "(" => {
                     if let Some(lambda) = self.try_parse_arrow_lambda(span) {
                         return Some(lambda);
@@ -1147,6 +1169,13 @@ impl<'a> Parser<'a> {
         )
     }
     fn parse_call(&mut self, callee: Expr, turbofish: Option<String>) -> Expr {
+        // Inside parentheses a `{` cannot open the body of an `if` or a `match`.
+        let head = std::mem::replace(&mut self.no_struct, false);
+        let call = self.parse_call_args(callee, turbofish);
+        self.no_struct = head;
+        call
+    }
+    fn parse_call_args(&mut self, callee: Expr, turbofish: Option<String>) -> Expr {
         let start = callee.span;
         self.bump(); // (
         let mut args = Vec::new();
@@ -1243,6 +1272,15 @@ impl<'a> Parser<'a> {
         {
             self.bump();
             segments.push(self.expect_ident("path segment after `::`"));
+        }
+        // `Shape::Rect { w: 3, h: 4 }`: an enum variant with named fields.
+        if !self.no_struct
+            && self.peek_val() == Some("{")
+            && segments
+                .last()
+                .is_some_and(|s| s.starts_with(|c: char| c.is_uppercase()))
+        {
+            return self.parse_struct_lit(segments.join("::"), start);
         }
         let end = self.span_at(self.pos.saturating_sub(1));
         Expr::new(ExprKind::Path { segments }, Span::merge(start, end))
@@ -1582,7 +1620,8 @@ impl<'a> Parser<'a> {
                 self.err(sp, "expected `=>` in match arm");
             }
             let body = self
-                .parse_expr_bp(0)
+                .parse_jump()
+                .or_else(|| self.parse_expr_bp(0))
                 .unwrap_or_else(|| Expr::new(ExprKind::Raw(String::new()), self.cur_span()));
             let span = Span::merge(arm_start, body.span);
             arms.push(MatchArm {
@@ -1605,7 +1644,40 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    /// `return x`, `break` or `continue` as the whole of an arm.
+    fn parse_jump(&mut self) -> Option<Expr> {
+        let span = self.cur_span();
+        let stmt = match self.peek_val()? {
+            "return" => {
+                self.bump();
+                let value = match self.peek_val() {
+                    None | Some("," | "}" | ";") => None,
+                    _ => self.parse_expr_bp(0),
+                };
+                Stmt::Return { value, span }
+            }
+            "break" => {
+                self.bump();
+                Stmt::Break { span }
+            }
+            "continue" => {
+                self.bump();
+                Stmt::Continue { span }
+            }
+            _ => return None,
+        };
+        Some(Expr::new(
+            ExprKind::Block(Block {
+                stmts: vec![stmt],
+                tail: None,
+                span,
+            }),
+            span,
+        ))
+    }
+
     fn parse_pattern(&mut self) -> Pattern {
+        self.eat("|");
         let mut first = self.parse_pattern_atom();
         if self.peek_val() == Some("|") {
             let mut alts = vec![first];
@@ -1625,8 +1697,35 @@ impl<'a> Parser<'a> {
             self.bump();
             return Pattern::Literal(Literal::Bool(t.value == "true"));
         }
+        // A reference pattern sees through to the value, as every backend here does.
+        if matches!(t.value.as_str(), "&" | "ref" | "mut") {
+            self.bump();
+            return self.parse_pattern_atom();
+        }
+        if t.value == "(" {
+            self.bump();
+            let mut elems = Vec::new();
+            let mut comma = false;
+            while self.peek_val().is_some_and(|v| v != ")") {
+                elems.push(self.parse_pattern());
+                comma = self.eat(",");
+                if !comma {
+                    break;
+                }
+            }
+            if !self.eat(")") {
+                self.err(self.cur_span(), "expected `)` in a tuple pattern");
+            }
+            if elems.len() == 1 && !comma {
+                return elems.remove(0);
+            }
+            return Pattern::Tuple(elems);
+        }
+        if t.kind == TokenKind::Number || matches!(t.value.as_str(), "-" | ".." | "..=") {
+            return self.parse_number_pattern();
+        }
         match t.kind {
-            TokenKind::Number | TokenKind::String | TokenKind::InterpolatedString => {
+            TokenKind::String | TokenKind::InterpolatedString => {
                 if let Some(e) = self.parse_prefix() {
                     if let ExprKind::Literal(l) = e.kind {
                         return Pattern::Literal(l);
@@ -1641,6 +1740,9 @@ impl<'a> Parser<'a> {
                     return Pattern::Wildcard;
                 }
                 self.bump();
+                if self.eat("@") {
+                    return Pattern::Bind(name, Box::new(self.parse_pattern_atom()));
+                }
                 while self.eat("::") {
                     name.push_str("::");
                     name.push_str(&self.expect_ident("variant name"));
@@ -1660,31 +1762,37 @@ impl<'a> Parser<'a> {
                     self.eat(")");
                     Pattern::TupleStruct { name, elems }
                 } else if self.peek_val() == Some("{") {
-                    // `Name { .. }` — skip the fields for now, keep the name.
-                    if name.contains("::") {
-                        self.err(
-                            self.cur_span(),
-                            "qualified struct variant patterns are not supported",
-                        );
-                    }
-                    let mut depth = 0i32;
-                    while let Some(tk) = self.peek() {
-                        match tk.value.as_str() {
-                            "{" => depth += 1,
-                            "}" => {
-                                depth -= 1;
-                                if depth == 0 {
-                                    self.bump();
-                                    break;
-                                }
-                            }
-                            _ => {}
+                    self.bump();
+                    let (mut fields, mut rest) = (Vec::new(), false);
+                    while self.peek_val().is_some_and(|v| v != "}") {
+                        if self.eat("..") {
+                            rest = true;
+                            break;
                         }
-                        self.bump();
+                        while matches!(self.peek_val(), Some("ref" | "mut")) {
+                            self.bump();
+                        }
+                        let field = self.expect_ident("field name in a pattern");
+                        let pattern = if self.eat(":") {
+                            self.parse_pattern()
+                        } else {
+                            Pattern::Ident(field.clone())
+                        };
+                        fields.push((field, pattern));
+                        if !self.eat(",") {
+                            break;
+                        }
                     }
-                    Pattern::TupleStruct {
-                        name,
-                        elems: Vec::new(),
+                    if !self.eat("}") {
+                        self.err(self.cur_span(), "expected `}` in a pattern with fields");
+                    }
+                    if fields.is_empty() && !name.contains("::") {
+                        Pattern::TupleStruct {
+                            name,
+                            elems: Vec::new(),
+                        }
+                    } else {
+                        Pattern::Fields { name, fields, rest }
                     }
                 } else if name.contains("::") {
                     Pattern::TupleStruct {
@@ -1694,6 +1802,59 @@ impl<'a> Parser<'a> {
                 } else {
                     Pattern::Ident(name)
                 }
+            }
+        }
+    }
+
+    /// `7`, `-1`, `0..=9`, `1..5`, `10..`, `..=3`, `2.5`.
+    fn parse_number_pattern(&mut self) -> Pattern {
+        let start = self.cur_span();
+        let number = |p: &mut Self| {
+            let negative = p.eat("-");
+            if !p.peek().is_some_and(|t| t.kind == TokenKind::Number) {
+                if negative {
+                    p.err(start, "expected a number in this pattern");
+                }
+                return None;
+            }
+            match p.parse_prefix().map(|e| e.kind) {
+                Some(ExprKind::Literal(Literal::Int(n))) => {
+                    Some(Literal::Int(if negative { n.wrapping_neg() } else { n }))
+                }
+                Some(ExprKind::Literal(Literal::Float(n))) => {
+                    Some(Literal::Float(if negative { -n } else { n }))
+                }
+                _ => {
+                    p.err(start, "expected a number in this pattern");
+                    None
+                }
+            }
+        };
+        let first = number(self);
+        let inclusive = match self.peek_val() {
+            Some("..=") => true,
+            Some("..") => false,
+            _ => return first.map_or(Pattern::Wildcard, Pattern::Literal),
+        };
+        self.bump();
+        let last = number(self);
+        let whole = |l: Option<Literal>| match l {
+            None => Ok(None),
+            Some(Literal::Int(n)) => Ok(Some(n)),
+            Some(_) => Err(()),
+        };
+        match (whole(first), whole(last)) {
+            (Ok(first), Ok(last)) if !inclusive || last.is_some() => Pattern::Range {
+                first,
+                last: if inclusive {
+                    last
+                } else {
+                    last.map(|n| n.saturating_sub(1))
+                },
+            },
+            _ => {
+                self.err(start, "a range pattern takes whole numbers");
+                Pattern::Wildcard
             }
         }
     }
@@ -1738,6 +1899,9 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let before = self.pos;
+            if self.peek_val() == Some("let") && self.parse_let_stmt(to, &mut stmts) {
+                continue;
+            }
             // `mut (a, b) = expr` — mutable tuple destructuring. The `mut` is a
             // modifier on the bindings, not a `mut name =` declaration; consume it
             // and let the tuple-assignment be parsed as an expression statement.
@@ -1891,6 +2055,89 @@ impl<'a> Parser<'a> {
             stmts,
             tail,
             span: Span::merge(start_span, end_span),
+        }
+    }
+
+    /// The Rust spelling of a binding. `let x = e` is `x = e`; `let P = e else { .. }` is a
+    /// `guard let`; a tuple of names takes its elements one by one. True when it is complete;
+    /// false after dropping the `let` in front of a plain binding.
+    fn parse_let_stmt(&mut self, _to: usize, stmts: &mut Vec<Stmt>) -> bool {
+        let start = self.cur_span();
+        self.bump(); // let
+        let at = |p: &Self, n: usize| p.toks.get(p.pos + n).map(|t| t.value.as_str());
+        let name = usize::from(at(self, 0) == Some("mut"));
+        if matches!(at(self, name + 1), Some("=" | ":" | ";"))
+            && !matches!(at(self, name), Some("(" | "_"))
+        {
+            return false;
+        }
+        let pattern = self.parse_pattern();
+        if self.eat(":") {
+            self.parse_type();
+        }
+        if !self.eat("=") {
+            self.err(self.cur_span(), "expected `=` after a `let` pattern");
+            return true;
+        }
+        let Some(value) = self.parse_expr_bp(0) else {
+            return true;
+        };
+        let span = Span::merge(start, value.span);
+        if self.eat("else") {
+            let els = self.parse_block_braced();
+            stmts.push(Stmt::Guard {
+                cond: value,
+                let_pattern: Some(pattern),
+                els,
+                span,
+            });
+            return true;
+        }
+        match pattern {
+            Pattern::Wildcard => stmts.push(Stmt::Expr(value)),
+            Pattern::Tuple(elems) => {
+                let whole = format!("__let{}", span.start);
+                let from = Expr::new(ExprKind::Ident(whole.clone()), span);
+                stmts.push(Stmt::Let {
+                    name: whole,
+                    mutable: false,
+                    ty: None,
+                    value: Some(value),
+                    span,
+                });
+                self.take_elements(&elems, &from, span, stmts);
+            }
+            _ => self.err(
+                span,
+                "this pattern may not match; add `else { .. }` or use `match`",
+            ),
+        }
+        true
+    }
+
+    fn take_elements(&mut self, elems: &[Pattern], from: &Expr, span: Span, stmts: &mut Vec<Stmt>) {
+        for (i, p) in elems.iter().enumerate() {
+            let value = Expr::new(
+                ExprKind::Member {
+                    base: Box::new(from.clone()),
+                    field: i.to_string(),
+                    optional: false,
+                },
+                span,
+            );
+            match p {
+                Pattern::Wildcard => {}
+                Pattern::Ident(name) => stmts.push(Stmt::Let {
+                    name: name.clone(),
+                    // Whether `mut` was written is checked where a binding is assigned again.
+                    mutable: true,
+                    ty: None,
+                    value: Some(value),
+                    span,
+                }),
+                Pattern::Tuple(inner) => self.take_elements(inner, &value, span, stmts),
+                _ => self.err(span, "a `let` of a tuple takes names, `_` and tuples"),
+            }
         }
     }
 

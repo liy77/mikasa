@@ -45,3 +45,14 @@ restriction applies at every depth. Layouts must be nonrecursive, at most
 32 records deep and at most 65 scalar leaves wide. Enums, resources,
 collections, and references are not supported as record fields. See
 [`nested-records.mika`](../../examples/mikasa/nested-records.mika).
+
+## Constants, `let` and `match`
+
+These Rust spellings work on the VM, the JIT and AOT:
+
+- `const NAME: T = value`, in any order and across files. The value goes where the name is used. A `static` takes a literal only: there is no global state.
+- `let x = e`, `let mut x = e`, `let (a, b) = e` and `let P = e else { return }`.
+- `match` on numbers, booleans, text and tuples written in place, with `0..=9`, `10..`, `-1`, `a | b`, `name @ 0..=9`, guards, and `return`, `break` or `continue` as an arm.
+- Enum variants with several values or named fields: `Shape::Rect { w, .. }`. In AOT each field pattern is a name or `_`, and the fields follow the rules of records above.
+
+[Example](../../examples/native/rust_forms.mika).

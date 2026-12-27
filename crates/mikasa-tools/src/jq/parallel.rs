@@ -259,7 +259,7 @@ mod tests {
             Ok(()) => 0,
             Err(Failure::Input(_)) => 4,
             Err(Failure::Filter(_)) => 5,
-            Err(Failure::Io(_)) => 2,
+            Err(Failure::Io(_) | Failure::Program(_)) => 2,
         }
     }
 

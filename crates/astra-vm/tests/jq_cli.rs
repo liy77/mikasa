@@ -105,11 +105,21 @@ fn filters_stream_items_by_single_json_paths_without_losing_the_row() {
             .code(),
         Some(4)
     );
-    for filter in [
-        "select(.[] == true)",
-        "select(.ok == 1)",
-        "select(.ok == true",
+    // Beyond the direct route: the whole jq language.
+    let rows = r#"{"a":[{"n":"x","s":5},{"n":"y","s":1}]}"#;
+    for (filter, expected) in [
+        (
+            r#".a | sort_by(.s) | .[] | "\(.n) \(.s * 2) \(.n | ascii_upcase)""#,
+            "y 2 Y\nx 10 X\n",
+        ),
+        ("[.a[] | select(.s > 1) | .n] | join(\",\")", "x\n"),
+        ("{total: (.a | map(.s) | add)}", "{\"total\":6}\n"),
+        (".b // \"none\"", "none\n"),
     ] {
+        assert_ok(jq(&["-rc", filter], rows), expected);
+    }
+    assert_eq!(jq(&["error(\"no\")"], "1").status.code(), Some(5));
+    for filter in ["select(.ok == true", "nothing_like_it", ".a |"] {
         // A bad filter exits before reading stdin; no input is needed to
         // exercise this diagnostic and writing it would race that exit.
         assert_eq!(jq(&[filter], "").status.code(), Some(3), "{filter}");

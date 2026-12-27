@@ -14,6 +14,7 @@ pub fn declaration_name(item: &Item) -> Option<(&str, Span)> {
         Item::Function { name, span, .. }
         | Item::GenericFunction { name, span, .. }
         | Item::TypeAlias { name, span, .. }
+        | Item::Const { name, span, .. }
         | Item::Struct { name, span, .. }
         | Item::Class { name, span, .. }
         | Item::Enum { name, span, .. }
@@ -259,6 +260,7 @@ pub fn lower_module_privates(program: &mut Program, names: &BTreeMap<String, Str
             Item::Function { name, .. }
             | Item::GenericFunction { name, .. }
             | Item::TypeAlias { name, .. }
+            | Item::Const { name, .. }
             | Item::Struct { name, .. }
             | Item::Class { name, .. }
             | Item::Enum { name, .. }
@@ -512,6 +514,10 @@ impl Walker<'_> {
             }
             Item::Test { body, .. } => self.block(body, &mut globals.clone()),
             Item::Stmt(stmt) => self.stmt(stmt, globals),
+            Item::Const { ty, value, .. } => {
+                self.ty(ty);
+                self.expr(value, globals);
+            }
             Item::Import { .. } => {}
         }
     }
@@ -532,8 +538,22 @@ impl Walker<'_> {
                     self.pattern(p, scope);
                 }
             }
-            Pattern::Or(elems) => {
+            Pattern::Or(elems) | Pattern::Tuple(elems) => {
                 for p in elems {
+                    self.pattern(p, scope);
+                }
+            }
+            Pattern::Bind(name, p) => {
+                scope.insert(name.clone());
+                self.pattern(p, scope);
+            }
+            Pattern::Fields { name, fields, .. } => {
+                if let Some((head, tail)) = name.split_once("::") {
+                    if let Some(actual) = self.aliases.get(head) {
+                        *name = format!("{actual}::{tail}");
+                    }
+                }
+                for (_, p) in fields {
                     self.pattern(p, scope);
                 }
             }

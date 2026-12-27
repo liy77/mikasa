@@ -123,6 +123,7 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
             Item::Function { name, .. }
             | Item::GenericFunction { name, .. }
             | Item::TypeAlias { name, .. }
+            | Item::Const { name, .. }
             | Item::Struct { name, .. }
             | Item::Class { name, .. }
             | Item::Enum { name, .. }
@@ -219,6 +220,7 @@ impl SystemContext {
                 Item::Function { name, .. }
                 | Item::GenericFunction { name, .. }
                 | Item::TypeAlias { name, .. }
+                | Item::Const { name, .. }
                 | Item::Class { name, .. }
                 | Item::Struct { name, .. }
                 | Item::Enum { name, .. }
@@ -572,7 +574,16 @@ fn bind_pattern(pat: &Pattern, scope: &mut Scope, fallback_span: Span) {
                 scope.bind(name.clone(), fallback_span, name.starts_with('_'));
             }
         }
-        Pattern::Or(pats) => {
+        Pattern::Bind(name, p) => {
+            scope.bind(name.clone(), fallback_span, name.starts_with('_'));
+            bind_pattern(p, scope, fallback_span);
+        }
+        Pattern::Fields { fields, .. } => {
+            for (_, p) in fields {
+                bind_pattern(p, scope, fallback_span);
+            }
+        }
+        Pattern::Or(pats) | Pattern::Tuple(pats) => {
             for p in pats {
                 bind_pattern(p, scope, fallback_span);
             }
@@ -582,7 +593,7 @@ fn bind_pattern(pat: &Pattern, scope: &mut Scope, fallback_span: Span) {
                 bind_pattern(p, scope, fallback_span);
             }
         }
-        Pattern::Literal(_) | Pattern::Wildcard => {}
+        Pattern::Literal(_) | Pattern::Wildcard | Pattern::Range { .. } => {}
     }
 }
 

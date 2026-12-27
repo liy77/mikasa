@@ -1232,9 +1232,18 @@ impl Walker<'_, '_> {
             Pattern::Ident(name) => {
                 self.locals.insert(name.clone());
             }
-            Pattern::TupleStruct { elems, .. } | Pattern::Or(elems) => {
+            Pattern::TupleStruct { elems, .. } | Pattern::Or(elems) | Pattern::Tuple(elems) => {
                 for e in elems {
                     self.collect_pattern(e);
+                }
+            }
+            Pattern::Bind(name, p) => {
+                self.locals.insert(name.clone());
+                self.collect_pattern(p);
+            }
+            Pattern::Fields { fields, .. } => {
+                for (_, p) in fields {
+                    self.collect_pattern(p);
                 }
             }
             _ => {}

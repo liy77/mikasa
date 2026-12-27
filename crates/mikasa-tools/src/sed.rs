@@ -7,7 +7,7 @@ pub struct Sed {
     /// Suppress automatic output.
     #[arg(short = 'n', long)]
     quiet: bool,
-    /// s/pattern/replacement/[gi], /pattern/d or /pattern/p
+    /// s/pattern/replacement/[gi], or p or d after /pattern/, N, N,M, N,$ or /from/,/to/
     script: String,
     files: Vec<PathBuf>,
 }
@@ -15,6 +15,46 @@ pub struct Sed {
 enum Edit {
     Substitute(Regex, String, bool),
     Select(Regex, bool),
+    Lines(Address, Option<Address>, bool),
+}
+
+/// Where a range starts or ends.
+enum Address {
+    Line(usize),
+    Last,
+    Match(Regex),
+}
+
+impl Address {
+    fn parse(script: &str) -> Result<(Self, &str), String> {
+        if let Some(rest) = script.strip_prefix('$') {
+            return Ok((Self::Last, rest));
+        }
+        if let Some(rest) = script.strip_prefix('/') {
+            let mut chars = rest.chars();
+            let pattern = field(&mut chars, '/')?;
+            if pattern.is_empty() {
+                return Err("empty pattern".into());
+            }
+            let regex = Regex::new(&pattern).map_err(|e| e.to_string())?;
+            return Ok((Self::Match(regex), chars.as_str()));
+        }
+        let end = script
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(script.len());
+        match script[..end].parse() {
+            Ok(n) if n > 0 => Ok((Self::Line(n), &script[end..])),
+            _ => Err("expected a line number, $ or /pattern/".into()),
+        }
+    }
+    /// `last` is only right when a range needs it: finding the end reads one line ahead.
+    fn at(&self, number: usize, last: bool, body: &[u8]) -> bool {
+        match self {
+            Self::Line(n) => *n == number,
+            Self::Last => last,
+            Self::Match(regex) => regex.is_match(body),
+        }
+    }
 }
 
 fn field(chars: &mut std::str::Chars<'_>, delimiter: char) -> Result<String, String> {
@@ -40,9 +80,27 @@ impl Edit {
     fn parse(script: &str) -> Result<Self, String> {
         let mut chars = script.chars();
         let first = chars.next().ok_or("empty script")?;
+        if first.is_ascii_digit() || matches!(first, '$' | '/') {
+            let (from, rest) = Address::parse(script)?;
+            let (to, rest) = match rest.strip_prefix(',') {
+                Some(rest) => {
+                    let (to, rest) = Address::parse(rest)?;
+                    (Some(to), rest)
+                }
+                None => (None, rest),
+            };
+            let print = match rest {
+                "p" => true,
+                "d" => false,
+                _ => return Err("expected p or d".into()),
+            };
+            return Ok(match (from, to) {
+                (Address::Match(regex), None) => Self::Select(regex, print),
+                (from, to) => Self::Lines(from, to, print),
+            });
+        }
         let delimiter = match first {
             's' => chars.next().ok_or("missing delimiter")?,
-            '/' => '/',
             _ => return Err("expected substitution, print or delete".into()),
         };
         if matches!(delimiter, '\\' | '\n' | '\r') {
@@ -51,17 +109,6 @@ impl Edit {
         let pattern = field(&mut chars, delimiter)?;
         if pattern.is_empty() {
             return Err("empty pattern".into());
-        }
-        if first == '/' {
-            let print = match chars.as_str() {
-                "p" => true,
-                "d" => false,
-                _ => return Err("expected p or d".into()),
-            };
-            return Ok(Self::Select(
-                Regex::new(&pattern).map_err(|e| e.to_string())?,
-                print,
-            ));
         }
         let raw = field(&mut chars, delimiter)?;
         let flags = chars.as_str();
@@ -98,11 +145,13 @@ impl Edit {
     }
     fn stream(&self, mut input: impl BufRead, out: &mut impl Write, quiet: bool) -> io::Result<()> {
         let mut line = Vec::new();
+        let (mut number, mut inside) = (0, false);
         loop {
             line.clear();
             if input.read_until(b'\n', &mut line)? == 0 {
                 return Ok(());
             }
+            number += 1;
             let body = line
                 .strip_suffix(b"\r\n")
                 .or_else(|| line.strip_suffix(b"\n"))
@@ -113,6 +162,48 @@ impl Edit {
                         regex.replacen(body, if *global { 0 } else { 1 }, replacement.as_bytes());
                     out.write_all(&result)?;
                     out.write_all(&line[body.len()..])?;
+                }
+                Self::Lines(from, to, print) => {
+                    let last = (matches!(from, Address::Last) || matches!(to, Some(Address::Last)))
+                        && input.fill_buf()?.is_empty();
+                    let hit = if inside {
+                        // A line number already behind closes the range on this line.
+                        inside = match to {
+                            Some(Address::Line(n)) => number < *n,
+                            Some(to) => !to.at(number, last, body),
+                            None => false,
+                        };
+                        true
+                    } else {
+                        let hit = from.at(number, last, body);
+                        inside = hit
+                            && match to {
+                                Some(Address::Line(n)) => *n > number,
+                                Some(Address::Last) => !last,
+                                Some(Address::Match(_)) => true,
+                                None => false,
+                            };
+                        hit
+                    };
+                    if hit {
+                        if *print {
+                            out.write_all(&line)?;
+                        }
+                    }
+                    if !quiet && (*print || !hit) {
+                        out.write_all(&line)?;
+                    }
+                    // Nothing after a printed range of numbers: do not read the rest.
+                    let done = match (from, to) {
+                        (Address::Line(n), None) => number >= *n,
+                        (Address::Line(from), Some(Address::Line(to))) => {
+                            number >= *from && number >= *to
+                        }
+                        _ => false,
+                    };
+                    if quiet && done {
+                        return Ok(());
+                    }
                 }
                 Self::Select(regex, print) => {
                     if regex.is_match(body) {
@@ -183,6 +274,13 @@ mod tests {
             (r"/ok/p", true, b"a\nok\n", b"ok\n"),
             (r"s/a/\&/g", false, b"a a", b"& &"),
             (r"s/abc/z/", false, b"abcabc", b"zabc"),
+            (r"2,3p", true, b"a\nb\nc\nd\n", b"b\nc\n"),
+            (r"2p", true, b"a\nb\nc\n", b"b\n"),
+            (r"$p", true, b"a\nb\nc", b"c"),
+            (r"2,$d", false, b"a\nb\nc\n", b"a\n"),
+            (r"3,1p", true, b"a\nb\nc\nd\n", b"c\n"),
+            (r"/b/,/c/p", true, b"a\nb\nx\nc\nd\nb\n", b"b\nx\nc\nb\n"),
+            (r"2p", false, b"a\nb\n", b"a\nb\nb\n"),
         ] {
             let mut out = Vec::new();
             Edit::parse(script)
@@ -191,7 +289,7 @@ mod tests {
                 .unwrap();
             assert_eq!(out, expected);
         }
-        for bad in ["s/foo", "s/a/b/x", "/x/q", r"s/a/\1/"] {
+        for bad in ["s/foo", "s/a/b/x", "/x/q", "0p", "1,p", "2", r"s/a/\1/"] {
             assert!(Edit::parse(bad).is_err());
         }
     }

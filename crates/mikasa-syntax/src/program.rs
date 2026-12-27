@@ -180,6 +180,15 @@ pub enum Item {
         body: Block,
         span: Span,
     },
+    /// `const NAME: T = value`, or `static` when `changes`. `rust_forms` puts the value where
+    /// the name is used, so no backend receives it.
+    Const {
+        name: String,
+        ty: Type,
+        value: expr::Expr,
+        changes: bool,
+        span: Span,
+    },
 }
 
 /// Parse a whole Mikasa source file into a [`Program`]. Never panics.
@@ -623,7 +632,18 @@ impl ItemParser {
         if let Some(span) = visibility {
             if !matches!(
                 self.peek_val(),
-                Some("func" | "async" | "unsafe" | "type" | "struct" | "class" | "enum" | "trait")
+                Some(
+                    "func"
+                        | "async"
+                        | "unsafe"
+                        | "type"
+                        | "struct"
+                        | "class"
+                        | "enum"
+                        | "trait"
+                        | "const"
+                        | "static"
+                )
             ) {
                 self.errors.push(ProgramError {
                     span,
@@ -646,6 +666,9 @@ impl ItemParser {
             Some("trait") => self.parse_trait(),
             Some("enum") => self.parse_enum(),
             Some("test") => self.parse_test(),
+            Some("const" | "static") if self.at(self.pos + 1).is_some_and(is_ident_tok) => {
+                self.parse_const()
+            }
             // Anything else is one or more free-standing statements (the
             // transpiler wraps these into `fn main`). These can yield several
             // `Item::Stmt`s from a single slice, so push directly.
@@ -1211,6 +1234,17 @@ impl ItemParser {
                 self.bump();
                 continue;
             }
+            // Every field is visible here; `pub` only matters to the Rust backend.
+            if self.peek_val() == Some("pub")
+                && self.at(self.pos + 1).is_some_and(|t| t.value != ":")
+            {
+                self.bump();
+                if self.eat("(") {
+                    self.bump();
+                    self.eat(")");
+                }
+                continue;
+            }
             let f_start = self.cur_span();
             let name = self.bump().unwrap().value;
             // A phantom parameter is an AST marker, not a runtime field.
@@ -1483,6 +1517,41 @@ impl ItemParser {
             variants,
             span,
         })
+    }
+
+    fn parse_const(&mut self) -> Option<Item> {
+        let start = self.cur_span();
+        let changes = self.bump().is_some_and(|t| t.value == "static");
+        let name = self.expect_ident("constant name");
+        let from = self.pos;
+        let end = self.stmt_slice_end(from);
+        // The value may start on the next line.
+        let (block, errs) = expr::parse_stmts_tokens(&self.const_tokens(&name, from, end));
+        self.record_expr_errors(errs);
+        self.pos = end;
+        let span = Span::merge(start, self.prev_end_span());
+        match block.stmts.into_iter().next() {
+            Some(expr::Stmt::Let {
+                ty,
+                value: Some(value),
+                ..
+            }) => Some(Item::Const {
+                name,
+                ty: ty.unwrap_or(Type::Unknown),
+                value,
+                changes,
+                span,
+            }),
+            _ => {
+                self.err("expected `const NAME: Type = value`");
+                None
+            }
+        }
+    }
+
+    /// The declaration after `const`, for the statement parser: `NAME: T = value`.
+    fn const_tokens(&self, _name: &str, from: usize, end: usize) -> Vec<Token> {
+        self.toks[from - 1..end].to_vec()
     }
 
     // --- free statement ---------------------------------------------------

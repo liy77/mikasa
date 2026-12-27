@@ -340,6 +340,7 @@ impl<'target> Visited<'target> {
                     | Item::Class { name, .. }
                     | Item::Struct { name, .. }
                     | Item::Enum { name, .. }
+                    | Item::Const { name, .. }
                     | Item::TypeAlias { name, .. } => name,
                     _ => continue,
                 };
@@ -384,14 +385,13 @@ impl<'target> Visited<'target> {
             // a local declaration to replace a linked function or private C
             // dispatch helper after the source-level declaration checks.
             let mut counts = HashMap::<&str, usize>::new();
-            let mut protected =
-                HashSet::<&str>::from([
-                    "__mika_c_open",
-                    "__mika_c_bind",
-                    "__mika_c_text",
-                    "__mika_c_general",
-                    "__mika_c_read_text",
-                ]);
+            let mut protected = HashSet::<&str>::from([
+                "__mika_c_open",
+                "__mika_c_bind",
+                "__mika_c_text",
+                "__mika_c_general",
+                "__mika_c_read_text",
+            ]);
             for item in &program.items {
                 if let Item::Function { name, body, .. } = item {
                     *counts.entry(name.as_str()).or_default() += 1;
@@ -1367,8 +1367,18 @@ const SERVICE_MODULES: &[SourceModule] = &[
         label: "bundled std/native_c.mika",
         source: include_str!("../../../std/native_c.mika"),
         exports: &[
-            "CLibrary", "CI32", "CI64", "CF32", "CF64", "CVoid", "CF64I32", "CI32F64", "CFunction",
-            "CMemory", "CCallback", "CBits",
+            "CLibrary",
+            "CI32",
+            "CI64",
+            "CF32",
+            "CF64",
+            "CVoid",
+            "CF64I32",
+            "CI32F64",
+            "CFunction",
+            "CMemory",
+            "CCallback",
+            "CBits",
         ],
     },
     SourceModule {
@@ -2345,6 +2355,7 @@ pub fn resolve_guarded_source(path: &Path) -> Result<RunInput, String> {
             }
         }
     }
+    rust_forms(&mut program, visited.target.backend == "native")?;
     visited.check_capabilities(&program, path)?;
     crate::generics::expand(&mut program)?;
     Ok(RunInput::Program(Resolved {
@@ -2585,6 +2596,7 @@ fn collect_configured(
         errors: Vec::new(),
         source,
     };
+    rust_forms(&mut program, visited.target.backend == "native")?;
     if visited.old_names {
         mikasa_syntax::old_names::modernize(&mut program, &visited.own_members);
     }
@@ -2680,11 +2692,18 @@ pub fn resolve_source(src: &str, path: &Path) -> Result<LoadOutcome, String> {
         errors: Vec::new(),
         source,
     };
+    rust_forms(&mut program, visited.target.backend == "native")?;
     visited.check_capabilities(&program, path)?;
     if visited.target.backend != "native" {
         crate::generics::expand(&mut program)?;
     }
     Ok(LoadOutcome::Program(program))
+}
+
+/// After the files are merged: an enum or a constant may come from another one.
+fn rust_forms(program: &mut Program, native: bool) -> Result<(), String> {
+    mikasa_syntax::rust_forms::lower(program, native)
+        .map_err(|e| format!("{}..{}: {}", e.span.start, e.span.end, e.message))
 }
 
 /// Appends `items` to `out`, resolving local imports. Returns

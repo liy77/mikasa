@@ -965,6 +965,12 @@ impl Tokenizer {
                 self.token(kind, attr);
                 return Consumed::Consumed(end as isize);
             }
+            // `name @ 0..=9` in a pattern.
+            if rest[1..].starts_with([' ', '\t']) {
+                self.chunk_column += 1;
+                self.token(TokenKind::Symbol, "@".into());
+                return Consumed::Consumed(1);
+            }
         }
 
         // KeyPath introducer `\Type.field`

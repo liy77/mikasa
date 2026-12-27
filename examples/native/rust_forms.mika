@@ -1,0 +1,51 @@
+// Rust spellings in checked native code: constants, `let`, and `match` with ranges, tuples,
+// guards, `@` bindings and variants with named fields.
+//   mikasa build --native examples/native/rust_forms.mika
+const LIMIT: int = 5
+const DOUBLE: int = LIMIT*2
+const NAME: &str = "luna"
+enum Act { Stop, Move { x: int, y: int }, Say(int) }
+func int code(a: int, b: int) {
+    return match (a, b) {
+        (0, _) => 1,
+        (n, LIMIT) if n > 3 => n*100,
+        (-3..=-1, y) => y,
+        (x, 6 | 7) => x+1,
+        _ => return 9,
+    }
+}
+func int sum(a: Act) {
+    match a {
+        Act::Move { y, x } => x*10+y,
+        Act::Say(n) => n,
+        Act::Stop => 0,
+    }
+}
+struct Point { pub x: int, y: int }
+func int first(a: Option<int>) {
+    if let Some(x) = a { return x }
+    return 0
+}
+func int or_zero(a: Option<int>) {
+    let Some(x) = a else { return 0 }
+    return x
+}
+func main() {
+    let mut total = 0
+    let (a, b) = (3, 4)
+    total += a*b
+    println(total)
+    println(code(0,1))
+    println(code(4,5))
+    println(code(-2,8))
+    println(code(2,7))
+    println(code(2,2))
+    println(sum(Act::Move { x: 1, y: DOUBLE }))
+    println(NAME)
+    match total { 1..=11 => println("low"), 12 => println("twelve"), _ => {} }
+    level = match total { n @ 10..20 => n-LIMIT, _ => 0 }
+    println(level)
+    p = Point { x: 2, y: 3 }
+    println(p.x+p.y)
+    println(first(Some(4))+or_zero(None))
+}

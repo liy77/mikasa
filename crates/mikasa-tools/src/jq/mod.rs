@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 mod borrowed;
+mod full;
 mod parallel;
 mod projected;
 
@@ -14,7 +15,7 @@ use serde_json::Value;
 
 #[derive(Args)]
 pub struct Jq {
-    /// Filter: ., paths, .[], length, select(PATH == STRING/BOOL/NULL), and |.
+    /// Any jq filter. Paths, .[], length, simple select and | take the fastest route.
     filter: String,
     /// Read these files in order. Use - for stdin (the default).
     files: Vec<PathBuf>,
@@ -173,6 +174,7 @@ fn path<'s>(mut rest: &'s str, ops: &mut Vec<Op>) -> Result<&'s str, &'static st
 enum Failure {
     Input(String),
     Filter(&'static str),
+    Program(String),
     Io(io::Error),
 }
 type ResultRow = Result<(), Failure>;
@@ -510,12 +512,15 @@ fn stream_file(
 }
 impl Jq {
     pub fn run(self) -> ExitCode {
-        let ops = match filter(&self.filter) {
-            Ok(ops) => ops,
-            Err(e) => {
-                eprintln!("jq: invalid filter: {e}");
-                return ExitCode::from(3);
-            }
+        let (ops, program) = match filter(&self.filter) {
+            Ok(ops) => (ops, None),
+            Err(_) => match full::Program::new(&self.filter) {
+                Ok(program) => (Vec::new(), Some(program)),
+                Err(e) => {
+                    eprintln!("jq: invalid filter: {e}");
+                    return ExitCode::from(3);
+                }
+            },
         };
         let stdin = io::stdin();
         let mut out = BufWriter::with_capacity(FILE_BATCH_BYTES, io::stdout().lock());
@@ -540,7 +545,32 @@ impl Jq {
             status = u8::from(value.false_or_null());
             Ok(())
         };
-        let result = if self.null_input {
+        let result = if let Some(program) = &program {
+            let mut each = |value: Output<'_>| match value {
+                Output::Value(value) => program.run(value, &mut sink),
+                Output::String(s) => program.run(&Value::from(s), &mut sink),
+                Output::Batch(..) => unreachable!("batches only come from the direct route"),
+            };
+            if self.null_input {
+                each(Output::Value(&Value::Null)).map_err(|e| (PathBuf::from("-"), e))
+            } else {
+                let files = if self.files.is_empty() {
+                    vec![PathBuf::from("-")]
+                } else {
+                    self.files
+                };
+                files.into_iter().try_for_each(|path| {
+                    let result = if path == Path::new("-") {
+                        stream(stdin.lock(), self.max_value_bytes, &[], &mut each)
+                    } else {
+                        File::open(&path).map_err(Failure::Io).and_then(|file| {
+                            stream(BufReader::new(file), self.max_value_bytes, &[], &mut each)
+                        })
+                    };
+                    result.map_err(|e| (path, e))
+                })
+            }
+        } else if self.null_input {
             select(&Value::Null, &ops, &mut sink).map_err(|e| (PathBuf::from("-"), e))
         } else {
             let files = if self.files.is_empty() {
@@ -572,6 +602,10 @@ impl Jq {
                 ExitCode::from(4)
             }
             Err((path, Failure::Filter(err))) => {
+                eprintln!("jq: {}: {err}", path.display());
+                ExitCode::from(5)
+            }
+            Err((path, Failure::Program(err))) => {
                 eprintln!("jq: {}: {err}", path.display());
                 ExitCode::from(5)
             }

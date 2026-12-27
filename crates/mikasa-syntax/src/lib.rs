@@ -45,6 +45,7 @@ pub mod portable_std;
 pub mod program;
 pub mod property_wrappers;
 pub mod repr;
+pub mod rust_forms;
 pub mod tokenizer;
 pub mod utils;
 pub mod visibility;

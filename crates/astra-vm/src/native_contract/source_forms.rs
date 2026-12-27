@@ -661,12 +661,21 @@ impl MethodContext<'_> {
             Pattern::Ident(n) => {
                 self.locals.remove(n);
             }
-            Pattern::TupleStruct { elems, .. } | Pattern::Or(elems) => {
+            Pattern::TupleStruct { elems, .. } | Pattern::Or(elems) | Pattern::Tuple(elems) => {
                 for p in elems {
                     self.shadow_pattern(p);
                 }
             }
-            Pattern::Wildcard | Pattern::Literal(_) => {}
+            Pattern::Bind(n, p) => {
+                self.locals.remove(n);
+                self.shadow_pattern(p);
+            }
+            Pattern::Fields { fields, .. } => {
+                for (_, p) in fields {
+                    self.shadow_pattern(p);
+                }
+            }
+            Pattern::Wildcard | Pattern::Literal(_) | Pattern::Range { .. } => {}
         }
     }
     fn owner(&self, e: &Expr) -> Option<String> {
@@ -2677,7 +2686,8 @@ fn scalar_pattern(pattern: &Pattern) -> bool {
     match pattern {
         Pattern::Wildcard | Pattern::Literal(_) | Pattern::Ident(_) => true,
         Pattern::Or(parts) => parts.iter().all(scalar_pattern),
-        Pattern::TupleStruct { .. } => false,
+        // `rust_forms` already rewrote the ones that stand for plain values.
+        _ => false,
     }
 }
 
@@ -2771,7 +2781,7 @@ fn pattern_cond(temp: &str, pattern: &Pattern, guard: Option<&Expr>, span: Span)
             }
             cond
         }
-        Pattern::TupleStruct { .. } => None,
+        _ => None,
     };
     match (base, guard) {
         (None, None) => None,

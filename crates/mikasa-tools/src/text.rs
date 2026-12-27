@@ -56,6 +56,24 @@ pub struct Grep {
     /// Include dot-prefixed files when traversing directories.
     #[arg(long)]
     hidden: bool,
+    /// Print only the parts that match, each on its own line.
+    #[arg(short = 'o', long, conflicts_with_all = ["invert_match", "count"])]
+    only_matching: bool,
+    /// Print only the names of files with a selected line.
+    #[arg(short = 'l', long, conflicts_with_all = ["count", "quiet", "only_matching"])]
+    files_with_matches: bool,
+    /// Lines to print after each selected one.
+    #[arg(short = 'A', long, value_name = "N")]
+    after_context: Option<usize>,
+    /// Lines to print before each selected one.
+    #[arg(short = 'B', long, value_name = "N")]
+    before_context: Option<usize>,
+    /// Lines to print around each selected one.
+    #[arg(short = 'C', long, value_name = "N")]
+    context: Option<usize>,
+    /// Accepted for habit: directories are always searched in full.
+    #[arg(short = 'r', long)]
+    recursive: bool,
 }
 
 #[derive(Args)]
@@ -816,6 +834,14 @@ impl Match<'_> {
             Self::Regex(regex) => regex.is_match(record),
         }
     }
+    fn find(&self, record: &[u8]) -> Option<(usize, usize)> {
+        match self {
+            Self::Literal(finder) => finder
+                .find(record)
+                .map(|at| (at, at + finder.needle().len())),
+            Self::Regex(regex) => regex.find(record).map(|m| (m.start(), m.end())),
+        }
+    }
 }
 
 fn pattern(options: &Grep) -> Result<Match<'_>, regex::Error> {
@@ -875,8 +901,95 @@ impl Grep {
             with_filename: false,
             no_filename: false,
             hidden: false,
+            only_matching: false,
+            files_with_matches: false,
+            after_context: None,
+            before_context: None,
+            context: None,
+            recursive: false,
         })
     }
+    /// The outputs that need more than whether a line matches: -o, -l and context.
+    #[allow(clippy::too_many_arguments)]
+    fn special(
+        &self,
+        matcher: &Match<'_>,
+        file: &Path,
+        prefixes: bool,
+        (before, after): (usize, usize),
+        separate: &mut bool,
+        reader: &mut dyn BufRead,
+        out: &mut impl Write,
+    ) -> io::Result<bool> {
+        let mut selected = false;
+        // Lines that wait for a match after them, and how many still follow the last one.
+        let mut waiting = std::collections::VecDeque::<(usize, Vec<u8>)>::new();
+        let (mut follow, mut printed) = (0, 0);
+        let label = |out: &mut dyn Write, line: usize, mark: char| -> io::Result<()> {
+            if prefixes {
+                write!(out, "{}{mark}", file.display())?;
+            }
+            if self.line_number {
+                write!(out, "{line}{mark}")?;
+            }
+            Ok(())
+        };
+        each_record(reader, |record, line| {
+            let hit = matcher.is_match(record) != self.invert_match;
+            selected |= hit;
+            if self.files_with_matches {
+                if hit {
+                    writeln!(out, "{}", file.display())?;
+                }
+                return Ok(!hit);
+            }
+            if self.only_matching {
+                let mut at = 0;
+                while let Some((start, end)) = matcher.find(&record[at..]) {
+                    if end > start {
+                        label(out, line, ':')?;
+                        out.write_all(&record[at + start..at + end])?;
+                        out.write_all(b"\n")?;
+                    }
+                    // An empty match still has to move on.
+                    at += end.max(start + 1);
+                    if at > record.len() {
+                        break;
+                    }
+                }
+                return Ok(true);
+            }
+            if hit {
+                let first = waiting.front().map_or(line, |w| w.0);
+                if *separate && first != printed + 1 {
+                    out.write_all(b"--\n")?;
+                }
+                for (line, record) in waiting.drain(..) {
+                    label(out, line, '-')?;
+                    out.write_all(&record)?;
+                    out.write_all(b"\n")?;
+                }
+                (follow, *separate) = (after, true);
+            } else if follow > 0 {
+                follow -= 1;
+            } else {
+                if before > 0 {
+                    if waiting.len() == before {
+                        waiting.pop_front();
+                    }
+                    waiting.push_back((line, record.to_vec()));
+                }
+                return Ok(true);
+            }
+            printed = line;
+            label(out, line, if hit { ':' } else { '-' })?;
+            out.write_all(record)?;
+            out.write_all(b"\n")?;
+            Ok(true)
+        })?;
+        Ok(selected)
+    }
+
     pub fn run(self) -> ExitCode {
         if self.pattern.contains('\n') {
             eprintln!("grep: pattern must fit one record");
@@ -896,8 +1009,28 @@ impl Grep {
         let mut out = BufWriter::with_capacity(BLOCK_SIZE, io::stdout().lock());
         let mut selected = false;
         let mut error = false;
+        let after = self.after_context.or(self.context).unwrap_or(0);
+        let before = self.before_context.or(self.context).unwrap_or(0);
+        let special = self.only_matching
+            || self.files_with_matches
+            || (after + before > 0 && !self.count && !self.quiet);
+        let mut separate = false;
         for path in paths {
             let result = walk(&path, self.hidden, &mut |file, size| {
+                if special {
+                    selected |= open_records(file, &stdin, |reader: &mut dyn BufRead| {
+                        self.special(
+                            &matcher,
+                            file,
+                            prefixes,
+                            (before, after),
+                            &mut separate,
+                            reader,
+                            &mut out,
+                        )
+                    })?;
+                    return Ok(true);
+                }
                 let simple_output = !prefixes
                     && !self.line_number
                     && !self.invert_match

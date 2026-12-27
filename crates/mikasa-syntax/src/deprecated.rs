@@ -833,7 +833,13 @@ impl Walker<'_> {
                     }
                 }
             }
-            Pattern::Or(es) => {
+            Pattern::Bind(_, p) => self.pattern(p, span),
+            Pattern::Fields { fields, .. } => {
+                for (_, p) in fields {
+                    self.pattern(p, span)
+                }
+            }
+            Pattern::Or(es) | Pattern::Tuple(es) => {
                 for e in es {
                     self.pattern(e, span)
                 }
@@ -1192,6 +1198,12 @@ impl Walker<'_> {
                     }
                 }
                 Item::TypeAlias { value, span, .. } => self.ty(*span, value),
+                Item::Const {
+                    ty, value, span, ..
+                } => {
+                    self.ty(*span, ty);
+                    self.expr(value, &mut top);
+                }
                 Item::Impl { items, target, .. } => self.items(items, Some(target)),
                 Item::Trait { items, name, .. } => self.items(items, Some(name)),
                 Item::Stmt(s) => {
@@ -1219,8 +1231,17 @@ fn bind_pattern(p: &Pattern, scope: &mut Scope) {
         Pattern::Ident(n) if !n.contains("::") => {
             scope.insert(n.clone(), symbol(None, None));
         }
-        Pattern::TupleStruct { elems, .. } | Pattern::Or(elems) => {
+        Pattern::TupleStruct { elems, .. } | Pattern::Or(elems) | Pattern::Tuple(elems) => {
             for p in elems {
+                bind_pattern(p, scope)
+            }
+        }
+        Pattern::Bind(n, p) => {
+            scope.insert(n.clone(), symbol(None, None));
+            bind_pattern(p, scope)
+        }
+        Pattern::Fields { fields, .. } => {
+            for (_, p) in fields {
                 bind_pattern(p, scope)
             }
         }

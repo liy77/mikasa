@@ -2285,6 +2285,23 @@ impl Interpreter {
                 false
             }
             Pattern::Or(pats) => pats.iter().any(|p| self.match_pattern(p, val, scope)),
+            Pattern::Range { first, last } => {
+                matches!(val, Value::Int(n)
+                    if first.is_none_or(|f| *n >= f) && last.is_none_or(|l| *n <= l))
+            }
+            Pattern::Tuple(elems) => {
+                matches!(val, Value::Tuple(values) if values.len() == elems.len()
+                    && elems.iter().zip(values.iter()).all(|(p, v)| self.match_pattern(p, v, scope)))
+            }
+            Pattern::Bind(name, p) => {
+                if !self.match_pattern(p, val, scope) {
+                    return false;
+                }
+                scope.borrow_mut().define(name.clone(), val.clone());
+                true
+            }
+            // `rust_forms` turned it into a variant with its fields in order.
+            Pattern::Fields { .. } => false,
         }
     }
 
