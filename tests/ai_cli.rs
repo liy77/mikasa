@@ -18,6 +18,9 @@ impl Drop for Scratch {
     }
 }
 fn reply(mut stream: TcpStream) -> Value {
+    // On Windows accepted sockets inherit the listener's nonblocking mode.
+    // Only accept needs polling. Read the request with a bounded blocking wait.
+    stream.set_nonblocking(false).unwrap();
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .unwrap();

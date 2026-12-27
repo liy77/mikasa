@@ -889,7 +889,14 @@ mod tests {
             assert!(module.methods.contains_key(name), "missing {name}");
         }
         let value = &library.classes["JsValue"];
-        for name in ["as_int", "as_float", "as_bool", "as_string", "status", "error"] {
+        for name in [
+            "as_int",
+            "as_float",
+            "as_bool",
+            "as_string",
+            "status",
+            "error",
+        ] {
             assert!(value.methods.contains_key(name), "missing {name}");
         }
     }
