@@ -22,6 +22,8 @@ pub(crate) struct WatchFiles {
     canonical: HashMap<PathBuf, Option<PathBuf>>,
     rust_adapters: Vec<WatchedRustAdapter>,
     unstable: bool,
+    /// Something was used that these records do not describe (packages, native adapters, warnings).
+    outside: bool,
 }
 
 struct WatchedRustAdapter {
@@ -71,6 +73,26 @@ impl WatchFiles {
             self.unstable |= old != observed;
         }
         observed
+    }
+
+    pub(crate) fn observe_outside(&mut self) {
+        self.outside = true;
+    }
+
+    /// The records in a form that can be kept between runs, when they say everything.
+    pub(crate) fn inputs(self) -> Option<crate::run_cache::Inputs> {
+        if self.unstable || self.outside || !self.rust_adapters.is_empty() {
+            return None;
+        }
+        Some(crate::run_cache::Inputs {
+            reads: self
+                .reads
+                .into_iter()
+                .map(|(path, bytes)| (path, crate::run_cache::hash(&bytes)))
+                .collect(),
+            probes: self.probes.into_iter().collect(),
+            canonical: self.canonical.into_iter().collect(),
+        })
     }
 
     fn current(&self) -> bool {

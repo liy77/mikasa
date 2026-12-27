@@ -72,7 +72,7 @@ fn artifact(
     require_service: bool,
 ) -> Result<(NativeArtifact, Option<Manifest>), String> {
     let config = config(file, target)?;
-    let (mut resolved, manifest) = match trace {
+    let (resolved, manifest) = match trace {
         Some(trace) => {
             let (resolved, trace) =
                 crate::loader::resolve_locked_native_source(file, config, trace)?;
@@ -80,17 +80,49 @@ fn artifact(
         }
         None => (crate::loader::resolve_native_source(file, config)?, None),
     };
+    let bytes = compile(resolved, target, manifest.is_some(), require_service)?;
+    Ok((bytes, manifest))
+}
+
+/// What `artifact` makes without a lock, from the kept image when nothing changed.
+fn kept_artifact(
+    file: &Path,
+    target: Target,
+    require_service: bool,
+) -> Result<NativeArtifact, String> {
+    let place = crate::run_cache::Place::of(file, target, require_service);
+    if let Some(kept) = place.as_ref().and_then(crate::run_cache::Place::load) {
+        return Ok(kept);
+    }
+    let Some(place) = place else {
+        return artifact(file, target, None, require_service).map(|(bytes, _)| bytes);
+    };
+    let (resolved, seen) =
+        crate::loader::resolve_kept_native_source(file, config(file, target)?)?;
+    let made = compile(resolved, target, false, require_service)?;
+    if let Some(inputs) = seen.inputs() {
+        place.store(&inputs, &made);
+    }
+    Ok(made)
+}
+
+fn compile(
+    mut resolved: crate::loader::Resolved,
+    target: Target,
+    locked: bool,
+    require_service: bool,
+) -> Result<NativeArtifact, String> {
     if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
         return Err("Rust and WebAssembly imports are not supported by the native backend".into());
     }
-    let native_text = text_data::link(&mut resolved.program, manifest.is_some())?;
-    let native_csv = csv_text::link(&mut resolved.program, manifest.is_some())?;
-    let native_json = json::link(&mut resolved.program, manifest.is_some())?;
-    let native_fs = fs::link(&mut resolved.program, manifest.is_some(), target)?;
-    let native_atomic = atomic::link(&mut resolved.program, manifest.is_some())?;
-    let native_sync = crate::native_contract::link_sync(&mut resolved.program, manifest.is_some())?;
-    let native_time = time::link(&mut resolved.program, manifest.is_some())?;
-    let bytes = if native_text
+    let native_text = text_data::link(&mut resolved.program, locked)?;
+    let native_csv = csv_text::link(&mut resolved.program, locked)?;
+    let native_json = json::link(&mut resolved.program, locked)?;
+    let native_fs = fs::link(&mut resolved.program, locked, target)?;
+    let native_atomic = atomic::link(&mut resolved.program, locked)?;
+    let native_sync = crate::native_contract::link_sync(&mut resolved.program, locked)?;
+    let native_time = time::link(&mut resolved.program, locked)?;
+    if native_text
         || native_csv
         || native_json
         || native_fs
@@ -99,11 +131,10 @@ fn artifact(
         || native_time
     {
         let checked = crate::native_contract::prepare_native_text(resolved.program)?;
-        native::compile_checked_requiring_service(&checked, target, require_service)?
+        native::compile_checked_requiring_service(&checked, target, require_service)
     } else {
-        native::compile_owned_requiring_service(resolved.program, target, require_service)?
-    };
-    Ok((bytes, manifest))
+        native::compile_owned_requiring_service(resolved.program, target, require_service)
+    }
 }
 
 fn verify(
@@ -128,8 +159,7 @@ pub(crate) fn service_artifact(
     target: Target,
     max_bytes: u64,
 ) -> Result<Vec<u8>, String> {
-    let (artifact, _) = artifact(file, target, None, true)?;
-    let bytes = artifact.bytes;
+    let bytes = kept_artifact(file, target, true)?.bytes;
     if bytes.len() as u64 > max_bytes {
         return Err("native service image exceeds size limit".into());
     }
@@ -251,7 +281,10 @@ pub fn run_source(
     if selected != host {
         return Err("cannot run a cross-target executable; use mikasa build --target".into());
     }
-    let artifact = verify(file, selected, lock)?;
+    let artifact = match lock {
+        Some(_) => verify(file, selected, lock)?,
+        None => kept_artifact(file, selected, false)?,
+    };
     if artifact.has_service {
         return Err(
             "this program requires the native service companion; use mikasa run --services FILE"

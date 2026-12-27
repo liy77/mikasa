@@ -1264,7 +1264,7 @@ fn read_balanced(bytes: &[u8], start: usize, open: u8, close: u8) -> Option<(Str
 }
 
 /// `~/.astra/cache` (created lazily), overridable via `ASTRA_CACHE_DIR`.
-fn cache_dir() -> Result<PathBuf, String> {
+pub(crate) fn cache_dir() -> Result<PathBuf, String> {
     if let Ok(dir) = std::env::var("ASTRA_CACHE_DIR").or_else(|_| std::env::var("ALLOY_CACHE_DIR"))
     {
         return Ok(PathBuf::from(dir));

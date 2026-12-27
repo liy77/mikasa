@@ -62,6 +62,8 @@ struct Visited<'target> {
     source_trace: Option<SourceTrace>,
     owned_files: Option<OwnedFiles<'target>>,
     deprecation_import_reads: bool,
+    /// `watched` serves one run, not a watch: warnings may read what the program imports.
+    single_run: bool,
 }
 
 enum OwnedFiles<'a> {
@@ -103,6 +105,7 @@ impl<'target> Visited<'target> {
             source_trace: None,
             owned_files: None,
             deprecation_import_reads: true,
+            single_run: false,
         }
     }
 
@@ -211,15 +214,19 @@ impl<'target> Visited<'target> {
         // Deprecation is source metadata only; a frozen replay must never
         // inspect ambient files to reconstruct warnings.
         if record_user {
-            mikasa_syntax::deprecated::emit(
+            let warned = mikasa_syntax::deprecated::emit(
                 &lowered,
                 path,
                 self.target,
                 self.deprecation_import_reads
                     && self.owned_files.is_none()
                     && self.source_trace.is_none()
-                    && self.watched.is_none(),
+                    && (self.watched.is_none() || self.single_run),
             );
+            if let (true, Some(watch)) = (warned, &mut self.watched) {
+                // A kept image would run without the warning.
+                watch.observe_outside();
+            }
         }
         let (source, declarations) =
             strip_declarations(&lowered).map_err(|e| format!("{}: {e}", path.display()))?;
@@ -2454,7 +2461,24 @@ pub(crate) fn resolve_watched_native_source(
     path: &Path,
     target: ConfigTarget<'_>,
 ) -> Result<(Resolved, WatchFiles), String> {
+    resolve_recorded(path, target, false)
+}
+
+/// For `mikasa run`: as without a record, and what was looked at besides.
+pub(crate) fn resolve_kept_native_source(
+    path: &Path,
+    target: ConfigTarget<'_>,
+) -> Result<(Resolved, WatchFiles), String> {
+    resolve_recorded(path, target, true)
+}
+
+fn resolve_recorded(
+    path: &Path,
+    target: ConfigTarget<'_>,
+    single_run: bool,
+) -> Result<(Resolved, WatchFiles), String> {
     let mut visited = Visited::new(path, target);
+    visited.single_run = single_run;
     visited.watched = Some(WatchFiles::default());
     let resolved = resolve_native_source_with_trace(path, target, &mut visited)?;
     Ok((
@@ -2866,6 +2890,9 @@ fn collect(
                 if visited.package_root.is_some() {
                     return Err("transitive pkg: imports are not yet supported".into());
                 }
+                if let Some(watch) = &mut visited.watched {
+                    watch.observe_outside();
+                }
                 let (path, root) = crate::source_packages::resolve(&visited.entry_path, name)?;
                 visited.package_root = Some(root);
                 let result = collect_file(&path, out, visited, rs_imports.as_deref_mut(), true);
@@ -2917,6 +2944,9 @@ fn collect(
                 };
                 if names.is_empty() {
                     return Err(format!("{module} requires explicit named scalar imports"));
+                }
+                if let Some(watch) = &mut visited.watched {
+                    watch.observe_outside();
                 }
                 let entry = visited
                     .entry_path
