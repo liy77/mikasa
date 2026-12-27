@@ -3,6 +3,9 @@
 mod effect {
     include!("../../../std/native_effect.rs");
     include!("../../../std/native_effect_collections.rs");
+    pub mod runtime {
+        include!("../../../std/native_effect_runtime.rs");
+    }
     impl EffectPlan {
         pub fn run(&self) -> EffectResult {
             self.run_pure()
@@ -322,4 +325,18 @@ pub extern "C" fn compose(
         _ => return i64::MIN,
     };
     result_field(result, field)
+}
+
+static SESSIONS: std::sync::OnceLock<std::sync::Mutex<effect::runtime::Sessions>> =
+    std::sync::OnceLock::new();
+#[no_mangle]
+pub extern "C" fn session(id: i64, op: i64, a: i64, b: i64) -> i64 {
+    let Ok(mut sessions) = SESSIONS.get_or_init(Default::default).lock() else {
+        return -9;
+    };
+    if op == -1 {
+        sessions.field(id, a)
+    } else {
+        sessions.dispatch(id, op, a, b)
+    }
 }

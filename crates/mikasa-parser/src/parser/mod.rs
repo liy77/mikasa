@@ -5880,7 +5880,11 @@ impl Parser {
                     "\n",
                     include_str!("../../../../std/native_effect_host.rs"),
                     "\n",
-                    include_str!("../../../../std/native_effect_collections.rs")
+                    include_str!("../../../../std/native_effect_collections.rs"),
+                    "\nmod effect_runtime {\n",
+                    include_str!("../../../../std/native_effect_runtime.rs"),
+                    "\n}\n",
+                    include_str!("../../../../std/native_effect_commands.rs")
                 ),
             )),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),

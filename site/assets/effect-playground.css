@@ -447,9 +447,8 @@
 .effect-playground .effect-retry-result{padding-top:.8rem}
 .effect-playground .effect-hero :is(button[data-effect-run],button[data-effect-cancel]){width:2.85rem;height:2.85rem}
 @media(prefers-reduced-motion:no-preference){
- .effect-capsule{position:relative;overflow:hidden;transform-origin:50% 50%;animation:effect-spin .92s linear infinite}
+ .effect-capsule{position:relative;overflow:hidden}
  .effect-capsule::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 20%,#ffffff70,transparent 80%);animation:effect-sheen .92s linear infinite}
- @keyframes effect-spin{from{transform:rotate(0turn)}to{transform:rotate(1turn)}}
  @keyframes effect-sheen{from{transform:translateX(-110%)}to{transform:translateX(110%)}}
  .effect-playground .effect-result-badge[data-result-state=running] svg{animation:fx-hourglass 1.65s ease-in-out infinite}
  @keyframes fx-hourglass{0%,55%{transform:rotate(0)}90%,100%{transform:rotate(180deg)}}
@@ -536,35 +535,53 @@
 
 /* Native plans and the optional TypeScript module are separate runtimes. */
 .effect-playground :is(.effect-library,.effect-frame,.effect-companion,.effect-companion *)[hidden]{display:none!important}
-.effect-switch,.effect-ts-nav,.effect-ts-code,.effect-ts-choices{display:flex;align-items:center;gap:.42rem;flex-wrap:wrap}
+.effect-switch,.effect-rt-nav,.effect-rt-code,.effect-rt-choices{display:flex;align-items:center;gap:.42rem;flex-wrap:wrap}
 .effect-switch{padding-bottom:.8rem}
 .effect-switch button,.effect-companion :is(button,input,select){font:600 .8rem/1.3 var(--mono);color:var(--ink);border:1px solid var(--line);padding:.58rem .8rem;border-radius:.55rem;background:var(--paper);min-width:0;max-width:100%}
 .effect-switch button,.effect-companion button{cursor:pointer}
 .effect-switch button[aria-pressed=true],.effect-companion button[aria-pressed=true]{background:var(--surface-muted);color:var(--fx-blue);border-color:var(--fx-blue)}
 .effect-companion{border:1px solid var(--line);border-radius:.75rem;background:var(--paper);overflow:hidden}
-.effect-companion :is(.effect-ts-nav,.effect-ts-code,.effect-ts-choices){padding:.75rem var(--fx-side);border-bottom:1px solid var(--line)}
-.effect-ts-nav button{flex:1 1 auto}
-.effect-ts-choices{background:var(--surface)}
-.effect-ts-choices input[type=search]{flex:1 1 13rem}
-.effect-ts-choices select{flex:2 1 18rem;text-overflow:ellipsis}
-.effect-ts-choices input[type=number]{width:4.5rem}
+.effect-companion :is(.effect-rt-nav,.effect-rt-code,.effect-rt-choices){padding:.75rem var(--fx-side);border-bottom:1px solid var(--line)}
+.effect-rt-nav button{flex:1 1 auto}
+.effect-rt-choices{background:var(--surface)}
+.effect-rt-choices input[type=search]{flex:1 1 13rem}
+.effect-rt-choices select{flex:2 1 18rem;text-overflow:ellipsis}
+.effect-rt-choices input[type=number]{width:4.5rem}
 .effect-companion .effect-hero{grid-template-columns:auto minmax(0,1fr)}
 .effect-companion .effect-hero>div{display:block;overflow-wrap:anywhere}
 .effect-companion .effect-hero p{margin:.25rem 0 0;font:500 .77rem/1.6 var(--mono);color:var(--muted)}
-.effect-companion .effect-ts-run{width:2.9rem;height:2.9rem;border:none;background:var(--fx-ok);color:white;font-size:1.3rem}
-.effect-companion[data-state=running] .effect-ts-run{background:var(--fx-go)}
-.effect-companion[data-state=failure] .effect-ts-run{background:var(--fx-error)}
+.effect-companion .effect-rt-run{width:2.9rem;height:2.9rem;border:none;background:var(--fx-ok);color:white;font-size:1.3rem}
+.effect-companion[data-state=running] .effect-rt-run{background:var(--fx-go)}
+.effect-companion[data-state=failure] .effect-rt-run{background:var(--fx-error)}
 .effect-companion .effect-live-flow{display:flex}
 .effect-companion .effect-live-flow .effect-node{max-width:9rem;overflow-wrap:anywhere}
 .effect-companion .effect-node[data-state=cancelled] b{background:var(--fx-stop)}
-.effect-companion .effect-ts-result{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);font:.83rem/1.45 var(--mono);margin:0;max-height:15rem;overflow:auto;padding:1rem var(--fx-side);border-block:1px solid var(--line);background:var(--surface)}
-.effect-ts-code button:last-child{margin-left:auto}
-.effect-ts-help{padding:0 var(--fx-side) .8rem;font:.82rem/1.5 var(--sans);color:var(--muted)}
+.effect-companion .effect-rt-result{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink);font:.83rem/1.45 var(--mono);margin:0;max-height:15rem;overflow:auto;padding:1rem var(--fx-side);border-block:1px solid var(--line);background:var(--surface)}
+.effect-rt-code button:last-child{margin-left:auto}
+.effect-rt-help{padding:0 var(--fx-side) .8rem;font:.82rem/1.5 var(--sans);color:var(--muted)}
 .effect-companion pre.effect-code{padding:.8rem var(--fx-side)!important}
 @container effect (max-width:490px){
- .effect-switch button,.effect-companion :is(.effect-ts-nav,.effect-ts-code) button{font-size:.7rem;padding:.5rem}
- .effect-companion .effect-live-flow{display:grid;grid-template-columns:1fr 1fr auto 1fr;gap:.4rem}
+ .effect-switch button,.effect-companion :is(.effect-rt-nav,.effect-rt-code) button{font-size:.7rem;padding:.5rem}
+ .effect-companion .effect-live-flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto minmax(0,1fr);gap:.32rem}
  .effect-companion .effect-live-flow .effect-node{max-width:4.5rem;min-width:0}
  .effect-companion .effect-live-flow .effect-node:last-child{grid-column:auto;justify-self:center}
  .effect-companion .effect-live-flow .effect-arrow{grid-column:auto;justify-self:center}
+}
+
+.effect-companion .effect-rt-code strong{font:600 .85rem var(--mono)}
+.effect-companion .effect-live-flow{padding-block:3rem 1.4rem}
+.effect-companion .effect-live-flow .effect-node>span{overflow-wrap:anywhere;text-align:center}
+.effect-companion .effect-live-flow .effect-node .effect-kaboom{font-size:.7rem;padding:.45rem .55rem}
+.effect-companion .effect-rt-result{font-variant-numeric:tabular-nums}
+.effect-rt-row{display:grid;grid-template-columns:2ch minmax(0,1fr) auto;align-items:baseline;gap:.75em;padding:.18em .1em}
+.effect-rt-row small{color:var(--muted);text-align:right}
+.effect-rt-row b{color:var(--fx-blue)}
+.effect-rt-row[data-state=failure] b,.effect-rt-row[data-state=fatal] b{color:var(--fx-error)}
+.effect-rt-row b{white-space:normal;text-align:right;max-width:16ch}
+@container (max-width: 530px){
+ .effect-companion .effect-live-flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:start;row-gap:1rem}
+ .effect-companion .effect-live-flow .effect-arrow{grid-column:1;align-self:center;justify-self:end}
+ .effect-companion .effect-live-flow .effect-node:last-child{grid-column:2;justify-self:center}
+ .effect-companion .effect-live-flow .effect-node{max-width:100%;min-width:0;font-size:.69rem}
+ .effect-companion .effect-rt-result{font-size:.68rem;padding-inline:.5rem}
 }

@@ -239,18 +239,19 @@ try {
    // Replacing the state object must also rebind the unchanged default controls.
    await js('document.querySelector("[data-effect-reset]").click()');
    await choose(2);await run();
-   const rotation=await js(`(()=>{
+   const sheen=await js(`(()=>{
      const tile=document.querySelector('.effect-capsule');
-     const animation=tile.getAnimations().find(a=>a.animationName==='effect-spin');
+     const animation=tile.getAnimations({subtree:true}).find(a=>a.animationName==='effect-sheen');
      if(!animation)return [];
      animation.pause();
-     return [0,.25,.5,.75].map(t=>{
+     return [.25,.5,.75].map(t=>{
        animation.currentTime=t*animation.effect.getTiming().duration;
-       const matrix=new DOMMatrix(getComputedStyle(tile).transform);
-       return [matrix.a,matrix.b,matrix.e,matrix.f].map(n=>Math.round(n)||0);
+       const box=tile.getBoundingClientRect();
+       return [getComputedStyle(tile).transform,box.width>box.height,
+         Math.sign(Math.round(new DOMMatrix(getComputedStyle(tile,'::after').transform).e))];
      });
    })()`);
-   assert.deepEqual(rotation,[[1,0,0,0],[0,1,0,0],[-1,0,0,0],[0,-1,0,0]]);
+   assert.deepEqual(sheen,[['none',true,-1],['none',true,0],['none',true,1]]);
    assert.deepEqual(await phases(),['running','running','waiting','waiting','running']);
    await js('document.querySelector("[data-effect-cancel]").click()');
    assert.equal((await phases()).at(-1),'cancelled');

@@ -141,7 +141,7 @@ fn broker<R: Read>(
                     && !(1060..=1070).contains(&op)
                     && !(1080..=1109).contains(&op)
                     && !(1110..=1117).contains(&op)
-                    && !(1140..=1152).contains(&op)
+                    && !(1140..=1154).contains(&op)
                     && !(1160..=1177).contains(&op)
                     && !(1180..=1187).contains(&op)
                     && !(1210..=1226).contains(&op)

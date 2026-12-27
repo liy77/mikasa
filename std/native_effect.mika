@@ -799,3 +799,237 @@ class Deadline {
     }
     bool expired() { return self.valid() && self.remaining_ms() == 0 }
 }
+
+// Each call executes one command in a private, bounded runtime.
+func EffectResult __effect_step(id: int, op: int, first: int, second: int) {
+    status = native_service(1153,id,op,first,second)
+    number = native_service(1154,id,1,0,0)
+    cleanup = native_service(1154,id,2,0,0)
+    defect = native_service(1154,id,3,0,0)
+    return EffectResult { status: status, value: number, cleanup_status: cleanup, defect: defect }
+}
+
+class EffectRuntime {
+    handle: int
+    static EffectRuntime open() { return EffectRuntime { handle: native_service(1153,0,0,0,0) } }
+    int close() { return native_service(1153,self.handle,1,0,0) }
+    EffectResult succeed(value: int) { return __effect_step(self.handle,10,value,0) }
+    EffectResult fail(code: int) { return __effect_step(self.handle,11,code,0) }
+    EffectResult die(code: int) { return __effect_step(self.handle,12,code,0) }
+    EffectResult map_eager(op: int, operand: int) { return __effect_step(self.handle,13,op,operand) }
+    EffectResult map_error_eager(code: int) { return __effect_step(self.handle,14,code,0) }
+    EffectResult map_both_eager(delta: int, code: int) { return __effect_step(self.handle,15,delta,code) }
+    EffectResult catch_eager(value: int) { return __effect_step(self.handle,16,value,0) }
+    EffectResult match_eager(failure: int, success: int) { return __effect_step(self.handle,17,failure,success) }
+    EffectResult match_cause_eager(failure: int, success: int) { return __effect_step(self.handle,18,failure,success) }
+    EffectResult flip() { return __effect_step(self.handle,19,0,0) }
+    EffectResult succeed_none() { return __effect_step(self.handle,20,0,0) }
+    EffectResult succeed_some(value: int) { return __effect_step(self.handle,21,value,0) }
+    EffectResult option() { return __effect_step(self.handle,22,0,0) }
+    EffectResult from_nullish_or(present: int, value: int) { return __effect_step(self.handle,23,present,value) }
+    EffectResult get_or_else(fallback: int) { return __effect_step(self.handle,24,fallback,0) }
+    EffectResult is_some() { return __effect_step(self.handle,25,0,0) }
+    EffectResult as_some() { return __effect_step(self.handle,26,0,0) }
+    EffectResult transpose_option(code: int) { return __effect_step(self.handle,27,code,0) }
+    EffectResult catch_no_such_element(fallback: int) { return __effect_step(self.handle,28,fallback,0) }
+    EffectResult fail_reason(tag: int, reason: int) { return __effect_step(self.handle,29,tag,reason) }
+    EffectResult catch_reason(reason: int, fallback: int) { return __effect_step(self.handle,30,reason,fallback) }
+    EffectResult catch_reasons(first: int, second: int) { return __effect_step(self.handle,31,first,second) }
+    EffectResult unwrap_reason(tag: int) { return __effect_step(self.handle,32,tag,0) }
+    EffectResult fail_cause(code: int, defect: int) { return __effect_step(self.handle,33,code,defect) }
+    EffectResult catch_filter(low: int, high: int) { return __effect_step(self.handle,34,low,high) }
+    EffectResult catch_cause_filter(low: int, high: int) { return __effect_step(self.handle,35,low,high) }
+    EffectResult tap_cause_if(code: int, note: int) { return __effect_step(self.handle,36,code,note) }
+    EffectResult tap_cause_filter(low: int, high: int) { return __effect_step(self.handle,37,low,high) }
+    EffectResult on_error_filter(low: int, high: int) { return __effect_step(self.handle,38,low,high) }
+    EffectResult on_exit_filter(low: int, high: int) { return __effect_step(self.handle,39,low,high) }
+    EffectResult bind_to(key: int) { return __effect_step(self.handle,40,key,0) }
+    EffectResult bind(key: int, delta: int) { return __effect_step(self.handle,41,key,delta) }
+    EffectResult let_value(key: int, value: int) { return __effect_step(self.handle,42,key,value) }
+    EffectResult binding(key: int) { return __effect_step(self.handle,43,key,0) }
+    EffectResult result() { return __effect_step(self.handle,44,0,0) }
+    EffectResult suspend(plan: int, seed: int) { return __effect_step(self.handle,50,plan,seed) }
+    EffectResult plan_map(op: int, operand: int) { return __effect_step(self.handle,51,op,operand) }
+    EffectResult plan_service(key: int) { return __effect_step(self.handle,52,key,0) }
+    EffectResult plan_fail(code: int) { return __effect_step(self.handle,53,code,0) }
+    EffectResult plan_read(key: int) { return __effect_step(self.handle,54,key,0) }
+    EffectResult plan_write(key: int) { return __effect_step(self.handle,55,key,0) }
+    EffectResult plan_recover(fallback: int) { return __effect_step(self.handle,56,fallback,0) }
+    EffectResult plan_log(level: int) { return __effect_step(self.handle,57,level,0) }
+    EffectResult plan_input() { return __effect_step(self.handle,58,0,0) }
+    EffectResult run_sync(plan: int, input: int) { return __effect_step(self.handle,59,plan,input) }
+    EffectResult flat_map_eager(plan: int) { return __effect_step(self.handle,60,plan,0) }
+    EffectResult flatten() { return __effect_step(self.handle,61,0,0) }
+    EffectResult zip(left: int, right: int) { return __effect_step(self.handle,62,left,right) }
+    EffectResult zip_at(index: int) { return __effect_step(self.handle,63,index,0) }
+    EffectResult gen(first: int, second: int) { return __effect_step(self.handle,64,first,second) }
+    EffectResult run_sync_exit(plan: int, input: int) { return __effect_step(self.handle,65,plan,input) }
+    EffectResult run_sync_with(plan: int, key: int) { return __effect_step(self.handle,66,plan,key) }
+    EffectResult run_sync_exit_with(plan: int, key: int) { return __effect_step(self.handle,67,plan,key) }
+    EffectResult match_effect_eager(failure: int, success: int) { return __effect_step(self.handle,68,failure,success) }
+    EffectResult match_cause_effect_eager(failure: int, success: int) { return __effect_step(self.handle,69,failure,success) }
+    EffectResult cached(plan: int) { return __effect_step(self.handle,70,plan,0) }
+    EffectResult cached_with_ttl(plan: int, ttl_ms: int) { return __effect_step(self.handle,71,plan,ttl_ms) }
+    EffectResult invalidate(plan: int) { return __effect_step(self.handle,72,plan,0) }
+    EffectResult cache_hits() { return __effect_step(self.handle,73,0,0) }
+    EffectResult with_execution_plan(first: int, fallback: int) { return __effect_step(self.handle,74,first,fallback) }
+    EffectResult request(key: int, plan: int) { return __effect_step(self.handle,75,key,plan) }
+    EffectResult request_unsafe(key: int, plan: int) { return __effect_step(self.handle,76,key,plan) }
+    EffectResult clear_requests() { return __effect_step(self.handle,77,0,0) }
+    EffectResult replicate(plan: int, times: int) { return __effect_step(self.handle,78,plan,times) }
+    EffectResult repeat_or_else(times: int, fallback: int) { return __effect_step(self.handle,79,times,fallback) }
+    EffectResult schedule(plan: int, times: int) { return __effect_step(self.handle,80,plan,times) }
+    EffectResult schedule_from(start: int, spacing: int) { return __effect_step(self.handle,81,start,spacing) }
+    EffectResult timed(plan: int, duration: int) { return __effect_step(self.handle,82,plan,duration) }
+    EffectResult clock() { return __effect_step(self.handle,83,0,0) }
+    EffectResult advance(ms: int) { return __effect_step(self.handle,84,ms,0) }
+    EffectResult timeout_option(delay_ms: int, deadline_ms: int) { return __effect_step(self.handle,85,delay_ms,deadline_ms) }
+    EffectResult never() { return __effect_step(self.handle,86,0,0) }
+    EffectResult yield_now() { return __effect_step(self.handle,87,0,0) }
+    EffectResult yield_now_with(ms: int) { return __effect_step(self.handle,88,ms,0) }
+    EffectResult provide_service(key: int, value: int) { return __effect_step(self.handle,90,key,value) }
+    EffectResult provide_service_effect(key: int, plan: int) { return __effect_step(self.handle,91,key,plan) }
+    EffectResult service(key: int) { return __effect_step(self.handle,92,key,0) }
+    EffectResult service_option(key: int) { return __effect_step(self.handle,93,key,0) }
+    EffectResult update_service(key: int, delta: int) { return __effect_step(self.handle,94,key,delta) }
+    EffectResult context() { return __effect_step(self.handle,95,0,0) }
+    EffectResult provide_context(id: int) { return __effect_step(self.handle,96,id,0) }
+    EffectResult set_context(id: int) { return __effect_step(self.handle,97,id,0) }
+    EffectResult update_context(id: int, delta: int) { return __effect_step(self.handle,98,id,delta) }
+    EffectResult context_with(key: int, plan: int) { return __effect_step(self.handle,99,key,plan) }
+    EffectResult update_service_scoped(key: int, delta: int) { return __effect_step(self.handle,100,key,delta) }
+    EffectResult open_scope() { return __effect_step(self.handle,101,0,0) }
+    EffectResult add_finalizer(plan: int) { return __effect_step(self.handle,102,plan,0) }
+    EffectResult acquire_release(acquire: int, release: int) { return __effect_step(self.handle,103,acquire,release) }
+    EffectResult acquire_disposable(acquire: int, release: int) { return __effect_step(self.handle,104,acquire,release) }
+    EffectResult close_scope() { return __effect_step(self.handle,105,0,0) }
+    EffectResult scoped_with(plan: int) { return __effect_step(self.handle,106,plan,0) }
+    EffectResult release_count() { return __effect_step(self.handle,107,0,0) }
+    EffectResult layer(key: int, plan: int) { return __effect_step(self.handle,108,key,plan) }
+    EffectResult provide(key: int) { return __effect_step(self.handle,109,key,0) }
+    EffectResult ref_set(key: int, value: int) { return __effect_step(self.handle,110,key,value) }
+    EffectResult ref_get(key: int) { return __effect_step(self.handle,111,key,0) }
+    EffectResult ref_update(key: int, delta: int) { return __effect_step(self.handle,112,key,delta) }
+    EffectResult compare_and_set(expected: int, value: int) { return __effect_step(self.handle,113,expected,value) }
+    EffectResult tx_begin() { return __effect_step(self.handle,114,0,0) }
+    EffectResult tx_set(key: int, value: int) { return __effect_step(self.handle,115,key,value) }
+    EffectResult tx_get(key: int) { return __effect_step(self.handle,116,key,0) }
+    EffectResult tx_retry() { return __effect_step(self.handle,117,0,0) }
+    EffectResult tx_commit() { return __effect_step(self.handle,118,0,0) }
+    EffectResult tx_rollback() { return __effect_step(self.handle,119,0,0) }
+    EffectResult semaphore(permits: int) { return __effect_step(self.handle,120,permits,0) }
+    EffectResult acquire(permits: int) { return __effect_step(self.handle,121,permits,0) }
+    EffectResult release(permits: int) { return __effect_step(self.handle,122,permits,0) }
+    EffectResult deferred() { return __effect_step(self.handle,123,0,0) }
+    EffectResult resolve(value: int) { return __effect_step(self.handle,124,value,0) }
+    EffectResult reject(code: int) { return __effect_step(self.handle,125,code,0) }
+    EffectResult await_deferred() { return __effect_step(self.handle,126,0,0) }
+    EffectResult queue(capacity: int) { return __effect_step(self.handle,127,capacity,0) }
+    EffectResult offer(value: int) { return __effect_step(self.handle,128,value,0) }
+    EffectResult take() { return __effect_step(self.handle,129,0,0) }
+    EffectResult queue_size() { return __effect_step(self.handle,130,0,0) }
+    EffectResult shutdown() { return __effect_step(self.handle,131,0,0) }
+    EffectResult subscribe() { return __effect_step(self.handle,132,0,0) }
+    EffectResult publish(value: int) { return __effect_step(self.handle,133,value,0) }
+    EffectResult receive(subscriber: int) { return __effect_step(self.handle,134,subscriber,0) }
+    EffectResult unsubscribe(subscriber: int) { return __effect_step(self.handle,135,subscriber,0) }
+    EffectResult stream(first: int, count: int) { return __effect_step(self.handle,136,first,count) }
+    EffectResult stream_map(op: int, operand: int) { return __effect_step(self.handle,137,op,operand) }
+    EffectResult stream_filter(minimum: int) { return __effect_step(self.handle,138,minimum,0) }
+    EffectResult stream_take(count: int) { return __effect_step(self.handle,139,count,0) }
+    EffectResult stream_drop(count: int) { return __effect_step(self.handle,140,count,0) }
+    EffectResult stream_fold(initial: int, op: int) { return __effect_step(self.handle,141,initial,op) }
+    EffectResult stream_at(index: int) { return __effect_step(self.handle,142,index,0) }
+    EffectResult stream_to_queue() { return __effect_step(self.handle,143,0,0) }
+    EffectResult head() { return __effect_step(self.handle,144,0,0) }
+    EffectResult find_first_filter(minimum: int) { return __effect_step(self.handle,145,minimum,0) }
+    EffectResult filter_map_effect(minimum: int, plan: int) { return __effect_step(self.handle,146,minimum,plan) }
+    EffectResult schema(minimum: int, maximum: int) { return __effect_step(self.handle,147,minimum,maximum) }
+    EffectResult decode(value: int) { return __effect_step(self.handle,148,value,0) }
+    EffectResult encode(value: int) { return __effect_step(self.handle,149,value,0) }
+    EffectResult fork_child(plan: int, delay_ms: int) { return __effect_step(self.handle,150,plan,delay_ms) }
+    EffectResult fork_detach(plan: int, delay_ms: int) { return __effect_step(self.handle,151,plan,delay_ms) }
+    EffectResult fork_scoped(plan: int, delay_ms: int) { return __effect_step(self.handle,152,plan,delay_ms) }
+    EffectResult fork_in(plan: int, scope: int) { return __effect_step(self.handle,153,plan,scope) }
+    EffectResult fiber_id() { return __effect_step(self.handle,154,0,0) }
+    EffectResult join(fiber: int) { return __effect_step(self.handle,155,fiber,0) }
+    EffectResult interrupt_fiber(fiber: int) { return __effect_step(self.handle,156,fiber,0) }
+    EffectResult await_all_children() { return __effect_step(self.handle,157,0,0) }
+    EffectResult with_supervisor(enabled: int) { return __effect_step(self.handle,158,enabled,0) }
+    EffectResult completed() { return __effect_step(self.handle,159,0,0) }
+    EffectResult interruptible() { return __effect_step(self.handle,160,0,0) }
+    EffectResult uninterruptible() { return __effect_step(self.handle,161,0,0) }
+    EffectResult interruptible_mask() { return __effect_step(self.handle,162,0,0) }
+    EffectResult uninterruptible_mask() { return __effect_step(self.handle,163,0,0) }
+    EffectResult restore_mask() { return __effect_step(self.handle,164,0,0) }
+    EffectResult abort_signal() { return __effect_step(self.handle,165,0,0) }
+    EffectResult run_fork(plan: int) { return __effect_step(self.handle,166,plan,0) }
+    EffectResult run_fork_with(plan: int, key: int) { return __effect_step(self.handle,167,plan,key) }
+    EffectResult run_promise(plan: int) { return __effect_step(self.handle,168,plan,0) }
+    EffectResult run_promise_with(plan: int, key: int) { return __effect_step(self.handle,169,plan,key) }
+    EffectResult run_promise_exit(plan: int) { return __effect_step(self.handle,170,plan,0) }
+    EffectResult run_promise_exit_with(plan: int, key: int) { return __effect_step(self.handle,171,plan,key) }
+    EffectResult callback(plan: int) { return __effect_step(self.handle,172,plan,0) }
+    EffectResult effectify(code: int, value: int) { return __effect_step(self.handle,173,code,value) }
+    EffectResult run_callback(plan: int, callback: int) { return __effect_step(self.handle,174,plan,callback) }
+    EffectResult run_callback_with(plan: int, key: int) { return __effect_step(self.handle,175,plan,key) }
+    EffectResult with_fiber(fiber: int, plan: int) { return __effect_step(self.handle,176,fiber,plan) }
+    EffectResult with_fiber_succeed(fiber: int) { return __effect_step(self.handle,177,fiber,0) }
+    EffectResult forever(plan: int, budget: int) { return __effect_step(self.handle,178,plan,budget) }
+    EffectResult with_logger(minimum: int) { return __effect_step(self.handle,180,minimum,0) }
+    EffectResult annotate_logs(key: int, value: int) { return __effect_step(self.handle,181,key,value) }
+    EffectResult annotate_logs_scoped(key: int, value: int) { return __effect_step(self.handle,182,key,value) }
+    EffectResult log_with_level(level: int, value: int) { return __effect_step(self.handle,183,level,value) }
+    EffectResult log_trace(value: int) { return __effect_step(self.handle,184,value,0) }
+    EffectResult log_debug(value: int) { return __effect_step(self.handle,185,value,0) }
+    EffectResult log_info(value: int) { return __effect_step(self.handle,186,value,0) }
+    EffectResult log_warning(value: int) { return __effect_step(self.handle,187,value,0) }
+    EffectResult log_error(value: int) { return __effect_step(self.handle,188,value,0) }
+    EffectResult log_fatal(value: int) { return __effect_step(self.handle,189,value,0) }
+    EffectResult log(value: int) { return __effect_step(self.handle,190,value,0) }
+    EffectResult log_count() { return __effect_step(self.handle,191,0,0) }
+    EffectResult log_at(index: int) { return __effect_step(self.handle,192,index,0) }
+    EffectResult log_annotation(key: int) { return __effect_step(self.handle,193,key,0) }
+    EffectResult with_log_span(label: int) { return __effect_step(self.handle,194,label,0) }
+    EffectResult with_tracer(enabled: int) { return __effect_step(self.handle,195,enabled,0) }
+    EffectResult with_tracer_timing(enabled: int) { return __effect_step(self.handle,196,enabled,0) }
+    EffectResult make_span(label: int) { return __effect_step(self.handle,197,label,0) }
+    EffectResult make_span_scoped(label: int) { return __effect_step(self.handle,198,label,0) }
+    EffectResult current_span() { return __effect_step(self.handle,199,0,0) }
+    EffectResult current_parent_span() { return __effect_step(self.handle,200,0,0) }
+    EffectResult annotate_current_span(key: int, value: int) { return __effect_step(self.handle,201,key,value) }
+    EffectResult span_annotation(key: int) { return __effect_step(self.handle,202,key,0) }
+    EffectResult link_spans(id: int) { return __effect_step(self.handle,203,id,0) }
+    EffectResult span_links() { return __effect_step(self.handle,204,0,0) }
+    EffectResult with_parent_span(id: int) { return __effect_step(self.handle,205,id,0) }
+    EffectResult end_span() { return __effect_step(self.handle,206,0,0) }
+    EffectResult with_span(label: int, plan: int) { return __effect_step(self.handle,207,label,plan) }
+    EffectResult with_span_scoped(label: int, plan: int) { return __effect_step(self.handle,208,label,plan) }
+    EffectResult use_span(plan: int) { return __effect_step(self.handle,209,plan,0) }
+    EffectResult span_duration(id: int) { return __effect_step(self.handle,210,id,0) }
+    EffectResult track(key: int, delta: int) { return __effect_step(self.handle,211,key,delta) }
+    EffectResult track_duration(key: int, span: int) { return __effect_step(self.handle,212,key,span) }
+    EffectResult track_successes(key: int) { return __effect_step(self.handle,213,key,0) }
+    EffectResult track_errors(key: int) { return __effect_step(self.handle,214,key,0) }
+    EffectResult track_defects(key: int) { return __effect_step(self.handle,215,key,0) }
+    EffectResult metric(key: int) { return __effect_step(self.handle,216,key,0) }
+    EffectResult with_error_reporting(enabled: int) { return __effect_step(self.handle,217,enabled,0) }
+    EffectResult error_count() { return __effect_step(self.handle,218,0,0) }
+    EffectResult log_level(index: int) { return __effect_step(self.handle,219,index,0) }
+    EffectResult log_span(index: int) { return __effect_step(self.handle,220,index,0) }
+    EffectResult log_time(index: int) { return __effect_step(self.handle,221,index,0) }
+    EffectResult span_label(id: int) { return __effect_step(self.handle,222,id,0) }
+    EffectResult clock_with(plan: int) { return __effect_step(self.handle,223,plan,0) }
+    EffectResult on_exit_primitive(cleanup: int) { return __effect_step(self.handle,224,cleanup,0) }
+    EffectResult tx(plan: int, input: int) { return __effect_step(self.handle,225,plan,input) }
+    EffectResult annotate_spans(key: int, value: int) { return __effect_step(self.handle,226,key,value) }
+    EffectResult span_annotations() { return __effect_step(self.handle,227,0,0) }
+    EffectResult is_effect(plan: int) { return __effect_step(self.handle,228,plan,0) }
+    EffectResult fail_sync(plan: int) { return __effect_step(self.handle,229,plan,0) }
+    EffectResult fail_cause_sync(plan: int, defect: int) { return __effect_step(self.handle,230,plan,defect) }
+    EffectResult fn_traced(plan: int, input: int) { return __effect_step(self.handle,231,plan,input) }
+    EffectResult fn_untraced(plan: int, input: int) { return __effect_step(self.handle,232,plan,input) }
+    EffectResult fn_untraced_eager(plan: int) { return __effect_step(self.handle,233,plan,0) }
+    EffectResult match_value(failure: int, success: int) { return __effect_step(self.handle,234,failure,success) }
+    EffectResult match_cause(failure: int, success: int) { return __effect_step(self.handle,235,failure,success) }
+}

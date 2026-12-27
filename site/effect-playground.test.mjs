@@ -373,19 +373,49 @@ test('native plan operators preserve failure channels, branch lazily and bound i
  assert.deepEqual(run(116,{value:1,times:4,mapOperation:2,operand:2}),result(0,16));
  assert.deepEqual(run(131,{planKind:2}),result(7,0));
 });
-test('bundled TypeScript examples work without downloading any dependencies',async()=>{
- const file=await readFile(new URL('./assets/effect-interop.js',import.meta.url));
- const {catalog,runChecked}=await import('data:text/javascript;base64,'+file.toString('base64'));
- assert.equal(catalog.length,42);
- assert.equal(new Set(catalog.flatMap(x=>x.names)).size,230);
- for(const item of catalog){
-   const output=await runChecked(item.id,4);
-   assert.equal(output.ok,true,item.id);
-   if(item.id==='stream')assert.deepEqual(output.value,[8,10,12]);
-   if(item.id==='release')assert.deepEqual(output.events,['inner','ensuring','release','scope']);
+test('all native runtime recipes call declared Mikasa methods through WASM',async()=>{
+ const {catalog,execute,program}=await import('./assets/effect-runtime.js');
+ const source=await readFile(new URL('../std/native_effect.mika',import.meta.url),'utf8');
+ const block=source.split('class EffectRuntime {')[1].split('\n}')[0];
+ const methods=new Map([...block.matchAll(/EffectResult (\w+)\(([^)]*)\)/g)].map(([,name,params])=>[name,params?params.split(',').length:0]));
+ assert.equal(methods.size,219);
+ assert.equal(catalog.length,75);
+ assert.deepEqual(new Set(catalog.flatMap(x=>x.names)),new Set(methods.keys()));
+ for(const sample of catalog){
+   for(const [name,...args] of sample.steps)assert.equal(args.length,methods.get(name),name);
+   for(const n of [1,4,50]){
+     const code=program(sample,n);
+     assert.match(code,/from @effect/);assert.doesNotMatch(code,/@js|require\(/);
+     assert.ok(code.includes('println(rt.close())'));
+     const rows=await execute(e,sample,n);
+     assert.equal(rows.at(-1).status,0,sample.id);
+     if(sample.id==='stream')assert.deepEqual(rows.slice(-3).map(x=>x.value),[n*2,n*2+2,n*2+4]);
+     if(sample.id==='conflict')assert.equal(rows[4].status,-12);
+     if(sample.id==='release')assert.deepEqual(rows.slice(-2).map(x=>x.value),[42,n]);
+     if(sample.id==='ttl')assert.equal(rows.at(-1).value,n+1);
+     if(sample.id==='deferred')assert.deepEqual(rows.map(x=>x.status),[0,-8,0,-2,0]);
+     if(sample.id==='scope')assert.equal(rows.at(-2).status,-10);
+   }
  }
 });
-
+test('interrupted examples release their private session and cannot reuse closed handles',async()=>{
+ const {catalog,execute}=await import('./assets/effect-runtime.js');
+ for(let i=0;i<70;i++)await assert.rejects(execute(e,catalog[0],4,()=>{throw Error('stop')}),/stop/);
+ const call=(id,op,a=0,b=0)=>Number(e.session(BigInt(id),BigInt(op),BigInt(a),BigInt(b)));
+ const ids=Array.from({length:64},()=>call(0,0));
+ assert.ok(ids.every(id=>id>0));
+ assert.equal(call(0,0),-9);
+ for(const id of ids){
+   assert.equal(call(id,136,1,65),-3);
+   assert.equal(call(id,1),0);
+   assert.equal(call(id,110,1,42),-2);
+ }
+});
+test('running capsules stay horizontal while their internal highlight moves',async()=>{
+ const css=await readFile(new URL('./assets/effect-playground.css',import.meta.url),'utf8');
+ assert.doesNotMatch(css,/effect-spin|fx-swim/);
+ assert.match(css,/effect-capsule::after\{[^}]+effect-sheen/);
+});
 test('race first returns a fast failure, delay waits and timeouts and retries select a fallback',async()=>{
  const run=async(mode,patch={})=>(await runBrowserPlan(e,{...exampleCatalog().find(x=>x.mode===mode).state,...patch})).result;
  for(const mode of [73,74]){
@@ -398,4 +428,27 @@ test('race first returns a fast failure, delay waits and timeouts and retries se
  assert.equal((await run(76,{delivery:1,limitMs:150})).value,0);
  assert.equal((await run(77,{tries:1,misses:1})).value,42);
  assert.equal((await run(77,{tries:1,misses:0})).value,1);
+});
+
+test('commands have identical selectors across Mikasa, the Rust backend and the lab',async()=>{
+ const file=path=>readFile(new URL(path,import.meta.url),'utf8');
+ const mika=await file('../std/native_effect.mika');
+ const rust=await file('../std/native_effect_commands.rs');
+ const browser=await file('./assets/effect-runtime.js');
+ const commands=(source,pattern)=>Object.fromEntries([...source.matchAll(pattern)].map(([,name,op])=>[name,Number(op)]));
+ const actual=commands(mika,/EffectResult (\w+)\([^\n]*return __effect_step\(self.handle,(\d+),/g);
+ assert.equal(new Set(Object.values(actual)).size,219);
+ assert.deepEqual(commands(rust,/^    (\w+)\(.*\) = (\d+);/gm),actual);
+ assert.deepEqual(commands(browser,/^  (\w+): (\d+),/gm),actual);
+});
+test('runtime captures plans at fork and registration, and pending fibers are cancellable',async()=>{
+ const {execute}=await import('./assets/effect-runtime.js');
+ const steps=[
+  ['suspend',1,7],['plan_log',2],['open_scope'],['add_finalizer',1],['fork_child',1,10],
+  ['suspend',1,99],['close_scope'],['log_at',0],['join',1],['log_at',1],
+  ['never'],['advance',100],['join',2],['interrupt_fiber',2],['join',2]
+ ];
+ const rows=await execute(e,{steps},4);
+ assert.equal(rows[7].value,7);assert.equal(rows[8].value,7);assert.equal(rows[9].value,7);
+ assert.equal(rows[12].status,-8);assert.equal(rows[14].status,-10);
 });

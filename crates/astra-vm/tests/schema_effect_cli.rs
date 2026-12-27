@@ -132,7 +132,11 @@ fn retry_policy_respects_one_global_budget() {
 
 #[test]
 fn effect_composition_and_races_preserve_outcomes_and_ownership() {
-    for (file, count) in [("effect_race.mika", 31), ("effect_operators.mika", 27)] {
+    for (file, count) in [
+        ("effect_race.mika", 31),
+        ("effect_operators.mika", 27),
+        ("effect_runtime.mika", 28),
+    ] {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/native")
             .join(file);

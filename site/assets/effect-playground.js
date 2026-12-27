@@ -1064,15 +1064,14 @@ export async function mount(root){
     if(browserRun){browserRun.abort();browserRun=null;cancelAudio();silenceStages();liveBoard=null;}
     cancel.hidden=true;cancel.disabled=true;
   };
-  // The optional companion is a local, pinned build of the upstream runtime.
-  // Only trusted, precompiled recipes run. Input is a bounded integer.
+  // The extended lab loads Mikasa recipes for the shared WASM engine.
   function installCompanion(library){
     const native=find('.effect-frame'),badge=find('.effect-engine-badge');
     const bar=create('div',{class:'effect-switch',role:'group','aria-label':t('Runtime','Motor')});
     const local=create('button',{type:'button','aria-pressed':'true'},'Mikasa · @effect');
-    const ts=create('button',{type:'button','aria-pressed':'false'},'Effect TS · 4.2.2');
+    const advanced=create('button',{type:'button','aria-pressed':'false'},t('EffectRuntime · Advanced','EffectRuntime · Avançado'));
     const host=create('div',{class:'effect-companion'});
-    bar.append(local,ts);native.before(bar);native.after(host);host.hidden=true;
+    bar.append(local,advanced);native.before(bar);native.after(host);host.hidden=true;
     let runtime,pending,serial=0;
     const categories={
       create:t('Create','Criar'), errors:t('Errors','Erros'),time:t('Time','Tempo'),
@@ -1082,65 +1081,84 @@ export async function mount(root){
       const item=create('button',{type:'button'},name);
       item.addEventListener('click',action);return item;
     };
-    const search=create('input',{type:'search',placeholder:t('Find e.g. forkChild','Busque por forkChild'),'aria-label':t('Find TS examples','Buscar exemplos TS')});
-    const picker=create('select',{'aria-label':t('TS example','Exemplo TS')});
+    const search=create('input',{type:'search',placeholder:t('Find e.g. forkChild','Busque por forkChild'),'aria-label':t('Find native examples','Buscar exemplos nativos')});
+    const picker=create('select',{'aria-label':t('Native example','Exemplo nativo')});
     const number=create('input',{type:'number',min:1,max:50,value:4,'aria-label':'n'});
-    const choices=create('div',{class:'effect-ts-choices'});
-    const nav=create('div',{class:'effect-ts-nav'});
+    const choices=create('div',{class:'effect-rt-choices'});
+    const nav=create('div',{class:'effect-rt-nav'});
     const param=create('label',{},'n ');param.append(number);choices.append(search,picker,param);
     const hero=create('div',{class:'effect-hero'});
     const action=button('▶',play);
-    action.className='effect-ts-run';action.setAttribute('aria-label',t('Run TS','Executar TS'));
+    action.className='effect-rt-run';action.setAttribute('aria-label',t('Run','Executar'));
     const title=create('strong',{class:'effect-method'});
     const summary=create('p',{class:'effect-description'});
     const text=create('div');text.append(title,summary);
     hero.append(action,text);
     const flow=create('div',{class:'effect-live-flow effect-scene','aria-live':'polite'});
-    const outcome=create('pre',{class:'effect-ts-result','aria-live':'polite'});
-    const examples=create('div',{class:'effect-ts-code'});
+    const outcome=create('div',{class:'effect-rt-result','aria-live':'polite'});
+    const examples=create('div',{class:'effect-rt-code'});
     const source=create('pre',{class:'effect-code'}),language=create('code');
-    const jsCode=button('Effect TS',()=>showSource(false)),mikasaCode=button('Mikasa · @js',()=>showSource(true));
     const copyCode=button(t('Copy','Copiar'),async()=>{
       try{await navigator.clipboard.writeText(language.textContent);copyCode.textContent=t('Copied','Copiado');}
       catch{const range=document.createRange();range.selectNodeContents(language);window.getSelection().removeAllRanges();window.getSelection().addRange(range);}
     });
-    source.append(language);examples.append(jsCode,mikasaCode,copyCode);
-    const explanation=create('p',{class:'effect-ts-help'});
-    let sample,showMika=false;
-    function showSource(asMika){
+    source.append(language);examples.append(create('strong',{},'Mikasa · @effect'),copyCode);
+    const explanation=create('p',{class:'effect-rt-help'});
+    let sample,rows=[],active=-1;
+    function showSource(){
       if(!sample)return;
-      showMika=asMika;
       copyCode.textContent=t('Copy','Copiar');
-      jsCode.setAttribute('aria-pressed',String(!asMika));mikasaCode.setAttribute('aria-pressed',String(asMika));
-      const n=integer(number.value,1,50);
-      const args=JSON.stringify(JSON.stringify([sample.id,n]));
-      const modules='Option Result Exit Cause Schedule Fiber Ref TxRef Deferred Queue Semaphore PubSub Stream Context Layer ExecutionPlan Request RequestResolver Schema Scope Tracer Metric Duration Logger'.split(' ');
-      const imports=['Effect as E',...modules.filter(name=>new RegExp('\\b'+name+'\\b').test(sample.source))];
-      const snippet=asMika?
-        'import { require as JsRequire } from @js\nimport { Effect } from @effect\n\nfunc main() {\n    module = JsRequire("programs.mjs")\n    if !module.valid() {\n        println(module.error())\n        module.close()\n        return\n    }\n    reply = module.call("runChecked", '+args+', 5000)\n    result = Effect::from_result(reply.status(), '+n+')\n    if result.ok() {\n        println(reply.json())\n    } else {\n        println(reply.error())\n    }\n    reply.close()\n    module.close()\n    return\n}':
-        'import { '+imports.join(', ')+' } from "effect"\n\nconst n = '+n+'\nconst note = console.log\nconst task = '+sample.source+'\n\nconsole.log(await E.runPromise(task))';
-      language.innerHTML=highlight(snippet,asMika?'mikasa':'typescript');
-      explanation.textContent=asMika?
-        t('Run beside programs.mjs in examples/native/effect_ts after npm ci. Requires Node.js.','Execute ao lado de programs.mjs em examples/native/effect_ts após npm ci. Requer Node.js.'):
-        t('E is Effect from the official library. This example runs locally in your browser.','E é o módulo Effect da biblioteca oficial. Este exemplo roda localmente no navegador.');
+      const snippet=runtime.program(sample,integer(number.value,1,50));
+      language.innerHTML=highlight(snippet,'mikasa');
+      explanation.textContent=t('Each pair of lines prints status and value. The last line closes the runtime. Times are logical milliseconds.',
+        'Cada par de linhas imprime o status e o valor. A última linha fecha o ambiente. Os tempos são milissegundos do relógio lógico.');
+    }
+    function errorName(code){
+      return ({
+        '-1':t('Overflow','Estouro'),'-2':t('Invalid state','Estado inválido'),'-3':t('Invalid input','Valor inválido'),
+        '-4':t('Missing','Ausente'),'-7':t('Rejected','Recusado'),'-8':t('Pending','Pendente'),
+        '-10':t('Interrupted','Interrompido'),'-11':t('Limit reached','Limite atingido'),'-12':t('Conflict','Conflito')
+      })[code]??t('Error','Erro');
     }
     function tile(label,state,value){
       const node=create('div',{class:'effect-node','data-state':state});
       const box=create('b');
       if(state==='running')box.append(create('i',{class:'effect-capsule'}));
-      else if(state==='failure')errorTile(box,state,-1);
-      else if(state==='cancelled')box.innerHTML=glyph(resultGlyphs.cancelled);
-      else box.textContent=value;
+      else if(state==='failure'||state==='fatal'){
+        errorTile(box,state,value);
+        const hint=box.querySelector('.effect-kaboom');
+        hint.textContent=state==='fatal'?t('Defect','Defeito'):errorName(value);
+      }else if(state==='cancelled')box.innerHTML=glyph(resultGlyphs.cancelled);
+      else if(state==='waiting')box.innerHTML=glyph('<path fill="currentColor" stroke="none" d="M12 1Q13 1 14 9Q23 11 23 12T14 15Q13 23 12 23T10 15Q1 13 1 12T10 9Q11 1 12 1"/>');
+      else box.textContent=String(value);
       node.append(box,create('span',{},label));return node;
     }
-    function draw(phase='waiting',value='✦'){
-      const label=sample.id;
-      flow.replaceChildren(tile(t('input','entrada'),'success',integer(number.value,1,50)),
-        tile(label,phase,phase==='success'?'✓':'✦'),
-        create('span',{class:'effect-arrow','aria-hidden':'true'},'➜'),tile(t('result','resultado'),phase,value));
+    function draw(phase='waiting'){
+      const stateOf=r=>r.defect?'fatal':r.status||r.cleanup?'failure':'success';
+      const total=sample.steps.length;
+      const start=Math.min(Math.max(0,total-3),Math.floor(Math.max(active,0)/3)*3);
+      const end=rows.at(-1);
+      const nodes=sample.steps.slice(start,start+3).map(([name],i)=>{
+        const row=rows[i+start];
+        const state=row?stateOf(row):i+start===active?phase:'waiting';
+        return tile(name,state,row?.status||row?.value);
+      });
+      flow.replaceChildren(...nodes,create('span',{class:'effect-arrow','aria-hidden':'true'},'➜'),
+        tile(t('result','resultado'),phase,end?.status||end?.value));
       action.textContent=phase==='running'?'■':phase==='waiting'?'▶':'↻';
-      action.setAttribute('aria-label',phase==='running'?t('Stop','Parar'):t('Run TS','Executar TS'));
+      action.setAttribute('aria-label',phase==='running'?t('Stop','Parar'):t('Run','Executar'));
       host.dataset.state=phase;
+      summary.textContent=(phase==='running'?t('Step ','Etapa ')+(active+1)+' / '+total+' · ':'')+
+        'EffectRuntime.'+sample.steps[Math.max(0,active)][0];
+      if(rows.length){
+        outcome.replaceChildren(...rows.map((r,i)=>{
+          const line=create('span',{class:'effect-rt-row','data-state':stateOf(r)});
+          const message=r.status?(r.defect?t('Defect','Defeito'):errorName(r.status))+' '+r.status:'→ '+r.value;
+          line.append(create('small',{},String(i+1)),create('span',{},r.name),create('b',{},message));
+          return line;
+        }));
+        outcome.scrollTop=outcome.scrollHeight;
+      }
     }
     function cancelRun(){
       if(pending){pending.abort();pending=null;}
@@ -1152,15 +1170,15 @@ export async function mount(root){
       for(const node of [hero,flow,examples,source,explanation])node.hidden=!sample;
       if(!sample){outcome.textContent=t('No matches','Nenhum exemplo encontrado');return;}
       title.textContent=pt?sample.pt:sample.en;
-      summary.textContent=sample.names.map(key=>'Effect.'+key).join(' · ');
-      outcome.textContent=t('Ready','Pronto');draw();showSource(showMika);
+      outcome.textContent=t('Ready','Pronto');rows=[];active=-1;draw();showSource();
     }
     function filter(group,id){
-      const query=search.value.toLowerCase().replace(/^effect\./,'');
+      const normalize=s=>s.toLowerCase().replace(/^effect(runtime)?[.:]+/,'').replaceAll('_','');
+      const query=normalize(search.value);
       picker.replaceChildren();
       for(const item of runtime.catalog){
         if(group&&item.group!==group)continue;
-        if(query&&![item.id,item.pt,item.en,...item.names].some(label=>label.toLowerCase().includes(query)))continue;
+        if(query&&![item.id,item.pt,item.en,...item.names].some(label=>normalize(label).includes(query)))continue;
         picker.append(create('option',{value:item.id},pt?item.pt:item.en));
       }
       if(id&&[...picker.options].some(o=>o.value===id))picker.value=id;
@@ -1170,14 +1188,20 @@ export async function mount(root){
       if(!sample)return;
       if(pending){cancelRun();draw('cancelled');outcome.textContent=t('Cancelled','Cancelado');return;}
       const controller=new AbortController();pending=controller;
-      const n=integer(number.value,1,50);number.value=n;showSource(showMika);
-      draw('running');feedback('run',event);outcome.textContent=t('Running…','Executando…');
+      const n=integer(number.value,1,50);number.value=n;showSource();
+      rows=[];feedback('run',event);outcome.textContent=t('Running…','Executando…');
       try{
-        const [data]=await Promise.all([runtime.run(sample.id,n,controller.signal),checkedDelay(430,controller.signal)]);
-        if(controller!==pending)return;
-        outcome.textContent=JSON.stringify(data,null,2);
-        draw(data.ok?'success':'failure',typeof data.value==='number'&&String(data.value).length<5?data.value:data.value===false?'false':'✓');
-        terminalCue(data.ok?'success':'failure',event);
+        await runtime.execute(engine,sample,n,async index=>{
+          active=index;draw('running');
+          await checkedDelay(260,controller.signal);
+        },(index,row)=>{
+          if(controller!==pending)return;
+          rows.push(row);
+          const kind=row.defect?'fatal':row.status?'failure':'success';
+          draw(index===sample.steps.length-1?kind:'running');
+          if(index===sample.steps.length-1)terminalCue(kind,event);
+          else feedback(row.status?kind:'click',event);
+        });
       }catch(error){
         if(controller!==pending)return;
         draw('failure');outcome.textContent=String(error);terminalCue('failure',event);
@@ -1193,23 +1217,23 @@ export async function mount(root){
     async function switchTo(enabled,id){
       const ticket=++serial;
       cancelRun();stop();
-      local.setAttribute('aria-pressed',String(!enabled));ts.setAttribute('aria-pressed',String(enabled));
+      local.setAttribute('aria-pressed',String(!enabled));advanced.setAttribute('aria-pressed',String(enabled));
       native.hidden=library.hidden=nativeNote.hidden=enabled;host.hidden=!enabled;
       if(!enabled){select(tab);return;}
-      badge.dataset.engine='browser';badge.lastChild.textContent=' Effect TS';
+      badge.dataset.engine='wasm';badge.lastChild.textContent=' WASM · @effect';
       host.textContent=t('Loading examples…','Carregando exemplos…');
       try{
-        runtime??=await import(versionedAsset('./effect-interop.js').href);
+        runtime??=await import(versionedAsset('./effect-runtime.js').href);
         if(ticket!==serial)return;
         host.replaceChildren(nav,choices,hero,flow,outcome,examples,source,explanation);
         search.value='';filter(null,id??sample?.id);
-      }catch(error){host.textContent=t('Could not load the local TS module.','Não foi possível carregar o módulo TS local.');console.error(error);}
+      }catch(error){host.textContent=t('Could not load the native examples.','Não foi possível carregar os exemplos nativos.');console.error(error);}
     }
     local.addEventListener('click',()=>switchTo(false));
-    ts.addEventListener('click',()=>switchTo(true));
+    advanced.addEventListener('click',()=>switchTo(true));
     window.addEventListener('pagehide',cancelRun);
     const query=new URL(location.href).searchParams.get('effect');
-    if(query?.startsWith('ts.'))void switchTo(true,query.slice(3));
+    if(/^(rt|ts)\./.test(query))void switchTo(true,query.slice(3));
     return {active:()=>!host.hidden,play};
   }
   const setStatus=(en,br,state='idle')=>{

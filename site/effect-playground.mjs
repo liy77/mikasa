@@ -61,7 +61,7 @@ export async function renderEffectPlayground(stage) {
   <footer class="effect-credit">${t('Inspired by','Inspirado em')} <a href="https://effect.kitlangton.com/">Visual Effect</a> · Kit Langton</footer>
   <details class="effect-notes"><summary>${t('About this example and its runtime','Sobre o exemplo e a execução')}</summary>
   <p class="effect-note" data-effect-note></p>
-  <p class="bench-note">${t('Every example runs here. WebAssembly handles plans, policies and collections. The browser supplies Promises and timers. Effect TS runs the bundled library. Copy either the example or its Mikasa client.','Todos os exemplos rodam aqui. O WebAssembly executa planos, políticas e coleções. O navegador fornece Promises e temporizadores. A aba Effect TS executa a biblioteca incluída. Copie o exemplo ou o cliente em Mikasa.')}</p>
+  <p class="bench-note">${t('Every example runs here. WebAssembly handles plans, policies and collections. The browser supplies Promises and timers. EffectRuntime runs the shared native core in WebAssembly. Copy any example as Mikasa source.','Todos os exemplos rodam aqui. O WebAssembly executa planos, políticas e coleções. O navegador fornece Promises e temporizadores. A aba EffectRuntime executa o núcleo nativo em WebAssembly. Copie qualquer exemplo em Mikasa.')}</p>
   </details>
   <noscript><p>${t('JavaScript is required for the interactive lab. The complete examples below remain readable.','O laboratório interativo exige JavaScript. Os exemplos completos abaixo continuam disponíveis.')}</p></noscript>
 </section>`;

@@ -109,7 +109,7 @@ Rejection or cancellation of one task leaves the others in the race. If all fail
 
 ## Error handling and deadlines
 
-The lab groups 130 examples by topic. Search accepts both `raceAll` and `Effect::race_all`. Use snake_case in Mikasa code. Icons represent integer values and bubbles describe failures.
+The lab groups 130 core examples and 75 advanced programs by topic. Search accepts both `raceAll` and `Effect::race_all`. Use snake_case in Mikasa code. Icons represent integer values and bubbles describe failures.
 
 ```mikasa
 import { Effect } from @effect
@@ -261,25 +261,154 @@ func main() {
 | [`Effect::exit(plan)`](https://liy77.github.io/mikasa/docs/native-effect/?effect=Effect%3A%3Aexit#effect-playground) | Observe status, value, defect and cleanup in one result. |
 | [`Effect::sandbox(plan)`](https://liy77.github.io/mikasa/docs/native-effect/?effect=Effect%3A%3Asandbox#effect-playground) | Expose a defect code as a recoverable failure. |
 
-## Use Effect for TypeScript from Mikasa
+## Native EffectRuntime
 
-The **Effect TS 4.2.2** tab runs a local bundle of the [official package](https://www.npmjs.com/package/effect/v/4.2.2). Its 42 programs collectively reference all 230 runtime exports of the Effect namespace in this version. Search by function name, choose an integer from 1 to 50 and run the program. The output includes the value and any recorded events. Press Stop to interrupt a running example. Each program has a three-second time limit.
+Open **EffectRuntime · Advanced** to run 75 programs. Enter an integer from 1 to 50, press Play and inspect each step. The browser uses the same Rust implementation compiled to WebAssembly. Copied programs use only the built-in Mikasa module. Run them with a recent Mikasa build using `mikasa run --services main.mika` or `mikasa run --backend vm main.mika`.
 
-Try [Stream](https://liy77.github.io/mikasa/docs/native-effect/?effect=ts.stream#effect-playground) with 4 to get [8, 10, 12]. Inspect the cleanup order in [Scope](https://liy77.github.io/mikasa/docs/native-effect/?effect=ts.release#effect-playground), distribute events with [PubSub](https://liy77.github.io/mikasa/docs/native-effect/?effect=ts.pubsub#effect-playground), or inject dependencies using [Layer and Context](https://liy77.github.io/mikasa/docs/native-effect/?effect=ts.services#effect-playground). The programs also cover fibers, transactions, queues, schemas, requests, tracing and metrics.
+Try a stream with input 4. The sequence 4, 5, 6 becomes 8, 10, 12. Taking one item returns 8.
 
-Choose **Mikasa · @js** to copy a client for the selected program. For the command line, use a Mikasa build with these operators and Node.js. From the repository root run
+```mikasa
+import { EffectRuntime } from @effect
 
-```sh
-cd examples/native/effect_ts
-npm ci
-mikasa run main.mika
+func main() {
+    rt = EffectRuntime::open()
+    if rt.handle <= 0 {
+        println(rt.handle)
+        return
+    }
+    rt.stream(4, 3)
+    rt.stream_map(2, 2)
+    rt.queue(3)
+    batch = rt.stream_to_queue()
+    if batch.ok() { println(rt.take().value) }
+    println(rt.close())
+}
 ```
 
-The sample calls `execute("doubled", 21)`, takes 42 back into Mikasa and prints 43 after a native addition. Save copied clients beside `programs.mjs`. Register trusted local functions with `expose` in `bridge.mjs`. Each receives the package namespace and JSON arguments. Keep callbacks, services and fibers inside the JS process and return serializable values. The 126 native methods use Mikasa types. The bridge gives access to library code in JavaScript without adding TypeScript generics to the native ABI.
+Each operation below returns EffectResult with status, value, defect and cleanup_status. A red step can be part of the exercise. The following handler can still recover. Close every session with rt.close(), which returns a status code. The session has a bounded integer interface, one local queue, one stream, a semaphore and a deferred cell. Use separate sessions for isolated state. Plans and sessions are limited to 64 entries per registry and plans to 64 steps. Each time increment is between 0 and 60000 ms. Callback and fiber APIs use plan IDs and cooperative scheduling. They do not implement arbitrary user closures or generic type inference.
+
+Common codes include −2 for a closed resource or invalid state, −3 for an invalid argument, −4 for a missing key, −8 for a pending read or timeout, −10 for interruption, −11 for capacity and −12 for a transaction conflict. See `examples/native/effect_runtime.mika` for ownership, overflow and cleanup checks.
+
+### Values and composition
+
+suspend(id, seed) defines a local plan. Each plan_* call appends a step to the last definition. plan_input() replaces the accumulator with the input of the next invocation. plan_read and plan_service read the current reference or service when invoked. plan_map uses the four checked arithmetic operators described above. Redefining a plan invalidates its cached results. Eager methods operate on the previous result. Option presence is explicit, so Some(0) survives a fallback.
+
+| Run the example | Methods |
+| --- | --- |
+| [Preserve zero inside an option](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.values#effect-playground) | `succeed_none()`, `is_some()`, `succeed_some(value)`, `get_or_else(fallback)` |
+| [Delay the write until the plan runs](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.suspend#effect-playground) | `suspend(plan, seed)`, `plan_map(op, operand)`, `plan_write(key)`, `ref_get(key)`, `run_sync(plan, input)` |
+| [Supply a fallback for missing values](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.nullable#effect-playground) | `from_nullish_or(present, value)`, `catch_no_such_element(fallback)`, `as_some()`, `transpose_option(code)` |
+| [Pass the response to a callback plan](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.callbacks#effect-playground) | `plan_input()`, `effectify(code, value)`, `callback(plan)` |
+| [Feed one plan into the next](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.compose#effect-playground) | `gen(first, second)`, `flat_map_eager(plan)` |
+| [Transform the current result immediately](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.eager#effect-playground) | `succeed(value)`, `map_eager(op, operand)`, `map_both_eager(delta, code)`, `fail(code)`, `map_error_eager(code)`, `catch_eager(value)` |
+| [Keep an intermediate value by key](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.bindings#effect-playground) | `bind_to(key)`, `bind(key, delta)`, `let_value(key, value)`, `binding(key)` |
+| [Observe a failure as a status](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.types#effect-playground) | `result()`, `option()` |
+| [Read two results in input order](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.zip#effect-playground) | `zip(left, right)`, `zip_at(index)` |
+| [Use a result as a plan identifier](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.flatten#effect-playground) | `flatten()` |
+| [Invoke a named plan with and without tracing](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.fn#effect-playground) | `is_effect(plan)`, `fn_traced(plan, input)`, `fn_untraced(plan, input)`, `fn_untraced_eager(plan)` |
+
+### Failures and defects
+
+A cause includes a failure or a defect. Numeric tags identify errors and a second integer can identify a nested reason. match_eager preserves defects, while match_cause_eager can handle them. Range filters include both endpoints. Diagnostic filters append a structured log entry and preserve the previous result. The integer schema validates an inclusive interval on both decode and encode.
+
+| Run the example | Methods |
+| --- | --- |
+| [Recover only a matching error range](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.errors#effect-playground) | `catch_filter(low, high)`, `die(code)`, `catch_cause_filter(low, high)` |
+| [Route a failure by its reason](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.reasons#effect-playground) | `fail_reason(tag, reason)`, `catch_reason(reason, fallback)`, `catch_reasons(first, second)` |
+| [Extract a nested reason by tag](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.unwrap#effect-playground) | `unwrap_reason(tag)` |
+| [Select handlers for errors and defects](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.match#effect-playground) | `match_eager(failure, success)`, `match_cause_eager(failure, success)` |
+| [Select and run a recovery plan](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.handlers#effect-playground) | `match_effect_eager(failure, success)`, `match_cause_effect_eager(failure, success)` |
+| [Log a cause without erasing it](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.tap#effect-playground) | `fail_cause(code, defect)`, `tap_cause_if(code, note)`, `tap_cause_filter(low, high)`, `log_count()`, `log_at(index)` |
+| [Flip a failure and recover a plan](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.recover#effect-playground) | `flip()`, `plan_fail(code)`, `plan_recover(fallback)` |
+| [Run a transform above the threshold](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.conditions#effect-playground) | `filter_map_effect(minimum, plan)` |
+| [Observe selected failures and exits](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.filters#effect-playground) | `on_error_filter(low, high)`, `on_exit_filter(low, high)` |
+| [Keep the readings above a threshold](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.partition#effect-playground) | `stream(first, count)`, `stream_filter(minimum)`, `stream_fold(initial, op)` |
+| [Choose the first qualifying reading](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.selection#effect-playground) | `head()`, `find_first_filter(minimum)` |
+| [Check a value against an integer range](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.schema#effect-playground) | `schema(minimum, maximum)`, `decode(value)`, `encode(value)` |
+| [Construct an error or defect from a plan](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.cause#effect-playground) | `fail_sync(plan)`, `match_value(failure, success)`, `fail_cause_sync(plan, defect)`, `match_cause(failure, success)` |
+
+### Clock, requests and cache
+
+The session clock starts at 0. advance and yield_now_with progress the scheduler in logical milliseconds. The cache expires at the deadline, including failure results. invalidate removes a single entry. schedule runs a plan a bounded number of times and passes the previous value to the next iteration. timed measures the time from scheduling until completion. A never fiber remains pending until interrupted. The bounded forever loop returns −11 when it consumes the requested budget.
+
+| Run the example | Methods |
+| --- | --- |
+| [Apply a deadline to an optional value](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.race#effect-playground) | `timeout_option(delay_ms, deadline_ms)` |
+| [Switch plans when the first fails](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.retry#effect-playground) | `with_execution_plan(first, fallback)` |
+| [Repeat a plan with a limit](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.loops#effect-playground) | `plan_log(level)`, `replicate(plan, times)` |
+| [Recover when a repeated plan fails](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.repeat#effect-playground) | `repeat_or_else(times, fallback)` |
+| [Accumulate on a fixed schedule](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.schedule#effect-playground) | `schedule_from(start, spacing)`, `schedule(plan, times)`, `clock()` |
+| [Read the cache before and after expiry](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.ttl#effect-playground) | `plan_read(key)`, `ref_set(key, value)`, `cached_with_ttl(plan, ttl_ms)`, `ref_update(key, delta)`, `advance(ms)` |
+| [Invalidate a cached result](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.cache#effect-playground) | `cached(plan)`, `invalidate(plan)`, `cache_hits()` |
+| [Measure logical time across yields](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.clock#effect-playground) | `timed(plan, duration)`, `yield_now()`, `yield_now_with(ms)` |
+| [Stop a loop at the execution budget](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.budget#effect-playground) | `forever(plan, budget)` |
+| [Observe a pending result at a deadline](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.pending#effect-playground) | `never()`, `join(fiber)`, `interrupt_fiber(fiber)` |
+| [Use the logical clock as a plan input](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.clockWith#effect-playground) | `clock_with(plan)` |
+
+### Coordination and streams
+
+Fibers capture the program and service environment at launch. The session runs ready fibers in deadline order, breaking ties by ID. join advances to the selected deadline. Closing a scope cancels its unfinished fibers. Detached work lives until the session closes. A mask protects the child from explicit interruption. For native task workers, use Task and Effect::race. tx(plan, input) restores the reference store on failure. Logs survive rollback. Explicit transactions stage reference updates in a private snapshot. Any intervening write causes a commit conflict. tx_retry refreshes the snapshot and discards staged writes. Reapply the change before committing. Queue and deferred reads return −8 when pending. Stream transfer is all-or-nothing. Each subscriber has its own FIFO.
+
+| Run the example | Methods |
+| --- | --- |
+| [Join children and detached work separately](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.fork#effect-playground) | `fork_child(plan, delay_ms)`, `fork_detach(plan, delay_ms)`, `fiber_id()`, `await_all_children()` |
+| [Interrupt a child before it can write](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.cancel#effect-playground) | `abort_signal()` |
+| [Restore the previous interruption policy](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.masks#effect-playground) | `interruptible()`, `uninterruptible_mask()`, `restore_mask()` |
+| [Temporarily allow interruption](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.interrupt#effect-playground) | `uninterruptible()`, `interruptible_mask()` |
+| [Commit a transaction atomically](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.state#effect-playground) | `tx_begin()`, `tx_set(key, value)`, `tx_get(key)`, `tx_commit()` |
+| [Detect a concurrent write and restart](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.conflict#effect-playground) | `tx_retry()`, `tx_rollback()` |
+| [Replace a reference only if it matches](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.compare#effect-playground) | `compare_and_set(expected, value)` |
+| [Double a stream and drain a FIFO queue](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.stream#effect-playground) | `stream_map(op, operand)`, `queue(capacity)`, `stream_to_queue()`, `take()` |
+| [Drop the first reading and keep two](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.slice#effect-playground) | `stream_drop(count)`, `stream_take(count)`, `stream_at(index)` |
+| [Observe a full queue and close it](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.capacity#effect-playground) | `offer(value)`, `queue_size()`, `shutdown()` |
+| [Resolve once and reject a second write](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.deferred#effect-playground) | `deferred()`, `await_deferred()`, `resolve(value)`, `reject(code)` |
+| [Reserve and return permits](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.semaphore#effect-playground) | `semaphore(permits)`, `acquire(permits)`, `release(permits)` |
+| [Deliver to two independent subscribers](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.pubsub#effect-playground) | `subscribe()`, `publish(value)`, `receive(subscriber)`, `unsubscribe(subscriber)` |
+| [Undo a reference write after a failed plan](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.atomic#effect-playground) | `tx(plan, input)` |
+
+### Services, layers and scopes
+
+Service keys and plan IDs are local integers. layer stores a provider plan. provide runs it and installs its value. context returns a zero-based snapshot ID. provide_context merges a snapshot and set_context replaces the environment. open_scope saves services, log annotations and the active span. close_scope runs finalizers in reverse registration order, continues after a failure and restores the saved environment. A request key is paired with a resolver plan. request_unsafe bypasses deduplication.
+
+| Run the example | Methods |
+| --- | --- |
+| [Run finalizers in reverse order](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.release#effect-playground) | `open_scope()`, `add_finalizer(plan)`, `close_scope()` |
+| [Register cleanup after acquisition](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.disposable#effect-playground) | `acquire_disposable(acquire, release)`, `release_count()` |
+| [Release an acquired resource exactly once](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.finalizers#effect-playground) | `acquire_release(acquire, release)` |
+| [Cancel workers when a scope closes](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.scope#effect-playground) | `fork_scoped(plan, delay_ms)`, `fork_in(plan, scope)` |
+| [Isolate a service override](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.local#effect-playground) | `provide_service(key, value)`, `update_service_scoped(key, delta)`, `service(key)` |
+| [Build a service from a layer](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.services#effect-playground) | `layer(key, plan)`, `provide(key)` |
+| [Snapshot and restore dependencies](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.context#effect-playground) | `context()`, `update_service(key, delta)`, `set_context(id)` |
+| [Merge two service environments](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.merge#effect-playground) | `update_context(id, delta)`, `provide_context(id)`, `service_option(key)` |
+| [Provide a service from a deferred plan](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.plan#effect-playground) | `provide_service_effect(key, plan)`, `plan_service(key)`, `scoped_with(plan)` |
+| [Inject a service into a plan](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.inject#effect-playground) | `context_with(key, plan)` |
+| [Deduplicate requests by key and plan](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.resolver#effect-playground) | `request(key, plan)`, `request_unsafe(key, plan)`, `clear_requests()` |
+| [Pass the exit status to a cleanup plan](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.exit#effect-playground) | `on_exit_primitive(cleanup)` |
+
+### Execution and observability
+
+run_fork schedules work and returns the fiber ID. run_promise joins a scheduled plan. Exit variants return the status as an integer. fn_traced creates a span on each plan invocation. fn_untraced_eager uses the preceding value as input. The callback is another plan that consumes the result with plan_input. Log levels range from 0 (trace) to 5 (fatal). Event and stream indexes start at 0. Span IDs start at 1. Each session records its own counters, annotations and durations. No external telemetry is sent.
+
+| Run the example | Methods |
+| --- | --- |
+| [Run synchronously with a service](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.sync#effect-playground) | `run_sync_exit(plan, input)`, `run_sync_exit_with(plan, key)`, `run_sync_with(plan, key)` |
+| [Await a scheduled plan and inspect its exit](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.promises#effect-playground) | `run_promise_exit(plan)`, `run_promise_exit_with(plan, key)`, `run_promise(plan)`, `run_promise_with(plan, key)` |
+| [Launch two fibers and join by ID](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.runners#effect-playground) | `run_fork(plan)`, `run_fork_with(plan, key)`, `with_fiber_succeed(fiber)`, `with_fiber(fiber, plan)` |
+| [Use another plan as a callback](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.handler#effect-playground) | `run_callback(plan, callback)` |
+| [Run a callback with a service](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.serviceCallback#effect-playground) | `run_callback_with(plan, key)` |
+| [Count completed children](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.supervise#effect-playground) | `with_supervisor(enabled)`, `completed()` |
+| [Filter log levels and retain metadata](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.logs#effect-playground) | `with_logger(minimum)`, `annotate_logs(key, value)`, `log_trace(value)`, `log_debug(value)`, `log_info(value)`, `log_warning(value)`, `log_error(value)`, `log_fatal(value)`, `log_annotation(key)` |
+| [Read metadata attached to a scoped event](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.logscope#effect-playground) | `annotate_logs_scoped(key, value)`, `with_log_span(label)`, `log_with_level(level, value)`, `log(value)`, `log_level(index)`, `log_span(index)`, `log_time(index)` |
+| [Trace a child span and its links](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.tracing#effect-playground) | `with_tracer(enabled)`, `make_span(label)`, `current_parent_span()`, `annotate_current_span(key, value)`, `span_annotation(key)`, `link_spans(id)`, `span_links()`, `current_span()`, `end_span()`, `span_label(id)` |
+| [Collect a duration on scope exit](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.spans#effect-playground) | `with_tracer_timing(enabled)`, `make_span_scoped(label)`, `span_duration(id)` |
+| [Choose a parent span for a plan](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.parent#effect-playground) | `with_parent_span(id)`, `with_span(label, plan)`, `with_span_scoped(label, plan)`, `use_span(plan)` |
+| [Count success, failure and defects](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.metrics#effect-playground) | `with_error_reporting(enabled)`, `track_successes(key)`, `track_errors(key)`, `track_defects(key)`, `track(key, delta)`, `metric(key)`, `error_count()` |
+| [Add elapsed time to a metric](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.duration#effect-playground) | `track_duration(key, span)` |
+| [Apply default annotations to new spans](https://liy77.github.io/mikasa/docs/native-effect/?effect=rt.annotations#effect-playground) | `annotate_spans(key, value)`, `span_annotations()` |
 
 ## Backends and bounds
 
-Managed outcome/plan APIs work in Astra VM, owned VM, optional JIT, service-backed native PE/ELF and Rust. The browser lab executes the same pure core compiled to WebAssembly. `sleep` and `plan.timeout` use actual Web timers; `promise` and `try_promise` settle a real Web Promise and construct terminal outcomes in WASM. This is a browser host adapter, not execution of the OS/Tokio Task registry. `all` collects four sample temperatures in order and stops at the first failure. WASM uses the same lists, batches, policies and cleanup plans as the Rust backend. The browser schedules `retry` delays and tracks the shared deadline for `retry_within`. Browser controls are not a general Mikasa compiler. Run the full 40-check example `examples/native/effect_advanced.mika` using `mikasa run --services main.mika`, `mikasa run --backend vm main.mika`, or `mikasa build --backend rust main.mika`. Host-side collections use bounded managed resources; release them and any caller-owned tasks. For real worker concurrency see [Async / await, tasks and promises](native_services_tasks.md). There are no generic dependency environments, arbitrary lazy callbacks, automatic fiber interruption or TypeScript runtime compatibility claims.
+Managed outcome/plan APIs work in Astra VM, owned VM, optional JIT, service-backed native PE/ELF and Rust. The browser lab executes the same pure core compiled to WebAssembly. `sleep` and `plan.timeout` use actual Web timers; `promise` and `try_promise` settle a real Web Promise and construct terminal outcomes in WASM. This is a browser host adapter, not execution of the OS/Tokio Task registry. `all` collects four sample temperatures in order and stops at the first failure. WASM uses the same lists, batches, policies and cleanup plans as the Rust backend. The browser schedules `retry` delays and tracks the shared deadline for `retry_within`. Browser controls are not a general Mikasa compiler. Run the full 40-check example `examples/native/effect_advanced.mika` using `mikasa run --services main.mika`, `mikasa run --backend vm main.mika`, or `mikasa build --backend rust main.mika`. Host-side collections use bounded managed resources; release them and any caller-owned tasks. For real worker concurrency see [Async / await, tasks and promises](native_services_tasks.md).
 
 ### One shared retry budget
 

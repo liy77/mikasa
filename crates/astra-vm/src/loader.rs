@@ -1335,6 +1335,7 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "EffectPair",
             "EffectList",
             "EffectBatch",
+            "EffectRuntime",
         ],
     },
     SourceModule {

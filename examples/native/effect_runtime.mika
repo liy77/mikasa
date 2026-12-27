@@ -1,0 +1,62 @@
+import { EffectRuntime } from @effect
+
+func check_state(rt: EffectRuntime, other: EffectRuntime) {
+    println(rt.handle > 0 && other.handle > 0)
+    println(rt.ref_set(0, 7).ok() && other.ref_get(0).status == -4)
+    println(rt.tx_begin().ok() && rt.tx_set(0, 8).ok() && rt.ref_get(0).value == 7)
+    println(rt.ref_update(0, 2).value == 9 && rt.tx_commit().status == -12)
+    println(rt.tx_retry().ok() && rt.tx_get(0).value == 9 && rt.tx_set(0, 20).ok())
+    println(rt.tx_commit().ok() && rt.ref_get(0).value == 20)
+}
+
+func check_cache(rt: EffectRuntime) {
+    println(rt.suspend(1, 0).ok() && rt.plan_read(0).ok() && rt.plan_map(0, 1).ok())
+    println(rt.cached_with_ttl(1, 10).value == 21 && rt.ref_set(0, 41).ok())
+    println(rt.cached_with_ttl(1, 10).value == 21 && rt.cache_hits().value == 1)
+    println(rt.advance(10).ok() && rt.cached_with_ttl(1, 10).value == 42)
+}
+
+func check_stream(rt: EffectRuntime) {
+    println(rt.queue(2).ok() && rt.stream(2, 3).ok() && rt.stream_to_queue().status == -11)
+    println(rt.queue_size().value == 0 && rt.stream_filter(3).value == 2 && rt.stream_map(2, 2).ok())
+    println(rt.stream_to_queue().ok() && rt.take().value == 6 && rt.take().value == 8 && rt.take().status == -8)
+}
+
+func check_syncs(rt: EffectRuntime) {
+    println(rt.subscribe().ok() && rt.subscribe().ok() && rt.publish(7).value == 2)
+    println(rt.receive(1).value == 7 && rt.receive(1).status == -8 && rt.receive(2).value == 7)
+    println(rt.deferred().ok() && rt.resolve(0).ok() && rt.reject(-7).status == -2 && rt.await_deferred().value == 0)
+    println(rt.semaphore(2).ok() && rt.acquire(2).ok() && rt.acquire(1).status == -8 && rt.release(2).ok())
+}
+
+func check_scope(rt: EffectRuntime) {
+    println(rt.provide_service(1, 12).ok() && rt.open_scope().ok() && rt.update_service_scoped(1, 5).value == 17)
+    println(rt.suspend(2, 13).ok() && rt.plan_log(2).ok() && rt.add_finalizer(2).ok())
+    println(rt.suspend(3, 9).ok() && rt.plan_log(2).ok() && rt.add_finalizer(3).ok())
+    println(rt.with_supervisor(1).ok() && rt.fork_scoped(1, 20).value == 1 && rt.fork_detach(1, 30).value == 2)
+    println(rt.close_scope().ok() && rt.service(1).value == 12 && rt.log_at(0).value == 9 && rt.log_at(1).value == 13)
+    println(rt.join(1).status == -10 && rt.join(2).value == 42 && rt.completed().value == 2)
+}
+
+func check_errors(rt: EffectRuntime) {
+    println(rt.make_span(1).ok() && rt.advance(5).ok() && rt.end_span().value == 5 && rt.track_duration(9, 1).value == 5)
+    println(rt.fail_reason(-7, 13).is_failure() && rt.catch_reason(13, 42).value == 42)
+    println(rt.die(-6).is_defect() && rt.catch_eager(13).defect == -6)
+    println(rt.succeed_some(0).ok() && rt.is_some().value == 1 && rt.get_or_else(9).value == 0)
+}
+
+func main() {
+    rt = EffectRuntime::open()
+    other = EffectRuntime::open()
+    check_state(rt, other)
+    check_cache(rt)
+    check_stream(rt)
+    check_syncs(rt)
+    check_scope(rt)
+    check_errors(rt)
+    closed = rt.close()
+    again = rt.close()
+    stale = rt.ref_get(0)
+    released = other.close()
+    println(closed == 0 && again == -2 && stale.status == -2 && released == 0)
+}

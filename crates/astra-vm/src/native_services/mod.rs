@@ -12,9 +12,13 @@ mod compression;
 mod container;
 mod cpu;
 mod data;
-#[path = "../../../../std/native_effect.rs"]
 #[allow(dead_code)]
-mod effect;
+mod effect {
+    include!("../../../../std/native_effect.rs");
+    pub mod runtime {
+        include!("../../../../std/native_effect_runtime.rs");
+    }
+}
 mod events;
 mod formats;
 mod gpu;
@@ -72,6 +76,7 @@ pub(crate) struct ServiceState {
     ai: ai::AiState,
     buffers: buffer::Buffers,
     schema: schema::SchemaState,
+    effects: effect::runtime::Sessions,
     shared_int: shared_int::SharedIntState,
     browsers: browser::BrowserState,
     c: c_ffi::CState,
@@ -194,6 +199,8 @@ impl ServiceState {
             1140..=1146 => self.schema.invoke(op, args, bank),
             1147 => Ok(effect::effect_now()),
             1148..=1152 => self.schema.invoke(op, args, bank),
+            1153 => Ok(self.effects.dispatch(args[0], args[1], args[2], args[3])),
+            1154 => Ok(self.effects.field(args[0], args[1])),
             1180..=1187 => self.browsers.invoke(op, args, bank),
             1290..=1299 => Ok(self.shared_int.invoke(op, args, bank)),
             _ => Err("native services: unknown operation".into()),
