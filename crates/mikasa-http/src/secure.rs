@@ -25,7 +25,10 @@ impl Drop for SecureServer {
         self.listener.abort();
     }
 }
+static NEXT_CONNECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 pub struct Exchange {
+    /// Unique within this process for the lifetime of the accepted connection.
+    pub connection_id: u64,
     pub method: String,
     pub path: String,
     pub headers: Vec<(String, Vec<u8>)>,
@@ -33,7 +36,7 @@ pub struct Exchange {
     pub protocol: i64,
     pub reply: Reply,
 }
-pub struct Reply(oneshot::Sender<Response<Bytes>>);
+pub struct Reply(pub(super) oneshot::Sender<Response<Bytes>>);
 impl Reply {
     pub fn send(self, status: u16, mime: &str, data: &[u8], head: bool) -> Result<(), i64> {
         let mut reply = Response::builder()
@@ -80,6 +83,7 @@ async fn dispatch(
     parts: hyper::http::request::Parts,
     body: Vec<u8>,
     protocol: i64,
+    connection_id: u64,
 ) -> Result<Response<Bytes>, i64> {
     if let Some(n) = parts.headers.get("content-length") {
         if n.to_str().ok().and_then(|s| s.parse::<usize>().ok()) != Some(body.len()) {
@@ -93,6 +97,7 @@ async fn dispatch(
         .map(|(n, v)| (n.to_string(), v.as_bytes().to_vec()))
         .collect();
     let request = Exchange {
+        connection_id,
         method: parts.method.to_string(),
         path: parts
             .uri
@@ -116,6 +121,7 @@ async fn serve_tcp(
     let Ok(tls) = tokio_rustls::TlsAcceptor::from(config).accept(socket).await else {
         return;
     };
+    let connection_id = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
     let h2 = tls.get_ref().1.alpn_protocol() == Some(b"h2");
     let io = TokioIo::new(tls);
     let service = move |req: Request<hyper::body::Incoming>| {
@@ -135,9 +141,15 @@ async fn serve_tcp(
                 .await
                 .map_err(|_| TOO_LARGE)?
                 .to_bytes();
-            dispatch(tx, parts, body.to_vec(), if h2 { 2 } else { 1 })
-                .await
-                .map(|r| r.map(Full::new))
+            dispatch(
+                tx,
+                parts,
+                body.to_vec(),
+                if h2 { 2 } else { 1 },
+                connection_id,
+            )
+            .await
+            .map(|r| r.map(Full::new))
         }
     };
     // Hyper's error type must implement Error.
@@ -168,6 +180,7 @@ async fn serve_udp(incoming: quinn::Incoming, tx: SyncSender<Exchange>) {
     let Ok(connection) = incoming.await else {
         return;
     };
+    let connection_id = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
     let mut builder = h3::server::builder();
     builder.max_field_section_size(HEAD as u64);
     let Ok(mut server) = builder
@@ -199,8 +212,12 @@ async fn serve_udp(incoming: quinn::Incoming, tx: SyncSender<Exchange>) {
                             Err(_)=>return,
                         }
                     }
-                    let Ok(response)=dispatch(tx,parts,body,3).await else{return};
-                    let (parts,data)=response.into_parts();
+                    let head=parts.method==Method::HEAD;
+                    let Ok(response)=dispatch(tx,parts,body,3,connection_id).await else{return};
+                    let (mut parts,data)=response.into_parts();
+                    // An empty HTTP/3 HEAD stream must also work with peers that
+                    // compare the advertised length to the received DATA frames.
+                    if head {parts.headers.remove("content-length");}
                     if stream.send_response(Response::from_parts(parts,())).await.is_err(){return;}
                     if !data.is_empty() && stream.send_data(data).await.is_err(){return;}
                     let _=stream.finish().await;

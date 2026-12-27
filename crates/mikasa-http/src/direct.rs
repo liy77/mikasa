@@ -53,6 +53,7 @@ fn uri(q: &HttpRequest) -> Option<&Uri> {
 struct Driver {
     authority: Authority,
     client: Client<HttpConnector, Empty<Bytes>>,
+    lane: Option<hyper::client::conn::http1::SendRequest<Empty<Bytes>>>,
     io: tokio::runtime::Runtime,
     last: Instant,
     recent_fast_reply: bool,
@@ -100,13 +101,19 @@ impl Driver {
         Some(Self {
             authority: authority.clone(),
             client,
+            lane: None,
             io,
             last: Instant::now(),
             recent_fast_reply: false,
         })
     }
 
-    async fn exchange(&self, q: &HttpRequest, uri: Uri) -> Result<HttpResponse, i64> {
+    async fn exchange(
+        client: &Client<HttpConnector, Empty<Bytes>>,
+        lane: Option<&mut Option<hyper::client::conn::http1::SendRequest<Empty<Bytes>>>>,
+        q: &HttpRequest,
+        uri: Uri,
+    ) -> Result<HttpResponse, i64> {
         let mut request = Request::new(Empty::new());
         *request.uri_mut() = uri;
         *request.method_mut() = q.method.clone();
@@ -115,11 +122,54 @@ impl Driver {
             .headers_mut()
             .entry("accept")
             .or_insert(HeaderValue::from_static("*/*"));
-        let response = self
-            .client
-            .request(request)
-            .await
-            .map_err(|e| nested_error(&e, 16).unwrap_or(HTTP_ERROR))?;
+        // A synchronous hosted service owns its driver exclusively until the
+        // body is consumed. Keep a ready sender across calls, with Hyper still
+        // responsible for all framing, EOF and header validation.
+        let response = if let Some(slot) = lane {
+            let authority = request.uri().authority().ok_or(INVALID)?.clone();
+            if slot.as_ref().is_none_or(|s| s.is_closed()) {
+                let host = authority.host().trim_matches(['[', ']']);
+                let port = authority.port_u16().unwrap_or(80);
+                let tcp =
+                    tokio::time::timeout(CONNECT, tokio::net::TcpStream::connect((host, port)))
+                        .await
+                        .map_err(|_| TIMEOUT)?
+                        .map_err(|e| io_status(&e))?;
+                tcp.set_nodelay(true).map_err(|e| io_status(&e))?;
+                let (sender, connection) = hyper::client::conn::http1::Builder::new()
+                    .read_buf_exact_size(Some(128 * 1024))
+                    .handshake(hyper_util::rt::TokioIo::new(tcp))
+                    .await
+                    .map_err(|_| HTTP_ERROR)?;
+                tokio::spawn(connection);
+                *slot = Some(sender);
+            }
+            let sender = slot.as_mut().ok_or(FAIL)?;
+            sender.ready().await.map_err(|_| HTTP_ERROR)?;
+            request.headers_mut().insert(
+                "host",
+                HeaderValue::from_str(authority.as_str()).map_err(|_| INVALID)?,
+            );
+            *request.uri_mut() = Uri::builder()
+                .path_and_query(
+                    request
+                        .uri()
+                        .path_and_query()
+                        .cloned()
+                        .unwrap_or_else(|| hyper::http::uri::PathAndQuery::from_static("/")),
+                )
+                .build()
+                .map_err(|_| INVALID)?;
+            sender
+                .send_request(request)
+                .await
+                .map_err(|e| nested_error(&e, 16).unwrap_or(HTTP_ERROR))?
+        } else {
+            client
+                .request(request)
+                .await
+                .map_err(|e| nested_error(&e, 16).unwrap_or(HTTP_ERROR))?
+        };
         let (parts, mut incoming) = response.into_parts();
         let length = incoming.size_hint().exact();
         if length.is_some_and(|n| n > q.limit as u64) {
@@ -186,7 +236,7 @@ impl Driver {
 }
 
 // None always means "not started". Never replay an exchange after an error.
-pub(super) fn send(q: &HttpRequest) -> Option<HttpResponse> {
+pub(super) fn send(q: &HttpRequest, hosted: bool) -> Option<HttpResponse> {
     if !eligible(q) || tokio::runtime::Handle::try_current().is_ok() {
         return None;
     }
@@ -214,9 +264,17 @@ pub(super) fn send(q: &HttpRequest) -> Option<HttpResponse> {
     let mut driver = Driver::acquire(host)?;
     let started = Instant::now();
     let hot = driver.recent_fast_reply && driver.last.elapsed() < Duration::from_millis(1);
+    if driver.last.elapsed() >= IDLE {
+        driver.lane = None;
+    }
     let result = driver.io.block_on(async {
         let exchange = async {
-            let mut reply = std::pin::pin!(driver.exchange(q, uri.clone()));
+            let mut reply = std::pin::pin!(Driver::exchange(
+                &driver.client,
+                hosted.then_some(&mut driver.lane),
+                q,
+                uri.clone()
+            ));
             // On a burst of short exchanges, keep the reactor polling briefly
             // instead of parking the caller immediately. Never extend the
             // budget across frames, or poll on a cold/slow connection.
@@ -247,4 +305,120 @@ pub(super) fn send(q: &HttpRequest) -> Option<HttpResponse> {
         }
     }
     Some(result.unwrap_or_else(HttpResponse::failed))
+}
+
+// One buffered secure exchange on the synchronous service thread. Streamed
+// requests keep the background runtime so a stalled caller cannot stall peers.
+struct SecureDriver {
+    setup: Setup,
+    io: tokio::runtime::Runtime,
+    client: Option<reqwest::Client>,
+    quic: super::quic_client::Cache,
+    last: Instant,
+}
+thread_local! {
+    static SECURE: std::cell::RefCell<Option<SecureDriver>> = const { std::cell::RefCell::new(None) };
+}
+pub(super) fn buffered(q: &HttpRequest) -> Option<HttpResponse> {
+    // A previous stream or preconnect already owns a live background driver.
+    if q.setup.protocol == 3 && q.quic.lock().ok()?.is_some() {
+        return None;
+    }
+    if !matches!(q.setup.protocol, 2 | 3)
+        || q.state != 0
+        || tokio::runtime::Handle::try_current().is_ok()
+        || !matches!(q.method, Method::GET | Method::HEAD)
+        || !matches!(&q.body,Payload::Bytes(bytes) if bytes.is_empty())
+        || !matches!(&q.fields, Fields::None)
+        || q.setup.proxy.is_some()
+        || q.setup.gzip
+        || q.setup.redirects > 0
+    {
+        return None;
+    }
+    let url = q.url.as_ref()?;
+    SECURE.with(|cache| {
+        let mut slot = cache.try_borrow_mut().ok()?;
+        if slot
+            .as_ref()
+            .is_none_or(|d| d.setup != q.setup || d.last.elapsed() > Duration::from_secs(15))
+        {
+            let io = tokio::runtime::Builder::new_current_thread()
+                .event_interval(1)
+                .enable_all()
+                .build()
+                .ok()?;
+            let client = if q.setup.protocol == 2 {
+                Some(build_client(&q.setup).ok()?)
+            } else {
+                None
+            };
+            *slot = Some(SecureDriver {
+                setup: q.setup.clone(),
+                io,
+                client,
+                quic: Default::default(),
+                last: Instant::now(),
+            });
+        }
+        let driver = slot.as_mut()?;
+        let start = Instant::now();
+        let burst = driver.last.elapsed() < Duration::from_millis(1);
+        let outcome = driver.io.block_on(async {
+            let mut run = std::pin::pin!(async {
+                if let Some(client) = &driver.client {
+                    let mut request = client
+                        .request(q.method.clone(), url.clone())
+                        .headers(q.headers.clone());
+                    if let Some(most) = q.timeout {
+                        request = request.timeout(most);
+                    }
+                    let mut response = request.send().await.map_err(reqwest_error)?;
+                    if response.version() != hyper::Version::HTTP_2 {
+                        return Err(HTTP_ERROR);
+                    }
+                    let length = response.content_length();
+                    if length.is_some_and(|n| n > q.limit as u64) {
+                        return Err(TOO_LARGE);
+                    }
+                    let head = Head {
+                        protocol: 2,
+                        status: i64::from(response.status().as_u16()),
+                        length,
+                        url: response.url().as_str().to_owned(),
+                        headers: std::mem::take(response.headers_mut()),
+                    };
+                    let mut body = Vec::with_capacity(length.unwrap_or(0).min(1 << 20) as usize);
+                    while let Some(chunk) = response.chunk().await.map_err(reqwest_error)? {
+                        if chunk.len() > q.limit.saturating_sub(body.len()) {
+                            return Err(TOO_LARGE);
+                        }
+                        body.extend_from_slice(&chunk);
+                    }
+                    Ok(HttpResponse {
+                        head,
+                        body: body.into(),
+                        ..Default::default()
+                    })
+                } else {
+                    let mut request = q.clone();
+                    request.quic = driver.quic.clone();
+                    request.run_h3(None, None).await
+                }
+            });
+            poll_fn(|cx| {
+                let value = run.as_mut().poll(cx);
+                if burst && value.is_pending() && start.elapsed() < Duration::from_micros(175) {
+                    cx.waker().wake_by_ref();
+                }
+                value
+            })
+            .await
+        });
+        driver.last = Instant::now();
+        if outcome.is_err() {
+            *slot = None;
+        }
+        Some(outcome.unwrap_or_else(HttpResponse::failed))
+    })
 }

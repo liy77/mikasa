@@ -126,13 +126,11 @@ fn split_responses_reuse_the_direct_connection() {
 #[test]
 fn a_connection_made_ahead_is_used() {
     let (at, taken) = server();
-    HttpRequest::get(&format!("{at}/v1/chat?key=1")).connect_ahead();
-    let start = Instant::now();
-    while taken.load(Ordering::SeqCst) == 0 && start.elapsed() < Duration::from_secs(5) {
-        std::thread::sleep(Duration::from_millis(5));
-    }
+    let ready = HttpRequest::get(&format!("{at}/v1/chat?key=1"))
+        .preconnect()
+        .unwrap();
+    runtime().unwrap().block_on(ready).unwrap();
     assert_eq!(taken.load(Ordering::SeqCst), 1, "HEAD was not sent");
-    std::thread::sleep(Duration::from_millis(150));
     assert!(HttpRequest::get(&format!("{at}/echo")).send().ok());
     assert_eq!(taken.load(Ordering::SeqCst), 1);
 }
@@ -238,21 +236,44 @@ fn downloads_are_whole_or_not_there() {
 
 #[test]
 fn many_answers_arrive_side_by_side() {
-    let (at, _) = server();
-    let start = Instant::now();
-    let mut open: Vec<HttpStream> = (0..100)
-        .map(|_| HttpRequest::get(&format!("{at}/lines")).start())
-        .collect();
-    assert!(start.elapsed() < Duration::from_millis(200));
+    // Gate the last two lines on the first line from all 100 requests. A
+    // serialized implementation cannot reach the gate even on a fast host.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/lines", listener.local_addr().unwrap());
+    let (release, gate) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let mut sockets = Vec::new();
+        for _ in 0..100 {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(10)))
+                .unwrap();
+            read_request(&mut BufReader::new(socket.try_clone().unwrap())).unwrap();
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\na\r\ndata: 0\r\n\n\r\n",
+                )
+                .unwrap();
+            sockets.push(socket);
+        }
+        gate.recv_timeout(Duration::from_secs(10)).unwrap();
+        for mut socket in sockets {
+            socket
+                .write_all(b"a\r\ndata: 1\r\n\n\r\na\r\ndata: 2\r\n\n\r\n0\r\n\r\n")
+                .unwrap();
+        }
+    });
+    let mut open: Vec<HttpStream> = (0..100).map(|_| HttpRequest::get(&url).start()).collect();
     for stream in &mut open {
         assert_eq!(stream.status(), 200);
         assert_eq!(stream.next_line().as_deref(), Some("data: 0"));
     }
+    release.send(()).unwrap();
     for stream in open {
         assert_eq!(stream.finish().text(), "\ndata: 1\r\n\ndata: 2\r\n\n");
     }
-    // One takes 240 ms: together they take little more.
-    assert!(start.elapsed() < Duration::from_millis(1500));
+    worker.join().unwrap();
+    let (at, _) = server();
     let mut silent = HttpRequest::get(&format!("{at}/silent")).start();
     assert_eq!(silent.wait(20), 0);
     let mut stream = HttpRequest::get(&format!("{at}/big")).start();
@@ -419,6 +440,164 @@ fn protocol_validation_does_not_fall_back_to_plaintext() {
     assert_eq!(request.protocol(4), INVALID);
     let mut request = HttpRequest::get("https://127.0.0.1/");
     assert_eq!(request.protocol(3), 0);
-    request.compressed();
+    assert_eq!(request.proxy("http://127.0.0.1:1"), 0);
     assert_eq!(request.send().status(), INVALID);
+}
+
+fn h3_fixture() -> (secure::SecureServer, HttpRequest) {
+    let cert = include_bytes!("../../astra-vm/src/native_services/test_tls/server.der");
+    let key = include_bytes!("../../astra-vm/src/native_services/test_tls/test-only-key.der");
+    let root = include_bytes!("../../astra-vm/src/native_services/test_tls/ca.der");
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![CertificateDer::from(cert.to_vec())],
+        rustls::pki_types::PrivateKeyDer::try_from(key.to_vec()).unwrap(),
+    )
+    .unwrap();
+    let server = secure::SecureServer::bind("127.0.0.1:0".parse().unwrap(), config, true).unwrap();
+    let mut request = HttpRequest::get(&format!("https://{}/start", server.address()));
+    assert_eq!(request.timeout(5000), 0);
+    assert_eq!(request.add_root(root), 0);
+    assert_eq!(request.protocol(3), 0);
+    (server, request)
+}
+#[test]
+fn http3_redirect_gzip_and_reuse() {
+    let (server, mut request) = h3_fixture();
+    request.compressed();
+    request.redirects(1);
+    let receive = || {
+        server
+            .accept(Instant::now() + Duration::from_secs(6))
+            .unwrap()
+    };
+    let mut conn = None;
+    for limit in [4, 3] {
+        request.limit(limit);
+        let stream = request.start();
+        let first = receive();
+        assert_eq!(
+            *conn.get_or_insert(first.connection_id),
+            first.connection_id
+        );
+        assert_eq!(first.path, "/start");
+        first
+            .reply
+            .0
+            .send(
+                hyper::Response::builder()
+                    .status(302)
+                    .header("location", "/final")
+                    .body(Bytes::new())
+                    .unwrap(),
+            )
+            .unwrap();
+        let next = receive();
+        assert_eq!(Some(next.connection_id), conn);
+        assert_eq!(next.path, "/final");
+        assert!(next
+            .headers
+            .iter()
+            .any(|(k, v)| k == "accept-encoding" && v == b"gzip"));
+        let bytes = Bytes::from_static(&[
+            31, 139, 8, 0, 0, 0, 0, 0, 2, 255, 75, 207, 207, 79, 1, 0, 146, 78, 132, 108, 4, 0, 0,
+            0,
+        ]);
+        next.reply
+            .0
+            .send(
+                hyper::Response::builder()
+                    .status(200)
+                    .header("content-encoding", "gzip")
+                    .header("content-length", bytes.len())
+                    .body(bytes)
+                    .unwrap(),
+            )
+            .unwrap();
+        let response = stream.finish();
+        if limit == 4 {
+            assert_eq!(response.status(), 200);
+            assert_eq!(response.bytes(), b"good");
+            assert_eq!(response.header("content-encoding"), None);
+            assert!(response.final_url().ends_with("/final"));
+        } else {
+            assert_eq!(response.status(), TOO_LARGE);
+        }
+    }
+    for target in ["http://example.org/", "https://example.org/"] {
+        let stream = request.start();
+        receive()
+            .reply
+            .0
+            .send(
+                hyper::Response::builder()
+                    .status(307)
+                    .header("location", target)
+                    .body(Bytes::new())
+                    .unwrap(),
+            )
+            .unwrap();
+        assert_eq!(stream.finish().status(), REDIRECT_ERROR);
+    }
+}
+#[test]
+fn http3_uses_the_socks_udp_association() {
+    use std::net::UdpSocket;
+    let (server, mut request) = h3_fixture();
+    let ctl = TcpListener::bind("127.0.0.1:0").unwrap();
+    let target = server.address();
+    let udp = UdpSocket::bind("127.0.0.1:0").unwrap();
+    udp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let relay = udp.local_addr().unwrap();
+    assert_eq!(
+        request.proxy(&format!("socks5://{}", ctl.local_addr().unwrap())),
+        0
+    );
+    let peer = std::thread::spawn(move || {
+        let (mut tcp, _) = ctl.accept().unwrap();
+        let mut data = [0u8; 65536];
+        tcp.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        tcp.read_exact(&mut data[..3]).unwrap();
+        assert_eq!(data[..3], [5, 1, 0]);
+        tcp.write_all(&[5, 0]).unwrap();
+        tcp.read_exact(&mut data[..10]).unwrap();
+        assert_eq!(data[..4], [5, 3, 0, 1]);
+        let mut reply = vec![5, 0, 0, 1, 127, 0, 0, 1];
+        reply.extend(relay.port().to_be_bytes());
+        tcp.write_all(&reply).unwrap();
+        let mut address = None;
+        let mut header = [0; 10];
+        while let Ok((n, source)) = udp.recv_from(&mut data[10..]) {
+            if source == target {
+                data[..10].copy_from_slice(&header);
+                udp.send_to(&data[..10 + n], address.unwrap()).unwrap();
+            } else {
+                if n == 1 {
+                    break;
+                }
+                address = Some(source);
+                header.copy_from_slice(&data[10..20]);
+                assert_eq!(header[..8], [0, 0, 0, 1, 127, 0, 0, 1]);
+                assert_eq!(header[8..], target.port().to_be_bytes());
+                udp.send_to(&data[20..10 + n], target).unwrap();
+            }
+        }
+        assert!(address.is_some());
+    });
+    let stream = request.start();
+    let r = server
+        .accept(Instant::now() + Duration::from_secs(6))
+        .unwrap();
+    r.reply.send(200, "text/plain", b"ok", false).unwrap();
+    assert_eq!(stream.finish().bytes(), b"ok");
+    UdpSocket::bind("127.0.0.1:0")
+        .unwrap()
+        .send_to(&[0], relay)
+        .unwrap();
+    peer.join().unwrap();
 }

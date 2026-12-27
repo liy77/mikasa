@@ -105,7 +105,8 @@ def main():
     clients["Native AOT send"] = [astra, "native-services", "astra.mika"]
     cpu = next(line.split(":")[-1].strip() for line in Path("/proc/cpuinfo").read_text().splitlines()
                if line.startswith("model name"))
-    report = dict(revision=args.revision, platform=platform.platform(), cpu=cpu,
+    report = dict(protocol=1, single_connection=True, affinity=sorted(os.sched_getaffinity(0)),
+                  revision=args.revision, platform=platform.platform(), cpu=cpu,
                   flags={"precise": "cargo build --release", "curl": "cc -O3 -std=c17 -lcurl",
                          "blood": "BLOOD_STD_STORE=0 --frozen build --release --opt 3 --lto off",
                          "astra": "cargo build --release --locked -p astra-vm --bin astra; run or native-services (hosted ELF x86-64)"},

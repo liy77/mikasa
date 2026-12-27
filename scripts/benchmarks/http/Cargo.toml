@@ -10,8 +10,13 @@ publish = false
 mikasa-precise = { path = "../../../crates/mikasa-precise" }
 
 [dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 mikasa-http = { path = "../../../crates/mikasa-http" }
 
 [[bin]]
 name = "precise"
 path = "main.rs"
+
+[[bin]]
+name = "secure-server"
+path = "server.rs"
