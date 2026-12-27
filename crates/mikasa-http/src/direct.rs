@@ -222,7 +222,7 @@ pub(super) fn send(q: &HttpRequest) -> Option<HttpResponse> {
             // budget across frames, or poll on a cold/slow connection.
             poll_fn(|cx| {
                 let result = reply.as_mut().poll(cx);
-                if result.is_pending() && hot && started.elapsed() < Duration::from_micros(64) {
+                if result.is_pending() && hot && started.elapsed() < Duration::from_micros(96) {
                     cx.waker().wake_by_ref();
                 }
                 result

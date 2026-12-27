@@ -39,7 +39,7 @@ fn try_submit(
     mailbox_ptr(stream, c, pipe);
     // The last buffered response has immutable metadata. Only a live,
     // matching handle and zero trailing arguments can use this shortcut.
-    // Streams, stale handles, other requests and close always use the host.
+    // Streams, stale handles, and other requests always use the host.
     let normal = c.label();
     c.emit(&[0x48, 0x8b, 0x44, 0x24, 16, 0x48, 0x85, 0xc0]); // rax = first argument
     c.branch(Cond::LessEqual, normal);
@@ -58,6 +58,15 @@ fn try_submit(
         c.emit(&[0x49, 0x8b, 0x42, offset, 0x48, 0x83, 0xc4, 56, 0xc3]);
         c.bind(next);
     }
+    // Acknowledge the close only if the broker still owns an active
+    // offer for this exact id. Otherwise issue the ordinary RPC.
+    c.emit(&[0x48, 0x3d]);
+    c.emit(&659u32.to_le_bytes());
+    c.branch(Cond::NotEqual, normal);
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 16, 0x31, 0xd2]); // rax=id, edx=0
+    c.emit(&[0xf0, 0x49, 0x0f, 0xb1, 0x52, 96]); // lock cmpxchg [r10+96],rdx
+    c.branch(Cond::NotEqual, normal);
+    c.emit(&[0x49, 0x89, 0x52, 56, 0x31, 0xc0, 0x48, 0x83, 0xc4, 56, 0xc3]); // invalidate and return 0
     c.bind(normal);
     c.emit(&[0x49, 0x83, 0x3a, 1]); // armed?
     c.branch(Cond::NotEqual, pipe);

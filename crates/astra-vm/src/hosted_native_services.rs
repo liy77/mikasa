@@ -87,8 +87,20 @@ fn broker<R: Read>(
     };
     // Bytes the guest sends with its next call.
     let mut live = BANK_FLOOR;
+    let mut offered = None;
     loop {
         let packet = mail.and_then(Mailbox::receive);
+        // A buffered close cannot change the byte bank. Execute it exactly
+        // once, using the host's own handle, before the next operation or
+        // blocking read. The atomic exchange decides races with timeout.
+        if let (Some(slot), Some(id)) = (mail, offered.take()) {
+            if slot.take_close() {
+                let (code, _, _) = invoke(659, [id, 0, 0, 0], bank)?;
+                if code != 0 {
+                    return Err("invalid buffered response release".into());
+                }
+            }
+        }
         let magic = if packet.is_some() {
             CALL
         } else if let Some(tag) = read_magic(&mut from_guest)? {
@@ -187,6 +199,10 @@ fn broker<R: Read>(
                 head[32..].copy_from_slice(&(ask as u64).to_le_bytes());
                 if scalar_only(op) {
                     if let Some(slot) = mail {
+                        if op == 655 && value > 0 {
+                            slot.offer_close(value);
+                            offered = Some(value);
+                        }
                         slot.arm();
                     }
                 }

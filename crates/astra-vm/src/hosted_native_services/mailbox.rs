@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 pub(super) struct Mailbox {
     #[cfg(target_os = "linux")]
     file: std::fs::File,
-    words: std::ptr::NonNull<[AtomicU64; 12]>,
+    words: std::ptr::NonNull<[AtomicU64; 13]>,
 }
 
 // SAFETY: the unique owner moves into the broker thread. The only shared
@@ -102,7 +102,7 @@ impl Mailbox {
             super::HELLO
         }
     }
-    fn cells(&self) -> &[AtomicU64; 12] {
+    fn cells(&self) -> &[AtomicU64; 13] {
         // SAFETY: the mmap is page-aligned, initialized, sealed against
         // truncation and kept alive by self. All accesses are atomic.
         unsafe { self.words.as_ref() }
@@ -122,6 +122,15 @@ impl Mailbox {
         }
     }
 
+    // Offer only the most recently returned buffered response. The guest
+    // may exchange its id for zero once. The broker revokes this offer
+    // before handling another call or sleeping on the pipe.
+    pub(super) fn offer_close(&self, handle: i64) {
+        self.cells()[12].store(handle as u64, Release);
+    }
+    pub(super) fn take_close(&self) -> bool {
+        self.cells()[12].swap(0, AcqRel) == 0
+    }
     pub(super) fn arm(&self) {
         self.cells()[0].store(1, Release);
     }
@@ -160,6 +169,14 @@ mod tests {
     #[test]
     fn submission_and_timeout_have_one_winner() {
         let Some(page) = Mailbox::new() else { return };
+        page.offer_close(42);
+        assert!(!page.take_close());
+        page.offer_close(43);
+        assert_eq!(
+            page.cells()[12].compare_exchange(43, 0, AcqRel, Relaxed),
+            Ok(43)
+        );
+        assert!(page.take_close());
         page.arm();
         assert_eq!(page.receive(), None);
         let c = page.cells();
