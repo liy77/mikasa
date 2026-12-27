@@ -80,6 +80,33 @@ func main() {
 
 `EffectList` can hold 0–64 plans. `push` appends a plan, returning 0 or an error. `all(list)` runs sequentially in insertion order and stops before starting the next plan on any failure, defect or cleanup failure. Its independent `EffectBatch` records `status`, `defect`, `cleanup_status`, `count` (successful prefix length), `ok()`, and checked `value_at(index)` returning an `EffectResult` for zero-based indexing. The input list remains usable and both list and batch have explicit `close()`. `all2(first,second)` runs two plans without list allocation and returns an `EffectPair` with `first`, `second`, `count` and status fields. `all_pure(first,second)` does the same using `run_pure()` and works in WASM. No automatic parallel execution or cancellation of already running caller-owned tasks.
 
+## Concurrency and races
+
+In the lab, choose **sequential** for one active reading, **numbered** to set a concurrency limit, or **unbounded** to start all four readings together. This control schedules task starts. The Mikasa program uses `Task` to overlap waits and `Effect::all` to collect results in order. Temperatures are local inputs. The payment example stops on the first credit or payment failure.
+
+`Effect::race(first, second, timeout_ms)` races two running tasks. `Effect::race_all(handles, timeout_ms)` accepts 1 to 64 task IDs. Both return an `EffectResult` with the first observed success. The rabbit has value 3 in this example.
+
+```mikasa
+import { Effect } from @effect
+import { Task } from @async
+
+func main() {
+    cat = Task::sleep(940, 1)
+    dog = Task::sleep(630, 2)
+    rabbit = Task::sleep(410, 3)
+    winner = Effect::race_all([cat.id(), dog.id(), rabbit.id()], 3000)
+    println(winner.value)
+    cat.cancel()
+    dog.cancel()
+    rabbit.cancel()
+    cat.close()
+    dog.close()
+    println(rabbit.close())
+}
+```
+
+Rejection or cancellation of one task leaves the others in the race. If all fail, the last observed failure wins. Already completed tasks are checked in input order. The group shares a single 0–60,000 ms deadline. Zero polls the current state. Timeout returns -8. The caller owns cancellation and closing. The lab cancels unfinished tasks and marks them in orange.
+
 ## Retry, timeout and ensuring
 
 ```mikasa

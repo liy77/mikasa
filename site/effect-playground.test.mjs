@@ -106,10 +106,10 @@ test('every public @effect method has a real selectable example',async()=>{
    const name=titleFor(className,method[1]);if(!name)continue;
    count++;if(!labels.has(name))missing.push(className+'.'+method[1]);
  }
- assert.equal(count,55);assert.deepEqual(missing,[]);
+ assert.equal(count,57);assert.deepEqual(missing,[]);
  for(const example of exampleCatalog()){
    const code=exampleCode(example.tab,example.state);
-   const method=example.title.split(/::|\./).at(-1);
+   const method=example.mode===55?"all":example.mode===56?"should_retry":example.title.split(/::|\./).at(-1);
    assert.ok(code.includes(method+'('),example.title+' must actually call its method');
  }
 });
@@ -225,7 +225,7 @@ test('primary UI transients are bounded PCM, with explicit CC0 fallback routes',
 
 test('all browser examples execute with the real WASM adapter',async()=>{
   const catalog=exampleCatalog();
-  assert.equal(catalog.length,57);
+  assert.equal(catalog.length,61);
   for(const {tab,state,engine,title} of catalog){
     assert.ok(['wasm','browser'].includes(engine),title);
     if(tab!=='outcome')continue;
@@ -283,4 +283,42 @@ test('a pending Promise reaches the real timeout without a producer',async()=>{
   assert.equal(data.reason,'timeout');assert.equal(data.result.status,-8);
   assert.ok(data.elapsedMs>=15);
   assert.doesNotMatch(exampleCode('outcome',state),/promise\.(resolve|reject)/);
+});
+
+test('concurrency limits control admission, preserve order and stop on the first failure',async()=>{
+ const state=exampleCatalog().find(e=>e.mode===18).state;
+ await Promise.all([1,2,3,0].map(async concurrency=>{
+   let active=0,peak=0;
+   const {result}=await runBrowserPlan(e,{...state,concurrency},new AbortController().signal,step=>{
+     active+=step.phase==='running'?1:-1;peak=Math.max(peak,active);
+   });
+   assert.equal(peak,concurrency||4);assert.equal(active,0);
+   assert.deepEqual(result.values,[27,12,21,16]);assert.equal(result.ok,true);
+ }));
+ const {result}=await runBrowserPlan(e,{...state,concurrency:2,failAt:1});
+ assert.equal(result.status,-7);
+ assert.deepEqual(result.states,['interrupted','failure','skipped','skipped']);
+ const payment=await runBrowserPlan(e,{...state,mode:55,paymentFail:1});
+ assert.deepEqual(payment.result.states,['success','failure','skipped']);
+});
+test('first success wins, losers are interrupted, and failures do not win',async()=>{
+ const state=exampleCatalog().find(e=>e.mode===54).state;
+ const [normal,recovered,failed,pair]=await Promise.all([state,{...state,raceCase:1},{...state,raceCase:2},{...state,mode:49}].map(s=>runBrowserPlan(e,s)));
+ assert.deepEqual(normal.result.states,['interrupted','interrupted','interrupted','success']);
+ assert.equal(normal.result.winner,3);assert.equal(normal.result.value,4);
+ assert.equal(recovered.result.states[3],'failure');assert.equal(recovered.result.winner,1);
+ assert.equal(failed.result.winner,-1);assert.equal(failed.result.ok,false);
+ assert.ok(failed.result.states.every(s=>s==='failure'));
+ assert.equal(pair.result.winner,1);
+ const controller=new AbortController(),events=[];
+ const run=runBrowserPlan(e,state,controller.signal,step=>events.push(step.phase));
+ controller.abort();await assert.rejects(run,{name:'AbortError'});
+ assert.deepEqual(events,Array(4).fill('running'));
+});
+test('alarm schedule respects transient failure count, limits and exponential delays',async()=>{
+ const state=exampleCatalog().find(e=>e.mode===56).state;
+ const [fixed,exponential,failed]=await Promise.all([{},{backoff:1},{tries:1,misses:2}].map(extra=>runBrowserPlan(e,{...state,spacing:100,...extra})));
+ assert.deepEqual(fixed.result.history.map(h=>h.delay),[100,100,0]);
+ assert.deepEqual(exponential.result.history.map(h=>h.delay),[100,200,0]);
+ assert.equal(fixed.result.ok,true);assert.equal(failed.result.status,-7);
 });

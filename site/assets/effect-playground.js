@@ -1,7 +1,7 @@
 /* Effect lab — UI for the exact std/native_effect.rs WebAssembly adapter.
    No network requests, user-code execution, synthetic task or retry runner. */
 const initial=Object.freeze({
-  outcome:{mode:6,status:7,value:10,nextStatus:0,nextValue:42,sourceKind:0,mapOperation:0,operation:0,left:21,right:2,operation2:2,left2:6,right2:7,duration:350,timeout:1000,cleanup:0,attempts:3,initial:20,maximum:100,index:0,rio:27,berlin:12,tokyo:21,london:16,failAt:-1,pending:false},
+  outcome:{mode:6,status:7,value:10,nextStatus:0,nextValue:42,sourceKind:0,mapOperation:0,operation:0,left:21,right:2,operation2:2,left2:6,right2:7,duration:350,timeout:1000,cleanup:0,attempts:3,initial:20,maximum:100,index:0,rio:27,berlin:12,tokyo:21,london:16,failAt:-1,pending:false,concurrency:1,parallel:2,raceCase:0,paymentFail:2,tries:4,misses:2,spacing:550,backoff:0},
   cleanup:{status:7,value:10,cleanup:-5,cleanupAgain:-6,nextValue:42,mode:3},
   retry:{mode:50,attempts:5,initial:100,maximum:250,status:7,cleanup:0,sourceKind:0,attempt:1},
   deadline:{mode:60,duration:1500},
@@ -25,7 +25,9 @@ const outcomeChoices=[
   [0,'Effect::from_status','create'],[5,'Effect::fail','create'],[6,'Effect::succeed','create'],[7,'Effect::die','create'],
   [1,'and_then','compose'],[2,'recover','compose'],[8,'flat_map','compose'],[9,'tap','compose'],[10,'catch_all','compose'],[28,'or_else','compose'],
   [11,'as_value','transform'],[12,'map_add','transform'],[13,'map_multiply','transform'],[27,'map','transform'],[19,'is_failure','transform'],[20,'is_defect','transform'],[33,'EffectResult.ok','transform'],[32,'with_cleanup','transform'],
-  [14,'Effect::sync','pure'],[29,'Effect::try_sync','pure'],[24,'Effect::succeed_plan','pure'],[25,'Effect::fail_plan','pure'],[26,'Effect::die_plan','pure'],[15,'Effect::all_pure','pure'],[18,'Effect::all','pure'],[31,'Effect::all2','pure'],[34,'plan.run_pure','pure'],[35,'plan.run','pure'],[36,'EffectPair.ok','pure'],
+  [14,'Effect::sync','pure'],[29,'Effect::try_sync','pure'],[24,'Effect::succeed_plan','pure'],[25,'Effect::fail_plan','pure'],[26,'Effect::die_plan','pure'],[15,'Effect::all_pure','pure'],[31,'Effect::all2','pure'],[34,'plan.run_pure','pure'],[35,'plan.run','pure'],[36,'EffectPair.ok','pure'],
+  [18,'Effect::all','browser'],[49,'Effect::race','browser'],[54,'Effect::race_all','browser'],
+  [55,'Effect::all (short circuit)','browser'],[56,'Retry (schedule)','browser'],
   [16,'Effect::sleep','browser'],[17,'Effect::promise','browser'],[30,'Effect::try_promise','browser'],[21,'plan.timeout','browser'],[22,'plan.retry','browser'],[23,'plan.ensuring','policy'],
   [37,'plan.retry_within','browser'],[38,'RetryPolicy::fixed','policy'],[39,'RetryPolicy::immediate','policy'],
   [40,'EffectList::create','resource'],[41,'list.valid','resource'],[42,'list.count','resource'],[43,'list.push','resource'],[44,'list.at','resource'],[45,'list.close','resource'],[46,'EffectBatch.ok','resource'],[47,'batch.value_at','resource'],[48,'batch.close','resource'],
@@ -44,7 +46,11 @@ const operationNotes={
   16:['Wait on an actual browser timer. The copyable native program uses a host timer instead.','Espere um temporizador real do navegador. O programa nativo copiável utiliza o relógio do host.'],
   17:['Resolve the Promise, reject it as a defect or leave it pending until timeout.','Resolva a Promise, rejeite com um defeito ou deixe pendente até o tempo esgotar.'],
   30:['A rejection becomes a recoverable failure.','Uma rejeição vira uma falha recuperável.'],
-  18:['Collect four city temperatures in order. A failure stops the remaining readings.','Reúna as temperaturas de quatro cidades em ordem. Uma falha interrompe as próximas leituras.'],
+  18:['Run four readings and collect results in input order.','Execute quatro leituras e reúna os resultados na ordem de entrada.'],
+  49:['Race two tasks. The first success wins.','Dispute entre duas tarefas. O primeiro sucesso vence.'],
+  54:['Race four tasks and interrupt the others on the first success.','O primeiro sucesso vence e interrompe as outras tarefas.'],
+  55:['Stop the payment flow on the first error.','Interrompa o pagamento no primeiro erro.'],
+  56:['Retry the alarm until it succeeds or runs out of attempts.','Repita o alarme até acordar ou esgotar as tentativas.'],
   31:['Run the two pure plans in order through the shared all_pure implementation. The native code uses all2.','Execute os dois planos puros em ordem com a implementação compartilhada all_pure. O código nativo utiliza all2.'],
   21:['Race the real browser timer against a second real timeout. This is different from inspecting a deadline.','Dispute o temporizador real do navegador com um segundo limite de tempo real. É diferente de apenas inspecionar um prazo.'],
   22:['Repeat failed calculations with exponential backoff.','Repita cálculos que falharam com esperas exponenciais.'],
@@ -144,6 +150,8 @@ operationIcons[41]=operationIcons[6];operationIcons[42]='<path d="M4 6h16M4 12h1
 operationIcons[43]=operationIcons[12];operationIcons[44]='<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 8h10M7 12h10M7 16h5"/><circle cx="17" cy="16" r="1.5"/>';
 operationIcons[45]=operationIcons[5];operationIcons[46]=operationIcons[6];operationIcons[47]=operationIcons[44];operationIcons[48]=operationIcons[5];
 for(const id of [37,38,39])operationIcons[id]=operationIcons[22];
+operationIcons[49]=operationIcons[54]='<path d="M4 5h5l6 7h5m-4-4 4 4-4 4M4 19h5l3-4"/>';
+operationIcons[55]=operationIcons[18];operationIcons[56]=operationIcons[22];
 operationIcons[50]=operationIcons[22];operationIcons[51]=operationIcons[6];operationIcons[52]=operationIcons[22];operationIcons[53]=operationIcons[21];
 operationIcons[60]=operationIcons[21];operationIcons[61]=operationIcons[6];operationIcons[62]=operationIcons[17];operationIcons[63]=operationIcons[19];
 const sourceIcons={0:operationIcons[5],1:skull};
@@ -154,14 +162,14 @@ const bi=n=>BigInt(n);
 const numeric=n=>Number(n);
 
 const resultGlyphs={
-  success:'<circle cx="12" cy="12" r="9"/><path class="effect-check-stroke" d="m7.5 12 3 3 6-6"/>',
+  success:'<path class="effect-check-stroke" stroke-width="3.1" d="m4.5 12.5 5 5 10-11"/>',
   failure:skull,
   fatal:skull,
   timeout:'<circle cx="12" cy="13" r="8"/><path d="M10 2h4M12 2v3m6 2 2-2M12 9v4l3 2"/>',
   cleanup:'<path d="M12 3 4 7v5c0 4 3 7 8 9 5-2 8-5 8-9V7zM12 8v5m0 3h.01"/>',
-  cancelled:'<circle cx="12" cy="12" r="9"/><path d="m6 18 12-12"/>',
-  running:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  expired:'<path d="M6 3h12M6 21h12M8 3v4a4 4 0 0 0 1.2 2.8L12 12l2.8-2.2A4 4 0 0 0 16 7V3M8 21v-4a4 4 0 0 1 1.2-2.8L12 12l2.8 2.2A4 4 0 0 1 16 17v4M9 19h6"/>',
+  cancelled:'<path stroke-width="2" d="M8 2h8l6 6v8l-6 6H8l-6-6V8ZM12 7v6m0 4v.1"/>',
+  running:'<path stroke-width="2" d="M5 3h14M5 21h14M7 3v4c0 3 4 4 5 5-1 1-5 2-5 5v4m10-18v4c0 3-4 4-5 5 1 1 5 2 5 5v4"/><path fill="currentColor" stroke="none" d="M8 6h8l-4 5ZM8 20l4-4 4 4Z"/>',
+  expired:'<path stroke-width="2" d="M5 3h14M5 21h14M7 3v4l5 5-5 5v4m10-18v4l-5 5 5 5v4"/><path fill="currentColor" stroke="none" d="M7 20v-2l5-4 5 4v2Z"/>',
 };
 export function resultKind(result,reason='settled'){
   // A user-created fail(-8) is not an observed timeout. Only the real browser
@@ -298,9 +306,105 @@ async function runRetry(engine,state,signal,notify,start){
   throw Error('Retry policy exceeded attempt limit');
 }
 
+const visualModes=new Set([18,49,54,55,56]);
+const animals=['cat','dog','mouse','rabbit'];
+const faces=['🐱','🐶','🐭','🐰'];
+const isRace=m=>m===49||m===54;
+function jobsFor(s){
+  if(isRace(s.mode)){
+    const count=s.mode===49?2:4;
+    return animals.slice(0,count).map((name,i)=>({
+      name,ms:[940,630,1260,410][i],value:i+1,
+      error:s.raceCase===2||s.raceCase===1&&i===count-1?-7:0,
+    }));
+  }
+  if(s.mode===55)return ['balance','credit','payment'].map((name,i)=>({
+    name,ms:[480,620,760][i],value:[58,1,58][i],error:i===s.paymentFail?-502:0,
+  }));
+  return cities.map((name,i)=>({name,ms:[710,410,980,540][i],value:s[name],error:s.failAt===i?-7:0}));
+}
+
+// Real Web timers model local work. Only a free slot may start a new job.
+// Closing the group aborts every outstanding timer before exposing its result.
+export async function runGroup(engine,s,signal,emit=()=>{}){
+  if(signal.aborted)throw abortError();
+  const start=performance.now(),jobs=jobsFor(s),race=isRace(s.mode);
+  const limit=race?jobs.length:s.mode===55?1:s.concurrency===0?jobs.length:s.concurrency;
+  if(!Number.isInteger(limit)||limit<1||limit>jobs.length)throw RangeError('Invalid concurrency');
+  const active=new AbortController(),abort=()=>active.abort();
+  signal.addEventListener('abort',abort,{once:true});
+  const states=jobs.map(()=>'waiting'),values=[],completed=[];
+  let cursor=0,terminal=null,winner=-1,lastFailure=null;
+  const update=(i,phase,result)=>{
+    states[i]=phase;
+    emit({i,phase,result,elapsed:Math.floor(performance.now()-start)});
+  };
+  async function worker(){
+    while(!terminal&&cursor<jobs.length){
+      const i=cursor++,job=jobs[i];
+      update(i,'running');
+      try{await checkedDelay(job.ms,active.signal);}
+      catch(e){if(terminal&&e.name==='AbortError')return;throw e;}
+      if(signal.aborted)throw abortError();
+      if(terminal)return;
+      const result=fromBrowserEvent(engine,job.error?{kind:'failure',code:job.error}:{kind:'success',value:job.value});
+      completed.push(i);
+      if(result.ok)values[i]=result.value;else lastFailure=result;
+      update(i,result.ok?'success':'failure',result);
+      if(race?result.ok:!result.ok){
+        terminal=result;
+        if(race)winner=i;
+        active.abort();
+        states.forEach((phase,j)=>{
+          if(phase==='running'||phase==='waiting')update(j,phase==='running'?'interrupted':'skipped');
+        });
+      }
+    }
+  }
+  try{
+    await Promise.all(Array.from({length:limit},worker));
+    if(signal.aborted)throw abortError();
+    let result;
+    if(race){
+      result=terminal??lastFailure;
+    }else if(s.mode===18&&!terminal){
+      // Collect the completed readings in input order with the actual WASM EffectList.
+      result=readCollection(engine,{...s,...Object.fromEntries(cities.map((c,i)=>[c,values[i]]))});
+    }else{
+      result=terminal??fromBrowserEvent(engine,{kind:'success',value:values.length});
+    }
+    const elapsedMs=Math.floor(performance.now()-start);
+    const info=race?{winner:winner<0?'—':jobs[winner].name,status:result.status}:
+      {ok:result.ok,count:values.filter(v=>v!==undefined).length,status:result.status};
+    return {result:{...result,info,states,values,completed,winner},elapsedMs,reason:'settled'};
+  }finally{signal.removeEventListener('abort',abort);active.abort();}
+}
+
+// A transient failure example. Unlike a deterministic divide-by-zero, this
+// operation can recover, so the schedule is visible even with default inputs.
+export async function runWakeUp(engine,s,signal,emit=()=>{}){
+  const start=performance.now(),history=[];
+  const policy={attempts:s.tries,initial:s.spacing,maximum:s.backoff?2400:s.spacing,status:-7,cleanup:0};
+  const elapsed=()=>Math.floor(performance.now()-start);
+  for(let attempt=1;attempt<=s.tries;attempt++){
+    emit({i:0,phase:'running',attempt,elapsed:elapsed()});
+    await checkedDelay(360,signal);
+    const result=fromBrowserEvent(engine,attempt<=s.misses?{kind:'failure',code:-7}:{kind:'success',value:1});
+    const step=readRetryAt(engine,{...policy,status:result.status},attempt);
+    const delay=step.retry?step.delay:0;
+    history.push({attempt,status:result.status,delay});
+    emit({i:0,phase:result.ok?'success':'failure',attempt,delay,elapsed:elapsed(),result});
+    if(!step.retry)return {result:{...result,history,info:{attempts:attempt,status:result.status}},elapsedMs:elapsed(),reason:'settled'};
+    await checkedDelay(delay,signal);
+  }
+  throw RangeError('No attempts');
+}
+
 export async function runBrowserPlan(engine,state,signal=new AbortController().signal,notify=()=>{}){
   const start=performance.now(),mode=state.mode;
   if(signal.aborted)throw abortError();
+  if(mode===56)return runWakeUp(engine,state,signal,notify);
+  if(visualModes.has(mode))return runGroup(engine,state,signal,notify);
   if(mode===22||mode===37)return runRetry(engine,state,signal,notify,start);
   let event;
   if(mode===16||mode===21){
@@ -347,7 +451,59 @@ export function readDeadline(engine,start,duration,now){
   return {valid:engine.deadline(...input,0)===1n,remaining:numeric(engine.deadline(...input,1)),expired:engine.deadline(...input,2)===1n};
 }
 
+function visualCode(s){
+  const m=s.mode,body=[];
+  let imports='import { Effect, EffectList } from @effect';
+  if(isRace(m)){
+    imports='import { Effect } from @effect\nimport { Task, Promise } from @async';
+    const jobs=jobsFor(s);
+    for(const job of jobs){
+      if(job.error)body.push(job.name+'_source = Promise::pending()',job.name+'_source.reject('+job.error+')',job.name+' = '+job.name+'_source.task()');
+      else body.push(job.name+' = Task::sleep('+job.ms+', '+job.value+')');
+    }
+    const args=jobs.map(j=>j.name+'.id()').join(', ');
+    body.push('',m===49?'winner = Effect::race(cat, dog, 3000)':'winner = Effect::race_all(['+args+'], 3000)',
+      'println(winner.status)','println(winner.value)','');
+    for(const {name} of jobs)body.push(name+'.cancel()','println('+name+'.close())');
+  }else if(m===56){
+    imports='import { Effect, RetryPolicy } from @effect';
+    const policy=s.backoff?'exponential('+s.tries+', '+s.spacing+', 2400)':'fixed('+s.tries+', '+s.spacing+')';
+    body.push('policy = RetryPolicy::'+policy,'for attempt in 1..'+(s.tries+1)+' {',
+      '    tick = Effect::sleep(360)','    elapsed = tick.run()','    if attempt > '+s.misses+' {','        println(1)','        return','    }',
+      '    result = Effect::fail(-7)','    if !policy.should_retry(attempt, result) {','        println(result.status)','        return','    }',
+      '    rest = Effect::sleep(policy.delay_ms(attempt))','    waited = rest.run()','}');
+  }else{
+    const jobs=jobsFor(s);
+    const concurrent=m===18&&s.concurrency!==1;
+    if(concurrent)imports+='\nimport { Task, Promise } from @async';
+    const open=[];let clock=0;
+    for(const j of jobs){
+      if(!concurrent){
+        body.push(j.name+' = Effect::'+(j.error?'fail_plan('+j.error+')':'succeed_plan('+j.value+')'));
+      }else{
+        // The example has four fixed jobs. Wait for the next free slot before starting another.
+        if(s.concurrency&&open.length>=s.concurrency){
+          open.sort((a,b)=>a.end-b.end);
+          const first=open.shift();clock=first.end;
+          body.push('done_'+first.name+' = '+first.name+'_task.wait(3000)');
+        }
+        if(j.error)body.push(j.name+'_source = Promise::pending()',j.name+'_source.reject('+j.error+')',j.name+'_task = '+j.name+'_source.task()');
+        else body.push(j.name+'_task = Task::sleep('+j.ms+', '+j.value+')');
+        body.push(j.name+' = Effect::try_promise('+j.name+'_task, 3000)');
+        open.push({...j,end:clock+(j.error?0:j.ms)});
+      }
+    }
+    body.push('','list = EffectList::create()',...jobs.map(j=>'list.push('+j.name+')'),
+      'result = Effect::all(list)','println(result.status)','println(result.count)',
+      'for i in 0..result.count {','    reading = result.value_at(i)','    println(reading.value)','}',
+      'println(result.close())','println(list.close())');
+    if(concurrent)for(const {name} of jobs)body.push(name+'_task.cancel()', 'println('+name+'_task.close())');
+  }
+  return imports+'\n\nfunc main() {\n'+body.map(line=>line?'    '+line:'').join('\n')+'\n}';
+}
+
 export function exampleCode(tab,s){
+  if(tab==='outcome'&&visualModes.has(s.mode))return visualCode({...initial.outcome,...s});
   let imports="Effect", body=[];
   if(tab==='outcome'){
     const m=s.mode,first=s.sourceKind===1?'Effect::die('+s.status+')':'Effect::from_status('+s.status+', '+s.value+')';
@@ -382,13 +538,6 @@ export function exampleCode(tab,s){
       return 'import { Effect } from @effect\nimport { Promise } from @async\n\nfunc main() {\n'+body.map(line=>'    '+line).join('\n')+'\n}';
     }else if(m===31){
       body=['first = '+plan(s.operation,s.left,s.right),'second = '+plan(s.operation2,s.left2,s.right2),'result = Effect::all2(first, second)','println(result.ok())','println(result.status)','println(result.defect)','println(result.cleanup_status)','println(result.count)','println(result.first)','println(result.second)'];
-    }else if(m===18){
-      imports='Effect, EffectList';
-      const names=cities.map((city,i)=>city+' = Effect::'+(i===s.failAt?'fail_plan(-7)':'succeed_plan('+s[city]+')'));
-      body=[...names,'list = EffectList::create()',...cities.map(city=>'list.push('+city+')'),
-        'result = Effect::all(list)','println(result.status)','println(result.count)',
-        'for i in 0..result.count {','    reading = result.value_at(i)','    println(reading.value)','}',
-        'println(result.close())','println(list.close())'];
     }else if(m===21){
       body=['plan = Effect::sleep('+s.duration+')','result = plan.timeout('+s.timeout+')'];
     }else if(m===22){
@@ -607,11 +756,11 @@ export async function mount(root){
   soundLabel();
   sound.addEventListener('click',event=>{
     muted=!muted;soundLabel();try{localStorage.setItem('mikasa-effect-muted',muted?'1':'0');}catch{}
-    if(muted){cancelAudio();deadlineGesture=null;}else feedback('click',event);
+    if(muted){cancelAudio();silenceStages();deadlineGesture=null;}else feedback('click',event);
   });
   const stop=()=>{if(timer!==null){window.clearInterval(timer);timer=null;}deadlineGesture=null;
     if(browserClock!==null){clearInterval(browserClock);browserClock=null;}
-    if(browserRun){browserRun.abort();browserRun=null;cancelAudio();}
+    if(browserRun){browserRun.abort();browserRun=null;cancelAudio();silenceStages();liveBoard=null;}
     cancel.hidden=true;cancel.disabled=true;
   };
   const setStatus=(en,br,state='idle')=>{
@@ -619,7 +768,14 @@ export async function mount(root){
     const text=t(en,br);if(status.textContent!==text)status.textContent=text;
     if(status.dataset.state!==state)status.dataset.state=state;
   };
+  const playIcon=run.querySelector('svg').innerHTML;
+  function updatePlayback(kind){
+    const replay=['success','failure','fatal','timeout','expired','cancelled','cleanup'].includes(kind);
+    run.querySelector('svg').innerHTML=replay?'<path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5"/>':playIcon;
+    run.title=replay?t('Replay','Repetir'):t('Run · Ctrl/⌘ + Enter','Executar · Ctrl/⌘ + Enter');
+  }
   function present(node,kind){
+    updatePlayback(kind);
     // Real results remain in the DOM immediately; this is visual presentation only.
     node.classList.add('effect-result-enter');
     node.dataset.resultKind=kind;
@@ -639,18 +795,18 @@ export async function mount(root){
     // Each generated statement is a complete line, with no multiline literals.
     const lines=codeText.split('\n');
     const method=find('[data-effect-method]').textContent.split(/::|\./).at(-1);
-    const focus=lines.findIndex(line=>line.includes('.'+method+'(')||line.includes('::'+method+'('));
+    const focus=lines.findIndex(line=>line.includes('.'+method+'(')||line.includes('::'+method+'(')||/^(?:    )(?:winner = |result = Effect::all\(|policy = RetryPolicy::)/.test(line)&&visualModes.has(states[tab].mode));
     code.innerHTML=lines.map((line,i)=>{
       const html=highlight(line,'mikasa');
       return i===focus?'<span class="effect-current">'+html+'</span>':html;
     }).join('\n');
   }
   const shortcuts=find('[data-effect-shortcuts]');
-  const featured={outcome:[18,17,30,6,7,2],cleanup:[3,4],retry:[50,51,52,53],deadline:[60,61,62,63]};
+  const featured={outcome:[18,49,54,55,56,17,2,6],cleanup:[3,4],retry:[50,51,52,53],deadline:[60,61,62,63]};
   function methodName(node,name){
     node.textContent=name;
     const prefix=name.match(/^.+(?:::|\.)/)?.[0];
-    if(prefix&&name.length>15){
+    if(prefix&&(name.length>15||node.tagName!=='BUTTON')){
       node.replaceChildren(create('span',{class:'effect-prefix'},prefix),document.createTextNode(name.slice(prefix.length)));
     }
     if(node.tagName==='BUTTON')node.setAttribute('aria-label',name);
@@ -658,7 +814,13 @@ export async function mount(root){
   function refreshMethods(){
     const mode=options.querySelector('[data-effect-field="mode"]');
     const chosen=mode.selectedOptions[0]?.textContent??'';
-    methodName(find('[data-effect-method]'),chosen);
+    const heading=find('[data-effect-method]');
+    methodName(heading,chosen);
+    if(tab==='outcome'&&[55,56].includes(Number(mode.value))){
+      const payment=Number(mode.value)===55;
+      heading.textContent=payment?'Effect::all':'Retry';
+      heading.append(create('span',{class:'effect-variant'},payment?t('short circuit','curto-circuito'):states.outcome.backoff?t('exponential','exponencial'):t('times','tentativas')));
+    }
     const active=Number(mode.value);
     const ids=[...featured[tab]];
     if(!ids.includes(active))ids[ids.length-1]=active;
@@ -670,7 +832,7 @@ export async function mount(root){
         const option=mode.querySelector('option[value="'+id+'"]');
         if(!option)continue;
         const link=create('button',{type:'button','data-mode':String(id)},option.textContent);
-        methodName(link,option.textContent);
+        methodName(link,id===55?t('Short circuit','Curto-circuito'):id===56?'Retry':option.textContent);
         link.addEventListener('click',event=>{
           const picker=options.querySelector('[data-effect-field="mode"]');
           if(picker.value===String(id))return;
@@ -792,11 +954,74 @@ export async function mount(root){
     }
     return chart;
   }
+  const tools=create('div',{class:'effect-demo-tools'});
+  options.before(tools);
+  const params=create('button',{type:'button',class:'effect-params'});
+  const toggleParams=visible=>{
+    root.toggleAttribute('data-inputs-open',visible);
+    params.setAttribute('aria-expanded',String(visible));
+  };
+  params.addEventListener('click',()=>toggleParams(!root.hasAttribute('data-inputs-open')));
+  function configureDemo(){
+    const s=states.outcome,m=s.mode,demo=tab==='outcome'&&visualModes.has(m);
+    root.toggleAttribute('data-demo',demo);
+    tools.hidden=!demo;
+    if(!demo){tools.dataset.key='';return;}
+    const key=[m,s.concurrency,s.parallel,s.raceCase,s.paymentFail,s.misses,s.backoff,s.tries,s.spacing].join('/');
+    if(tools.dataset.key===key)return;
+    if(tools.dataset.key?.split('/')[0]!==String(m))toggleParams(false);
+    tools.dataset.key=key;
+    tools.replaceChildren();
+    function choose(name,choices,selected,change){
+      const group=create('div',{class:'effect-choice',role:'group','aria-label':name});
+      if(name)group.append(create('span',{},name));
+      const buttons=create('div');
+      for(const [id,text] of choices){
+        const button=create('button',{type:'button','aria-pressed':String(id===selected),'data-choice':String(id)},text);
+        button.addEventListener('click',event=>{
+          if(id===selected)return;
+          const key=button.dataset.choice;
+          change(id);stop();hideUnused();evaluate(event);
+          [...tools.querySelectorAll('[data-choice]')].find(b=>b.dataset.choice===key&&b.closest('[role=group]').ariaLabel===name)?.focus({preventScroll:true});
+        });
+        buttons.append(button);
+      }
+      group.append(buttons);tools.append(group);
+    }
+    function number(label,key,min,max,step=1){
+      const field=create('label',{},label);
+      const input=create('input',{type:'number',min,max,step,'aria-label':label,'data-demo-input':key});
+      input.value=s[key];
+      input.addEventListener('change',event=>{
+        s[key]=integer(input.value,min,max);
+        if(key==='parallel')s.concurrency=s.parallel;
+        hideUnused();evaluate(event);
+      });
+      field.append(input);tools.append(field);
+    }
+    if(m===18){
+      choose(t('Concurrency','Concorrência'),[[1,t('sequential','sequencial')],[2,t('numbered','limitada')],[0,t('unbounded','ilimitada')]],
+        s.concurrency>1?2:s.concurrency,value=>s.concurrency=value===2?s.parallel:value);
+      if(s.concurrency>1)number(t('Limit','Limite'),'parallel',2,4);
+    }else if(isRace(m)){
+      choose(t('Race','Corrida'),[[0,t('Fastest','Mais rápido')],[1,t('First fails','Primeiro falha')],[2,t('All fail','Todos falham')]],s.raceCase,value=>s.raceCase=value);
+    }else if(m===55){
+      choose(t('Fail at','Falha em'),[[1,t('Credit','Crédito')],[2,t('Payment','Pagamento')],[-1,t('None','Nenhuma')]],s.paymentFail,value=>s.paymentFail=value);
+    }else{
+      choose(t('Retry','Repetir'),[[0,t('fixed','fixo')],[1,t('exponential','exponencial')]],s.backoff,value=>s.backoff=value);
+      number(t('Attempts','Tentativas'),'tries',1,8);
+      number(t('Failures','Falhas'),'misses',0,8);
+      number(t('Delay (ms)','Espera (ms)'),'spacing',100,2000,50);
+    }
+    params.textContent=m===18?t('Inputs','Parâmetros'):t('Method','Método');
+    tools.append(params);
+  }
   const scenarios=create('div',{class:'effect-scenarios'});
   options.before(scenarios);
   function refreshScenarios(){
     const s=states.outcome,m=s.mode;
     root.dataset.mode=String(states[tab].mode);
+    configureDemo();
     const all=m===18,promise=m===17||m===30,retry=m===22||m===37;
     scenarios.hidden=tab!=='outcome'||!(all||promise||retry);
     if(scenarios.hidden)return;
@@ -806,7 +1031,7 @@ export async function mount(root){
     const current=all?s.failAt:promise?(s.pending?1:s.status<0?-7:0):s.operation===3&&s.right===0?3:s.operation===0?0:null;
     if(scenarios.dataset.mode!==String(m)){
       scenarios.dataset.mode=String(m);
-      scenarios.replaceChildren(create('span',{},all?t('Sequential · °C','Sequencial · °C'):promise?'Promise':t('Calculation','Cálculo')));
+      scenarios.replaceChildren(create('span',{},all?t('Scenario','Cenário'):promise?'Promise':t('Calculation','Cálculo')));
       for(const [label,value] of choices){
         const button=create('button',{type:'button','data-scenario':String(value)},label);
         button.addEventListener('click',event=>{
@@ -829,6 +1054,9 @@ export async function mount(root){
     badge.dataset.engine=web?'browser':'wasm';
     badge.lastChild.textContent=web?' '+t('Browser + WASM','Navegador + WASM'):' WebAssembly';
     run.disabled=!engine;
+    if(tab==='outcome'&&visualModes.has(states.outcome.mode)){
+      run.setAttribute('aria-label',t('Run example','Executar exemplo'));
+    }else run.removeAttribute('aria-label');
     find('[data-effect-run] span').textContent=tab==='deadline'?t('Start deadline','Iniciar prazo'):t('Run example','Executar exemplo');
     if(tab==='outcome'){
       description.textContent=t('Inspect the result of this operation.','Confira o resultado desta operação.');
@@ -916,7 +1144,11 @@ export async function mount(root){
   function resultBadge(kind,label=t(...resultNames[kind])){
     const badge=create('span',{class:'effect-result-badge','data-ok':String(kind==='success'),'data-result-state':kind});
     const icon=create('span',{class:'effect-state-mark','aria-hidden':'true'});
-    icon.innerHTML=glyph(resultGlyphs[kind]);badge.append(icon,create('span',{class:'effect-state-label'},label));
+    icon.innerHTML=glyph(resultGlyphs[kind]);
+    if(kind==='failure'||kind==='fatal'){
+      errorTile(icon,kind,'');icon.querySelector('.effect-kaboom').remove();icon.removeAttribute('aria-label');
+    }
+    badge.append(icon,create('span',{class:'effect-state-label'},label));
     return badge;
   }
   function resultStatus(kind,fromBrowser=false){
@@ -989,6 +1221,7 @@ export async function mount(root){
     if(phaseChanged){
       wrapper.dataset.phase=phase;title.replaceChildren(resultBadge(result.valid?'expired':'failure',label));
       root.dataset.phase=wrapper.dataset.resultKind=output.dataset.resultKind=result.valid?'expired':'failure';
+      updatePlayback(output.dataset.resultKind);
     }
     const time=result.remaining<0?'-':result.remaining+' ms';
     if(remaining.textContent!==time)remaining.textContent=time;
@@ -1013,6 +1246,143 @@ export async function mount(root){
       setStatus('Clock running','Relógio ativo','running');
     }
     return result.valid&&!result.expired;
+  }
+  // One persistent tile per task. A completion changes only its own tile.
+  function visualBoard(s){
+    const race=isRace(s.mode),alarm=s.mode===56,pay=s.mode===55;
+    const jobs=alarm?[{name:'wakeUp'}]:jobsFor(s);
+    const board=create('div',{class:'effect-live-board'});
+    const flow=create('div',{class:'effect-scene effect-live-flow'});
+    const track=create('div',{class:'effect-live-track'});
+    const hand=create('i');
+    const summary=create('div',{class:'effect-live-meta'});
+    const label=create('span'),clock=create('span',{'data-effect-elapsed':''});
+    summary.append(label,clock);
+    const names=alarm?[t('wakeUp','acordar')]:pay?[t('balance','saldo'),t('credit','crédito'),t('payment','pagamento')]:
+      race?(pt?['gato','cão','rato','coelho']:animals):(pt?['rio','berlim','tóquio','londres']:cities);
+    const cells=[];
+    function paint(i,phase,value,message){
+      const node=cells[i];
+      node.dataset.state=phase;
+      const box=create('b');
+      if(phase==='waiting'||phase==='skipped'){
+        box.innerHTML=glyph('<path stroke="none" fill="currentColor" d="M12 1Q14 1 14 9Q23 10 23 12Q23 14 14 15Q13 23 12 23Q10 23 9 15Q1 14 1 12Q1 10 9 9Q10 1 12 1Z"/>');
+      }else if(phase==='running'){
+        box.append(create('i',{class:'effect-capsule'}));
+      }else if(phase==='interrupted'||phase==='cancelled'){
+        box.innerHTML=glyph(resultGlyphs.cancelled);
+      }else if(phase==='failure'){
+        errorTile(box,'failure',value);
+        const bubble=box.querySelector('.effect-kaboom');
+        if(message)bubble.textContent=message;else bubble.remove();
+      }else{
+        box.textContent=value;
+        if(String(value).length>6)box.classList.add('long-value');
+      }
+      if(!node.firstChild)node.append(box);else node.firstChild.replaceWith(box);
+      node.title=message||({waiting:t('Waiting','Aguardando'),skipped:t('Skipped','Ignorado'),running:t('Running','Executando'),interrupted:t('Interrupted','Interrompido'),cancelled:t('Cancelled','Cancelado'),failure:t('Failure','Falha'),success:String(value)})[phase];
+      node.setAttribute('aria-label',node.dataset.name+' · '+node.title);
+    }
+    for(let i=0;i<=jobs.length;i++){
+      const last=i===jobs.length;
+      if(last)flow.append(create('span',{class:'effect-arrow','aria-hidden':'true'},'➜'));
+      const name=last?t('result','resultado'):names[i];
+      const node=create('div',{class:'effect-node','data-name':name,role:'img'});
+      cells.push(node);paint(i,'waiting');node.append(create('span',{},name));flow.append(node);
+    }
+    board.append(flow);
+    const total=alarm?Array.from({length:s.tries},(_,i)=>360+(i===s.tries-1?0:Math.min(2400,s.spacing*(s.backoff?2**i:1)))).reduce((a,b)=>a+b,0):1;
+    if(alarm){track.append(hand);board.append(track);}
+    board.append(summary);
+    const elapsed=ms=>{
+      clock.textContent=ms+' ms';
+      if(alarm)hand.style.left=Math.min(100,100*ms/total)+'%';
+    };
+    const end=jobs.length;
+    function update({i,phase,attempt,result,elapsed:ms,delay}){
+      const value=result?.value;
+      const text=race?faces[i]:alarm?'☀️':pay?['$58',t('Approved','Aprovado'),'✓'][i]:value+'°';
+      const error=phase==='failure'?(pay?(i===1?t('Declined!','Recusado!'):t('Gateway Error!','Erro no gateway!')):
+        alarm?t('Snooze!','Só mais 5 min!'):race?t('Missed!','Errou!'):t('Offline!','Sem sinal!')):'';
+      paint(i,phase,phase==='failure'?result.status:text,error);
+      if(alarm){
+        label.textContent=t('Attempt ','Tentativa ')+attempt+' / '+s.tries+(delay?'  ·  +'+delay+' ms':'');
+        if(phase!=='running'){
+          const mark=create('b',{'data-state':phase,title:label.textContent},String(attempt));
+          mark.style.left=Math.min(98,100*ms/total)+'%';track.append(mark);
+        }
+      }
+      if(ms!==undefined)elapsed(ms);
+    }
+    return {board,elapsed,update,
+      start(){paint(end,'running');elapsed(0);},
+      cancel(){
+        cells.forEach((cell,i)=>{if(cell.dataset.state==='running')paint(i,'cancelled');});
+        label.textContent=t('Cancelled','Cancelado');
+      },
+      finish(data){
+        const r=data.result;
+        const text=race?faces[r.winner]:alarm?'☀️':pay?'✓':'['+r.values.join(', ')+']';
+        paint(end,r.ok?'success':'failure',r.ok?text:r.status);
+        if(!alarm)label.textContent=race&&r.ok?t('Winner · ','Vencedor · ')+names[r.winner]:r.ok?t('Completed','Concluído'):t('Failure','Falha')+' '+r.status;
+        elapsed(data.elapsedMs);
+      }
+    };
+  }
+  const stageClips=new Set();
+  function silenceStages(){
+    for(const clip of stageClips)clip.pause();
+    stageClips.clear();
+  }
+  function stageSound(step,event){
+    if(muted||!event?.isTrusted||!['success','failure','interrupted'].includes(step.phase))return;
+    const tone=step.phase==='failure'?'failure':step.phase==='success'?'click':'run';
+    const clip=new Audio(versionedAsset(cueAssetName(tone)).href);
+    clip.volume=step.phase==='interrupted'?.13:.54;
+    clip.preservesPitch=false;
+    clip.playbackRate=step.phase==='failure'?1.24:.95+.13*((step.attempt??step.i)%5);
+    stageClips.add(clip);
+    const done=()=>stageClips.delete(clip);
+    clip.addEventListener('ended',done,{once:true});
+    clip.addEventListener('error',done,{once:true});
+    clip.play().catch(done);
+  }
+  let liveBoard=null;
+  async function startVisual(event){
+    const state={...states.outcome};
+    const controller=new AbortController(),startTime=performance.now();
+    browserRun=controller;
+    const view=visualBoard(state);liveBoard=view;
+    present(view.board,'running');view.start();
+    cancel.hidden=false;cancel.disabled=false;
+    setStatus('Running','Executando','running');feedback('run',event);
+    browserClock=setInterval(()=>view.elapsed(Math.floor(performance.now()-startTime)),50);
+    try{
+      const data=await runBrowserPlan(engine,state,controller.signal,step=>{
+        if(browserRun!==controller)return;
+        view.update(step);stageSound(step,event);
+      });
+      if(browserRun!==controller)return;
+      // Give the last task its own beat before revealing the aggregate.
+      clearInterval(browserClock);browserClock=null;
+      await checkedDelay(155,controller.signal);
+      if(browserRun!==controller)return;
+      browserRun=null;liveBoard=null;stop();
+      view.finish(data);
+      const kind=resultKind(data.result);
+      root.dataset.phase=output.dataset.resultKind=view.board.dataset.resultKind=kind;
+      updatePlayback(kind);
+      const details=create('dl',{class:'effect-values'});
+      for(const [key,value] of Object.entries(data.result.info)){
+        const entry=create('div');entry.append(create('dt',{},key),create('dd',{},String(value)));details.append(entry);
+      }
+      view.board.append(details);
+      resultStatus(kind,true);terminalCue(cueFor(kind),event);
+    }catch(error){
+      if(browserRun!==controller||error.name==='AbortError')return;
+      stop();present(create('p',{class:'effect-error'},t('Execution failed.','Falha na execução.')),'failure');
+      setStatus('Error','Erro','failure');console.error(error);
+    }
   }
   function readyBrowser(){
     present(scene(null,'waiting'),'idle');setStatus('Ready','Pronto');
@@ -1053,7 +1423,11 @@ export async function mount(root){
   function evaluate(event=null,explicitRun=false){
     if(!engine)return;
     stop();refreshCode();
-    if(tab==='outcome'&&states.outcome.mode===18&&!explicitRun){readyBrowser();return;}
+    if(tab==='outcome'&&visualModes.has(states.outcome.mode)){
+      if(explicitRun)void startVisual(event);
+      else{present(visualBoard(states.outcome).board,'idle');setStatus('Ready','Pronto');if(event?.isTrusted)feedback('click',event);}
+      return;
+    }
     if(tab==='outcome'&&browserAsync.has(states.outcome.mode)){
       if(explicitRun)void startBrowser(event);else{readyBrowser();if(event?.isTrusted)feedback('click',event);}return;
     }
@@ -1110,11 +1484,17 @@ export async function mount(root){
     }
     hideUnused();evaluate(event,true);
   });
-  cancel.addEventListener('click',event=>{if(!browserRun)return;stop();
+  cancel.addEventListener('click',event=>{if(!browserRun)return;
+    const view=liveBoard;stop();
+    if(view){
+      view.cancel();root.dataset.phase=output.dataset.resultKind=view.board.dataset.resultKind='cancelled';
+      updatePlayback('cancelled');
+      setStatus('Cancelled','Cancelado','cancelled');feedback('click',event);run.focus();return;
+    }
     const cancelled=create('div',{class:'effect-cancelled'});cancelled.append(resultBadge('cancelled'),create('p',{},t('Browser example cancelled. No terminal Effect result was produced.','Exemplo do navegador cancelado. Nenhum resultado final de Effect foi produzido.')));
     present(cancelled,'cancelled');setStatus('Cancelled','Cancelado','cancelled');feedback('click',event);run.focus();
   });
-  reset.addEventListener('click',event=>{feedback('click',event);states[tab]={...initial[tab],mode:states[tab].mode};select(tab);});
+  reset.addEventListener('click',event=>{feedback('click',event);states[tab]={...initial[tab],mode:states[tab].mode};tools.dataset.key='';select(tab);});
   copy.addEventListener('click',async event=>{
     feedback('click',event);
     try {
@@ -1202,6 +1582,7 @@ export async function mount(root){
     run.title=t('Run · Ctrl/⌘ + Enter','Executar · Ctrl/⌘ + Enter');
     cancel.title=t('Cancel','Cancelar');
     filterExamples();
+    states.outcome.mode=18;
     run.disabled=reset.disabled=copy.disabled=false;select('outcome');
   }catch(error){
     stop();description.textContent=t('The WebAssembly engine could not load. The documentation examples below remain available.','Não foi possível carregar o motor WebAssembly. Os exemplos da documentação abaixo continuam disponíveis.');

@@ -104,6 +104,32 @@ impl EffectPlan {
     }
 }
 impl Effect {
+    /// Wait for the first successful task. Handles remain owned by the caller.
+    pub fn race(first: Task, second: Task, timeout_ms: i64) -> EffectResult {
+        Self::race_all(vec![first.id(), second.id()], timeout_ms)
+    }
+
+    pub fn race_all(mut handles: Vec<i64>, timeout_ms: i64) -> EffectResult {
+        if !(1..=64).contains(&handles.len()) || !(0..=60000).contains(&timeout_ms) {
+            return Self::fail(-3);
+        }
+        if let Some(&bad) = handles.iter().find(|&&id| id <= 0) {
+            return Self::fail(if bad == 0 { -2 } else { bad });
+        }
+        let deadline = Deadline::after(timeout_ms);
+        loop {
+            let index = Task::race_many(handles.clone(), deadline.remaining_ms());
+            if index <= 0 {
+                return Self::fail(if index == 0 { -8 } else { index });
+            }
+            let handle = handles.remove(index as usize - 1);
+            let done = Task { handle }.wait(0);
+            if done.status == 1 || done.status < 0 || handles.is_empty() {
+                return task_effect(done.status, done.value);
+            }
+        }
+    }
+
     pub fn promise(task: Task, timeout_ms: i64) -> EffectPlan {
         EffectPlan {
             operation: 11,

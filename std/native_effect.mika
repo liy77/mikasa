@@ -246,6 +246,27 @@ class EffectBatch {
     }
     int close() { b = Buffer { handle: self.handle } if !b.valid() { return -2 } if b.length() != 512 { return -3 } return native_service(753,self.handle,0,0,0) }
 }
+// Select a terminal handle, then compact the list without changing tie order.
+// A zero budget still permits a nonblocking check of settled tasks.
+func EffectResult __effect_race_pending(pending: Buffer, count: int, deadline: Deadline) {
+    mut n = count
+    while n > 0 {
+        at = __mika_buffer_base(pending,n*8)
+        index = native_service(967,at,n,deadline.remaining_ms(),0)
+        if index < 0 { return Effect::fail(index) }
+        if index == 0 { return Effect::fail(-8) }
+        task = Task { handle: pending.read_int64_le((index-1)*8) }
+        done = task.wait(0)
+        if done.status == 1 || done.status < 0 || n == 1 {
+            return __effect_task_result(done.status,done.value)
+        }
+        for i in index..n {
+            pending.write_int64_le((i-1)*8,pending.read_int64_le(i*8))
+        }
+        n -= 1
+    }
+    return Effect::fail(-3)
+}
 class Effect {
     marker: int
     static EffectResult succeed(value: int) { return EffectResult { status: 0, value: value, cleanup_status: 0, defect: 0 } }
@@ -269,6 +290,24 @@ class Effect {
     static EffectPlan sleep(ms: int) { return EffectPlan { operation: 10, a: ms, b: 0, c: 0 } }
     static EffectPlan promise(task: Task,timeout_ms: int) { return EffectPlan { operation: 11, a: task.handle, b: timeout_ms, c: 0 } }
     static EffectPlan try_promise(task: Task,timeout_ms: int) { return EffectPlan { operation: 12, a: task.handle, b: timeout_ms, c: 0 } }
+    // Wait for the first success, ignoring terminal failures while another
+    // task may still succeed. Caller retains ownership of all tasks.
+    static EffectResult race(first: Task, second: Task, timeout_ms: int) {
+        return Effect::race_all([first.id(),second.id()],timeout_ms)
+    }
+    static EffectResult race_all(handles: Vec<int>, timeout_ms: int) {
+        n = handles.len()
+        if n < 1 || n > 64 || timeout_ms < 0 || timeout_ms > 60000 { return Effect::fail(-3) }
+        for i in 0..n {
+            if handles[i] <= 0 { return Effect::fail(__mika_task_invalid(handles[i])) }
+        }
+        deadline = Deadline::after(timeout_ms)
+        pending = __mika_buffer_words(handles)
+        if !pending.valid() { return Effect::fail(-9) }
+        result = __effect_race_pending(pending,n,deadline)
+        released = native_service(753,pending.handle,0,0,0)
+        return result.with_cleanup(released)
+    }
     static EffectPair all_pure(first: EffectPlan,second: EffectPlan) {
         a = first.run_pure()
         if !a.ok() { return __effect_pair(a,Effect::succeed(0)) }

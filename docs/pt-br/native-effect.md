@@ -80,6 +80,33 @@ func main() {
 
 `EffectList` guarda 0–64 planos. `push` adiciona plano, retornando 0 ou erro. `all(list)` executa sequencialmente na ordem de inserção e para antes do próximo plano em qualquer falha, defeito ou erro de limpeza. Seu `EffectBatch` independente contém `status`, `defect`, `cleanup_status`, `count` (tamanho do prefixo bem-sucedido), `ok()` e `value_at(index)` verificado, retornando `EffectResult` com índice a partir de zero. Lista continua utilizável e ambas têm `close()` explícito. `all2(first,second)` executa dois planos sem alocar lista e retorna `EffectPair` com `first`, `second`, `count` e status. `all_pure(first,second)` usa `run_pure()` e funciona em WASM. Sem paralelismo automático nem cancelamento de tarefas já iniciadas pelo chamador.
 
+## Concorrência e corridas
+
+No laboratório, escolha **sequencial** para iniciar uma leitura por vez, **limitada** para definir quantas podem ficar ativas ou **ilimitada** para disparar as quatro juntas. O controle regula o início das tarefas. O programa em Mikasa usa `Task` para sobrepor esperas e `Effect::all` para coletar os resultados em ordem. As temperaturas são entradas locais. O exemplo de pagamento mostra onde a execução para quando o crédito ou o pagamento falha.
+
+`Effect::race(first, second, timeout_ms)` disputa duas tarefas já iniciadas. `Effect::race_all(handles, timeout_ms)` recebe de 1 a 64 identificadores de tarefas. Os dois devolvem um `EffectResult` com o primeiro sucesso observado. No exemplo, o coelho vale 3.
+
+```mikasa
+import { Effect } from @effect
+import { Task } from @async
+
+func main() {
+    cat = Task::sleep(940, 1)
+    dog = Task::sleep(630, 2)
+    rabbit = Task::sleep(410, 3)
+    winner = Effect::race_all([cat.id(), dog.id(), rabbit.id()], 3000)
+    println(winner.value)
+    cat.cancel()
+    dog.cancel()
+    rabbit.cancel()
+    cat.close()
+    dog.close()
+    println(rabbit.close())
+}
+```
+
+Uma rejeição ou um cancelamento individual permite continuar a corrida. Se todas falharem, prevalece a última falha observada. Entre tarefas já concluídas, vale a ordem da lista. O prazo de 0 a 60.000 ms é compartilhado. Zero consulta o estado atual. Um prazo esgotado retorna -8. Quem criou as tarefas continua responsável por cancelar as pendentes e fechar os identificadores. O laboratório faz isso nas corridas e marca as interrupções em laranja.
+
 ## Retry, timeout e ensuring
 
 ```mikasa

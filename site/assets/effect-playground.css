@@ -86,13 +86,10 @@
 .effect-result-enter .effect-values>div{animation-name:effect-card-enter}
 .effect-retry-result tr.effect-result-step{animation-name:effect-table-enter}
 .effect-run-status[data-state]{display:inline-flex;align-items:center;justify-content:flex-end;gap:.35rem}
-.effect-run-status[data-state]::before{content:'';display:block;flex:none;width:.42rem;height:.42rem;border-radius:50%;background:var(--muted);opacity:.8}
-.effect-run-status[data-state=success]::before{background:#27a167}
-.effect-run-status[data-state=failure]::before{background:#cf6155}
-.effect-run-status[data-state=running]::before{background:var(--accent-strong)}
-.effect-deadline{--deadline-tone:#328cff;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.65rem 1rem;align-items:center;padding:.6rem .3rem;margin-bottom:.3rem}
-.effect-deadline[data-phase=expired]{--deadline-tone:#ee9e31}
-.effect-deadline[data-phase=invalid]{--deadline-tone:#ef4444}
+.effect-run-status[data-state]::before{content:'';display:block;flex:none;width:.42rem;height:.42rem;border-radius:50%;background:var(--state-tone,var(--muted));opacity:.9}
+.effect-deadline{--deadline-tone:var(--fx-go);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.65rem 1rem;align-items:center;padding:.6rem .3rem;margin-bottom:.3rem}
+.effect-deadline[data-phase=expired]{--deadline-tone:var(--fx-stop)}
+.effect-deadline[data-phase=invalid]{--deadline-tone:var(--fx-error)}
 .effect-deadline-title{grid-area:1/2;justify-self:end}
 .effect-deadline .effect-dial{grid-area:1/1;display:flex;align-items:baseline;flex-wrap:wrap;gap:.35rem .65rem}
 .effect-deadline .effect-dial strong{font:650 clamp(1.45rem,4cqi,2.15rem)/1.2 var(--mono);letter-spacing:-.055em;font-variant-numeric:tabular-nums;margin:0;color:var(--ink)}
@@ -158,40 +155,35 @@
    inline vector shape and each entrance runs once on a newly returned state. */
 .effect-result-badge{--state-tone:#59616e;display:inline-flex;align-items:center;gap:.55rem;min-inline-size:0;color:var(--ink);font:700 .82rem/1.35 var(--sans)}
 .effect-result-badge::before{content:none!important;display:none!important}
-.effect-result-badge[data-result-state=success]{--state-tone:#157546}
-.effect-result-badge[data-result-state=failure]{--state-tone:#ad3e37}
-.effect-result-badge[data-result-state=fatal]{--state-tone:#a5204d}
-.effect-result-badge[data-result-state=timeout]{--state-tone:#966313}
-.effect-result-badge[data-result-state=cleanup]{--state-tone:#8a5c19}
-.effect-result-badge[data-result-state=cancelled]{--state-tone:#59616e}
-.effect-result-badge[data-result-state=running]{--state-tone:#3e65a2}
-.effect-result-badge[data-result-state=expired]{--state-tone:#a06712}
+.effect-result-badge[data-result-state=success],.effect-run-status[data-state=success]{--state-tone:var(--fx-ok)}
+.effect-result-badge[data-result-state=failure],.effect-run-status[data-state=failure]{--state-tone:var(--fx-error)}
+.effect-result-badge[data-result-state=fatal],.effect-run-status[data-state=fatal]{--state-tone:#991b23}
+.effect-result-badge[data-result-state=running],.effect-run-status[data-state=running]{--state-tone:var(--fx-go)}
+.effect-result-badge:is([data-result-state=expired],[data-result-state=timeout],[data-result-state=cancelled],[data-result-state=cleanup]),
+.effect-run-status:is([data-state=expired],[data-state=timeout],[data-state=cancelled],[data-state=cleanup]){--state-tone:var(--fx-stop)}
 .effect-state-mark{position:relative;flex:none;width:2.15rem;height:2.15rem;display:grid;place-items:center;border-radius:.65rem;color:#fff;background:var(--state-tone);box-shadow:0 0 0 3px color-mix(in srgb,var(--state-tone) 13%,transparent)}
 .effect-state-mark svg{width:1.45rem;height:1.45rem;overflow:visible}
 .effect-state-mark::after{position:absolute;inset:0;content:'';border:1px solid var(--state-tone);border-radius:.65rem;opacity:0;pointer-events:none}
 .effect-state-label{overflow-wrap:anywhere}
 .effect-result-badge[data-result-state=success] .effect-state-mark{animation:effect-success-pop 330ms cubic-bezier(.18,.8,.25,1.35) both}
 .effect-result-badge[data-result-state=success] .effect-state-mark::after{animation:effect-success-burst 430ms cubic-bezier(.1,.64,.3,1) both}
-.effect-result-badge[data-result-state=success] .effect-check-stroke{stroke-dasharray:14;stroke-dashoffset:0;animation:effect-check-draw 270ms 90ms ease-out both}
+.effect-result-badge[data-result-state=success] .effect-check-stroke{stroke-dasharray:26;stroke-dashoffset:0;animation:effect-check-draw 270ms 90ms ease-out both}
 .effect-result-badge[data-result-state=failure] .effect-state-mark{animation:effect-failure-nudge 300ms ease-out both}
 .effect-result-badge[data-result-state=fatal] .effect-state-mark{animation:effect-fatal-impact 360ms cubic-bezier(.2,.75,.2,1) both}
 .effect-result-badge[data-result-state=fatal] .effect-state-mark::after{animation:effect-fatal-ring 380ms ease-out both}
 .effect-result-badge[data-result-state=timeout] .effect-state-mark{animation:effect-timeout-turn 320ms ease-out both}
-.effect-result-badge[data-result-state=expired] .effect-state-mark{animation:effect-expired-settle 250ms ease-out both;box-shadow:0 0 0 4px color-mix(in srgb,var(--state-tone) 16%,transparent)}
+.effect-result-badge[data-result-state=expired] .effect-state-mark{animation:effect-expired-settle 250ms ease-out both}
 .effect-result-badge[data-result-state=cleanup] .effect-state-mark,.effect-result-badge[data-result-state=cancelled] .effect-state-mark{animation:effect-cancel-settle 240ms ease-out both}
 .effect-result-enter[data-result-kind=fatal]{--result-flash:#db346850}
 .effect-result-enter[data-result-kind=timeout],.effect-result-enter[data-result-kind=expired],.effect-result-enter[data-result-kind=cleanup]{--result-flash:#db994b45}
 .effect-result-enter[data-result-kind=cancelled]{--result-flash:#75809530}
-.effect-run-status[data-state=fatal]::before{background:#d44a73}
-.effect-run-status[data-state=timeout]::before,.effect-run-status[data-state=expired]::before,.effect-run-status[data-state=cleanup]::before{background:#bd8c40}
-.effect-run-status[data-state=cancelled]::before{background:#89909c}
 .effect-retry-result>.effect-result-badge{margin-bottom:.75rem}
 .effect-selected-policy{font:600 .81rem/1.5 var(--mono);margin:.45rem 0!important;color:var(--ink)}
 .effect-cancelled{display:grid;gap:.6rem}
 .effect-cancelled p{margin:0!important;color:var(--muted)}
 @keyframes effect-success-pop{from{transform:scale(.6);opacity:.45}65%{transform:scale(1.1);opacity:1}to{transform:scale(1)}}
 @keyframes effect-success-burst{from{transform:scale(.9);opacity:.7}to{transform:scale(1.6);opacity:0}}
-@keyframes effect-check-draw{from{stroke-dashoffset:14}to{stroke-dashoffset:0}}
+@keyframes effect-check-draw{from{stroke-dashoffset:26}to{stroke-dashoffset:0}}
 @keyframes effect-failure-nudge{0%{transform:scale(.85) translateX(2px)}28%{transform:translateX(-3px)}55%{transform:translateX(2px)}to{transform:none}}
 @keyframes effect-fatal-impact{0%{transform:translateY(-9px) scale(.72);opacity:.35}50%{transform:translateY(2px) scale(1.12);opacity:1}to{transform:none;opacity:1}}
 @keyframes effect-fatal-ring{from{transform:scale(.92);opacity:.85;border-width:2px}to{transform:scale(1.43);opacity:0;border-width:1px}}
@@ -302,8 +294,6 @@
 .effect-node .effect-kaboom::after{content:'';position:absolute;top:100%;left:50%;transform:translate(-50%,-50%) rotate(45deg);width:.55rem;height:.55rem;background:inherit}
 .effect-node[data-state=fatal] .effect-kaboom{color:#ff545c;background:#100708;box-shadow:0 0 0 1px #ad253b77,0 4px 18px #c7233022}
 .effect-flow.has-error{padding-top:2.85rem;padding-right:1rem}
-.effect-playground .effect-result-badge[data-result-state=fatal]{--state-tone:#991b23}
-.effect-playground .effect-result-badge[data-result-state=failure]{--state-tone:#d52c3a}
 @media(prefers-reduced-motion:no-preference){
  .effect-playground .effect-node:last-child b.effect-skull{animation:effect-impact .44s ease-out both}
  .effect-kaboom{animation:effect-burst .48s ease-out both}
@@ -389,4 +379,118 @@
  .effect-browser-pending .effect-scene [data-state=waiting] svg{animation:effect-wait 1s linear infinite}
  @keyframes effect-reveal{from{opacity:.12;transform:scale(.65) translateY(5px)}to{opacity:1;transform:scale(1)}}
  @keyframes effect-wait{to{transform:rotate(180deg)}}
+}
+
+/* Concurrent and scheduled examples. Keep the code and controls selectable
+   without competing with the running tasks for vertical space. */
+.effect-playground{--fx-ok:#00863e;--fx-error:#fb303f;--fx-stop:#f97800;--fx-go:#317fff;--fx-side:clamp(.8rem,2.4cqi,1.5rem);--tile:clamp(3.2rem,6.6cqi,4.35rem)}
+.effect-playground .effect-hero{background:color-mix(in srgb,var(--ink) 12%,var(--surface-muted));padding:1rem var(--fx-side)}
+.effect-hero .effect-method{font:700 1.05rem/1.4 var(--mono)}
+.effect-variant{margin-inline-start:.6em;font-weight:500;color:var(--fx-quiet)}
+.effect-playground[data-phase=failure] .effect-hero button[data-effect-run],
+.effect-playground[data-phase=fatal] .effect-hero button[data-effect-run]{background:var(--fx-error)}
+.effect-playground:is([data-phase=cancelled],[data-phase=timeout],[data-phase=expired]) .effect-hero button[data-effect-run]{background:var(--fx-stop)}
+.effect-playground[data-phase=deadline] .effect-hero button[data-effect-run],
+.effect-playground .effect-hero button[data-effect-cancel]{background:var(--fx-go)}
+.effect-playground .effect-hero button[data-effect-cancel]::before{border-radius:3px;width:1.14rem;height:1.14rem}
+.effect-demo-tools[hidden],.effect-playground[data-demo]:not([data-inputs-open]) :is(.effect-fields,.effect-scenarios){display:none}
+.effect-demo-tools{display:flex;align-items:center;flex-wrap:wrap;gap:.75rem 1rem;padding:1rem var(--fx-side);background:linear-gradient(180deg,var(--paper),var(--surface));border-block-end:1px solid var(--line)}
+.effect-choice{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem;min-width:0}
+.effect-choice>span,.effect-demo-tools label{font:500 .77rem/1.4 var(--mono);color:var(--fx-quiet)}
+.effect-choice>span{text-transform:uppercase;letter-spacing:.085em}
+.effect-choice>div{display:flex;flex-wrap:wrap;gap:.12rem;padding:.22rem;border-radius:.55rem;background:var(--surface-muted);border:1px solid var(--line)}
+.effect-demo-tools button,.effect-demo-tools input{color:var(--fx-quiet);border:1px solid transparent;border-radius:.4rem;font:500 .83rem/1.35 var(--mono);background:none;padding:.43rem .78rem;cursor:pointer}
+.effect-demo-tools button:hover{color:var(--ink)}
+.effect-demo-tools button[aria-pressed=true],.effect-demo-tools button[aria-expanded=true]{background:var(--paper);color:var(--ink);font-weight:700;box-shadow:0 1px 4px #0002}
+.effect-demo-tools .effect-params{border-color:var(--line);margin-left:auto}
+.effect-demo-tools label{display:flex;align-items:center;gap:.5rem}
+.effect-demo-tools input{padding:.4rem;width:4rem;border-color:var(--line);background:var(--paper);color:var(--ink);cursor:text}
+.effect-demo-tools [data-demo-input=spacing]{width:5rem}
+.effect-playground[data-demo] .effect-output-header,.effect-playground[data-demo] .effect-live-board .effect-values{position:absolute;clip-path:inset(50%);height:1px;width:1px;overflow:hidden;padding:0;border:none}
+.effect-playground[data-demo] .effect-output{padding:0;overflow:visible}
+.effect-live-flow{display:flex;align-items:center;flex-wrap:wrap;gap:1.1rem clamp(.85rem,2.4cqi,1.8rem);padding:1.55rem var(--fx-side)}
+.effect-live-flow .effect-node{gap:.68rem;font:500 .79rem/1.25 var(--mono)}
+.effect-live-flow .effect-node b,.effect-playground .effect-state-mark{
+ box-sizing:border-box;min-width:var(--tile);min-height:var(--tile);border-radius:.65rem;
+ font:700 1.35rem/1.25 var(--mono);box-shadow:inset 0 1px 1px #ffffff28;color:white
+}
+.effect-live-flow .effect-node b{padding-inline:.72rem}
+.effect-live-flow .effect-node b.long-value{font-size:1.1rem}
+.effect-live-flow .effect-node:is([data-state=waiting],[data-state=skipped]) b{background:color-mix(in srgb,var(--paper) 96%,#000);color:var(--fx-quiet);box-shadow:none}
+.effect-live-flow .effect-node[data-state=skipped]{opacity:.45}
+.effect-live-flow .effect-node[data-state=running] b{background:transparent;box-shadow:none;padding:0}
+.effect-live-flow .effect-node[data-state=success] b{background:var(--fx-ok)}
+.effect-live-flow .effect-node:is([data-state=interrupted],[data-state=cancelled]) b{background:var(--fx-stop)}
+.effect-live-flow .effect-node[data-state=failure]{padding:0}
+.effect-playground .effect-live-flow .effect-node b.effect-skull{background:var(--fx-error);box-shadow:inset 0 1px 1px #ffffff28}
+.effect-live-flow .effect-node .effect-kaboom{font:700 .83rem/1.2 var(--sans);padding:.58rem .76rem;background:var(--fx-error);box-shadow:0 5px 16px #ff28384a;z-index:2}
+.effect-live-flow .effect-node:first-child .effect-kaboom{left:56%}
+.effect-live-flow .effect-node:has(.effect-kaboom){z-index:2}
+.effect-live-flow .effect-node b svg,.effect-playground .effect-state-mark svg{width:calc(var(--tile)*.51);height:calc(var(--tile)*.51)}
+.effect-playground:is([data-mode="49"],[data-mode="54"],[data-mode="56"]) .effect-live-flow .effect-node[data-state=success] b{font-size:1.92rem}
+.effect-live-meta{display:flex;justify-content:space-between;padding:0 var(--fx-side) .7rem;font:.72rem var(--mono);color:var(--fx-quiet);font-variant-numeric:tabular-nums}
+.effect-live-meta:empty,.effect-live-meta:not(:has(span:not(:empty))){display:none}
+.effect-capsule{width:calc(var(--tile)*.95);height:calc(var(--tile)*.38);border-radius:999px;background:linear-gradient(105deg,#82b8ff,#3895ff 30%,#278aff);box-shadow:inset 0 0 3px #c1e3ff,0 0 1.2rem #287fff62}
+.effect-live-track,.effect-policy-line{position:relative;height:3.15rem;background:linear-gradient(var(--line),var(--line)) center/100% 3px no-repeat,repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 4.16667%);border-block:1px solid var(--line)}
+.effect-live-track{margin-bottom:.75rem}
+.effect-live-track i{position:absolute;top:0;bottom:0;left:0;width:3px;background:var(--fx-quiet);transition:left .05s linear}
+.effect-live-track b{position:absolute;top:50%;transform:translate(-50%,-50%);display:grid;place-items:center;width:1.45rem;height:1.45rem;border-radius:6px;font:700 .76rem var(--mono);box-shadow:0 0 0 3px var(--paper);background:var(--fx-error);color:white}
+.effect-live-track b[data-state=success]{background:var(--fx-ok)}
+.effect-playground .effect-result-badge{gap:.85rem;font:600 .88rem var(--mono)}
+.effect-state-mark::after{display:none}
+.effect-playground .effect-policy-line span{background:transparent}
+.effect-playground .effect-retry-table .effect-yes{color:var(--fx-blue)}
+.effect-playground .effect-retry-table td{font-family:var(--mono)}
+.effect-playground .effect-deadline{grid-template-columns:auto minmax(0,1fr);column-gap:1.45rem;padding:1rem 0 .5rem}
+.effect-playground .effect-deadline-title{grid-area:1/1;justify-self:start}
+.effect-playground .effect-deadline .effect-dial{grid-area:1/2;justify-content:flex-end;text-align:right}
+.effect-playground .effect-retry-result{padding-top:.8rem}
+.effect-playground .effect-hero :is(button[data-effect-run],button[data-effect-cancel]){width:2.85rem;height:2.85rem}
+@media(prefers-reduced-motion:no-preference){
+ .effect-capsule{animation:fx-swim .78s ease-in-out infinite alternate}
+ @keyframes fx-swim{0%{transform:translateY(-5px) rotate(-8deg) scaleX(.94)}50%{transform:translateY(4px) rotate(5deg) scaleX(1.04)}100%{transform:translateY(-2px) rotate(-3deg)}}
+ .effect-playground .effect-result-badge[data-result-state=running] svg{animation:fx-hourglass 1.65s ease-in-out infinite}
+ @keyframes fx-hourglass{0%,55%{transform:rotate(0)}90%,100%{transform:rotate(180deg)}}
+ .effect-playground .effect-live-flow .effect-node[data-state=running] b{animation:none}
+ .effect-playground .effect-live-flow .effect-node[data-state=success] b{animation:effect-success-pop .28s ease-out}
+ .effect-playground .effect-live-flow .effect-node[data-state=interrupted] b{animation:effect-cancel-settle .28s ease-out}
+}
+@container effect (max-width:690px){
+ .effect-demo-tools{gap:.65rem}
+ .effect-choice{gap:.4rem}
+ .effect-demo-tools .effect-params{margin-left:0}
+ .effect-demo-tools button{font-size:.74rem;padding:.45rem .5rem}
+ .effect-playground .effect-deadline{column-gap:.6rem}
+ .effect-playground .effect-deadline .effect-dial strong{font-size:1.25rem}
+ .effect-playground .effect-deadline-title .effect-result-badge{flex-direction:column;gap:.42rem;font-size:.73rem;text-align:center}
+ .effect-live-flow{gap:1rem .65rem}
+ .effect-live-flow .effect-node{font-size:.72rem}
+ .effect-shortcuts button{flex:1 1 30%}
+}
+@container effect (max-width:490px){
+ .effect-live-flow{--tile:clamp(2.65rem,13cqi,3rem);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));justify-items:center;gap:1rem .35rem}
+ .effect-live-flow .effect-node b{padding:0 .36rem;font-size:1rem}
+ .effect-live-flow .effect-node b.long-value{font-size:.86rem}
+ .effect-live-flow .effect-node{font-size:.65rem}
+ .effect-live-flow .effect-arrow{grid-column:1;justify-self:end}
+ .effect-live-flow .effect-node:last-child{grid-column:2/-1;justify-self:start}
+ .effect-playground:is([data-mode="49"],[data-mode="56"]) .effect-live-flow{display:flex;gap:.7rem}
+ .effect-playground[data-mode="55"] .effect-live-flow{grid-template-columns:auto auto auto}
+ .effect-live-flow .effect-node .effect-kaboom{font-size:.66rem;padding:.42rem .45rem}
+ .effect-live-flow .effect-node:nth-child(3) .effect-kaboom{left:35%}
+ .effect-live-flow .effect-node:nth-child(4) .effect-kaboom{left:25%}
+ .effect-demo-tools button{font-size:.68rem;padding:.4rem .35rem}
+ .effect-choice>div{max-width:100%}
+ .effect-live-flow:has(.effect-kaboom){padding-top:2.6rem}
+ .effect-playground .effect-result-badge{gap:.58rem}
+}
+
+@container effect (max-width:490px){
+ .effect-playground .effect-method{min-width:0;overflow-wrap:anywhere;font-size:.9rem}
+ .effect-playground .effect-method .effect-prefix{display:block}
+ .effect-method .effect-variant{display:block;margin-left:0;font-size:.76rem}
+ .effect-shortcuts button{flex-basis:45%}
+ .effect-choice>div{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;width:100%}
+ .effect-choice>div button{padding:.4rem .15rem;font-size:.68rem;overflow-wrap:anywhere}
+ .effect-choice{width:100%}
 }
