@@ -15,6 +15,7 @@ obrigatória. Veja a [ABI TLS completa](native_services_tls.md).
 | TlsConfig::privateClient() | Cliente com confiança vazia; adicione CA privada para concluir handshake |
 | TlsConfig::server(certificate: Buffer, privateKey: Buffer) | Configuração de servidor com certificado folha DER e chave |
 | TlsConfig::serverChain(chain: Buffer, privateKey: Buffer) | Cadeia DER precedida de comprimentos e chave DER |
+| TlsConfig::serverPem(chain: Buffer, privateKey: Buffer) | Lê uma cadeia PEM em ordem folha-primeiro e chave PEM sem senha. Um par incompatível falha com -12. |
 | status(), valid() | 0 ativo, erro negativo; validade booleana |
 | addRoot(certificate: Buffer) | Adiciona CA DER confiável ao cliente |
 | alpn(protocol) | Define um ID ALPN de 1–255 bytes; vazio limpa lista |
@@ -117,3 +118,7 @@ preserva os bytes fora da faixa, podendo retornar uma contagem menor.
 `writeAllFromAt` pode enviar parte dos bytes antes de erro e observa o timeout
 já configurado por escrita. A verificação de certificados e a negociação TLS
 não mudam. O teste loopback usa sentinelas ao redor da carga binária.
+
+## HTTPS com HTTP/2 e HTTP/3
+
+Passe a configuração para HttpServer::listenHttps ou HttpServer::listenHttp3. Cada listener usa uma cópia independente e configura ALPN. [Gerar certificados, servir e testar com curl](native-http-classes.md).

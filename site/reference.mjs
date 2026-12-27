@@ -68,8 +68,8 @@ function sitePath(locale, key, hash=''){
 
 // Link type positions only, never code blocks, link labels or arbitrary prose.
 function signature(text,locale){
-  return esc(text).replace(/(:\s*|-&gt;\s*)(Buffer|HttpRequest|HttpResponse|HttpServer|ServerRequest)\b/g,(_,prefix,type)=>{
-    const href=type==='Buffer'?sitePath(locale,'native-buffer'):sitePath(locale,'native-http-classes','#'+type.toLowerCase());
+  return esc(text).replace(/(:\s*|-&gt;\s*)(Buffer|TlsConfig|TlsListener|TlsStream|HttpRequest|HttpResponse|HttpServer|ServerRequest)\b/g,(_,prefix,type)=>{
+    const href=type==='Buffer'?sitePath(locale,'native-buffer'):type.startsWith('Tls')?sitePath(locale,'native-tls-classes','#'+type.toLowerCase()):sitePath(locale,'native-http-classes','#'+type.toLowerCase());
     return prefix+'<a href="'+href+'">'+type+'</a>';
   });
 }

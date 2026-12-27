@@ -32,6 +32,17 @@ for (const locale of ['en','pt-br']) {
     }
   });
 
+  test(locale+' HTTPS example and TLS type links match the public API',()=>{
+    const html=markdown(classes,locale);
+    const tls=read('docs/'+locale+'/native-tls-classes.md');
+    const href='/mikasa/docs/'+(locale==='en'?'':'pt-br/')+'native-tls-classes/#tlsconfig';
+    assert.ok(html.includes('<a href="'+href+'">TlsConfig</a>'));
+    assert.ok(tls.includes('## TlsConfig'));
+    assert.ok(tls.includes('TlsConfig::serverPem('));
+    assert.ok(classes.includes(read('examples/native/https_server.mika').trim()));
+    assert.ok(classes.includes('queryRequest(url: &str)'));
+  });
+
   test(locale+' HTTP helpers and raw functions appear in the loader and reference',()=>{
     for(const [source,file] of [[easy,'native_easy_http'],[raw,'native_http']]){
       const functions = [...source.matchAll(/^func int ((http_\w+)\([^)]*\))/gm)];
@@ -60,7 +71,7 @@ for (const locale of ['en','pt-br']) {
 }
 
 test('HTTP chart recomputes the medians and rejects missing samples and historical data',()=>{
-  const data = JSON.parse(read('docs/benchmarks/http-native-2026-12-26.json'));
+  const data = JSON.parse(read('docs/benchmarks/http-aot-2026-12-27.json'));
   for (const pt of [false,true]) {
     const html = renderHttpBenchmark(data,pt);
     for(const name of Object.keys(data.executables)) assert.ok(html.includes(name));

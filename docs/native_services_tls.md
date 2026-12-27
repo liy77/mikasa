@@ -137,3 +137,7 @@ These helpers use text or managed objects from [@buffer](native_services_buffer.
 - `tls_write_from(handle: int, data: Buffer) -> int`
 - `tls_add_root_buffer(handle: int, data: Buffer) -> int`
 - `tls_local_into(handle: int, data: Buffer) -> int`
+
+## PEM
+
+621 · TlsConfig::serverPem(chain: Buffer, privateKey: Buffer). Read a leaf-first PEM chain and unencrypted PEM private key. A mismatched pair fails with -12. Up to 16 certificates of 64 KiB each, at most 1 MiB of PEM chain data and 64 KiB of PEM key data. Clear the key buffer after use.

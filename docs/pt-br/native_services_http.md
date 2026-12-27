@@ -4,7 +4,7 @@
 
 [English](../en/native_services_http.md)
 
-`@http` é um cliente HTTP/1.1 e HTTP/2 baseado em Hyper, reqwest, Tokio e rustls com ring ([crates/mikasa-http](../../crates/mikasa-http/src/lib.rs)). VM, JIT, AOT hospedado e projetos precise usam o mesmo motor. Ele mantém conexões abertas entre requisições, executa quantas requisições você quiser lado a lado, transmite respostas e envios aos poucos, grava downloads em arquivo e verifica HTTPS. É um serviço irrestrito de rede do host, distinto da API `http_guarded` com restrição de origem, cuja política não foi alterada.
+`@http` é um cliente HTTP/1.1, HTTP/2 e HTTP/3 baseado em Hyper, reqwest, Tokio e rustls com ring ([crates/mikasa-http](../../crates/mikasa-http/src/lib.rs)). VM, JIT, AOT hospedado e projetos precise usam o mesmo motor. Ele mantém conexões abertas entre requisições, executa quantas requisições você quiser lado a lado, transmite respostas e envios aos poucos, grava downloads em arquivo e verifica HTTPS. É um serviço irrestrito de rede do host, distinto da API `http_guarded` com restrição de origem, cuja política não foi alterada.
 
 Importe funções nomeadas de `@http` e auxiliares de `@buffer`. O banco verificado de 1.048.576 bytes é privado de cada execução. Deslocamentos e comprimentos são quantidades de bytes i64 com sinal. Textos usam UTF-8 sem NUL; valores de cabeçalhos e corpos podem conter bytes binários. Handles são inteiros positivos opacos, não descritores do sistema. Confira resultados negativos e feche requisições e respostas separadamente; IDs não são reutilizados. Não há número fixo de handles abertos; são separados dos handles TLS.
 
@@ -120,9 +120,9 @@ A requisição inteira tem 30 segundos por padrão, com conexão, redirecionamen
 
 ## Conexões, streaming e requisições lado a lado
 
-Para GET e HEAD síncronos em HTTP/1.1 sem corpo e com as opções padrão, o cliente pode usar Hyper diretamente na thread que fez a chamada. O cliente mantém até oito conexões ociosas nesse caminho. HTTPS, proxy, gzip, uploads e redirecionamentos habilitados usam reqwest. Após uma transferência em fluxo ou uma pré-conexão, as leituras da mesma origem dão preferência à conexão compartilhada. O prazo de reutilização ociosa é de 55 segundos.
+Para GET e HEAD síncronos em HTTP/1.1 sem corpo e com as opções padrão, o cliente pode usar Hyper diretamente na thread que fez a chamada. O cliente mantém até oito conexões ociosas nesse caminho. HTTPS (HTTP/1.1, HTTP/2), proxy, gzip, uploads e redirecionamentos habilitados usam reqwest. Após uma transferência em fluxo ou uma pré-conexão, as leituras da mesma origem dão preferência à conexão compartilhada. O prazo de reutilização ociosa é de 55 segundos.
 
-Em rajadas de GET ou HEAD síncronos, o transporte direto pode consultar o socket por até 64 µs antes de suspender a thread. Isso reduz a latência ao custo de CPU adicional. Só ocorre quando a última resposta chegou em menos de 250 µs e a conexão foi usada há menos de 1 ms. O AOT nativo com serviços transmite apenas os argumentos numéricos nas operações que dispensam o banco de bytes, inclusive a operação 679 de `HttpRequest.sendChecked`.
+Em rajadas de GET ou HEAD síncronos, o transporte direto pode consultar o socket por até 96 µs antes de suspender a thread. Isso reduz a latência ao custo de CPU adicional. Só ocorre quando a última resposta chegou em menos de 250 µs e a conexão foi usada há menos de 1 ms. O AOT nativo com serviços transmite apenas os argumentos numéricos nas operações que dispensam o banco de bytes, inclusive a operação 679 de `HttpRequest.sendChecked`.
 
 `http_send` espera a resposta inteira. `http_start` retorna na hora, e quantas respostas você quiser podem chegar juntas: consulte com `http_wait`, leia com `http_body_read` (espera ao menos um byte) ou `http_read_line` (server-sent events, NDJSON). `http_status` espera o status; é negativo quando a requisição falhou. `http_close` cancela uma resposta que ainda está chegando. A rede pausa quando há 4 MiB de uma resposta esperando leitura. Veja o [exemplo de streaming](../../examples/native/http_streaming.mika).
 
@@ -163,3 +163,7 @@ Estas funções recebem strings ou objetos [Buffer](native_services_buffer.md) d
 | http_send_to_file(handle: int, path: &str, limit: int) | Retorna um identificador de resposta. Substitui o arquivo apenas em 2xx dentro do limite de bytes. |
 | http_read_body_into(handle: int, data: [Buffer](native_services_buffer.md)) | Lê o próximo bloco sem reduzir o destino. Retorna a quantidade de bytes ou 0 no fim. |
 | http_add_root_buffer(handle: int, data: [Buffer](native_services_buffer.md)) | Adiciona um certificado de confiança DER e retorna 0. |
+
+## Seleção de protocolo e servidor seguro
+
+A operação 680 recebe o identificador da requisição e a versão (0 a 3). A 681 recebe o identificador da resposta e informa o protocolo. Na 1540, use os dois últimos argumentos para a configuração de servidor TLS e o transporte (2 para HTTPS com HTTP/2 ou HTTP/1.1, 3 para HTTP/3). Dois zeros mantêm HTTP simples. Na 1543, o campo 3 retorna a versão. Consulte [as classes e o exemplo de HTTPS](native-http-classes.md). HTTP/3 usa h3 e Quinn, uma conexão QUIC por transferência, sem proxy, gzip ou redirecionamentos automáticos.

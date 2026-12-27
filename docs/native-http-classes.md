@@ -19,6 +19,15 @@ Configuration and close methods return 0 on success. Negative values indicate [s
 | HttpRequest::create(method: &str, url: &str) | [HttpRequest](#httprequest) | Create a request with a valid HTTP method token and an absolute HTTP(S) URL. Credentials, fragments and whitespace are rejected. |
 | HttpRequest::get(url: &str) | [HttpRequest](#httprequest) | Create a reusable GET request. Call send or start to perform I/O. |
 | HttpRequest::post(url: &str) | [HttpRequest](#httprequest) | Create a POST request with an empty body. Choose a body format before sending. |
+| HttpRequest::head(url: &str) | [HttpRequest](#httprequest) | HEAD requests metadata without a response body. |
+| HttpRequest::put(url: &str) | [HttpRequest](#httprequest) | PUT sends a full replacement representation. |
+| HttpRequest::patch(url: &str) | [HttpRequest](#httprequest) | PATCH sends partial changes in a format supported by the server. |
+| HttpRequest::delete(url: &str) | [HttpRequest](#httprequest) | DELETE asks the server to remove the target resource. |
+| HttpRequest::options(url: &str) | [HttpRequest](#httprequest) | OPTIONS requests the available communication options. |
+| HttpRequest::trace(url: &str) | [HttpRequest](#httprequest) | TRACE asks for a diagnostic echo. Avoid sending sensitive data. |
+| HttpRequest::connect(url: &str) | [HttpRequest](#httprequest) | Create a CONNECT request. The response API does not expose tunnels. |
+| HttpRequest::queryRequest(url: &str) | [HttpRequest](#httprequest) | QUERY sends a query in the body. Set the server’s expected Content-Type. |
+| protocol(version: int) | int | Select 0 (automatic), 1, 2 or 3. Returns 0 or -3 for an invalid selection. |
 | status() | int | Return 0 for a live request, the construction error on failure or -2 after close. |
 | valid() | bool | Check whether status() is 0 without connecting to the server. |
 | header(name: &str, value: &str) | int | Append a text header. Duplicate fields are preserved. Transport headers such as Host and Content-Length are reserved. |
@@ -55,6 +64,7 @@ Use `request.sendChecked(200)` to measure a reply without retaining its handle. 
 | Method | Returns | Behavior |
 |---|---|---|
 | valid() | bool | Check for a live response handle. A 404 or a pending stream can still be valid. |
+| protocol() | int | Wait for headers and report 1, 2, 3 or a transport error. |
 | status() | int | Return the HTTP code or a negative error. For streams this can wait for headers. |
 | ok() | bool | Return true for HTTP status 200 through 299. |
 | wait(milliseconds: int) | int | Wait for stream progress. Return 0 while pending, 1 for headers or 2 for readable bytes or end. A buffered response returns 2. |
@@ -134,6 +144,7 @@ In Precise, start() returns an HttpStream. Drop it to cancel pending work.
 | Method | Behavior |
 |---|---|
 | wait(milliseconds) | Wait for progress and return 0, 1, 2 or a negative error. |
+| protocol() | Return the negotiated version or the transfer error. |
 | status() | Wait for the HTTP status or a transport error. |
 | ok() | Check for HTTP status 200 through 299. |
 | readInto(output) | Read one chunk into the output slice and return the byte count. |
@@ -173,6 +184,8 @@ when enabled; generated Rust and Precise do not implement these classes.
 | Method | Returns | Behavior |
 |---|---|---|
 | HttpServer::listen(address: &str) | [HttpServer](#httpserver) | Bind a numeric IPv4 or IPv6 address and port. Use 127.0.0.1:0 for a free local port. |
+| HttpServer::listenHttps(address: &str, config: TlsConfig) | [HttpServer](#httpserver) | Bind HTTPS over TCP with h2 and http/1.1 ALPN. The config may then be closed. |
+| HttpServer::listenHttp3(address: &str, config: TlsConfig) | [HttpServer](#httpserver) | Bind HTTP/3 over UDP with QUIC and TLS 1.3. Requires a server configuration. |
 | status() | int | Return 0 for an open listener or a negative bind or handle error. |
 | valid() | bool | Check that the listener is open before accepting connections. |
 | address() | str | Return the actual socket address, including the assigned port. |
@@ -185,6 +198,7 @@ when enabled; generated Rust and Precise do not implement these classes.
 |---|---|---|
 | status() | int | Return 0 for a live exchange, a negative accept error or -2 after consumption. |
 | valid() | bool | Check that the request can still be read or answered. |
+| protocol() | int | Incoming HTTP version 1, 2 or 3. Returns -2 after responding or closing. |
 | method() | str | Return the HTTP verb, for example GET or POST. |
 | target() | str | Return the path and optional query string, for example /items?page=2. |
 | bodyLength() | int | Return the buffered request size in bytes. Use it to size the destination. |
@@ -196,6 +210,8 @@ when enabled; generated Rust and Precise do not implement these classes.
 
 ### Server limits
 
+The following framing restrictions apply to listen, the plain HTTP/1.1 server.
+
 Validation errors before sending leave the request open. A write attempt consumes it even on failure.
 
 - Each exchange is one HTTP/1.1 request with an origin-form target. Up to 16 KiB headers,
@@ -204,6 +220,97 @@ Validation errors before sending leave the request open. A write attempt consume
   -11 limit, -13 malformed framing, -15 missing header. No partial destination write
   on insufficient capacity. The parser rejects duplicate Content-Length, Transfer-Encoding,
   Expect, upgrade, missing Host, non-CRLF and absolute-form requests.
-- No TLS listener, HTTP/2, chunked request body, persistent/pipelined connections,
-  custom response headers or automatic concurrent routing. This is a bounded HTTP/1.1
-  origin-server API, not a production reverse proxy or sandbox.
+
+## HTTP/2, HTTP/3 and QUERY
+
+Use `protocol(0)` to negotiate HTTP/1.1 or HTTP/2 automatically over HTTPS. Select `1` for HTTP/1.1, `2` to require HTTP/2 (prior knowledge on cleartext HTTP), or `3` for HTTP/3 over QUIC with TLS 1.3 and ALPN h3. Check the result before sending. Invalid selections leave the previous setting unchanged. The response reports the received protocol. HTTP/3 requires an https URL and a reachable UDP port. Each transfer opens a QUIC connection. Proxy settings, gzip, CONNECT and automatic redirects return -3 in this mode.
+
+The [QUERY method](https://www.rfc-editor.org/rfc/rfc10008.html) carries a query in the request body. The server chooses the format and may advertise supported types with Accept-Query. Use `queryRequest` for the verb and `query` to add a URL parameter. This example needs a JSON endpoint with a trusted certificate.
+
+```mika
+import { HttpRequest, HttpResponse } from @http
+func main() {
+    req = HttpRequest::queryRequest("https://api.example.com/search")
+    if req.protocol(2) != 0 { req.close(); return }
+    req.query("lang","pt")
+    req.json("{\"active\":true}")
+    result = req.send()
+    println(result.status())
+    println(result.protocol())
+    result.close()
+    _closed = req.close()
+}
+```
+
+## Local HTTPS server
+
+Save the program below as `https_server.mika`. [TlsConfig](native-tls-classes.md) loads a leaf-first PEM certificate chain and matching private key. This example accepts files smaller than 64 KiB. For local testing, generate a temporary pair in an empty directory. Restrict access to the key and keep it outside source control.
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout key.pem -out chain.pem
+mikasa run --services https_server.mika
+```
+
+```mika
+import { HttpServer, ServerRequest } from @http
+import { TlsConfig } from @tls
+import { Buffer } from @buffer
+import { File } from @io
+
+func Buffer loadBytes(path: &str) {
+    data = Buffer::alloc(65536)
+    file = File::openRead(path)
+    if !file.valid() { data.free(); return data }
+    mut used = 0
+    mut n = 1
+    while n > 0 && used < data.length() {
+        n = file.readIntoAt(data,used,data.length()-used)
+        if n > 0 { used += n }
+    }
+    file.close()
+    if n < 0 || used == data.length() { data.free(); return data }
+    data.truncate(used)
+    return data
+}
+
+func main() {
+    chain = loadBytes("chain.pem")
+    key = loadBytes("key.pem")
+    if !chain.valid() || !key.valid() { println("Cannot read TLS files"); return }
+    config = TlsConfig::serverPem(chain,key)
+    key.fill(0)
+    key.free()
+    chain.free()
+    if !config.valid() { println(config.status()); return }
+    server = HttpServer::listenHttps("127.0.0.1:8443",config)
+    config.close()
+    if !server.valid() { println(server.status()); return }
+    println(server.address())
+    mut serving = true
+    while serving {
+        req = server.accept(30000)
+        if !req.valid() { serving = false }
+        else {
+            println(req.method())
+            println(req.protocol())
+            if req.target() == "/hello" {
+                _sent = req.respondText(200,"text/plain","Hello, Mikasa!",5000)
+            } else {
+                _missing = req.respondText(404,"text/plain","Unknown path",5000)
+            }
+        }
+    }
+    _closed = server.close()
+}
+```
+
+From another terminal in the same directory, send a request before the 30-second idle timeout. Your curl build must support the selected protocol.
+
+```sh
+curl --http2 --cacert chain.pem https://127.0.0.1:8443/hello
+curl --http1.1 --head --cacert chain.pem https://127.0.0.1:8443/hello
+```
+
+For HTTP/3, replace `listenHttps` with `listenHttp3`, restart the server and run `curl --http3-only --cacert chain.pem https://127.0.0.1:8443/hello`. Separate TCP and UDP listeners can use the same port number. The program prints the method and protocol for each request. HEAD responses omit the body. In production use a certificate chain issued for the service hostname.
+
+Both secure listeners allow up to 32 concurrent connections per server and 32 queued requests. Connections expire after 60 seconds. Each accept call retrieves one request. Sending a response consumes its handle and queues it for asynchronous delivery. Success confirms local handoff. The client can disconnect before reading the data.

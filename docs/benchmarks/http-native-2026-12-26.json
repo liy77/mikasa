@@ -1,4 +1,5 @@
 {
+  "reference_only": true,
   "revision": "a7a65955e4d32ebd05e76e931b07df66337e3592",
   "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
   "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",

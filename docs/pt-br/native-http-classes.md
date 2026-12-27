@@ -19,6 +19,15 @@ Os métodos de configuração e fechamento retornam 0 em caso de sucesso. Um res
 | HttpRequest::create(method: &str, url: &str) | [HttpRequest](#httprequest) | Cria uma requisição com um método HTTP válido e uma URL HTTP(S) absoluta. Rejeita credenciais na URL, fragmentos e espaços. |
 | HttpRequest::get(url: &str) | [HttpRequest](#httprequest) | Cria uma requisição GET reutilizável. Use send ou start para enviá-la. |
 | HttpRequest::post(url: &str) | [HttpRequest](#httprequest) | Cria uma requisição POST vazia. Escolha o formato do corpo antes do envio. |
+| HttpRequest::head(url: &str) | [HttpRequest](#httprequest) | HEAD consulta metadados e omite o corpo da resposta. |
+| HttpRequest::put(url: &str) | [HttpRequest](#httprequest) | PUT envia a representação completa do recurso. |
+| HttpRequest::patch(url: &str) | [HttpRequest](#httprequest) | PATCH aplica alterações parciais no formato aceito pelo servidor. |
+| HttpRequest::delete(url: &str) | [HttpRequest](#httprequest) | DELETE solicita a remoção do recurso indicado. |
+| HttpRequest::options(url: &str) | [HttpRequest](#httprequest) | OPTIONS consulta as opções de comunicação disponíveis. |
+| HttpRequest::trace(url: &str) | [HttpRequest](#httprequest) | TRACE solicita um diagnóstico de eco. Evite enviar dados sensíveis. |
+| HttpRequest::connect(url: &str) | [HttpRequest](#httprequest) | Cria um pedido CONNECT. A API de respostas não expõe túneis. |
+| HttpRequest::queryRequest(url: &str) | [HttpRequest](#httprequest) | QUERY envia uma consulta no corpo. Defina o Content-Type esperado pelo servidor. |
+| protocol(version: int) | int | Seleciona 0 (automático), 1, 2 ou 3. Retorna 0 ou -3 para uma seleção inválida. |
 | status() | int | Retorna 0 para uma requisição aberta, o erro de criação em caso de falha ou -2 após close. |
 | valid() | bool | Verifica se status() é 0 sem se conectar ao servidor. |
 | header(name: &str, value: &str) | int | Adiciona um cabeçalho de texto e preserva repetições. Host, Content-Length e outros campos de transporte são reservados. |
@@ -55,6 +64,7 @@ Use `request.sendChecked(200)` para medir uma resposta sem guardar seu identific
 | Método | Retorno | Comportamento |
 |---|---|---|
 | valid() | bool | Verifica se a resposta está aberta. Um 404 ou um fluxo pendente ainda pode ser válido. |
+| protocol() | int | Aguarda os cabeçalhos e informa 1, 2, 3 ou o erro de transporte. |
 | status() | int | Retorna o código HTTP ou um erro negativo. Em fluxos pode aguardar os cabeçalhos. |
 | ok() | bool | Retorna verdadeiro para status HTTP de 200 a 299. |
 | wait(milliseconds: int) | int | Aguarda o fluxo. Retorna 0 se pendente, 1 com cabeçalhos e 2 se houver bytes ou fim do corpo. Uma resposta em memória retorna 2. |
@@ -134,6 +144,7 @@ Em Precise, start() devolve um HttpStream. Descartá-lo cancela o trabalho pende
 | Método | Uso |
 |---|---|
 | wait(milliseconds) | Espera progresso e devolve 0, 1, 2 ou um erro negativo. |
+| protocol() | Informa a versão recebida ou o erro da transferência. |
 | status() | Aguarda o código HTTP ou erro de transporte. |
 | ok() | Verifica se o status está entre 200 e 299. |
 | readInto(output) | Lê um bloco na fatia de saída e retorna o número de bytes. |
@@ -172,6 +183,8 @@ habilitado; Rust gerado e Precise não implementam essas classes.
 | Método | Retorno | Comportamento |
 |---|---|---|
 | HttpServer::listen(address: &str) | [HttpServer](#httpserver) | Escuta em IPv4 ou IPv6 numérico com porta. Use 127.0.0.1:0 para obter uma porta local livre. |
+| HttpServer::listenHttps(address: &str, config: TlsConfig) | [HttpServer](#httpserver) | Abre HTTPS em TCP com ALPN h2 e http/1.1. A configuração pode ser fechada depois. |
+| HttpServer::listenHttp3(address: &str, config: TlsConfig) | [HttpServer](#httpserver) | Abre HTTP/3 sobre UDP com QUIC e TLS 1.3. Requer uma configuração de servidor. |
 | status() | int | Retorna 0 se o servidor estiver aberto ou um erro negativo de abertura ou de identificador. |
 | valid() | bool | Verifica se o servidor está aberto antes de aceitar conexões. |
 | address() | str | Retorna o endereço efetivo, incluindo a porta atribuída. |
@@ -184,6 +197,7 @@ habilitado; Rust gerado e Precise não implementam essas classes.
 |---|---|---|
 | status() | int | Retorna 0 para uma troca aberta, um erro negativo de accept ou -2 após o encerramento. |
 | valid() | bool | Verifica se ainda é possível ler ou responder à requisição. |
+| protocol() | int | Versão recebida pelo servidor, 1, 2 ou 3. Retorna -2 após responder ou fechar. |
 | method() | str | Retorna o verbo HTTP, como GET ou POST. |
 | target() | str | Retorna o caminho e a consulta opcional, como /items?page=2. |
 | bodyLength() | int | Retorna o tamanho do corpo recebido em bytes. Use-o para dimensionar o destino. |
@@ -195,6 +209,8 @@ habilitado; Rust gerado e Precise não implementam essas classes.
 
 ### Limites do servidor
 
+As restrições de enquadramento a seguir valem para listen, o servidor HTTP/1.1 sem TLS.
+
 Erros de validação antes do envio deixam a requisição aberta. Uma tentativa de escrita consome a requisição, mesmo quando falha.
 
 - Até 16 KiB de headers, 64 campos, 1 MiB de corpo, 32 handles e prazo de 1–60.000 ms.
@@ -202,6 +218,97 @@ Erros de validação antes do envio deixam a requisição aberta. Uma tentativa 
   -11 limite, -13 framing inválido, -15 header ausente. Buffer pequeno não recebe escrita parcial.
   Rejeita Content-Length duplicado, Transfer-Encoding, Expect, upgrade, Host ausente,
   linhas sem CRLF e target em forma absoluta.
-- Não implementa listener TLS, HTTP/2, corpo chunked, conexões persistentes/pipelined,
-  headers personalizados da resposta, nem roteamento concorrente automático. É um
-  servidor origin HTTP/1.1 limitado e não um proxy de produção ou sandbox.
+
+## HTTP/2, HTTP/3 e QUERY
+
+Use `protocol(0)` para negociação automática de HTTP/1.1 ou HTTP/2 em HTTPS. Use `1` para HTTP/1.1, `2` para exigir HTTP/2 (conhecimento prévio no HTTP sem TLS) ou `3` para HTTP/3 com QUIC, TLS 1.3 e ALPN h3. Verifique o retorno antes de enviar. Uma seleção inválida preserva a configuração anterior. A resposta informa a versão recebida. Em HTTP/3, use uma URL https com porta UDP acessível. Cada transferência abre uma conexão QUIC. Proxy, gzip, CONNECT e redirecionamentos automáticos ficam indisponíveis nesse modo e retornam -3.
+
+O método [QUERY](https://www.rfc-editor.org/rfc/rfc10008.html) aceita uma consulta no corpo. O servidor define o formato e pode anunciá-lo em Accept-Query. Use `queryRequest` para o verbo e `query` para adicionar um parâmetro à URL. O exemplo requer uma API que aceite JSON e um certificado confiável.
+
+```mika
+import { HttpRequest, HttpResponse } from @http
+func main() {
+    req = HttpRequest::queryRequest("https://api.example.com/search")
+    if req.protocol(2) != 0 { req.close(); return }
+    req.query("lang","pt")
+    req.json("{\"active\":true}")
+    result = req.send()
+    println(result.status())
+    println(result.protocol())
+    result.close()
+    _closed = req.close()
+}
+```
+
+## Servidor HTTPS local
+
+Salve o exemplo abaixo em `https_server.mika`. Use [TlsConfig](native-tls-classes.md) para carregar a cadeia PEM, começando pelo certificado do servidor, e a chave privada correspondente. O exemplo aceita arquivos menores que 64 KiB. Para testar localmente, crie um par temporário em uma pasta vazia. Proteja a chave e mantenha-a fora do repositório.
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=localhost" -addext "subjectAltName=DNS:localhost,IP:127.0.0.1" -keyout key.pem -out chain.pem
+mikasa run --services https_server.mika
+```
+
+```mika
+import { HttpServer, ServerRequest } from @http
+import { TlsConfig } from @tls
+import { Buffer } from @buffer
+import { File } from @io
+
+func Buffer loadBytes(path: &str) {
+    data = Buffer::alloc(65536)
+    file = File::openRead(path)
+    if !file.valid() { data.free(); return data }
+    mut used = 0
+    mut n = 1
+    while n > 0 && used < data.length() {
+        n = file.readIntoAt(data,used,data.length()-used)
+        if n > 0 { used += n }
+    }
+    file.close()
+    if n < 0 || used == data.length() { data.free(); return data }
+    data.truncate(used)
+    return data
+}
+
+func main() {
+    chain = loadBytes("chain.pem")
+    key = loadBytes("key.pem")
+    if !chain.valid() || !key.valid() { println("Cannot read TLS files"); return }
+    config = TlsConfig::serverPem(chain,key)
+    key.fill(0)
+    key.free()
+    chain.free()
+    if !config.valid() { println(config.status()); return }
+    server = HttpServer::listenHttps("127.0.0.1:8443",config)
+    config.close()
+    if !server.valid() { println(server.status()); return }
+    println(server.address())
+    mut serving = true
+    while serving {
+        req = server.accept(30000)
+        if !req.valid() { serving = false }
+        else {
+            println(req.method())
+            println(req.protocol())
+            if req.target() == "/hello" {
+                _sent = req.respondText(200,"text/plain","Hello, Mikasa!",5000)
+            } else {
+                _missing = req.respondText(404,"text/plain","Unknown path",5000)
+            }
+        }
+    }
+    _closed = server.close()
+}
+```
+
+Em outro terminal, na mesma pasta, faça a requisição antes de 30 segundos de inatividade. Use um curl compilado com o protocolo indicado.
+
+```sh
+curl --http2 --cacert chain.pem https://127.0.0.1:8443/hello
+curl --http1.1 --head --cacert chain.pem https://127.0.0.1:8443/hello
+```
+
+Para HTTP/3, substitua `listenHttps` por `listenHttp3`, reinicie o programa e execute `curl --http3-only --cacert chain.pem https://127.0.0.1:8443/hello`. TCP e UDP podem usar o mesmo número de porta em servidores distintos. O exemplo imprime o método e o protocolo de cada requisição. A resposta a HEAD omite o corpo. Em produção, use uma cadeia assinada para o nome real do serviço.
+
+Os dois listeners seguros aceitam até 32 conexões simultâneas por servidor e até 32 requisições na fila. A conexão expira após 60 segundos. A aplicação recebe uma requisição por chamada de accept. O envio entrega a resposta ao transporte assíncrono e consome o identificador. O retorno zero confirma a entrega à fila local. O cliente pode se desconectar antes de ler os dados.

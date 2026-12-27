@@ -4,7 +4,7 @@
 
 [Português (Brasil)](../pt-br/native_services_http.md)
 
-`@http` is an HTTP/1.1 and HTTP/2 client built on Hyper, reqwest, Tokio and rustls with ring ([crates/mikasa-http](../../crates/mikasa-http/src/lib.rs)). The VM, the JIT, hosted AOT and precise projects use the same engine. It keeps connections open between requests, runs any number of requests side by side, streams answers and uploads, writes downloads to files, and verifies HTTPS. It is an unrestricted host network service, distinct from the origin-restricted `http_guarded` API, whose policy is unchanged.
+`@http` is an HTTP/1.1, HTTP/2 and HTTP/3 client built on Hyper, reqwest, Tokio and rustls with ring ([crates/mikasa-http](../../crates/mikasa-http/src/lib.rs)). The VM, the JIT, hosted AOT and precise projects use the same engine. It keeps connections open between requests, runs any number of requests side by side, streams answers and uploads, writes downloads to files, and verifies HTTPS. It is an unrestricted host network service, distinct from the origin-restricted `http_guarded` API, whose policy is unchanged.
 
 Import named functions from `@http` and helpers from `@buffer`. The checked 1,048,576-byte bank is private to each execution. Offsets and lengths are signed i64 byte counts. Text is UTF-8 without NUL; header values and bodies may contain binary bytes. Handles are positive opaque integers, not OS descriptors. Check negative results, close requests and responses separately; IDs are never reused. There is no fixed number of open handles; they are separate from TLS handles.
 
@@ -120,9 +120,9 @@ The whole request has 30 seconds by default, connection, redirects and body incl
 
 ## Connections, streaming and side by side requests
 
-For synchronous HTTP/1.1 GET and HEAD requests without a body and with default settings, the client can drive Hyper directly on the calling thread. This path caches up to eight idle connections. HTTPS, proxies, gzip, uploads and enabled redirects use reqwest. After streaming or preconnecting, reads from the same origin prefer the shared connection. The idle reuse window is 55 seconds.
+For synchronous HTTP/1.1 GET and HEAD requests without a body and with default settings, the client can drive Hyper directly on the calling thread. This path caches up to eight idle connections. HTTPS (HTTP/1.1, HTTP/2), proxies, gzip, uploads and enabled redirects use reqwest. After streaming or preconnecting, reads from the same origin prefer the shared connection. The idle reuse window is 55 seconds.
 
-During bursts of synchronous GET or HEAD requests, the direct transport can poll for up to 64 µs before parking the thread. This trades extra CPU time for latency. It only applies when the previous reply took less than 250 µs and the connection was used less than 1 ms ago. Native AOT with services sends only scalar arguments for operations that need no byte bank, including operation 679 for `HttpRequest.sendChecked`.
+During bursts of synchronous GET or HEAD requests, the direct transport can poll for up to 96 µs before parking the thread. This trades extra CPU time for latency. It only applies when the previous reply took less than 250 µs and the connection was used less than 1 ms ago. Native AOT with services sends only scalar arguments for operations that need no byte bank, including operation 679 for `HttpRequest.sendChecked`.
 
 `http_send` waits for the whole answer. `http_start` returns at once, and any number of answers can arrive together: ask with `http_wait`, read with `http_body_read` (it waits for at least one byte) or `http_read_line` (server-sent events, NDJSON). `http_status` waits for the status; it is negative when the request failed. `http_close` cancels an answer that is still arriving. The network pauses when 4 MiB of an answer wait to be read. See the [streaming example](../../examples/native/http_streaming.mika).
 
@@ -163,3 +163,7 @@ These helpers use text or managed objects from [@buffer](native_services_buffer.
 | http_send_to_file(handle: int, path: &str, limit: int) | Return a response handle. Commit the file only on 2xx within the byte limit. |
 | http_read_body_into(handle: int, data: [Buffer](native_services_buffer.md)) | Read the next chunk without shrinking the destination. Return the byte count or 0 at end. |
 | http_add_root_buffer(handle: int, data: [Buffer](native_services_buffer.md)) | Add a trusted DER certificate and return 0. |
+
+## Protocol selection and secure listeners
+
+Operation 680 takes a request handle and version (0 to 3). Operation 681 reports the response protocol. For 1540, use the last two arguments for the TLS server config and transport (2 for HTTPS with HTTP/2 or HTTP/1.1, 3 for HTTP/3). Two zeros retain plain HTTP. Field 3 of 1543 reports the version. See [the class reference and HTTPS example](native-http-classes.md). HTTP/3 uses h3 and Quinn with one QUIC connection per transfer. Proxy settings, gzip and automatic redirects are unsupported in this mode.
