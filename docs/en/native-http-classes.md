@@ -223,7 +223,11 @@ Validation errors before sending leave the request open. A write attempt consume
 
 ## HTTP/2, HTTP/3 and QUERY
 
-Use `protocol(0)` to negotiate HTTP/1.1 or HTTP/2 automatically over HTTPS. Select `1` for HTTP/1.1, `2` to require HTTP/2 (prior knowledge on cleartext HTTP), or `3` for HTTP/3 over QUIC with TLS 1.3 and ALPN h3. Check the result before sending. Invalid selections leave the previous setting unchanged. The response reports the received protocol. HTTP/3 requires an https URL and a reachable UDP port. Each transfer opens a QUIC connection. Proxy settings, gzip, CONNECT and automatic redirects return -3 in this mode.
+Use `protocol(0)` to negotiate HTTP/1.1 or HTTP/2 automatically over HTTPS. Select `1` for HTTP/1.1, `2` to require HTTP/2 (prior knowledge on cleartext HTTP), or `3` for HTTP/3 over QUIC with TLS 1.3 and ALPN h3. Check the result before sending. Invalid selections leave the previous setting unchanged. The response reports the received protocol. HTTP/3 requires an https URL and a reachable UDP port.
+
+The client reuses a QUIC connection for the same origin and TLS settings. Call `compressed()` to accept gzip. The cap set with `limit(bytes)` applies after decompression. Set `redirects(n)` to follow up to n HTTPS redirects. Switching origins requires `cross_origin()`. The client removes Authorization and Cookie on an origin change. Avoid secrets in custom headers.
+
+For an HTTP/3 proxy, set `proxy("socks5://127.0.0.1:1080")` to a service supporting unauthenticated UDP ASSOCIATE. The proxy resolves the destination. The client verifies the original server certificate. QUIC rejects ordinary HTTP proxies, automatic proxy selection and CONNECT tunnels with -3. Failure never causes a direct connection around the proxy.
 
 The [QUERY method](https://www.rfc-editor.org/rfc/rfc10008.html) carries a query in the request body. The server chooses the format and may advertise supported types with Accept-Query. Use `query_request` for the verb and `query` to add a URL parameter. This example needs a JSON endpoint with a trusted certificate.
 

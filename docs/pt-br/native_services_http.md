@@ -120,7 +120,7 @@ A requisição inteira tem 30 segundos por padrão, com conexão, redirecionamen
 
 ## Conexões, streaming e requisições lado a lado
 
-Para GET e HEAD síncronos em HTTP/1.1 sem corpo e com as opções padrão, o cliente pode usar Hyper diretamente na thread que fez a chamada. O cliente mantém até oito conexões ociosas nesse caminho. HTTPS (HTTP/1.1, HTTP/2), proxy, gzip, uploads e redirecionamentos habilitados usam reqwest. Após uma transferência em fluxo ou uma pré-conexão, as leituras da mesma origem dão preferência à conexão compartilhada. O prazo de reutilização ociosa é de 55 segundos.
+Para GET e HEAD síncronos em HTTP/1.1 sem corpo e com as opções padrão, o cliente pode usar Hyper diretamente na thread que fez a chamada. O cliente mantém até oito conexões ociosas nesse caminho. Nas versões 1 e 2, HTTPS, proxy, gzip, uploads e redirecionamentos usam reqwest. Após uma transferência em fluxo ou uma pré-conexão, as leituras da mesma origem dão preferência à conexão compartilhada. O prazo de reutilização ociosa do cliente compartilhado é de 55 segundos.
 
 Em rajadas de GET ou HEAD síncronos, o transporte direto pode consultar o socket por até 96 µs antes de suspender a thread. Isso reduz a latência ao custo de CPU adicional. Só ocorre quando a última resposta chegou em menos de 250 µs e a conexão foi usada há menos de 1 ms. O AOT nativo com serviços transmite apenas os argumentos numéricos nas operações que dispensam o banco de bytes, inclusive a operação 679 de `HttpRequest.send_checked`.
 
@@ -148,7 +148,7 @@ Em rajadas de GET ou HEAD síncronos, o transporte direto pode consultar o socke
 
 Intervalos inválidos do banco causam erro fatal separadamente. Falha de `http_send` não cria handle de resposta. Status HTTP positivo como 404 não é erro negativo. Os [testes locais do runtime](../../crates/astra-vm/src/native_services/http_client.rs) exercitam HTTP(S) real, POST binário, cabeçalhos duplicados de resposta, 201/404, redirecionamentos de mesma origem e rejeição entre origens, limites de corpo e prazo, rejeição de HTTPS não confiável e validação bem-sucedida com CA explícita. Não precisam de host externo.
 
-Consulte [HttpServer](native-http-classes.md#httpserver) para servir HTTP/1.1. Não há HTTP/3, armazenamento de cookies, upgrade WebSocket ou túnel, nem mTLS. Relacionados: [WebSocket](native_services_ws.md), [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
+Consulte [HttpServer](native-http-classes.md#httpserver) para servir HTTP/1.1, HTTP/2 e HTTP/3. Não há armazenamento de cookies, upgrade WebSocket ou túnel, nem mTLS. Relacionados: [WebSocket](native_services_ws.md), [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
 
 ## API de alto nível
 
@@ -166,4 +166,4 @@ Estas funções recebem strings ou objetos [Buffer](native_services_buffer.md) d
 
 ## Seleção de protocolo e servidor seguro
 
-A operação 680 recebe o identificador da requisição e a versão (0 a 3). A 681 recebe o identificador da resposta e informa o protocolo. Na 1540, use os dois últimos argumentos para a configuração de servidor TLS e o transporte (2 para HTTPS com HTTP/2 ou HTTP/1.1, 3 para HTTP/3). Dois zeros mantêm HTTP simples. Na 1543, o campo 3 retorna a versão. Consulte [as classes e o exemplo de HTTPS](native-http-classes.md). HTTP/3 usa h3 e Quinn, uma conexão QUIC por transferência, sem proxy, gzip ou redirecionamentos automáticos.
+A operação 680 recebe o identificador da requisição e a versão (0 a 3). A 681 recebe o identificador da resposta e informa o protocolo. Na 1540, use os dois últimos argumentos para a configuração de servidor TLS e o transporte (2 para HTTPS com HTTP/2 ou HTTP/1.1, 3 para HTTP/3). Dois zeros mantêm HTTP simples. Na 1543, o campo 3 retorna a versão. Consulte [as classes e o exemplo de HTTPS](native-http-classes.md). HTTP/3 reutiliza sessões QUIC, aceita gzip, redirecionamentos HTTPS e proxy SOCKS5 com UDP ASSOCIATE sem autenticação. A seleção de versão é explícita e a porta UDP deve estar acessível.

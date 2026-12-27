@@ -120,7 +120,7 @@ The whole request has 30 seconds by default, connection, redirects and body incl
 
 ## Connections, streaming and side by side requests
 
-For synchronous HTTP/1.1 GET and HEAD requests without a body and with default settings, the client can drive Hyper directly on the calling thread. This path caches up to eight idle connections. HTTPS (HTTP/1.1, HTTP/2), proxies, gzip, uploads and enabled redirects use reqwest. After streaming or preconnecting, reads from the same origin prefer the shared connection. The idle reuse window is 55 seconds.
+For synchronous HTTP/1.1 GET and HEAD requests without a body and with default settings, the client can drive Hyper directly on the calling thread. This path caches up to eight idle connections. HTTPS (HTTP/1.1, HTTP/2), proxies, gzip, uploads and enabled redirects use reqwest. After streaming or preconnecting, reads from the same origin prefer the shared connection. The shared idle reuse window is 55 seconds.
 
 During bursts of synchronous GET or HEAD requests, the direct transport can poll for up to 96 µs before parking the thread. This trades extra CPU time for latency. It only applies when the previous reply took less than 250 µs and the connection was used less than 1 ms ago. Native AOT with services sends only scalar arguments for operations that need no byte bank, including operation 679 for `HttpRequest.send_checked`.
 
@@ -148,7 +148,7 @@ During bursts of synchronous GET or HEAD requests, the direct transport can poll
 
 Invalid bank ranges trap separately. Failed `http_send` does not mint a response handle. A positive HTTP status such as 404 is not a negative failure. [Local runtime tests](../../crates/astra-vm/src/native_services/http_client.rs) exercise real HTTP(S), binary POST, duplicate response headers, 201/404, same-origin redirects and cross-origin rejection, body and timeout limits, rejection of untrusted HTTPS and successful explicit CA validation. No external host required.
 
-See [HttpServer](native-http-classes.md#httpserver) for HTTP/1.1 listeners. No HTTP/3, cookie jar, WebSocket or tunnel upgrade, or mTLS. Related: [WebSocket](native_services_ws.md), [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
+See [HttpServer](native-http-classes.md#httpserver) for HTTP/1.1, HTTP/2 and HTTP/3 listeners. No cookie jar, WebSocket or tunnel upgrade, or mTLS. Related: [WebSocket](native_services_ws.md), [TLS](native_services_tls.md), [TCP/UDP](native_services_net.md), [I/O](native_services_io.md), [QUIC](native_services_quic.md), [MQTT](native_services_mqtt.md).
 
 ## High-level API
 
@@ -166,4 +166,4 @@ These helpers use text or managed objects from [@buffer](native_services_buffer.
 
 ## Protocol selection and secure listeners
 
-Operation 680 takes a request handle and version (0 to 3). Operation 681 reports the response protocol. For 1540, use the last two arguments for the TLS server config and transport (2 for HTTPS with HTTP/2 or HTTP/1.1, 3 for HTTP/3). Two zeros retain plain HTTP. Field 3 of 1543 reports the version. See [the class reference and HTTPS example](native-http-classes.md). HTTP/3 uses h3 and Quinn with one QUIC connection per transfer. Proxy settings, gzip and automatic redirects are unsupported in this mode.
+Operation 680 takes a request handle and version (0 to 3). Operation 681 reports the response protocol. For 1540, use the last two arguments for the TLS server config and transport (2 for HTTPS with HTTP/2 or HTTP/1.1, 3 for HTTP/3). Two zeros retain plain HTTP. Field 3 of 1543 reports the version. See [the class reference and HTTPS example](native-http-classes.md). HTTP/3 reuses QUIC sessions and supports gzip, HTTPS redirects and an unauthenticated SOCKS5 proxy with UDP ASSOCIATE. Select the version explicitly and allow UDP connectivity.

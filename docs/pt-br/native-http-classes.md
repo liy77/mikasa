@@ -221,7 +221,11 @@ Erros de validação antes do envio deixam a requisição aberta. Uma tentativa 
 
 ## HTTP/2, HTTP/3 e QUERY
 
-Use `protocol(0)` para negociação automática de HTTP/1.1 ou HTTP/2 em HTTPS. Use `1` para HTTP/1.1, `2` para exigir HTTP/2 (conhecimento prévio no HTTP sem TLS) ou `3` para HTTP/3 com QUIC, TLS 1.3 e ALPN h3. Verifique o retorno antes de enviar. Uma seleção inválida preserva a configuração anterior. A resposta informa a versão recebida. Em HTTP/3, use uma URL https com porta UDP acessível. Cada transferência abre uma conexão QUIC. Proxy, gzip, CONNECT e redirecionamentos automáticos ficam indisponíveis nesse modo e retornam -3.
+Use `protocol(0)` para negociação automática de HTTP/1.1 ou HTTP/2 em HTTPS. Use `1` para HTTP/1.1, `2` para exigir HTTP/2 (conhecimento prévio no HTTP sem TLS) ou `3` para HTTP/3 com QUIC, TLS 1.3 e ALPN h3. Verifique o retorno antes de enviar. Uma seleção inválida preserva a configuração anterior. A resposta informa a versão recebida. Em HTTP/3, use uma URL https com porta UDP acessível.
+
+A biblioteca reutiliza a conexão QUIC quando a origem e a configuração TLS coincidem. Para aceitar gzip, chame `compressed()`. O limite definido com `limit(bytes)` é aplicado ao conteúdo descomprimido. Use `redirects(n)` para seguir até n redirecionamentos HTTPS. A mudança de origem exige `cross_origin()`. A biblioteca remove Authorization e Cookie nessa mudança. Evite chaves em cabeçalhos personalizados.
+
+Para usar um proxy com HTTP/3, configure `proxy("socks5://127.0.0.1:1080")` com um serviço que aceite UDP ASSOCIATE sem autenticação. O proxy resolve o destino. O cliente verifica o certificado do servidor original. O transporte QUIC rejeita proxy HTTP comum, seleção automática de proxy e túneis CONNECT com -3. A falha não causa uma conexão direta por fora do proxy.
 
 O método [QUERY](https://www.rfc-editor.org/rfc/rfc10008.html) aceita uma consulta no corpo. O servidor define o formato e pode anunciá-lo em Accept-Query. Use `query_request` para o verbo e `query` para adicionar um parâmetro à URL. O exemplo requer uma API que aceite JSON e um certificado confiável.
 

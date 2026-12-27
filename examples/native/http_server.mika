@@ -40,7 +40,7 @@ func main() {
     bad = TcpSocket::connect(server.address(),1000)
     _send = bad.write_text("POST / HTTP/1.1\r\nHost: localhost\r\nContent-Length: 1\r\nContent-Length: 1\r\n\r\na")
     println(server.accept(1000).status() == -13)
-    _closeBad = bad.close()
+    _close_bad = bad.close()
     println(server.close() == 0 && !server.valid())
     response.free()
     body.free()

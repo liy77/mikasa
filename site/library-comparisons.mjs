@@ -167,10 +167,10 @@ fn main() -> std::io::Result<()> {
     'Write and append a file, then inspect its byte length','Escrever, anexar e conferir tamanho em bytes',
     `import { Fs } from @fs
 func main() {
-    println(Fs::writeText("hello.txt","hello") == 5)
+    println(Fs::write_text("hello.txt","hello") == 5)
     println(Fs::append_text("hello.txt","!") == 1)
     info = Fs::stat("hello.txt")
-    println(info.isFile() && info.size == 6)
+    println(info.is_file() && info.size == 6)
 }`,
     `use std::{fs, io::Write};
 fn main() -> std::io::Result<()> {
@@ -346,7 +346,7 @@ func main() {
     data = Buffer::alloc(128)
     reply = socket.receive(data)
     if reply.status >= 0 && reply.kind == 1 {
-        println(data.toString())
+        println(data.to_string())
     }
     closing = Buffer::alloc(128)
     socket.close(1000,"done")
@@ -411,10 +411,10 @@ func main() {
     if client.valid() && peer.valid() {
         client.write_timeout(3000)
         peer.read_timeout(3000)
-        if client.writeText("hello") == 5 {
+        if client.write_text("hello") == 5 {
             data = Buffer::alloc(5)
             if peer.read_exact_into(data) == 5 {
-                println(data.toString())
+                println(data.to_string())
             }
             data.free()
         }
@@ -456,7 +456,7 @@ func main() {
         if zip.verify() == 1 {
             text = Buffer::alloc(zip.size(0))
             if zip.extract(0,text) == text.length() {
-                println(text.toString())
+                println(text.to_string())
             }
             text.free()
         }
@@ -522,7 +522,7 @@ func main() {
     input = Buffer::from("abc")
     digest = Crypto::sha256(input)
     hex = Binary::hex_encode(digest)
-    println(hex.toString())
+    println(hex.to_string())
     hex.free()
     digest.free()
     input.free()
