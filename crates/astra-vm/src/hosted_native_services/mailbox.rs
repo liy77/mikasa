@@ -2,7 +2,7 @@
 //! The request flag is 0 (pipes), 1 (broker listening), or 2 (submitted).
 //! The response flag is 0 (pending), 1 (complete), or 2 (reply via pipe).
 //! A compare/exchange on each transition prevents duplicate sends on timeout.
-//! Only the five frame words are shared. The guest's bank remains private.
+//! Share only the frame and immutable buffered HTTP response metadata. The guest's bank remains private.
 use std::sync::atomic::{
     AtomicU64,
     Ordering::{AcqRel, Acquire, Relaxed, Release},
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 pub(super) struct Mailbox {
     #[cfg(target_os = "linux")]
     file: std::fs::File,
-    words: std::ptr::NonNull<[AtomicU64; 7]>,
+    words: std::ptr::NonNull<[AtomicU64; 12]>,
 }
 
 // SAFETY: the unique owner moves into the broker thread. The only shared
@@ -102,11 +102,26 @@ impl Mailbox {
             super::HELLO
         }
     }
-    fn cells(&self) -> &[AtomicU64; 7] {
+    fn cells(&self) -> &[AtomicU64; 12] {
         // SAFETY: the mmap is page-aligned, initialized, sealed against
         // truncation and kept alive by self. All accesses are atomic.
         unsafe { self.words.as_ref() }
     }
+    // Publish before the reply. The guest never owns the response body,
+    // and the host never relies on guest-writable metadata for validation.
+    pub(super) fn publish_http(&self, id: i64, metadata: Option<[i64; 3]>) {
+        let c = self.cells();
+        if let Some([status, len, protocol]) = metadata {
+            c[8].store(status as u64, Relaxed);
+            c[9].store(len as u64, Relaxed);
+            c[10].store(protocol as u64, Relaxed);
+            c[11].store(2, Relaxed); // buffered response kind
+            c[7].store(id as u64, Release);
+        } else {
+            c[7].store(0, Release);
+        }
+    }
+
     pub(super) fn arm(&self) {
         self.cells()[0].store(1, Release);
     }

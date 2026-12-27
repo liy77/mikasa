@@ -36,6 +36,13 @@ fn length(n: Option<u64>) -> i64 {
     n.map_or(NO_HEADER, |n| i64::try_from(n).unwrap_or(i64::MAX))
 }
 impl HttpState {
+    pub(super) fn summary(&self, id: i64) -> Option<[i64; 3]> {
+        let Handle::Response(r) = self.table.get(&id)? else {
+            return None;
+        };
+        Some([r.status(), length(Some(r.bodyLength())), r.protocol()])
+    }
+
     fn insert(&mut self, h: Handle) -> i64 {
         self.next += 1;
         self.table.insert(self.next, h);

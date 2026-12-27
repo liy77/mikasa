@@ -37,6 +37,28 @@ fn try_submit(
     validate: super::Label,
 ) {
     mailbox_ptr(stream, c, pipe);
+    // The last buffered response has immutable metadata. Only a live,
+    // matching handle and zero trailing arguments can use this shortcut.
+    // Streams, stale handles, other requests and close always use the host.
+    let normal = c.label();
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 16, 0x48, 0x85, 0xc0]); // rax = first argument
+    c.branch(Cond::LessEqual, normal);
+    c.emit(&[0x49, 0x3b, 0x42, 56]); // compare with published handle
+    c.branch(Cond::NotEqual, normal);
+    c.emit(&[
+        0x48, 0x8b, 0x44, 0x24, 24, 0x48, 0x0b, 0x44, 0x24, 32, 0x48, 0x0b, 0x44, 0x24, 40,
+    ]);
+    c.branch(Cond::NotEqual, normal);
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 8]);
+    for (op, offset) in [(656u32, 64), (662, 72), (681, 80), (663, 88)] {
+        let next = c.label();
+        c.emit(&[0x48, 0x3d]);
+        c.emit(&op.to_le_bytes());
+        c.branch(Cond::NotEqual, next);
+        c.emit(&[0x49, 0x8b, 0x42, offset, 0x48, 0x83, 0xc4, 56, 0xc3]);
+        c.bind(next);
+    }
+    c.bind(normal);
     c.emit(&[0x49, 0x83, 0x3a, 1]); // armed?
     c.branch(Cond::NotEqual, pipe);
     for i in 0..5u8 {

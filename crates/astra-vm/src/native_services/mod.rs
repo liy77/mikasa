@@ -106,6 +106,10 @@ impl ServiceState {
         }
     }
 
+    pub(crate) fn http_summary(&self, id: i64) -> Option<[i64; 3]> {
+        self.tls.http_summary(id)
+    }
+
     pub(crate) fn bank_extent(&self) -> usize {
         self.buffers.extent()
     }

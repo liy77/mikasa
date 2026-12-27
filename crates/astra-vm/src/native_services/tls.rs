@@ -352,6 +352,10 @@ impl TlsStream {
 }
 
 impl TlsState {
+    pub(super) fn http_summary(&self, id: i64) -> Option<[i64; 3]> {
+        self.http.summary(id)
+    }
+
     pub(super) fn https_config(&self, id: i64) -> Result<ServerConfig, i64> {
         match self.table.get(&id) {
             Some(Handle::Server(config)) => Ok((**config).clone()),

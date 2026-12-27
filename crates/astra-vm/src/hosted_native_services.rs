@@ -509,6 +509,13 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
                     args[idx] = args[idx].min(remaining.min(60_000) as i64);
                 }
                 let value = state.invoke(op, args, bank)?;
+                if let Some(slot) = mail.as_ref() {
+                    match op {
+                        655 => slot.publish_http(value, state.http_summary(value)),
+                        659 => slot.publish_http(0, None),
+                        _ => {}
+                    }
+                }
                 Ok((value, state.bank_extent(), state.bank_touched(op)))
             },
         );
