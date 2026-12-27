@@ -1,6 +1,5 @@
-// @ai: bounded native HTTP / incremental SSE with explicit trusted endpoint.
+// @ai: model clients over the engine of crates/mikasa-ai, by handles (operations 1110 to 1117).
 func int __mika_ai_create(base: &str, model: &str) {
-    if base.byte_len()>4096 || model.byte_len()>256 {return -1}
     b=Buffer::from(base)
     m=Buffer::from(model)
     result=native_service(1110,__mika_buffer_base(b,base.byte_len()),base.byte_len(),__mika_buffer_base(m,model.byte_len()),model.byte_len())
@@ -9,16 +8,31 @@ func int __mika_ai_create(base: &str, model: &str) {
     return result
 }
 func int __mika_ai_input(op: int, handle: int, field: int, value: &str) {
-    if handle<=0 || value.byte_len()>131072 {return -1}
+    if handle<=0 {return -1}
     b=Buffer::from(value)
     result=native_service(op,handle,field,__mika_buffer_base(b,value.byte_len()),value.byte_len())
     b.free()
     return result
 }
-func str __mika_ai_output(op: int, handle: int, field: int, capacity: int) {
+// Several values in one text, separated by a zero byte.
+func int __mika_ai_inputs(op: int, handle: int, field: int, first: &str, second: &str) {
+    if handle<=0 {return -1}
+    at=first.byte_len()
+    size=at+1+second.byte_len()
+    b=Buffer::alloc(size)
+    _first=b.write(first,0)
+    b.set(at,0)
+    _second=b.write(second,at+1)
+    result=native_service(op,handle,field,__mika_buffer_base(b,size),size)
+    b.free()
+    return result
+}
+func str __mika_ai_output(handle: int, field: int) {
     if handle<=0 {return ""}
-    b=Buffer::alloc(capacity)
-    n=native_service(op,handle,field,__mika_buffer_base(b,capacity),capacity)
+    size=native_service(1115,handle,field,0,0)
+    if size<=0 {return ""}
+    b=Buffer::alloc(size)
+    n=native_service(1115,handle,field,__mika_buffer_base(b,size),size)
     if n<0 {b.free();return ""}
     b.truncate(n)
     text=b.toString()
@@ -30,33 +44,93 @@ class AiClient {
     static AiClient create(endpoint: &str, model: &str) {return AiClient {handle:__mika_ai_create(endpoint,model)}}
     bool valid() {return native_service(1114,self.handle,0,0,0)==0}
     int apiKey(key: &str) {return __mika_ai_input(1111,self.handle,0,key)}
+    int wire(name: &str) {return __mika_ai_input(1111,self.handle,4,name)}
     int system(prompt: &str) {return __mika_ai_input(1111,self.handle,1,prompt)}
     int schema(schemaJson: &str) {return __mika_ai_input(1111,self.handle,2,schemaJson)}
+    int header(name: &str, value: &str) {return __mika_ai_inputs(1111,self.handle,3,name,value)}
+    int effort(level: &str) {return __mika_ai_input(1111,self.handle,5,level)}
+    int extra(fieldsJson: &str) {return __mika_ai_input(1111,self.handle,6,fieldsJson)}
+    int proxy(url: &str) {return __mika_ai_input(1111,self.handle,7,url)}
     int timeout(milliseconds: int) {return native_service(1112,self.handle,0,milliseconds,0)}
+    int idleTimeout(milliseconds: int) {return native_service(1112,self.handle,4,milliseconds,0)}
+    int retries(times: int) {return native_service(1112,self.handle,3,times,0)}
     int maxTokens(tokens: int) {return native_service(1112,self.handle,1,tokens,0)}
     int temperatureMilli(value: int) {return native_service(1112,self.handle,2,value,0)}
+    int cacheSystem(on: bool) {if on {return native_service(1112,self.handle,5,1,0)};return native_service(1112,self.handle,5,0,0)}
+    int systemRoots() {return native_service(1112,self.handle,6,0,0)}
+    int warm() {return native_service(1112,self.handle,7,0,0)}
+    AiRequest request() {return AiRequest {handle:__mika_ai_input(1113,self.handle,8,"")}}
     AiResult generateText(prompt: &str) {return AiResult {handle:__mika_ai_input(1113,self.handle,0,prompt)}}
     AiResult generateObject(prompt: &str) {return AiResult {handle:__mika_ai_input(1113,self.handle,1,prompt)}}
     AiStream streamText(prompt: &str) {return AiStream {handle:__mika_ai_input(1113,self.handle,2,prompt)}}
     AiResult embed(text: &str) {return AiResult {handle:__mika_ai_input(1113,self.handle,3,text)}}
+    AiResult embedMany(textsJson: &str) {return AiResult {handle:__mika_ai_input(1113,self.handle,5,textsJson)}}
     AiResult chatJson(requestJson: &str) {return AiResult {handle:__mika_ai_input(1113,self.handle,4,requestJson)}}
+    AiStream streamChatJson(requestJson: &str) {return AiStream {handle:__mika_ai_input(1113,self.handle,7,requestJson)}}
+    AiResult models() {return AiResult {handle:__mika_ai_input(1113,self.handle,6,"")}}
+    AiResult call(path: &str, bodyJson: &str) {return AiResult {handle:__mika_ai_inputs(1113,self.handle,9,path,bodyJson)}}
+    int close() {return native_service(1117,self.handle,0,0,0)}
+}
+class AiRequest {
+    handle: int
+    bool valid() {return native_service(1114,self.handle,0,0,0)==0}
+    int system(prompt: &str) {return __mika_ai_input(1111,self.handle,1,prompt)}
+    int user(text: &str) {return __mika_ai_input(1111,self.handle,10,text)}
+    int image(mediaType: &str, base64: &str) {return __mika_ai_inputs(1111,self.handle,11,mediaType,base64)}
+    int imageUrl(url: &str) {return __mika_ai_input(1111,self.handle,12,url)}
+    int assistant(text: &str) {return __mika_ai_input(1111,self.handle,13,text)}
+    int reply(answer: AiResult) {return native_service(1112,self.handle,10,answer.handle,0)}
+    int tool(name: &str, about: &str, schemaJson: &str) {
+        at=about.byte_len()
+        size=at+1+schemaJson.byte_len()
+        b=Buffer::alloc(size)
+        _about=b.write(about,0)
+        b.set(at,0)
+        _schema=b.write(schemaJson,at+1)
+        rest=b.toString()
+        b.free()
+        return __mika_ai_inputs(1111,self.handle,14,name,rest)
+    }
+    int toolChoice(choice: &str) {return __mika_ai_input(1111,self.handle,15,choice)}
+    int toolResult(id: &str, text: &str) {return __mika_ai_inputs(1111,self.handle,16,id,text)}
+    int extra(fieldsJson: &str) {return __mika_ai_input(1111,self.handle,6,fieldsJson)}
+    int backup(other: AiRequest, afterMilliseconds: int) {return native_service(1112,self.handle,11,other.handle,afterMilliseconds)}
+    str bodyJson() {return __mika_ai_output(self.handle,1)}
+    AiResult send() {return AiResult {handle:__mika_ai_input(1113,self.handle,0,"")}}
+    AiResult sendObject() {return AiResult {handle:__mika_ai_input(1113,self.handle,1,"")}}
+    AiStream start() {return AiStream {handle:__mika_ai_input(1113,self.handle,2,"")}}
     int close() {return native_service(1117,self.handle,0,0,0)}
 }
 class AiResult {
     handle: int
     int status() {return native_service(1114,self.handle,0,0,0)}
     bool ok() {return native_service(1114,self.handle,1,0,0)==1}
-    str text() {return __mika_ai_output(1115,self.handle,0,262144)}
-    str rawJson() {return __mika_ai_output(1115,self.handle,1,262144)}
+    int failure() {return native_service(1114,self.handle,8,0,0)}
+    str text() {return __mika_ai_output(self.handle,0)}
+    str thinking() {return __mika_ai_output(self.handle,8)}
+    str rawJson() {return __mika_ai_output(self.handle,1)}
     int promptTokens() {return native_service(1114,self.handle,3,0,0)}
     int completionTokens() {return native_service(1114,self.handle,4,0,0)}
     int totalTokens() {return native_service(1114,self.handle,5,0,0)}
-    str usageJson() {return __mika_ai_output(1115,self.handle,2,262144)}
-    str toolCallsJson() {return __mika_ai_output(1115,self.handle,3,262144)}
-    str outputJson() {return __mika_ai_output(1115,self.handle,4,262144)}
-    str embeddingJson() {return __mika_ai_output(1115,self.handle,5,262144)}
-    str error() {if self.status()<0 {return "AI: invalid result"};return __mika_ai_output(1115,self.handle,6,4096)}
-    str finishReason() {return __mika_ai_output(1115,self.handle,7,4096)}
+    int cachedTokens() {return native_service(1114,self.handle,6,0,0)}
+    int reasoningTokens() {return native_service(1114,self.handle,7,0,0)}
+    int retryAfter() {return native_service(1114,self.handle,9,0,0)}
+    int firstMillis() {return native_service(1114,self.handle,10,0,0)}
+    int totalMillis() {return native_service(1114,self.handle,11,0,0)}
+    int winner() {return native_service(1114,self.handle,12,0,0)}
+    str usageJson() {return __mika_ai_output(self.handle,2)}
+    str toolCallsJson() {return __mika_ai_output(self.handle,3)}
+    int toolCount() {return native_service(1114,self.handle,13,0,0)}
+    str toolId(index: int) {return __mika_ai_output(self.handle,100+index*3)}
+    str toolName(index: int) {return __mika_ai_output(self.handle,101+index*3)}
+    str toolArguments(index: int) {return __mika_ai_output(self.handle,102+index*3)}
+    str outputJson() {return __mika_ai_output(self.handle,4)}
+    str embeddingJson() {return __mika_ai_output(self.handle,5)}
+    str embeddingsJson() {return __mika_ai_output(self.handle,10)}
+    str modelsJson() {return __mika_ai_output(self.handle,10)}
+    str error() {if self.status()<0 {return "AI: invalid result"};return __mika_ai_output(self.handle,6)}
+    str errorCode() {return __mika_ai_output(self.handle,9)}
+    str finishReason() {return __mika_ai_output(self.handle,7)}
     int close() {return native_service(1117,self.handle,0,0,0)}
 }
 class AiStream {
@@ -64,9 +138,17 @@ class AiStream {
     int status() {return native_service(1114,self.handle,0,0,0)}
     bool ok() {return native_service(1114,self.handle,1,0,0)==1}
     bool done() {return native_service(1114,self.handle,2,0,0)!=0}
-    str nextText() {return __mika_ai_output(1116,self.handle,1,32768)}
-    str nextEvent() {return __mika_ai_output(1116,self.handle,0,32768)}
-    str lastEvent() {return __mika_ai_output(1115,self.handle,1,32768)}
-    str error() {if self.status()<0 {return "AI: invalid stream"};return __mika_ai_output(1115,self.handle,6,4096)}
+    int wait(milliseconds: int) {return native_service(1116,self.handle,3,milliseconds,0)}
+    bool next() {return native_service(1116,self.handle,2,0,0)==1}
+    int kind() {return native_service(1114,self.handle,14,0,0)}
+    str text() {return __mika_ai_output(self.handle,0)}
+    str toolId() {return __mika_ai_output(self.handle,100)}
+    str toolName() {return __mika_ai_output(self.handle,101)}
+    str nextText() {if native_service(1116,self.handle,1,0,0)!=1 {return ""};return __mika_ai_output(self.handle,0)}
+    str nextEvent() {if native_service(1116,self.handle,0,0,0)!=1 {return ""};return __mika_ai_output(self.handle,0)}
+    str lastEvent() {return __mika_ai_output(self.handle,1)}
+    str error() {if native_service(1114,self.handle,2,0,0)<0 {return "AI: invalid stream"};return __mika_ai_output(self.handle,6)}
+    AiResult finish() {return AiResult {handle:native_service(1116,self.handle,4,0,0)}}
+    int cancel() {return native_service(1116,self.handle,5,0,0)}
     int close() {return native_service(1117,self.handle,0,0,0)}
 }

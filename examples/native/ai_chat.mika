@@ -1,0 +1,71 @@
+// A conversation with a tool, several answers at the same time, and a backup.
+import { AiClient } from @ai
+
+func main() {
+    ai = AiClient::create("http://127.0.0.1:59999/v1", "fixture-model")
+    println(ai.apiKey("fixture-key") == 0 && ai.system("Be concise.") == 0)
+    println(ai.header("X-Title", "fixture") == 0 && ai.retries(1) == 0 && ai.idleTimeout(30000) == 0)
+    println(ai.wire("unknown") == -1)
+
+    chat = ai.request()
+    println(chat.user("Weather in Recife?") == 0)
+    println(chat.tool("weather", "Weather of a city", "{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}") == 0)
+    stream = chat.start()
+    while stream.next() {
+        if stream.kind() == 1 { println(stream.text()) }
+        if stream.kind() == 4 {
+            println(stream.toolName())
+            println(stream.text())
+        }
+    }
+    answer = stream.finish()
+    println(answer.ok())
+    println(answer.finishReason())
+    println(answer.toolCount())
+    println(chat.reply(answer) == 0 && chat.toolResult(answer.toolId(0), "sunny") == 0)
+    last = chat.send()
+    println(last.text())
+    println(last.winner())
+    _a = last.close()
+    _b = answer.close()
+    _c = stream.close()
+
+    // Both start at once and arrive together.
+    first = ai.streamText("one")
+    second = ai.streamText("two")
+    mut open = 2
+    while open > 0 {
+        open = 0
+        if first.wait(5) != 2 { open += 1 }
+        if first.wait(0) == 1 {
+            _x = first.next()
+            println(first.text())
+        }
+        if second.wait(5) != 2 { open += 1 }
+        if second.wait(0) == 1 {
+            _y = second.next()
+            println(second.text())
+        }
+    }
+    println(first.ok() && second.ok())
+    _d = first.close()
+    _e = second.close()
+
+    // Nobody listens there, so the backup answers.
+    dead = AiClient::create("http://127.0.0.1:9/v1", "fixture-model")
+    _r = dead.retries(0)
+    asked = dead.request()
+    _u = asked.user("one")
+    spare = ai.request()
+    _v = spare.user("one")
+    println(asked.backup(spare, 60000) == 0)
+    saved = asked.send()
+    println(saved.text())
+    println(saved.winner())
+    _f = saved.close()
+    _g = asked.close()
+    _h = spare.close()
+    _i = chat.close()
+    _j = dead.close()
+    println(ai.close() == 0 && !ai.valid())
+}

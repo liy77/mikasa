@@ -94,7 +94,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_tasks" {
         "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
     } else if canonical == "native_ai" {
-        "OpenAI-compatible model client with explicit HTTPS or loopback endpoint, text, JSON object, embeddings, tools and incremental SSE. VM, checked VM, JIT, hosted AOT and generated Rust."
+        "Model clients for Chat Completions, Responses, Anthropic and Gemini: conversations, pictures, tools, JSON objects, embeddings and streams, any number of them at once, with retries and backups. VM, checked VM, JIT, hosted AOT, generated Rust and precise projects."
     } else if canonical == "native_browser" {
         "Native Chromium/Edge automation over local CDP, with isolated browser profiles, Page/Locator classes, navigation, DOM actions and PNG screenshots. Requires an installed Chromium-based browser. VM, owned VM, JIT, hosted AOT and generated Rust."
     } else if canonical == "native_js" {

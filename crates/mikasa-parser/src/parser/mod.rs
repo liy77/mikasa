@@ -5878,8 +5878,17 @@ impl Parser {
             "native_ai" => Some((
                 "",
                 concat!(
-                    include_str!("../../../../std/native_ai_core.rs"),
-                    "\n",
+                    "mod engine {\n#![allow(dead_code, unused_imports, non_snake_case, deprecated)]\nmod http {\n",
+                    include_str!("../../../../crates/mikasa-http/src/lib.rs"),
+                    "\n}\nmod client {\n",
+                    include_str!("../../../../crates/mikasa-ai/src/client.rs"),
+                    "\n}\nmod live {\n",
+                    include_str!("../../../../crates/mikasa-ai/src/live.rs"),
+                    "\n}\nmod wire {\n",
+                    include_str!("../../../../crates/mikasa-ai/src/wire.rs"),
+                    "\n}\nmod handles {\n",
+                    include_str!("../../../../crates/mikasa-ai/src/handles.rs"),
+                    "\n}\npub use handles::Handles;\n}\n",
                     include_str!("../../../../std/native_ai.rs")
                 ),
             )),
@@ -6137,7 +6146,17 @@ impl Parser {
                 "resvg@!=0.51.0",
                 "quick-xml@0.40.1",
             ],
-            "native_ai" => &["ureq@2", "serde_json@1", "url@2"],
+            // Those of crates/mikasa-http and crates/mikasa-ai.
+            "native_ai" => &[
+                "reqwest@!0.13.4+rustls-no-provider+http2+gzip+system-proxy",
+                "rustls@!0.23+ring+std+tls12",
+                "rustls-native-certs@0.8",
+                "webpki-roots@1",
+                "tokio@1.52.3+rt+rt-multi-thread+net+time",
+                "bytes@1",
+                "http-body@1",
+                "serde_json@1",
+            ],
             "native_pdf" => &["lopdf@!=0.38.0", "image@!=0.25.10+jpeg+png"],
             "native_uikit" => &["serde_json@1"],
             "native_container" => &["serde@1+derive", "serde_json@1"],

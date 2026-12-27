@@ -1,51 +1,46 @@
-#[path = "../../../../std/native_ai_core.rs"]
-mod core;
-pub(crate) type AiState = core::AiRegistry;
+//! Operations 1110 to 1117: `@ai` for the VM, the JIT and hosted AOT. The requests themselves are
+//! made by the `mikasa-ai` crate, which precise projects use too.
+pub(super) type AiState = mikasa_ai::Handles;
 
 fn range(bank: &[u8], offset: i64, length: i64) -> Result<std::ops::Range<usize>, String> {
-    let offset = usize::try_from(offset).map_err(|_| "AI: invalid offset")?;
-    let length = usize::try_from(length).map_err(|_| "AI: invalid length")?;
-    let end = offset
-        .checked_add(length)
-        .filter(|end| *end <= bank.len())
-        .ok_or("AI: invalid range")?;
-    Ok(offset..end)
+    let place = usize::try_from(offset)
+        .ok()
+        .zip(usize::try_from(length).ok());
+    place
+        .and_then(|(at, n)| Some(at..at.checked_add(n)?))
+        .filter(|r| r.end <= bank.len())
+        .ok_or_else(|| "AI: invalid range".into())
 }
-fn input(bank: &[u8], offset: i64, length: i64) -> Result<&str, String> {
-    std::str::from_utf8(&bank[range(bank, offset, length)?]).map_err(|_| "AI: invalid UTF-8".into())
-}
-fn output(bank: &mut [u8], offset: i64, capacity: i64, value: &str) -> Result<i64, String> {
-    let r = range(bank, offset, capacity)?;
-    if value.len() > r.len() {
-        return Err("AI: insufficient output capacity".into());
-    }
-    bank[r.start..r.start + value.len()].copy_from_slice(value.as_bytes());
-    Ok(value.len() as i64)
-}
-impl core::AiRegistry {
-    pub(super) fn invoke(&mut self, op: i64, a: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
-        let result = (|| match op {
-            1110 => self.create(input(bank, a[0], a[1])?, input(bank, a[2], a[3])?),
-            1111 => self.configure(a[0], a[1], input(bank, a[2], a[3])?),
-            1112 => self.number(a[0], a[1], a[2]),
-            1113 => self.request(a[0], a[1], input(bank, a[2], a[3])?),
-            1114 => self.meta(a[0], a[1]),
-            1115 => {
-                let value = self.field(a[0], a[1])?;
-                output(bank, a[2], a[3], &value)
-            }
-            1116 => {
-                // Reject undersized buffers before consuming an SSE event.
+
+pub(super) fn invoke(all: &AiState, op: i64, a: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
+    let text = |bank: &[u8], offset: i64, length: i64| {
+        let r = range(bank, offset, length)?;
+        Ok::<_, String>(String::from_utf8(bank[r].to_vec()).ok())
+    };
+    Ok(match op {
+        1110 => match (text(bank, a[0], a[1])?, text(bank, a[2], a[3])?) {
+            (Some(base), Some(model)) => all.create(&base, &model),
+            _ => -1,
+        },
+        1111 => text(bank, a[2], a[3])?.map_or(-1, |value| all.text(a[0], a[1], &value)),
+        1112 => all.number(a[0], a[1], a[2], a[3]),
+        1113 => text(bank, a[2], a[3])?.map_or(-1, |input| all.request(a[0], a[1], &input)),
+        1114 => all.meta(a[0], a[1]),
+        // Without room it tells how much is needed.
+        1115 => match all.field(a[0], a[1]) {
+            None => -1,
+            Some(value) if a[3] == 0 => value.len() as i64,
+            Some(value) => {
                 let r = range(bank, a[2], a[3])?;
-                if r.len() < 32 * 1024 || !matches!(a[1], 0 | 1) {
-                    return Err("AI: invalid event capacity or mode".into());
+                if value.len() > r.len() {
+                    return Ok(-1);
                 }
-                let value = self.next(a[0], a[1] == 1)?;
-                output(bank, a[2], a[3], &value)
+                bank[r.start..r.start + value.len()].copy_from_slice(value.as_bytes());
+                value.len() as i64
             }
-            1117 => self.close(a[0]),
-            _ => Err("AI: unknown operation".into()),
-        })();
-        Ok(result.unwrap_or(-1))
-    }
+        },
+        1116 => all.next(a[0], a[1], a[2]),
+        1117 => all.close(a[0]),
+        _ => return Err("AI: unknown operation".into()),
+    })
 }

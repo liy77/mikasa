@@ -192,6 +192,7 @@ dependencies = [
  "lopdf",
  "lson",
  "memchr",
+ "mikasa-ai",
  "mikasa-http",
  "mikasa-syntax",
  "mikasa-tools",
@@ -2311,6 +2312,14 @@ dependencies = [
  "tokio",
  "toml",
  "walkdir",
+]
+
+[[package]]
+name = "mikasa-ai"
+version = "0.1.0"
+dependencies = [
+ "mikasa-http",
+ "serde_json",
 ]
 
 [[package]]

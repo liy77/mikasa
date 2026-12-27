@@ -351,6 +351,15 @@ impl HttpRequest {
         Self::create("POST", url)
     }
 
+    /// Changes where it goes and how, and keeps the headers, the body and the settings.
+    pub fn address(&mut self, method: &str, url: &str) -> i64 {
+        let fresh = Self::create(method, url);
+        self.state = fresh.state;
+        self.method = fresh.method;
+        self.url = fresh.url;
+        self.state
+    }
+
     pub fn status(&self) -> i64 {
         self.state
     }
