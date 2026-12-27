@@ -221,10 +221,10 @@ func Ticket ticket(v: int) {
     return Ticket { value: v }
 }
 func main() {
-    mut current = ticket(9223372036854775806)
+    current = ticket(9223372036854775806)
     println(current.value)
-    current = ticket(-9)
-    println(current.value)
+    second = ticket(-9)
+    println(second.value)
 }
 "#;
     let p = parse_program(src);
