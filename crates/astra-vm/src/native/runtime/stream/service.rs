@@ -92,14 +92,30 @@ fn try_submit(
         // A dense PAUSE loop can cause the hypervisor to deschedule a
         // vCPU even when the reply is ready. Bound both the number of
         // polls and the number of PAUSE instructions in a wait.
-        c.emit(&[0xb9, 0, 0, 2, 0]); // ecx = 131072
+        // A buffered HTTP response often just misses the ordinary window.
+        // Let send / send_checked wait longer, keeping the short path for
+        // consecutive slow replies and the original budget for other RPCs.
+        let http = c.label();
+        let ordinary = c.label();
         let ready = c.label();
-        c.emit(&[0x49, 0x83, 0x7a, 8, 2]); // previous reply via pipe?
-        c.branch(Cond::NotEqual, ready);
-        c.emit(&[0x41, 0xfe, 0x42, 104]); // inc byte [r10+104]
-        c.emit(&[0x41, 0xf6, 0x42, 104, 63]); // probe every 64th slow reply
-        c.branch(Cond::Equal, ready);
-        c.emit(&[0xb9, 0, 4, 0, 0]); // ecx = 1024
+        for op in [655u32, 679] {
+            c.emit(&[0x48, 0x81, 0x7c, 0x24, 8]); // cmp qword [rsp+8], op
+            c.emit(&op.to_le_bytes());
+            c.branch(Cond::Equal, http);
+        }
+        c.jump(ordinary);
+        for (entry, polls, mask) in [(http, 393216u32, 7u8), (ordinary, 131072, 63)] {
+            c.bind(entry);
+            c.emit(&[0xb9]); // mov ecx, polls
+            c.emit(&polls.to_le_bytes());
+            c.emit(&[0x49, 0x83, 0x7a, 8, 2]); // previous reply via pipe?
+            c.branch(Cond::NotEqual, ready);
+            c.emit(&[0x41, 0xfe, 0x42, 104]); // inc byte [r10+104]
+            c.emit(&[0x41, 0xf6, 0x42, 104, mask]);
+            c.branch(Cond::Equal, ready);
+            c.emit(&[0xb9, 0, 4, 0, 0]); // park after 1024 polls
+            c.jump(ready);
+        }
         c.bind(ready);
     } else {
         c.emit(&[0xb9, 0, 32, 0, 0]); // ecx = 8192
