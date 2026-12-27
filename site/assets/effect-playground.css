@@ -189,3 +189,10 @@
 @keyframes effect-expired-settle{from{transform:translateY(-3px) scale(.9);opacity:.5}to{transform:none;opacity:1}}
 @keyframes effect-cancel-settle{from{transform:scale(.83);opacity:.65}to{transform:none;opacity:1}}
 @media(prefers-reduced-motion:reduce){.effect-result-badge .effect-state-mark,.effect-result-badge .effect-state-mark::after,.effect-result-badge .effect-check-stroke{animation:none!important;transform:none!important;stroke-dashoffset:0!important}.effect-result-badge .effect-state-mark::after{opacity:0!important}}
+
+.effect-library{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.65rem;align-items:center;padding:.85rem;margin-block:1rem;border:1px solid var(--line);border-radius:16px;background:linear-gradient(115deg,var(--surface-muted),var(--surface))}
+.effect-library input{font:500 .92rem/1.4 var(--sans);min-width:0;width:100%;padding:.62rem .8rem;background:var(--surface);border:1px solid var(--line);border-radius:10px;color:var(--ink)}
+.effect-library>span,.effect-matches small{color:var(--accent-strong);font:600 .72rem/1.4 var(--mono)}
+.effect-matches{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.45rem;max-height:14rem;overflow:auto;padding:.2rem}
+.effect-matches button{display:grid;gap:.22rem;text-align:start;cursor:pointer;overflow-wrap:anywhere;font:600 .8rem/1.4 var(--mono);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.65rem}
+.effect-matches button:hover,.effect-library :focus-visible{outline:2px solid var(--accent-strong);outline-offset:0}

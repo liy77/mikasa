@@ -54,18 +54,27 @@ fn send(w: &mut impl Write, bytes: &[u8]) -> Result<(), String> {
         .map_err(|e| format!("native service protocol write: {e}"))
 }
 
-fn broker(
-    from_guest: impl Read,
+mod mailbox;
+use mailbox::Mailbox;
+pub(crate) const ACK_MAIL: [u8; 8] = *b"MKSVA004";
+
+fn broker<R: Read>(
+    from_guest: R,
     mut to_guest: impl Write,
     mut output: impl Write,
     shared: Option<&mut [u8]>,
+    mut mail: Option<&Mailbox>,
     mut invoke: impl FnMut(i64, [i64; 4], &mut [u8]) -> Result<(i64, usize, (usize, usize)), String>,
 ) -> Result<(), String> {
     let mut from_guest = io::BufReader::with_capacity(1 << 16, from_guest);
     let is_shared = shared.is_some();
-    send(&mut to_guest, if is_shared { &HELLO_SHARED } else { &HELLO })?;
+    let hello = mail.map_or(if is_shared { HELLO_SHARED } else { HELLO }, Mailbox::hello);
+    send(&mut to_guest, &hello)?;
     to_guest.flush().map_err(|e| e.to_string())?;
-    if read_magic(&mut from_guest)? != Some(ACK) {
+    let ack = read_magic(&mut from_guest)?;
+    if ack == Some(ACK) {
+        mail = None;
+    } else if mail.is_none() || ack != Some(ACK_MAIL) {
         return Err("missing or incorrect native service guest handshake".into());
     }
     let mut private = Vec::new();
@@ -78,7 +87,28 @@ fn broker(
     };
     // Bytes the guest sends with its next call.
     let mut live = BANK_FLOOR;
-    while let Some(magic) = read_magic(&mut from_guest)? {
+    let mut offered = None;
+    loop {
+        let packet = mail.and_then(Mailbox::receive);
+        // A buffered close cannot change the byte bank. Execute it exactly
+        // once, using the host's own handle, before the next operation or
+        // blocking read. The atomic exchange decides races with timeout.
+        if let (Some(slot), Some(id)) = (mail, offered.take()) {
+            if slot.take_close() {
+                let (code, _, _) = invoke(659, [id, 0, 0, 0], bank)?;
+                if code != 0 {
+                    return Err("invalid buffered response release".into());
+                }
+            }
+        }
+        let magic = if packet.is_some() {
+            CALL
+        } else if let Some(tag) = read_magic(&mut from_guest)? {
+            tag
+        } else {
+            break;
+        };
+
         match magic {
             OUTPUT => {
                 let len = word(&mut from_guest)? as u64;
@@ -93,7 +123,11 @@ fn broker(
                 output.flush().map_err(|e| e.to_string())?;
             }
             CALL => {
-                let op = word(&mut from_guest)?;
+                let op = match packet {
+                    Some([op, ..]) if scalar_only(op) => op,
+                    Some(_) => return Err("unexpected bank call in scalar mailbox".into()),
+                    None => word(&mut from_guest)?,
+                };
                 // Dispatch is closed by the host's ServiceState as well. The
                 // reserved ranges alone do not grant unknown operations.
                 if !(100..990).contains(&op)
@@ -112,7 +146,7 @@ fn broker(
                     && !(1240..=1246).contains(&op)
                     && !(1250..=1261).contains(&op)
                     && !(1290..=1299).contains(&op)
-                    && !(1400..=1432).contains(&op)
+                    && !(1400..=1434).contains(&op)
                     && !(1500..=1512).contains(&op)
                     && !(1530..=1535).contains(&op)
                     && !(1540..=1549).contains(&op)
@@ -124,10 +158,18 @@ fn broker(
                     return Err(format!("unknown native service opcode {op}"));
                 }
                 let mut args = [0; 4];
-                for arg in &mut args {
-                    *arg = word(&mut from_guest)?;
+                if let Some(frame) = packet {
+                    args.copy_from_slice(&frame[1..]);
+                } else {
+                    for arg in &mut args {
+                        *arg = word(&mut from_guest)?;
+                    }
                 }
-                let sent = if is_shared || scalar_only(op) { 0 } else { live };
+                let sent = if is_shared || scalar_only(op) {
+                    0
+                } else {
+                    live
+                };
                 from_guest
                     .read_exact(&mut bank[..sent])
                     .map_err(|_| "truncated native service byte bank")?;
@@ -155,7 +197,18 @@ fn broker(
                 head[16..24].copy_from_slice(&(at as u64).to_le_bytes());
                 head[24..32].copy_from_slice(&(following as u64).to_le_bytes());
                 head[32..].copy_from_slice(&(ask as u64).to_le_bytes());
-                send(&mut to_guest, &head)?;
+                if scalar_only(op) {
+                    if let Some(slot) = mail {
+                        if op == 655 && value > 0 {
+                            slot.offer_close(value);
+                            offered = Some(value);
+                        }
+                        slot.arm();
+                    }
+                }
+                if packet.is_none() || !mail.is_some_and(|slot| slot.reply(&head)) {
+                    send(&mut to_guest, &head)?;
+                }
                 if end > at {
                     send(&mut to_guest, &bank[at..end])?;
                 }
@@ -322,7 +375,7 @@ impl Drop for Guest {
     }
 }
 
-fn child(image: &Path, wsl: bool, timeout: u64) -> Result<Guest, String> {
+fn child(image: &Path, wsl: bool, timeout: u64, mail: Option<&Mailbox>) -> Result<Guest, String> {
     let mut cmd;
     if wsl {
         let launcher = std::env::var_os("SystemRoot")
@@ -349,6 +402,9 @@ fn child(image: &Path, wsl: bool, timeout: u64) -> Result<Guest, String> {
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x08000000);
+    }
+    if let Some(slot) = mail {
+        slot.inherit(&mut cmd);
     }
     cmd.stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -413,7 +469,8 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
     // Without a mapping the bank simply travels over the pipe, as on Linux.
     #[cfg(windows)]
     let mut shared = bank_at.and_then(|at| shared_bank::Bank::map(&image, at));
-    let mut guest = child(&image, wsl, timeout)?;
+    let mail = Mailbox::new();
+    let mut guest = child(&image, wsl, timeout, mail.as_ref())?;
     let input = guest
         .0
         .stdin
@@ -437,33 +494,47 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
         let bank = shared.as_mut().map(shared_bank::Bank::bytes);
         #[cfg(not(windows))]
         let bank = None;
-        let value = broker(output, input, io::stdout(), bank, |op, mut args, bank| {
-            let timeout_index = match op {
-                215 => Some(2),
-                223 | 1062 | 1066 | 1068 => Some(3),
-                1087 | 1090 | 1099 => Some(1),
-                1180 | 1184 | 1185 => Some(3),
-                1181 => Some(1),
-                1187 => Some(2),
-                _ => None,
-            };
-            if let (Some(deadline), Some(idx)) = (
-                deadline,
-                timeout_index.filter(|&idx| (1..=60_000).contains(&args[idx])),
-            ) {
-                // Bound direct subprocess waits by the outer guest deadline.
-                let remaining = deadline
-                    .saturating_duration_since(Instant::now())
-                    .saturating_sub(Duration::from_millis(300))
-                    .as_millis();
-                if remaining == 0 {
-                    return Ok((-8, state.bank_extent(), (0, 0)));
+        let value = broker(
+            output,
+            input,
+            io::stdout(),
+            bank,
+            mail.as_ref(),
+            |op, mut args, bank| {
+                let timeout_index = match op {
+                    215 => Some(2),
+                    223 | 1062 | 1066 | 1068 => Some(3),
+                    1087 | 1090 | 1099 => Some(1),
+                    1180 | 1184 | 1185 => Some(3),
+                    1181 => Some(1),
+                    1187 => Some(2),
+                    _ => None,
+                };
+                if let (Some(deadline), Some(idx)) = (
+                    deadline,
+                    timeout_index.filter(|&idx| (1..=60_000).contains(&args[idx])),
+                ) {
+                    // Bound direct subprocess waits by the outer guest deadline.
+                    let remaining = deadline
+                        .saturating_duration_since(Instant::now())
+                        .saturating_sub(Duration::from_millis(300))
+                        .as_millis();
+                    if remaining == 0 {
+                        return Ok((-8, state.bank_extent(), (0, 0)));
+                    }
+                    args[idx] = args[idx].min(remaining.min(60_000) as i64);
                 }
-                args[idx] = args[idx].min(remaining.min(60_000) as i64);
-            }
-            let value = state.invoke(op, args, bank)?;
-            Ok((value, state.bank_extent(), state.bank_touched(op)))
-        });
+                let value = state.invoke(op, args, bank)?;
+                if let Some(slot) = mail.as_ref() {
+                    match op {
+                        655 => slot.publish_http(value, state.http_summary(value)),
+                        659 => slot.publish_http(0, None),
+                        _ => {}
+                    }
+                }
+                Ok((value, state.bank_extent(), state.bank_touched(op)))
+            },
+        );
         let _ = send_result.send(value);
     });
     let mut broker_done = false;
@@ -513,11 +584,18 @@ mod tests {
             }
             input.resize(input.len() + BANK_FLOOR, 0);
             let mut calls = 0;
-            broker(input.as_slice(), Vec::new(), Vec::new(), None, |actual, _, _| {
-                assert_eq!(actual, op);
-                calls += 1;
-                Ok((0, BANK_FLOOR, (0, 0)))
-            })
+            broker(
+                input.as_slice(),
+                Vec::new(),
+                Vec::new(),
+                None,
+                None,
+                |actual, _, _| {
+                    assert_eq!(actual, op);
+                    calls += 1;
+                    Ok((0, BANK_FLOOR, (0, 0)))
+                },
+            )
             .unwrap();
             assert_eq!(calls, 1);
         }
@@ -541,6 +619,7 @@ mod tests {
             &mut to_guest,
             &mut output,
             None,
+            None,
             |op, args, bank| {
                 assert_eq!(op, 500);
                 assert_eq!(args, [1, 2, 3, 4]);
@@ -560,7 +639,46 @@ mod tests {
             b"MKSVA002bad".as_slice(),
             b"MKSVA002badframe".as_slice(),
         ] {
-            assert!(broker(invalid, Vec::new(), Vec::new(), None, |_, _, _| unreachable!()).is_err());
+            assert!(broker(
+                invalid,
+                Vec::new(),
+                Vec::new(),
+                None,
+                None,
+                |_, _, _| unreachable!()
+            )
+            .is_err());
+        }
+    }
+
+    #[test]
+    fn http_scalars_do_not_transfer_the_bank() {
+        let ops = [
+            653i64, 654, 655, 656, 659, 662, 663, 666, 672, 677, 678, 679, 680, 681,
+        ];
+        let mut input = ACK.to_vec();
+        for op in ops {
+            input.extend(CALL);
+            for word in [op, 1, 0, 0, 0] {
+                input.extend(word.to_le_bytes());
+            }
+        }
+        let mut replies = Vec::new();
+        broker(
+            input.as_slice(),
+            &mut replies,
+            Vec::new(),
+            None,
+            None,
+            |op, _, _| {
+                assert!(ops.contains(&op));
+                Ok((0, BANK_FLOOR, (0, 0)))
+            },
+        )
+        .unwrap();
+        assert_eq!(replies.len(), HELLO.len() + ops.len() * 40);
+        for op in 650..=679 {
+            assert_eq!(scalar_only(op), ops.contains(&op), "opcode {op}");
         }
     }
 
@@ -580,6 +698,7 @@ mod tests {
             &mut to_guest,
             Vec::new(),
             Some(&mut bank),
+            None,
             |_, _, bank| {
                 bank[BANK_LEN - 1] += 1;
                 Ok((7, BANK_FLOOR, (0, 0)))

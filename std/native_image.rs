@@ -1467,12 +1467,10 @@ impl Images {
             let mut accum = 0u64;
             for (i, (count, value)) in histogram.iter().zip(table).enumerate() {
                 accum += count;
-                *value = if span == 0 {
-                    // Constant channels retain their original value.
-                    i as u8
-                } else {
-                    ((accum.saturating_sub(first) * 255 + span / 2) / span) as u8
-                };
+                // Constant channels retain their original value.
+                *value = (accum.saturating_sub(first) * 255 + span / 2)
+                    .checked_div(span)
+                    .map_or(i as u8, |v| v as u8);
             }
         }
         self.rgb_lut(id, &tables)

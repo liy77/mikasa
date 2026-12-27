@@ -296,3 +296,11 @@ func main() {
     if disk.status == 0 { println(disk.availableBytes) }
 }
 ```
+
+## Selecting a photo
+
+With `--services`, check `System::hasImagePicker()` before calling `System::pickImage()` or its alias `System::openGallery()`. Both wait for a single image and return its path or an empty string on cancellation or error. Availability indicates a picker, never blanket permission.
+
+`System::pickImageInto(output)` takes a writable Buffer and returns a UTF-8 byte count. Truncate the buffer to that count on success. Zero means cancellation. Negative codes indicate invalid arguments (-1), host error (-5), insufficient space (-6), unavailable picker (-8), invalid UTF-8 (-10) or access denied (-13).
+
+Windows uses the system file dialog via Windows PowerShell. Linux needs a graphical session and Zenity or KDialog. macOS can use the command-line chooser or NSOpenPanel. iOS and Android require the [native host adapters](../../examples/gallery/README.md). Run the VM on a worker thread. Only the chosen photo is shared. The native adapters return temporary copies, while desktop CLI paths refer to originals.

@@ -1,0 +1,2881 @@
+{
+  "reference_only": true,
+  "revision": "4503cf1606f2581ac3e69ee5b61ce3a712ff5986",
+  "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "cpu": "AMD Ryzen 7 5700G with Radeon Graphics",
+  "flags": {
+    "precise": "cargo build --release",
+    "curl": "cc -O3 -std=c17 -lcurl",
+    "blood": "BLOOD_STD_STORE=0 --frozen build --release --opt 3 --lto off",
+    "astra": "cargo build --release --locked -p astra-vm --bin astra; run or native-services (hosted ELF x86-64)"
+  },
+  "versions": {
+    "cc": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "libcurl": "libcurl 8.18.0",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "blood": "blood 0.0.22 (#22a8a91f, store vintage #97d9c993)",
+    "python": "Python 3.14.4"
+  },
+  "executables": {
+    "Mikasa Precise": {
+      "bytes": 8876728,
+      "sha256": "e7a4d2b4b7c76198427b8631db302d85a328d1d203f159f8892d21e690891609"
+    },
+    "Blood Reactor": {
+      "bytes": 2067848,
+      "sha256": "58edb98d9e25ff495b6db7543e496ebd142bbb1fb9b7c586e3c05ceb5ab0633f"
+    },
+    "C libcurl": {
+      "bytes": 16512,
+      "sha256": "55e86f86ab3b56366307c7b468a83d08ef93d590c788302b74d59cdb74e67d47"
+    },
+    "Python http.client": {
+      "bytes": 7477096,
+      "sha256": "fa9796cd3a30878e11a2f40372f773d3fcd913fff35e5bee8dd9a036e22e93ab"
+    },
+    "Mikasa Astra VM": {
+      "bytes": 47763664,
+      "sha256": "4daa574e482acaf14378e4db0563a5a1d29795e7d05d080314ad8cc888bcbde9"
+    },
+    "Mikasa Native AOT": {
+      "bytes": 47763664,
+      "sha256": "4daa574e482acaf14378e4db0563a5a1d29795e7d05d080314ad8cc888bcbde9"
+    },
+    "Astra VM send": {
+      "bytes": 47763664,
+      "sha256": "4daa574e482acaf14378e4db0563a5a1d29795e7d05d080314ad8cc888bcbde9"
+    },
+    "Native AOT send": {
+      "bytes": 47763664,
+      "sha256": "4daa574e482acaf14378e4db0563a5a1d29795e7d05d080314ad8cc888bcbde9"
+    }
+  },
+  "sources": {
+    "Cargo.lock": {
+      "bytes": 45264,
+      "sha256": "0e5cac764926d20809265afd50e534da0da312d385d8e3746447cdb000554ce3"
+    },
+    "Cargo.toml": {
+      "bytes": 291,
+      "sha256": "f4b8c1f0eba44cb55c64c5bc729ae4457208e389dd185a9652346a08f6c20417"
+    },
+    "astra.mika": {
+      "bytes": 411,
+      "sha256": "71354bd7af3d93a3c3707055a9a8899482020f8fa479516dfb8bc20517c180ef"
+    },
+    "build-blood.sh": {
+      "bytes": 594,
+      "sha256": "5b8f8fbb77b3c46f00a230e292db4ca87f64dd5f89e3945136eb52978d33dbcd"
+    },
+    "build.rs": {
+      "bytes": 294,
+      "sha256": "3e970916f470bd5814867a75201bd961742e0e3225850ade49f45750a252fe47"
+    },
+    "checked.mika": {
+      "bytes": 356,
+      "sha256": "821b87c245b802e0da265bd6a9186da346b47156aa24e33174cb374ba8e4de83"
+    },
+    "client.c": {
+      "bytes": 1299,
+      "sha256": "e667fcf8268bdafad33faf4e2018a98acb46f692dbe95b389bd38e68f2b0f907"
+    },
+    "client.mika": {
+      "bytes": 317,
+      "sha256": "5afb7840b1560089df0f9a3a55a50fbd27ba586ede39527a710bec4c68254084"
+    },
+    "client.py": {
+      "bytes": 404,
+      "sha256": "a09a6a6958cee122e51a3bc6d31a225811aa5a33b2d36e4f7aa2569038e44562"
+    },
+    "main.blood": {
+      "bytes": 649,
+      "sha256": "cec5d2d3e36ae8fbb377795291d03f72751863f4dd551f246dbdc1bc42e56666"
+    },
+    "main.rs": {
+      "bytes": 50,
+      "sha256": "120464a00ab87dd5d15c91bbf7c9516882b386f5b8cb7d7263384d4c770f46b8"
+    },
+    "package.blood": {
+      "bytes": 179,
+      "sha256": "d3dc4ef5f2c46539567a0408fc0aa3752ca40e3c4f301bc593b34dbd65bfe7d4"
+    },
+    "runner.py": {
+      "bytes": 7712,
+      "sha256": "b2cfa5585d2501164148f83b37cda76024220ad7e5a74052866861a8cb7f7600"
+    }
+  },
+  "engine": {
+    "crates/mikasa-http/src/lib.rs": {
+      "bytes": 41496,
+      "sha256": "74302f43f49cc6d62abe2f90e5d95dd2655b2e8549296c7a414739bb07b91f40"
+    },
+    "crates/mikasa-http/src/direct.rs": {
+      "bytes": 9195,
+      "sha256": "5843b07c3db19b5693fbf090160db985c5ee011269f70df6b5cf337024d7d1f2"
+    },
+    "std/native_easy_http.mika": {
+      "bytes": 20855,
+      "sha256": "77e4b10a858bfa08c6c7d2c2220b2c84dc154a82a561e9fa4f857e2923635403"
+    },
+    "Cargo.lock": {
+      "bytes": 134148,
+      "sha256": "43383b21c89db0ae90b73fd405e5f72d9c4d3c7129e9bd76090f0624c3ea4686"
+    },
+    "crates/astra-vm/src/interp.rs": {
+      "bytes": 169323,
+      "sha256": "2eda4dfc71d2cfb716f18354c2b25b68998016045466ab58e7b1f24421644fe8"
+    },
+    "crates/astra-vm/src/env.rs": {
+      "bytes": 2090,
+      "sha256": "86690c6f4c68af2378c13e317d23afaebef7e5087dc9b711f296aefc6e292f52"
+    },
+    "crates/astra-vm/src/native_services/mod.rs": {
+      "bytes": 9622,
+      "sha256": "8472c10decb73e09e3f49367d0fd6bb74b97674eb59b9e0fcaba087cfa49b825"
+    },
+    "crates/astra-vm/src/native_services/http_client.rs": {
+      "bytes": 27360,
+      "sha256": "b8b2919fd35beebbb5b1607b6fde406247fd49f88a7536694003433238172123"
+    },
+    "crates/astra-vm/src/hosted_native_services.rs": {
+      "bytes": 26603,
+      "sha256": "e903e9c32e1d1349565ec02900e632a6329ed9dda4ea34c917252b3df91f335f"
+    },
+    "crates/astra-vm/src/hosted_native_services/mailbox.rs": {
+      "bytes": 6815,
+      "sha256": "6e491bf3bb75e704d8509099c5aa427fa85bbbb869c4255fbced882b7ebeb440"
+    },
+    "crates/astra-vm/src/loader.rs": {
+      "bytes": 141888,
+      "sha256": "c21eaee6e9744d65c76efb5e9bac9e588703bcbe1fe30c060d12babe0341d1ba"
+    },
+    "std/native_easy_tls.mika": {
+      "bytes": 10145,
+      "sha256": "67e2fd717d04dc10a723172c529c96265873af6e71de7f250913d3f7dd067bb4"
+    },
+    "crates/mikasa-http/src/quic_client.rs": {
+      "bytes": 6739,
+      "sha256": "fc09f163608a38b62ceddaa559d3c65cdee057be0c997b6a6e58eb83996bfb09"
+    },
+    "crates/mikasa-http/src/secure.rs": {
+      "bytes": 10374,
+      "sha256": "d4e90f15f6e7ec8ce796e941de641672ddd6a7e4d3a0ac527a922cc4eb074d43"
+    },
+    "crates/astra-vm/src/native/runtime/stream/service.rs": {
+      "bytes": 15678,
+      "sha256": "e2e00cbad9b0073a49ccbb1f434ddf9ad3d1b91acf272073a2ca0d198ac89b86"
+    }
+  },
+  "warmup": 100,
+  "timed": 1000,
+  "samples": 15,
+  "cases": {
+    "64": {
+      "median_ns": {
+        "Mikasa Precise": 65137.543,
+        "Blood Reactor": 102250.99,
+        "C libcurl": 98474.021,
+        "Python http.client": 167125.97,
+        "Mikasa Astra VM": 76000.021,
+        "Mikasa Native AOT": 74895.537,
+        "Astra VM send": 79354.398,
+        "Native AOT send": 109435.821
+      },
+      "runs": {
+        "Mikasa Precise": [
+          {
+            "process_cpu_ns": 114723000,
+            "ns_per_get": 139946.626,
+            "process_ns": 153346950
+          },
+          {
+            "process_cpu_ns": 83486000,
+            "ns_per_get": 84173.626,
+            "process_ns": 93748435
+          },
+          {
+            "process_cpu_ns": 69333000,
+            "ns_per_get": 62235.621,
+            "process_ns": 73082168
+          },
+          {
+            "process_cpu_ns": 64245000,
+            "ns_per_get": 57349.158,
+            "process_ns": 64866402
+          },
+          {
+            "process_cpu_ns": 72604000,
+            "ns_per_get": 67025.677,
+            "process_ns": 75287763
+          },
+          {
+            "process_cpu_ns": 70339000,
+            "ns_per_get": 64825.369,
+            "process_ns": 73288870
+          },
+          {
+            "process_cpu_ns": 94130000,
+            "ns_per_get": 100105.555,
+            "process_ns": 113007646
+          },
+          {
+            "process_cpu_ns": 84362000,
+            "ns_per_get": 73477.73,
+            "process_ns": 86365067
+          },
+          {
+            "process_cpu_ns": 65525000,
+            "ns_per_get": 55841.293,
+            "process_ns": 65917799
+          },
+          {
+            "process_cpu_ns": 59953000,
+            "ns_per_get": 52271.706,
+            "process_ns": 60209465
+          },
+          {
+            "process_cpu_ns": 62375000,
+            "ns_per_get": 54544.922,
+            "process_ns": 62750449
+          },
+          {
+            "process_cpu_ns": 98083000,
+            "ns_per_get": 92921.033,
+            "process_ns": 111436468
+          },
+          {
+            "process_cpu_ns": 71725000,
+            "ns_per_get": 64133.42,
+            "process_ns": 73161211
+          },
+          {
+            "process_cpu_ns": 76433000,
+            "ns_per_get": 66833.202,
+            "process_ns": 77395281
+          },
+          {
+            "process_cpu_ns": 76487000,
+            "ns_per_get": 65137.543,
+            "process_ns": 77683317
+          }
+        ],
+        "Blood Reactor": [
+          {
+            "process_cpu_ns": 172765000,
+            "ns_per_get": 220681.185,
+            "process_ns": 251870950
+          },
+          {
+            "process_cpu_ns": 73796000,
+            "ns_per_get": 100031.55,
+            "process_ns": 115698705
+          },
+          {
+            "process_cpu_ns": 71691000,
+            "ns_per_get": 105141.972,
+            "process_ns": 115837302
+          },
+          {
+            "process_cpu_ns": 78727000,
+            "ns_per_get": 110264.778,
+            "process_ns": 123600086
+          },
+          {
+            "process_cpu_ns": 67345000,
+            "ns_per_get": 92458.036,
+            "process_ns": 104876323
+          },
+          {
+            "process_cpu_ns": 71997000,
+            "ns_per_get": 105075.572,
+            "process_ns": 115462815
+          },
+          {
+            "process_cpu_ns": 83126000,
+            "ns_per_get": 119544.408,
+            "process_ns": 134421421
+          },
+          {
+            "process_cpu_ns": 73717000,
+            "ns_per_get": 102714.914,
+            "process_ns": 114774827
+          },
+          {
+            "process_cpu_ns": 68258000,
+            "ns_per_get": 95196.013,
+            "process_ns": 106143763
+          },
+          {
+            "process_cpu_ns": 68275000,
+            "ns_per_get": 93934.62,
+            "process_ns": 105361547
+          },
+          {
+            "process_cpu_ns": 66633000,
+            "ns_per_get": 93506.267,
+            "process_ns": 105230097
+          },
+          {
+            "process_cpu_ns": 66376000,
+            "ns_per_get": 92233.13,
+            "process_ns": 102754912
+          },
+          {
+            "process_cpu_ns": 63365000,
+            "ns_per_get": 86551.877,
+            "process_ns": 97858007
+          },
+          {
+            "process_cpu_ns": 73365000,
+            "ns_per_get": 102250.99,
+            "process_ns": 116005403
+          },
+          {
+            "process_cpu_ns": 75004000,
+            "ns_per_get": 108167.471,
+            "process_ns": 120522599
+          }
+        ],
+        "C libcurl": [
+          {
+            "process_cpu_ns": 139847000,
+            "ns_per_get": 160803.901,
+            "process_ns": 230111675
+          },
+          {
+            "process_cpu_ns": 70762000,
+            "ns_per_get": 93196.313,
+            "process_ns": 110616846
+          },
+          {
+            "process_cpu_ns": 83810000,
+            "ns_per_get": 117360.882,
+            "process_ns": 133810586
+          },
+          {
+            "process_cpu_ns": 69872000,
+            "ns_per_get": 88625.358,
+            "process_ns": 106981573
+          },
+          {
+            "process_cpu_ns": 76074000,
+            "ns_per_get": 92014.564,
+            "process_ns": 117928169
+          },
+          {
+            "process_cpu_ns": 72310000,
+            "ns_per_get": 96428.344,
+            "process_ns": 112247283
+          },
+          {
+            "process_cpu_ns": 101643000,
+            "ns_per_get": 132020.678,
+            "process_ns": 166617789
+          },
+          {
+            "process_cpu_ns": 87696000,
+            "ns_per_get": 114946.635,
+            "process_ns": 136605004
+          },
+          {
+            "process_cpu_ns": 76824000,
+            "ns_per_get": 100104.91,
+            "process_ns": 121229606
+          },
+          {
+            "process_cpu_ns": 69802000,
+            "ns_per_get": 90965.239,
+            "process_ns": 107032157
+          },
+          {
+            "process_cpu_ns": 68719000,
+            "ns_per_get": 90048.384,
+            "process_ns": 105265628
+          },
+          {
+            "process_cpu_ns": 76777000,
+            "ns_per_get": 98474.021,
+            "process_ns": 118491844
+          },
+          {
+            "process_cpu_ns": 74463000,
+            "ns_per_get": 96938.64,
+            "process_ns": 115816640
+          },
+          {
+            "process_cpu_ns": 91271000,
+            "ns_per_get": 123676.529,
+            "process_ns": 144773457
+          },
+          {
+            "process_cpu_ns": 81413000,
+            "ns_per_get": 110317.088,
+            "process_ns": 129388199
+          }
+        ],
+        "Python http.client": [
+          {
+            "process_cpu_ns": 356850000,
+            "ns_per_get": 349103.923,
+            "process_ns": 472263638
+          },
+          {
+            "process_cpu_ns": 238915000,
+            "ns_per_get": 199663.391,
+            "process_ns": 285797875
+          },
+          {
+            "process_cpu_ns": 219921000,
+            "ns_per_get": 162696.368,
+            "process_ns": 255219315
+          },
+          {
+            "process_cpu_ns": 234860000,
+            "ns_per_get": 220752.338,
+            "process_ns": 293695113
+          },
+          {
+            "process_cpu_ns": 202638000,
+            "ns_per_get": 169320.727,
+            "process_ns": 239581623
+          },
+          {
+            "process_cpu_ns": 169494000,
+            "ns_per_get": 141656.935,
+            "process_ns": 199943293
+          },
+          {
+            "process_cpu_ns": 240969000,
+            "ns_per_get": 192879.428,
+            "process_ns": 284622963
+          },
+          {
+            "process_cpu_ns": 179785000,
+            "ns_per_get": 145965.718,
+            "process_ns": 207542524
+          },
+          {
+            "process_cpu_ns": 301870000,
+            "ns_per_get": 213830.599,
+            "process_ns": 349441458
+          },
+          {
+            "process_cpu_ns": 165589000,
+            "ns_per_get": 140593.607,
+            "process_ns": 192367212
+          },
+          {
+            "process_cpu_ns": 174678000,
+            "ns_per_get": 145818.11,
+            "process_ns": 203556350
+          },
+          {
+            "process_cpu_ns": 165344000,
+            "ns_per_get": 135800.132,
+            "process_ns": 191799246
+          },
+          {
+            "process_cpu_ns": 164165000,
+            "ns_per_get": 136792.457,
+            "process_ns": 190220635
+          },
+          {
+            "process_cpu_ns": 221005000,
+            "ns_per_get": 193881.68,
+            "process_ns": 260805986
+          },
+          {
+            "process_cpu_ns": 205653000,
+            "ns_per_get": 167125.97,
+            "process_ns": 246695700
+          }
+        ],
+        "Mikasa Astra VM": [
+          {
+            "process_cpu_ns": 180806000,
+            "ns_per_get": 128113.985,
+            "process_ns": 230498376
+          },
+          {
+            "process_cpu_ns": 119161000,
+            "ns_per_get": 88276.355,
+            "process_ns": 125620656
+          },
+          {
+            "process_cpu_ns": 118431000,
+            "ns_per_get": 105688.927,
+            "process_ns": 141332127
+          },
+          {
+            "process_cpu_ns": 125557000,
+            "ns_per_get": 87824.015,
+            "process_ns": 131604180
+          },
+          {
+            "process_cpu_ns": 95088000,
+            "ns_per_get": 69148.337,
+            "process_ns": 97564180
+          },
+          {
+            "process_cpu_ns": 95643000,
+            "ns_per_get": 68071.902,
+            "process_ns": 97249741
+          },
+          {
+            "process_cpu_ns": 121128000,
+            "ns_per_get": 84149.055,
+            "process_ns": 125533948
+          },
+          {
+            "process_cpu_ns": 101179000,
+            "ns_per_get": 73920.988,
+            "process_ns": 103298579
+          },
+          {
+            "process_cpu_ns": 110512000,
+            "ns_per_get": 76000.021,
+            "process_ns": 113555395
+          },
+          {
+            "process_cpu_ns": 87671000,
+            "ns_per_get": 57911.781,
+            "process_ns": 88243557
+          },
+          {
+            "process_cpu_ns": 97750000,
+            "ns_per_get": 68565.608,
+            "process_ns": 98864648
+          },
+          {
+            "process_cpu_ns": 101327000,
+            "ns_per_get": 76490.632,
+            "process_ns": 102694413
+          },
+          {
+            "process_cpu_ns": 99581000,
+            "ns_per_get": 72301.766,
+            "process_ns": 101507731
+          },
+          {
+            "process_cpu_ns": 102448000,
+            "ns_per_get": 66312.196,
+            "process_ns": 104041204
+          },
+          {
+            "process_cpu_ns": 108717000,
+            "ns_per_get": 80492.375,
+            "process_ns": 112289703
+          }
+        ],
+        "Mikasa Native AOT": [
+          {
+            "process_cpu_ns": 269110000,
+            "ns_per_get": 147002.504,
+            "process_ns": 224398431,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "6cfa94944aba767699a1407ffad3d1e512bf9b9a422bd3f8c7b1f5470d5d4188"
+            }
+          },
+          {
+            "process_cpu_ns": 198612000,
+            "ns_per_get": 64406.806,
+            "process_ns": 141589205,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "16f5e5f9c688fb9050994ae44540ef5654c031710d7f329cb90944c7f337a3a7"
+            }
+          },
+          {
+            "process_cpu_ns": 206048000,
+            "ns_per_get": 73544.644,
+            "process_ns": 143288653,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "cdf3afc0d0e2c4bbbdcb0115d42980007e88c6fa89435e366be07c17a1fd1853"
+            }
+          },
+          {
+            "process_cpu_ns": 242343000,
+            "ns_per_get": 86856.779,
+            "process_ns": 168868887,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "a0cd23d4c9da5bbdc7e1c9bdf0e703a349125afc6c37d776958a0606f2d4d09d"
+            }
+          },
+          {
+            "process_cpu_ns": 171033000,
+            "ns_per_get": 57137.542,
+            "process_ns": 111269831,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "2a4ef454fbfb73926821af69c04ae844b923d81bd471c7a77f4421b436d2c4b8"
+            }
+          },
+          {
+            "process_cpu_ns": 185374000,
+            "ns_per_get": 62776.675,
+            "process_ns": 124550387,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "70275d6b604b6de4faa88dd1e3ebfa6d7db4356b84be8e41fb3a368cc3baadee"
+            }
+          },
+          {
+            "process_cpu_ns": 217712000,
+            "ns_per_get": 74564.555,
+            "process_ns": 148113165,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "c347664f6b02d347566189292ec69e2ae7695acc675ce30451dd98f2ae8b54cc"
+            }
+          },
+          {
+            "process_cpu_ns": 200798000,
+            "ns_per_get": 64590.827,
+            "process_ns": 138628144,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "88d04fa5a0ba44045760e8ecdd624d85ef2bd86f47044c7239a417df5fc6664a"
+            }
+          },
+          {
+            "process_cpu_ns": 215228000,
+            "ns_per_get": 74946.316,
+            "process_ns": 148616751,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "57751da0a0705b5c9e90af60f50eaadcf14ad4e8dfe178f0fbf1cffd6a83f065"
+            }
+          },
+          {
+            "process_cpu_ns": 208572000,
+            "ns_per_get": 74895.537,
+            "process_ns": 138267356,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "e6e691128235ddc9790833ab44d5213c4f0cad80885e19ea32c2bb499656a12d"
+            }
+          },
+          {
+            "process_cpu_ns": 178628000,
+            "ns_per_get": 59519.93,
+            "process_ns": 118992049,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "ccf27d938bb2801996aa9b427421d3c02d0f80df36dd2b75b14be8700966c76a"
+            }
+          },
+          {
+            "process_cpu_ns": 215441000,
+            "ns_per_get": 84875.507,
+            "process_ns": 147633028,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "9749bf8787808a391f9d1d94b3596f5e9a2f5aa6e6755559958f6b4c773b777a"
+            }
+          },
+          {
+            "process_cpu_ns": 295846000,
+            "ns_per_get": 181532.59,
+            "process_ns": 257078258,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "ca3fdc14df7fc1a8250bd3f3b23228af3ef2b550c2a1c95acb444e9f5226477b"
+            }
+          },
+          {
+            "process_cpu_ns": 243553000,
+            "ns_per_get": 94848.596,
+            "process_ns": 170853647,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "cef1dc7b2791a9ab64e134a77bac47b0af681878824d1b9c52d295f54ef00448"
+            }
+          },
+          {
+            "process_cpu_ns": 231003000,
+            "ns_per_get": 87074.986,
+            "process_ns": 150046221,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "28374752544b7b10d54aa1514e7d59b94d5d1d0c0574038c644e0a4a70d28e38"
+            }
+          }
+        ],
+        "Astra VM send": [
+          {
+            "process_cpu_ns": 118573000,
+            "ns_per_get": 93777.581,
+            "process_ns": 123302553
+          },
+          {
+            "process_cpu_ns": 99981000,
+            "ns_per_get": 72087.845,
+            "process_ns": 102609047
+          },
+          {
+            "process_cpu_ns": 111182000,
+            "ns_per_get": 81870.022,
+            "process_ns": 113695047
+          },
+          {
+            "process_cpu_ns": 104681000,
+            "ns_per_get": 81554.062,
+            "process_ns": 111042623
+          },
+          {
+            "process_cpu_ns": 109287000,
+            "ns_per_get": 80749.709,
+            "process_ns": 111781928
+          },
+          {
+            "process_cpu_ns": 103623000,
+            "ns_per_get": 79622.915,
+            "process_ns": 105736547
+          },
+          {
+            "process_cpu_ns": 141114000,
+            "ns_per_get": 105237.636,
+            "process_ns": 148817944
+          },
+          {
+            "process_cpu_ns": 105634000,
+            "ns_per_get": 76038.587,
+            "process_ns": 106480300
+          },
+          {
+            "process_cpu_ns": 107469000,
+            "ns_per_get": 76063.834,
+            "process_ns": 108500566
+          },
+          {
+            "process_cpu_ns": 93444000,
+            "ns_per_get": 68011.494,
+            "process_ns": 93974465
+          },
+          {
+            "process_cpu_ns": 92346000,
+            "ns_per_get": 68845.931,
+            "process_ns": 92751227
+          },
+          {
+            "process_cpu_ns": 105147000,
+            "ns_per_get": 77691.874,
+            "process_ns": 105615555
+          },
+          {
+            "process_cpu_ns": 98493000,
+            "ns_per_get": 68936.41,
+            "process_ns": 98910446
+          },
+          {
+            "process_cpu_ns": 110874000,
+            "ns_per_get": 79354.398,
+            "process_ns": 112359506
+          },
+          {
+            "process_cpu_ns": 109463000,
+            "ns_per_get": 82432.125,
+            "process_ns": 113470367
+          }
+        ],
+        "Native AOT send": [
+          {
+            "process_cpu_ns": 390379000,
+            "ns_per_get": 270097.816,
+            "process_ns": 379607118,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "961da8d2d972ee5b4b2a8a84c4eae25fdb88798147588df9a7bc668c0dfd4f6a"
+            }
+          },
+          {
+            "process_cpu_ns": 396232000,
+            "ns_per_get": 229778.496,
+            "process_ns": 373073064,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "a21a8e5ff3f25859a1ad99036c59cc248609c7785e079f21775c5ab3a2b214db"
+            }
+          },
+          {
+            "process_cpu_ns": 321127000,
+            "ns_per_get": 185259.096,
+            "process_ns": 304017177,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "ff12442360b7cd20e16bc092ffbda96a87a5cb1ce3c036e29ad6277b6096845e"
+            }
+          },
+          {
+            "process_cpu_ns": 205275000,
+            "ns_per_get": 92866.13,
+            "process_ns": 152732120,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "f0881310d49d202ddfdebaecc7e890a312c48adfd2d93f1efae5b56bec2a7c32"
+            }
+          },
+          {
+            "process_cpu_ns": 219371000,
+            "ns_per_get": 100903.197,
+            "process_ns": 162731389,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "2b68cfd4b2d7764ab0e95f34df9fcf6ba0f653817697e8eecb8428b15e8fbc4b"
+            }
+          },
+          {
+            "process_cpu_ns": 200779000,
+            "ns_per_get": 80205.292,
+            "process_ns": 144474524,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "8dbf6398817fdbdcc055c126ca0502b0656568964a13bc9dc18403e4ff18b3e3"
+            }
+          },
+          {
+            "process_cpu_ns": 303964000,
+            "ns_per_get": 184927.08,
+            "process_ns": 262867155,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "b9d712f2dcb50c0319ee634ba71998e5601460579af6632892fdf7a381a80b14"
+            }
+          },
+          {
+            "process_cpu_ns": 245339000,
+            "ns_per_get": 109435.821,
+            "process_ns": 186867782,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "42539680cf099be16cbb71dc0c5a99d9e07480486db9b4215f9c861b65a1ed04"
+            }
+          },
+          {
+            "process_cpu_ns": 234089000,
+            "ns_per_get": 112877.487,
+            "process_ns": 178850656,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "518440ce3701a04ab36b7f4f46e067230b686f3b6990070ddf8a60bd8ab23624"
+            }
+          },
+          {
+            "process_cpu_ns": 210871000,
+            "ns_per_get": 91662.17,
+            "process_ns": 150977405,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "9ce7ce4b2f1c00ea7f32cd19d332add1c6ef478d410f36596efeea92ab2e52cd"
+            }
+          },
+          {
+            "process_cpu_ns": 200337000,
+            "ns_per_get": 86973.335,
+            "process_ns": 145562401,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "d62a4dec2d63f067b2cc6aa986f423569e34120e3e322a1b0da50ceee3f89436"
+            }
+          },
+          {
+            "process_cpu_ns": 227188000,
+            "ns_per_get": 87633.36,
+            "process_ns": 173038934,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "472be2c39373f483f5864bf4af351f6f2ebaa0a91fb8b4649cececfb268f62a0"
+            }
+          },
+          {
+            "process_cpu_ns": 239004000,
+            "ns_per_get": 120260.627,
+            "process_ns": 182921022,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "03ab60b32edbb5f19a60d6caa393854cc61097b45091fc05eb56e641000ade33"
+            }
+          },
+          {
+            "process_cpu_ns": 343369000,
+            "ns_per_get": 178119.645,
+            "process_ns": 305653742,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "78114b459f5c4417d4577d77361a507e9dee80adb36ca952c059d55c6ca39f55"
+            }
+          },
+          {
+            "process_cpu_ns": 257510000,
+            "ns_per_get": 105288.907,
+            "process_ns": 188962696,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "666a645862c8d67621b15187a80a4d147e60b95069a5147ecd069d7382243793"
+            }
+          }
+        ]
+      },
+      "order": [
+        [
+          "Python http.client",
+          "Mikasa Astra VM",
+          "Astra VM send",
+          "Native AOT send",
+          "C libcurl",
+          "Mikasa Native AOT",
+          "Mikasa Precise",
+          "Blood Reactor"
+        ],
+        [
+          "Native AOT send",
+          "Blood Reactor",
+          "Astra VM send",
+          "Python http.client",
+          "C libcurl",
+          "Mikasa Precise",
+          "Mikasa Native AOT",
+          "Mikasa Astra VM"
+        ],
+        [
+          "Python http.client",
+          "Mikasa Precise",
+          "Astra VM send",
+          "C libcurl",
+          "Blood Reactor",
+          "Mikasa Native AOT",
+          "Mikasa Astra VM",
+          "Native AOT send"
+        ],
+        [
+          "Astra VM send",
+          "Mikasa Precise",
+          "Python http.client",
+          "Native AOT send",
+          "Blood Reactor",
+          "Mikasa Astra VM",
+          "Mikasa Native AOT",
+          "C libcurl"
+        ],
+        [
+          "Mikasa Astra VM",
+          "Python http.client",
+          "C libcurl",
+          "Native AOT send",
+          "Mikasa Precise",
+          "Astra VM send",
+          "Mikasa Native AOT",
+          "Blood Reactor"
+        ],
+        [
+          "Astra VM send",
+          "Native AOT send",
+          "Mikasa Native AOT",
+          "Mikasa Precise",
+          "Mikasa Astra VM",
+          "Blood Reactor",
+          "Python http.client",
+          "C libcurl"
+        ],
+        [
+          "Mikasa Precise",
+          "Native AOT send",
+          "Astra VM send",
+          "C libcurl",
+          "Mikasa Astra VM",
+          "Mikasa Native AOT",
+          "Python http.client",
+          "Blood Reactor"
+        ],
+        [
+          "Mikasa Native AOT",
+          "Blood Reactor",
+          "Python http.client",
+          "Astra VM send",
+          "Mikasa Astra VM",
+          "Mikasa Precise",
+          "C libcurl",
+          "Native AOT send"
+        ],
+        [
+          "Python http.client",
+          "Mikasa Astra VM",
+          "Native AOT send",
+          "Blood Reactor",
+          "C libcurl",
+          "Mikasa Native AOT",
+          "Mikasa Precise",
+          "Astra VM send"
+        ],
+        [
+          "Mikasa Native AOT",
+          "C libcurl",
+          "Mikasa Astra VM",
+          "Native AOT send",
+          "Astra VM send",
+          "Python http.client",
+          "Mikasa Precise",
+          "Blood Reactor"
+        ],
+        [
+          "Astra VM send",
+          "Mikasa Native AOT",
+          "Native AOT send",
+          "Python http.client",
+          "C libcurl",
+          "Mikasa Precise",
+          "Blood Reactor",
+          "Mikasa Astra VM"
+        ],
+        [
+          "Astra VM send",
+          "Mikasa Astra VM",
+          "Python http.client",
+          "Blood Reactor",
+          "Mikasa Native AOT",
+          "Mikasa Precise",
+          "C libcurl",
+          "Native AOT send"
+        ],
+        [
+          "Astra VM send",
+          "Blood Reactor",
+          "Python http.client",
+          "Mikasa Astra VM",
+          "Native AOT send",
+          "C libcurl",
+          "Mikasa Precise",
+          "Mikasa Native AOT"
+        ],
+        [
+          "Native AOT send",
+          "C libcurl",
+          "Mikasa Precise",
+          "Mikasa Astra VM",
+          "Python http.client",
+          "Mikasa Native AOT",
+          "Blood Reactor",
+          "Astra VM send"
+        ],
+        [
+          "Native AOT send",
+          "Astra VM send",
+          "Blood Reactor",
+          "C libcurl",
+          "Mikasa Precise",
+          "Mikasa Native AOT",
+          "Python http.client",
+          "Mikasa Astra VM"
+        ]
+      ]
+    },
+    "4096": {
+      "median_ns": {
+        "Mikasa Precise": 63671.753,
+        "Blood Reactor": 102196.175,
+        "C libcurl": 98969.526,
+        "Python http.client": 156942.304,
+        "Mikasa Astra VM": 72509.477,
+        "Mikasa Native AOT": 65792.586,
+        "Astra VM send": 78579.347,
+        "Native AOT send": 96517.847
+      },
+      "runs": {
+        "Mikasa Precise": [
+          {
+            "process_cpu_ns": 71407000,
+            "ns_per_get": 63671.753,
+            "process_ns": 72285618
+          },
+          {
+            "process_cpu_ns": 79282000,
+            "ns_per_get": 70019.727,
+            "process_ns": 80885759
+          },
+          {
+            "process_cpu_ns": 63772000,
+            "ns_per_get": 56562.748,
+            "process_ns": 64333059
+          },
+          {
+            "process_cpu_ns": 83220000,
+            "ns_per_get": 78274.799,
+            "process_ns": 86521846
+          },
+          {
+            "process_cpu_ns": 95604000,
+            "ns_per_get": 93030.171,
+            "process_ns": 106421708
+          },
+          {
+            "process_cpu_ns": 69751000,
+            "ns_per_get": 60594.274,
+            "process_ns": 71023281
+          },
+          {
+            "process_cpu_ns": 65926000,
+            "ns_per_get": 58780.653,
+            "process_ns": 67239111
+          },
+          {
+            "process_cpu_ns": 122082000,
+            "ns_per_get": 182016.51,
+            "process_ns": 192282029
+          },
+          {
+            "process_cpu_ns": 78468000,
+            "ns_per_get": 70874.449,
+            "process_ns": 80665683
+          },
+          {
+            "process_cpu_ns": 72627000,
+            "ns_per_get": 64890.904,
+            "process_ns": 73539338
+          },
+          {
+            "process_cpu_ns": 73558000,
+            "ns_per_get": 66702.051,
+            "process_ns": 75531005
+          },
+          {
+            "process_cpu_ns": 64720000,
+            "ns_per_get": 57401.416,
+            "process_ns": 65128422
+          },
+          {
+            "process_cpu_ns": 69038000,
+            "ns_per_get": 58311.752,
+            "process_ns": 70350218
+          },
+          {
+            "process_cpu_ns": 66530000,
+            "ns_per_get": 56552.887,
+            "process_ns": 67426248
+          },
+          {
+            "process_cpu_ns": 71412000,
+            "ns_per_get": 62579.237,
+            "process_ns": 72761198
+          }
+        ],
+        "Blood Reactor": [
+          {
+            "process_cpu_ns": 71344000,
+            "ns_per_get": 101910.878,
+            "process_ns": 113318847
+          },
+          {
+            "process_cpu_ns": 72548000,
+            "ns_per_get": 102196.175,
+            "process_ns": 114715798
+          },
+          {
+            "process_cpu_ns": 80285000,
+            "ns_per_get": 116542.803,
+            "process_ns": 129031043
+          },
+          {
+            "process_cpu_ns": 78227000,
+            "ns_per_get": 112316.853,
+            "process_ns": 126284066
+          },
+          {
+            "process_cpu_ns": 79369000,
+            "ns_per_get": 117862.431,
+            "process_ns": 128988381
+          },
+          {
+            "process_cpu_ns": 65067000,
+            "ns_per_get": 92230.758,
+            "process_ns": 102200174
+          },
+          {
+            "process_cpu_ns": 66090000,
+            "ns_per_get": 91569.38,
+            "process_ns": 101775913
+          },
+          {
+            "process_cpu_ns": 72663000,
+            "ns_per_get": 103418.684,
+            "process_ns": 115979681
+          },
+          {
+            "process_cpu_ns": 77486000,
+            "ns_per_get": 110237.782,
+            "process_ns": 123348767
+          },
+          {
+            "process_cpu_ns": 65123000,
+            "ns_per_get": 89257.098,
+            "process_ns": 102428902
+          },
+          {
+            "process_cpu_ns": 66690000,
+            "ns_per_get": 93224.508,
+            "process_ns": 104034242
+          },
+          {
+            "process_cpu_ns": 68305000,
+            "ns_per_get": 94672.015,
+            "process_ns": 105978182
+          },
+          {
+            "process_cpu_ns": 66401000,
+            "ns_per_get": 90904.245,
+            "process_ns": 101925844
+          },
+          {
+            "process_cpu_ns": 73253000,
+            "ns_per_get": 103564.573,
+            "process_ns": 114794079
+          },
+          {
+            "process_cpu_ns": 81278000,
+            "ns_per_get": 120820.261,
+            "process_ns": 133184237
+          }
+        ],
+        "C libcurl": [
+          {
+            "process_cpu_ns": 76531000,
+            "ns_per_get": 102484.515,
+            "process_ns": 119268766
+          },
+          {
+            "process_cpu_ns": 72254000,
+            "ns_per_get": 93176.828,
+            "process_ns": 110273589
+          },
+          {
+            "process_cpu_ns": 83740000,
+            "ns_per_get": 117770.605,
+            "process_ns": 136771205
+          },
+          {
+            "process_cpu_ns": 73925000,
+            "ns_per_get": 98969.526,
+            "process_ns": 115449697
+          },
+          {
+            "process_cpu_ns": 82198000,
+            "ns_per_get": 104227.734,
+            "process_ns": 127277896
+          },
+          {
+            "process_cpu_ns": 76137000,
+            "ns_per_get": 97787.313,
+            "process_ns": 117665235
+          },
+          {
+            "process_cpu_ns": 73789000,
+            "ns_per_get": 96264.702,
+            "process_ns": 113825067
+          },
+          {
+            "process_cpu_ns": 87829000,
+            "ns_per_get": 117889.518,
+            "process_ns": 142384186
+          },
+          {
+            "process_cpu_ns": 79536000,
+            "ns_per_get": 110315.751,
+            "process_ns": 126997940
+          },
+          {
+            "process_cpu_ns": 69822000,
+            "ns_per_get": 95177.886,
+            "process_ns": 109891957
+          },
+          {
+            "process_cpu_ns": 71271000,
+            "ns_per_get": 96795.408,
+            "process_ns": 112123830
+          },
+          {
+            "process_cpu_ns": 67936000,
+            "ns_per_get": 91067.001,
+            "process_ns": 106048089
+          },
+          {
+            "process_cpu_ns": 76739000,
+            "ns_per_get": 106692.163,
+            "process_ns": 121658538
+          },
+          {
+            "process_cpu_ns": 70219000,
+            "ns_per_get": 86167.325,
+            "process_ns": 105639139
+          },
+          {
+            "process_cpu_ns": 88618000,
+            "ns_per_get": 123539.874,
+            "process_ns": 147933666
+          }
+        ],
+        "Python http.client": [
+          {
+            "process_cpu_ns": 209753000,
+            "ns_per_get": 180876.001,
+            "process_ns": 249814570
+          },
+          {
+            "process_cpu_ns": 189429000,
+            "ns_per_get": 156942.304,
+            "process_ns": 224453373
+          },
+          {
+            "process_cpu_ns": 183720000,
+            "ns_per_get": 150001.539,
+            "process_ns": 216737415
+          },
+          {
+            "process_cpu_ns": 204483000,
+            "ns_per_get": 173641.449,
+            "process_ns": 242818415
+          },
+          {
+            "process_cpu_ns": 185543000,
+            "ns_per_get": 159597.079,
+            "process_ns": 222268392
+          },
+          {
+            "process_cpu_ns": 179692000,
+            "ns_per_get": 157021.692,
+            "process_ns": 214021076
+          },
+          {
+            "process_cpu_ns": 175256000,
+            "ns_per_get": 144794.012,
+            "process_ns": 206162436
+          },
+          {
+            "process_cpu_ns": 197361000,
+            "ns_per_get": 174267.997,
+            "process_ns": 238416510
+          },
+          {
+            "process_cpu_ns": 199648000,
+            "ns_per_get": 156618.784,
+            "process_ns": 233893279
+          },
+          {
+            "process_cpu_ns": 168938000,
+            "ns_per_get": 135384.58,
+            "process_ns": 196167002
+          },
+          {
+            "process_cpu_ns": 188588000,
+            "ns_per_get": 137038.67,
+            "process_ns": 216147544
+          },
+          {
+            "process_cpu_ns": 169494000,
+            "ns_per_get": 136853.071,
+            "process_ns": 196548369
+          },
+          {
+            "process_cpu_ns": 189297000,
+            "ns_per_get": 149413.108,
+            "process_ns": 222774397
+          },
+          {
+            "process_cpu_ns": 184083000,
+            "ns_per_get": 161302.62,
+            "process_ns": 219753437
+          },
+          {
+            "process_cpu_ns": 201835000,
+            "ns_per_get": 158838.813,
+            "process_ns": 240018269
+          }
+        ],
+        "Mikasa Astra VM": [
+          {
+            "process_cpu_ns": 101413000,
+            "ns_per_get": 72509.477,
+            "process_ns": 102425433
+          },
+          {
+            "process_cpu_ns": 111744000,
+            "ns_per_get": 82493.392,
+            "process_ns": 113796267
+          },
+          {
+            "process_cpu_ns": 118219000,
+            "ns_per_get": 89210.679,
+            "process_ns": 123589320
+          },
+          {
+            "process_cpu_ns": 100350000,
+            "ns_per_get": 75220.979,
+            "process_ns": 101644340
+          },
+          {
+            "process_cpu_ns": 89615000,
+            "ns_per_get": 63836.397,
+            "process_ns": 89928534
+          },
+          {
+            "process_cpu_ns": 96384000,
+            "ns_per_get": 73466.899,
+            "process_ns": 98663518
+          },
+          {
+            "process_cpu_ns": 100824000,
+            "ns_per_get": 72049.139,
+            "process_ns": 102128812
+          },
+          {
+            "process_cpu_ns": 114205000,
+            "ns_per_get": 86603.965,
+            "process_ns": 117421746
+          },
+          {
+            "process_cpu_ns": 168306000,
+            "ns_per_get": 121874.148,
+            "process_ns": 203639551
+          },
+          {
+            "process_cpu_ns": 88390000,
+            "ns_per_get": 65087.013,
+            "process_ns": 88940269
+          },
+          {
+            "process_cpu_ns": 92316000,
+            "ns_per_get": 69792.087,
+            "process_ns": 94614685
+          },
+          {
+            "process_cpu_ns": 87808000,
+            "ns_per_get": 60311.683,
+            "process_ns": 88528712
+          },
+          {
+            "process_cpu_ns": 102601000,
+            "ns_per_get": 70027.551,
+            "process_ns": 104391380
+          },
+          {
+            "process_cpu_ns": 93415000,
+            "ns_per_get": 67273.656,
+            "process_ns": 94636612
+          },
+          {
+            "process_cpu_ns": 116325000,
+            "ns_per_get": 98025.19,
+            "process_ns": 124974364
+          }
+        ],
+        "Mikasa Native AOT": [
+          {
+            "process_cpu_ns": 240412000,
+            "ns_per_get": 93180.145,
+            "process_ns": 165791300,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "401108694d4d1ad65703d435f39275a44aa5f08ad0f3cf175994d42659129741"
+            }
+          },
+          {
+            "process_cpu_ns": 195239000,
+            "ns_per_get": 64890.502,
+            "process_ns": 132201691,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "e8d29e42592a91c6fd9bcfc3ab71ccf397746c15f24be0c9b4c188a0232de1c7"
+            }
+          },
+          {
+            "process_cpu_ns": 195204000,
+            "ns_per_get": 65871.391,
+            "process_ns": 127914249,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "876705537411f986ef26374ee02405d204f8e773ec90688d529e0565c372b7af"
+            }
+          },
+          {
+            "process_cpu_ns": 264458000,
+            "ns_per_get": 105185.972,
+            "process_ns": 198525868,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "dbfeab1295898c259c7b93ee6feb014690995ce299ecdd0af6dab5162237a3ab"
+            }
+          },
+          {
+            "process_cpu_ns": 203777000,
+            "ns_per_get": 90167.963,
+            "process_ns": 150869785,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "b154f5c840345e75dac96b2efd290ecb9ddb3493ee9c8567d76dd4c12513b5a0"
+            }
+          },
+          {
+            "process_cpu_ns": 181594000,
+            "ns_per_get": 61096.069,
+            "process_ns": 121149153,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "f176e59db901acead07be660433bbf218c23bec036267136992e8d8de81a0588"
+            }
+          },
+          {
+            "process_cpu_ns": 191058000,
+            "ns_per_get": 63182.227,
+            "process_ns": 128625949,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "65e4fad0884a1826369f7632de6cee8cccc7f5d9e7b6fcfe70cb6799f4f2d528"
+            }
+          },
+          {
+            "process_cpu_ns": 180422000,
+            "ns_per_get": 61781.923,
+            "process_ns": 117198610,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "f4d11121cf2202e64f92788a2ae53d45e4d7701f7f965c9ea9d7947a5670dd51"
+            }
+          },
+          {
+            "process_cpu_ns": 210685000,
+            "ns_per_get": 71368.582,
+            "process_ns": 147971320,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "ec14f10179dd8795adf49496077acf8dab7ab8b388bd1c47bd228428bb860cde"
+            }
+          },
+          {
+            "process_cpu_ns": 181784000,
+            "ns_per_get": 60995.109,
+            "process_ns": 121018743,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "be6b9d6f86d0d62ffef19a5fe9d74bb22bf025701b5f2bea18a20a4ae0a7e700"
+            }
+          },
+          {
+            "process_cpu_ns": 194932000,
+            "ns_per_get": 69552.84,
+            "process_ns": 128247095,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "c63853256e251c5a7b6b8e091e236adb51ea8e01757617cb9c545a133498e5b4"
+            }
+          },
+          {
+            "process_cpu_ns": 176963000,
+            "ns_per_get": 59956.165,
+            "process_ns": 115467228,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "2f82c4a807d31a6001966f057563c21950b5e9da74e920cdbb65944076a14ca2"
+            }
+          },
+          {
+            "process_cpu_ns": 186536000,
+            "ns_per_get": 65792.586,
+            "process_ns": 127298738,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "841df4d189aec857f07df3e984fb91dab00902386f443c5a22212509ff980fdc"
+            }
+          },
+          {
+            "process_cpu_ns": 179066000,
+            "ns_per_get": 62809.806,
+            "process_ns": 115495680,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "2f7bce122e48723eea587b17ee8d24858a543f670124c5d841952274c1c3989f"
+            }
+          },
+          {
+            "process_cpu_ns": 274345000,
+            "ns_per_get": 96158.08,
+            "process_ns": 195083139,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "a7c97b6034ecdfd93f673dba3174412b99ccff4034e2129650230e509ab2aeaf"
+            }
+          }
+        ],
+        "Astra VM send": [
+          {
+            "process_cpu_ns": 120453000,
+            "ns_per_get": 91247.477,
+            "process_ns": 122740403
+          },
+          {
+            "process_cpu_ns": 103974000,
+            "ns_per_get": 73345.431,
+            "process_ns": 104301612
+          },
+          {
+            "process_cpu_ns": 113055000,
+            "ns_per_get": 81358.078,
+            "process_ns": 114971145
+          },
+          {
+            "process_cpu_ns": 99365000,
+            "ns_per_get": 74922.882,
+            "process_ns": 100297745
+          },
+          {
+            "process_cpu_ns": 101833000,
+            "ns_per_get": 78579.347,
+            "process_ns": 103981191
+          },
+          {
+            "process_cpu_ns": 98963000,
+            "ns_per_get": 76255.238,
+            "process_ns": 103622640
+          },
+          {
+            "process_cpu_ns": 104929000,
+            "ns_per_get": 78291.458,
+            "process_ns": 106169226
+          },
+          {
+            "process_cpu_ns": 98363000,
+            "ns_per_get": 70279.44,
+            "process_ns": 98769594
+          },
+          {
+            "process_cpu_ns": 140358000,
+            "ns_per_get": 125705.102,
+            "process_ns": 154670062
+          },
+          {
+            "process_cpu_ns": 100678000,
+            "ns_per_get": 76256.371,
+            "process_ns": 101632918
+          },
+          {
+            "process_cpu_ns": 103864000,
+            "ns_per_get": 80041.591,
+            "process_ns": 108588011
+          },
+          {
+            "process_cpu_ns": 98618000,
+            "ns_per_get": 74384.401,
+            "process_ns": 99384811
+          },
+          {
+            "process_cpu_ns": 111130000,
+            "ns_per_get": 83671.343,
+            "process_ns": 112888315
+          },
+          {
+            "process_cpu_ns": 110208000,
+            "ns_per_get": 83680.94,
+            "process_ns": 111961307
+          },
+          {
+            "process_cpu_ns": 123714000,
+            "ns_per_get": 96430.62,
+            "process_ns": 135327730
+          }
+        ],
+        "Native AOT send": [
+          {
+            "process_cpu_ns": 233096000,
+            "ns_per_get": 96517.847,
+            "process_ns": 169987893,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "ba45674ead76b92e6a3cd010b5bdfd5bbcbdcd8fc497063b6bb184b010718fee"
+            }
+          },
+          {
+            "process_cpu_ns": 282608000,
+            "ns_per_get": 142006.488,
+            "process_ns": 224282653,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "7dc590bf6ea0c3c97771407b22af147e606fcbeaecadc55505400c4a8b86f265"
+            }
+          },
+          {
+            "process_cpu_ns": 224597000,
+            "ns_per_get": 108999.326,
+            "process_ns": 170583550,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "989dd2b11d6a361db84a50fccd6e981ea7c8253d55b0fa31c7fe17a6199fa96d"
+            }
+          },
+          {
+            "process_cpu_ns": 271489000,
+            "ns_per_get": 126237.973,
+            "process_ns": 225994241,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "81e1a2cbb8fe64ed5ba6284709a0e5310b1a52f192d8d6f0e9e300a0575989af"
+            }
+          },
+          {
+            "process_cpu_ns": 218684000,
+            "ns_per_get": 91911.813,
+            "process_ns": 155250356,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "b39375c0e72de9d46ec0b01e0c40b3c148ae9a086dbea773fb0c501381a3fd41"
+            }
+          },
+          {
+            "process_cpu_ns": 213209000,
+            "ns_per_get": 90265.675,
+            "process_ns": 149272423,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "e38d251b397d638763f9868a0087b128a97ab3aee225a45681691e3ddc368882"
+            }
+          },
+          {
+            "process_cpu_ns": 258868000,
+            "ns_per_get": 141659.873,
+            "process_ns": 206952913,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "cfc6581a793ef5dbeae6f1fd4b6fe390f254d08cc62da652a4ae65bfa6e1b562"
+            }
+          },
+          {
+            "process_cpu_ns": 557677000,
+            "ns_per_get": 373846.815,
+            "process_ns": 593226334,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "e532fe0ea2e58c3853d88f29fff45f838762e866176a622fbdea50fcb3de8889"
+            }
+          },
+          {
+            "process_cpu_ns": 310902000,
+            "ns_per_get": 191172.672,
+            "process_ns": 274689455,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "ba1fb5baf13b986fd8fd74ade38f52f50fbcf0099c7e62647de1eb273ad64338"
+            }
+          },
+          {
+            "process_cpu_ns": 196962000,
+            "ns_per_get": 85924.629,
+            "process_ns": 144611947,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "e79812e5f97128706f59647747ecf8f7267fdb6a73849b9617008ce0ad40c345"
+            }
+          },
+          {
+            "process_cpu_ns": 205162000,
+            "ns_per_get": 86219.017,
+            "process_ns": 148878814,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "5564a44ecdc9cf8a4c8c272b0d5cafb63daf532c333805c975ed20c0fcacc9bf"
+            }
+          },
+          {
+            "process_cpu_ns": 204004000,
+            "ns_per_get": 77797.249,
+            "process_ns": 135139682,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "42a56b9dcd171fba0a4750b615efa6f0f0542b7d436caaf490ed716cee20438e"
+            }
+          },
+          {
+            "process_cpu_ns": 208162000,
+            "ns_per_get": 81685.413,
+            "process_ns": 150486090,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "8c974f5f563b7d18c444a4a93eab76f1883ee05c9c4dc940736ae08b990f73cc"
+            }
+          },
+          {
+            "process_cpu_ns": 262346000,
+            "ns_per_get": 92529.63,
+            "process_ns": 208201688,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "b647af331c1b917fcf02203b56fceb23f33c245f1e2bf95e6080ece86446438d"
+            }
+          },
+          {
+            "process_cpu_ns": 331401000,
+            "ns_per_get": 204963.81,
+            "process_ns": 300870602,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "8c662ba6314a8836f3ab316a871a645942f09ea4f0cf73a335af554c15f9e866"
+            }
+          }
+        ]
+      },
+      "order": [
+        [
+          "Mikasa Astra VM",
+          "Native AOT send",
+          "Mikasa Precise",
+          "C libcurl",
+          "Blood Reactor",
+          "Python http.client",
+          "Mikasa Native AOT",
+          "Astra VM send"
+        ],
+        [
+          "Mikasa Precise",
+          "Mikasa Astra VM",
+          "Native AOT send",
+          "Mikasa Native AOT",
+          "C libcurl",
+          "Astra VM send",
+          "Python http.client",
+          "Blood Reactor"
+        ],
+        [
+          "Mikasa Astra VM",
+          "Blood Reactor",
+          "Astra VM send",
+          "Python http.client",
+          "Mikasa Precise",
+          "Mikasa Native AOT",
+          "C libcurl",
+          "Native AOT send"
+        ],
+        [
+          "Mikasa Precise",
+          "Native AOT send",
+          "Blood Reactor",
+          "Mikasa Astra VM",
+          "Python http.client",
+          "Mikasa Native AOT",
+          "C libcurl",
+          "Astra VM send"
+        ],
+        [
+          "Native AOT send",
+          "Mikasa Astra VM",
+          "Mikasa Native AOT",
+          "Mikasa Precise",
+          "C libcurl",
+          "Blood Reactor",
+          "Python http.client",
+          "Astra VM send"
+        ],
+        [
+          "Mikasa Precise",
+          "Astra VM send",
+          "Mikasa Astra VM",
+          "Native AOT send",
+          "Mikasa Native AOT",
+          "Blood Reactor",
+          "Python http.client",
+          "C libcurl"
+        ],
+        [
+          "Python http.client",
+          "Blood Reactor",
+          "Mikasa Native AOT",
+          "Astra VM send",
+          "C libcurl",
+          "Mikasa Precise",
+          "Native AOT send",
+          "Mikasa Astra VM"
+        ],
+        [
+          "Mikasa Native AOT",
+          "Astra VM send",
+          "Python http.client",
+          "Blood Reactor",
+          "Mikasa Astra VM",
+          "Mikasa Precise",
+          "Native AOT send",
+          "C libcurl"
+        ],
+        [
+          "Blood Reactor",
+          "Mikasa Precise",
+          "Astra VM send",
+          "C libcurl",
+          "Mikasa Native AOT",
+          "Native AOT send",
+          "Mikasa Astra VM",
+          "Python http.client"
+        ],
+        [
+          "Mikasa Native AOT",
+          "Native AOT send",
+          "C libcurl",
+          "Blood Reactor",
+          "Python http.client",
+          "Mikasa Astra VM",
+          "Astra VM send",
+          "Mikasa Precise"
+        ],
+        [
+          "C libcurl",
+          "Astra VM send",
+          "Python http.client",
+          "Mikasa Precise",
+          "Mikasa Native AOT",
+          "Blood Reactor",
+          "Mikasa Astra VM",
+          "Native AOT send"
+        ],
+        [
+          "Astra VM send",
+          "Mikasa Astra VM",
+          "C libcurl",
+          "Mikasa Precise",
+          "Blood Reactor",
+          "Mikasa Native AOT",
+          "Native AOT send",
+          "Python http.client"
+        ],
+        [
+          "Astra VM send",
+          "Mikasa Astra VM",
+          "Python http.client",
+          "Native AOT send",
+          "C libcurl",
+          "Mikasa Native AOT",
+          "Mikasa Precise",
+          "Blood Reactor"
+        ],
+        [
+          "Mikasa Native AOT",
+          "Native AOT send",
+          "C libcurl",
+          "Python http.client",
+          "Astra VM send",
+          "Mikasa Precise",
+          "Blood Reactor",
+          "Mikasa Astra VM"
+        ],
+        [
+          "Mikasa Astra VM",
+          "C libcurl",
+          "Astra VM send",
+          "Native AOT send",
+          "Mikasa Precise",
+          "Blood Reactor",
+          "Mikasa Native AOT",
+          "Python http.client"
+        ]
+      ]
+    },
+    "65536": {
+      "median_ns": {
+        "Mikasa Precise": 93365.568,
+        "Blood Reactor": 161697.16,
+        "C libcurl": 122558.905,
+        "Python http.client": 234483.794,
+        "Mikasa Astra VM": 96363.939,
+        "Mikasa Native AOT": 96626.088,
+        "Astra VM send": 105810.34,
+        "Native AOT send": 127473.999
+      },
+      "runs": {
+        "Mikasa Precise": [
+          {
+            "process_cpu_ns": 91906000,
+            "ns_per_get": 80675.879,
+            "process_ns": 92690385
+          },
+          {
+            "process_cpu_ns": 100202000,
+            "ns_per_get": 90358.979,
+            "process_ns": 102047530
+          },
+          {
+            "process_cpu_ns": 112201000,
+            "ns_per_get": 101204.348,
+            "process_ns": 114512813
+          },
+          {
+            "process_cpu_ns": 129017000,
+            "ns_per_get": 122273.214,
+            "process_ns": 134854551
+          },
+          {
+            "process_cpu_ns": 98364000,
+            "ns_per_get": 88105.73,
+            "process_ns": 99856279
+          },
+          {
+            "process_cpu_ns": 101743000,
+            "ns_per_get": 91729.445,
+            "process_ns": 102478511
+          },
+          {
+            "process_cpu_ns": 91393000,
+            "ns_per_get": 81138.389,
+            "process_ns": 92293297
+          },
+          {
+            "process_cpu_ns": 175750000,
+            "ns_per_get": 191761.69,
+            "process_ns": 221865297
+          },
+          {
+            "process_cpu_ns": 104134000,
+            "ns_per_get": 97100.216,
+            "process_ns": 108512662
+          },
+          {
+            "process_cpu_ns": 102004000,
+            "ns_per_get": 93365.568,
+            "process_ns": 106296418
+          },
+          {
+            "process_cpu_ns": 90084000,
+            "ns_per_get": 80105.112,
+            "process_ns": 90828055
+          },
+          {
+            "process_cpu_ns": 113839000,
+            "ns_per_get": 106759.465,
+            "process_ns": 118976629
+          },
+          {
+            "process_cpu_ns": 89856000,
+            "ns_per_get": 78714.062,
+            "process_ns": 90574018
+          },
+          {
+            "process_cpu_ns": 123626000,
+            "ns_per_get": 116511.703,
+            "process_ns": 132271345
+          },
+          {
+            "process_cpu_ns": 109428000,
+            "ns_per_get": 99757.254,
+            "process_ns": 115298441
+          }
+        ],
+        "Blood Reactor": [
+          {
+            "process_cpu_ns": 147688000,
+            "ns_per_get": 195118.013,
+            "process_ns": 215048987
+          },
+          {
+            "process_cpu_ns": 122197000,
+            "ns_per_get": 153746.906,
+            "process_ns": 171527119
+          },
+          {
+            "process_cpu_ns": 123471000,
+            "ns_per_get": 154662.796,
+            "process_ns": 171802273
+          },
+          {
+            "process_cpu_ns": 118327000,
+            "ns_per_get": 146296.386,
+            "process_ns": 162911871
+          },
+          {
+            "process_cpu_ns": 132476000,
+            "ns_per_get": 168640.318,
+            "process_ns": 187491216
+          },
+          {
+            "process_cpu_ns": 138028000,
+            "ns_per_get": 178049.017,
+            "process_ns": 197339054
+          },
+          {
+            "process_cpu_ns": 125955000,
+            "ns_per_get": 157678.809,
+            "process_ns": 175592923
+          },
+          {
+            "process_cpu_ns": 130909000,
+            "ns_per_get": 169923.778,
+            "process_ns": 188639306
+          },
+          {
+            "process_cpu_ns": 123962000,
+            "ns_per_get": 156748.883,
+            "process_ns": 175060447
+          },
+          {
+            "process_cpu_ns": 132245000,
+            "ns_per_get": 168520.282,
+            "process_ns": 187221200
+          },
+          {
+            "process_cpu_ns": 123352000,
+            "ns_per_get": 154924.316,
+            "process_ns": 172206662
+          },
+          {
+            "process_cpu_ns": 142171000,
+            "ns_per_get": 182630.51,
+            "process_ns": 207145636
+          },
+          {
+            "process_cpu_ns": 125677000,
+            "ns_per_get": 157629.094,
+            "process_ns": 176143488
+          },
+          {
+            "process_cpu_ns": 127707000,
+            "ns_per_get": 161697.16,
+            "process_ns": 180468320
+          },
+          {
+            "process_cpu_ns": 132000000,
+            "ns_per_get": 167899.319,
+            "process_ns": 186435123
+          }
+        ],
+        "C libcurl": [
+          {
+            "process_cpu_ns": 96229000,
+            "ns_per_get": 139236.515,
+            "process_ns": 159099254
+          },
+          {
+            "process_cpu_ns": 87626000,
+            "ns_per_get": 118184.789,
+            "process_ns": 137608754
+          },
+          {
+            "process_cpu_ns": 88568000,
+            "ns_per_get": 118903.744,
+            "process_ns": 136713200
+          },
+          {
+            "process_cpu_ns": 84212000,
+            "ns_per_get": 112761.883,
+            "process_ns": 131099077
+          },
+          {
+            "process_cpu_ns": 97336000,
+            "ns_per_get": 131551.275,
+            "process_ns": 154791184
+          },
+          {
+            "process_cpu_ns": 86454000,
+            "ns_per_get": 117714.212,
+            "process_ns": 135265030
+          },
+          {
+            "process_cpu_ns": 85845000,
+            "ns_per_get": 113863.856,
+            "process_ns": 133937477
+          },
+          {
+            "process_cpu_ns": 92389000,
+            "ns_per_get": 125337.805,
+            "process_ns": 150091440
+          },
+          {
+            "process_cpu_ns": 97706000,
+            "ns_per_get": 135760.061,
+            "process_ns": 156315156
+          },
+          {
+            "process_cpu_ns": 82450000,
+            "ns_per_get": 111092.299,
+            "process_ns": 129664182
+          },
+          {
+            "process_cpu_ns": 88075000,
+            "ns_per_get": 122558.905,
+            "process_ns": 139847462
+          },
+          {
+            "process_cpu_ns": 88329000,
+            "ns_per_get": 117468.868,
+            "process_ns": 139501258
+          },
+          {
+            "process_cpu_ns": 89558000,
+            "ns_per_get": 123078.152,
+            "process_ns": 142306671
+          },
+          {
+            "process_cpu_ns": 91611000,
+            "ns_per_get": 126583.1,
+            "process_ns": 147551780
+          },
+          {
+            "process_cpu_ns": 118456000,
+            "ns_per_get": 175887.279,
+            "process_ns": 196224670
+          }
+        ],
+        "Python http.client": [
+          {
+            "process_cpu_ns": 257561000,
+            "ns_per_get": 241927.024,
+            "process_ns": 306368298
+          },
+          {
+            "process_cpu_ns": 246061000,
+            "ns_per_get": 222147.828,
+            "process_ns": 286010788
+          },
+          {
+            "process_cpu_ns": 257445000,
+            "ns_per_get": 229792.025,
+            "process_ns": 299116282
+          },
+          {
+            "process_cpu_ns": 286045000,
+            "ns_per_get": 246925.304,
+            "process_ns": 331912849
+          },
+          {
+            "process_cpu_ns": 251801000,
+            "ns_per_get": 232916.374,
+            "process_ns": 293447516
+          },
+          {
+            "process_cpu_ns": 244907000,
+            "ns_per_get": 225665.191,
+            "process_ns": 288998985
+          },
+          {
+            "process_cpu_ns": 250124000,
+            "ns_per_get": 224776.328,
+            "process_ns": 292640974
+          },
+          {
+            "process_cpu_ns": 260111000,
+            "ns_per_get": 234483.794,
+            "process_ns": 304377545
+          },
+          {
+            "process_cpu_ns": 277491000,
+            "ns_per_get": 248764.22,
+            "process_ns": 327950542
+          },
+          {
+            "process_cpu_ns": 257198000,
+            "ns_per_get": 237043.567,
+            "process_ns": 301473773
+          },
+          {
+            "process_cpu_ns": 253352000,
+            "ns_per_get": 236776.214,
+            "process_ns": 298200247
+          },
+          {
+            "process_cpu_ns": 253731000,
+            "ns_per_get": 231500.747,
+            "process_ns": 299096901
+          },
+          {
+            "process_cpu_ns": 250244000,
+            "ns_per_get": 227367.02,
+            "process_ns": 289691900
+          },
+          {
+            "process_cpu_ns": 259523000,
+            "ns_per_get": 241011.315,
+            "process_ns": 307576927
+          },
+          {
+            "process_cpu_ns": 265713000,
+            "ns_per_get": 239349.754,
+            "process_ns": 311495715
+          }
+        ],
+        "Mikasa Astra VM": [
+          {
+            "process_cpu_ns": 119472000,
+            "ns_per_get": 90919.619,
+            "process_ns": 120043764
+          },
+          {
+            "process_cpu_ns": 125285000,
+            "ns_per_get": 98487.736,
+            "process_ns": 128380033
+          },
+          {
+            "process_cpu_ns": 133849000,
+            "ns_per_get": 105601.491,
+            "process_ns": 138505099
+          },
+          {
+            "process_cpu_ns": 139009000,
+            "ns_per_get": 106094.359,
+            "process_ns": 141255883
+          },
+          {
+            "process_cpu_ns": 122260000,
+            "ns_per_get": 96363.939,
+            "process_ns": 124739139
+          },
+          {
+            "process_cpu_ns": 126752000,
+            "ns_per_get": 97889.711,
+            "process_ns": 129941664
+          },
+          {
+            "process_cpu_ns": 112009000,
+            "ns_per_get": 88562.042,
+            "process_ns": 114459894
+          },
+          {
+            "process_cpu_ns": 131353000,
+            "ns_per_get": 101768.84,
+            "process_ns": 135014573
+          },
+          {
+            "process_cpu_ns": 118962000,
+            "ns_per_get": 94039.695,
+            "process_ns": 123089702
+          },
+          {
+            "process_cpu_ns": 120295000,
+            "ns_per_get": 96293.311,
+            "process_ns": 123204989
+          },
+          {
+            "process_cpu_ns": 118373000,
+            "ns_per_get": 91739.951,
+            "process_ns": 119580209
+          },
+          {
+            "process_cpu_ns": 117278000,
+            "ns_per_get": 94546.283,
+            "process_ns": 120104269
+          },
+          {
+            "process_cpu_ns": 110108000,
+            "ns_per_get": 85242.102,
+            "process_ns": 110793030
+          },
+          {
+            "process_cpu_ns": 133252000,
+            "ns_per_get": 108599.109,
+            "process_ns": 137400553
+          },
+          {
+            "process_cpu_ns": 138601000,
+            "ns_per_get": 107521.974,
+            "process_ns": 142601216
+          }
+        ],
+        "Mikasa Native AOT": [
+          {
+            "process_cpu_ns": 224511000,
+            "ns_per_get": 83503.38,
+            "process_ns": 139974017,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "c1672bba60d8d47f9b29a72371775ff12fab28a39c6f8d3adf7fd6ea07ec334e"
+            }
+          },
+          {
+            "process_cpu_ns": 250682000,
+            "ns_per_get": 96626.088,
+            "process_ns": 160218491,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "8d47a4b71cb4c7a8a0ea2de485d5e8145f1f37bbfe29db74bc2566b1a84a2388"
+            }
+          },
+          {
+            "process_cpu_ns": 256556000,
+            "ns_per_get": 99033.372,
+            "process_ns": 158535350,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "a2145320b032ab5bee2da1249b185f10eb14ccae1776824fc4fd981e145751be"
+            }
+          },
+          {
+            "process_cpu_ns": 291322000,
+            "ns_per_get": 118642.465,
+            "process_ns": 184683664,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "b5350c3371547e4e1c05f136ff70d507e858b0fd629c8e25b32ea2c6d6d7c8fd"
+            }
+          },
+          {
+            "process_cpu_ns": 239415000,
+            "ns_per_get": 89223.028,
+            "process_ns": 153288808,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "080d4344f5c77c5b9b4b32818d836188e2f7c123e8a268c758b08bd4bd167cfd"
+            }
+          },
+          {
+            "process_cpu_ns": 236458000,
+            "ns_per_get": 88135.062,
+            "process_ns": 150477693,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "47a88e0ec0ea1679cc9206379aa6c7a00595b2d9f325dd412e207cf6ae6fc527"
+            }
+          },
+          {
+            "process_cpu_ns": 235967000,
+            "ns_per_get": 85412.484,
+            "process_ns": 147365558,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "b81722bf3b6e70be334da6ebe28a32c235d5d72ed9b369c0649b1432079a21e0"
+            }
+          },
+          {
+            "process_cpu_ns": 289747000,
+            "ns_per_get": 113799.525,
+            "process_ns": 180665578,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "115f36d65b1a64a88cb699ef2644bdbfce3649c0a0e840dbe410b0bb75ad5981"
+            }
+          },
+          {
+            "process_cpu_ns": 252363000,
+            "ns_per_get": 91501.902,
+            "process_ns": 162896395,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "523e9e0ef0e4d0250f4e0cab0d21338c278c3ff7ac5eb14df6b78b2cedcfa2c9"
+            }
+          },
+          {
+            "process_cpu_ns": 262887000,
+            "ns_per_get": 105737.546,
+            "process_ns": 173793023,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "2804fecd2935e6e53ff5e70ade8aca61d602302160b78c01398140afd9d5ea76"
+            }
+          },
+          {
+            "process_cpu_ns": 229289000,
+            "ns_per_get": 84485.886,
+            "process_ns": 141028770,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "1ebcb087488e302de122174e677114ff9b9a79838cb5590668f429d17f25f019"
+            }
+          },
+          {
+            "process_cpu_ns": 249243000,
+            "ns_per_get": 97793.976,
+            "process_ns": 157417596,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "d12b800246fb0e5f5d74392bee5fada1390a9ded1b9ad1486a87dae4a6ebf567"
+            }
+          },
+          {
+            "process_cpu_ns": 228183000,
+            "ns_per_get": 86080.717,
+            "process_ns": 140775201,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "1eca9e02da4aae98286482b0818bb325c491958621a8e4143198cbd4f2d04815"
+            }
+          },
+          {
+            "process_cpu_ns": 262759000,
+            "ns_per_get": 103576.656,
+            "process_ns": 165128617,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "5a43759727407af697e4d61de765112b5e59bbf860bae0158b0f19bedda960f9"
+            }
+          },
+          {
+            "process_cpu_ns": 272871000,
+            "ns_per_get": 108344.635,
+            "process_ns": 174043390,
+            "guest_elf": {
+              "bytes": 39237,
+              "sha256": "c003afaaf156aeb64f1e85027026f2f445b33ba726e0e0a45dbba7c91c618deb"
+            }
+          }
+        ],
+        "Astra VM send": [
+          {
+            "process_cpu_ns": 143677000,
+            "ns_per_get": 111143.845,
+            "process_ns": 149036851
+          },
+          {
+            "process_cpu_ns": 151530000,
+            "ns_per_get": 116868.845,
+            "process_ns": 156371211
+          },
+          {
+            "process_cpu_ns": 125858000,
+            "ns_per_get": 95755.852,
+            "process_ns": 126580916
+          },
+          {
+            "process_cpu_ns": 128101000,
+            "ns_per_get": 99199.702,
+            "process_ns": 129395095
+          },
+          {
+            "process_cpu_ns": 137144000,
+            "ns_per_get": 107750.122,
+            "process_ns": 138726039
+          },
+          {
+            "process_cpu_ns": 131453000,
+            "ns_per_get": 103934.663,
+            "process_ns": 133743191
+          },
+          {
+            "process_cpu_ns": 124877000,
+            "ns_per_get": 100852.472,
+            "process_ns": 128160534
+          },
+          {
+            "process_cpu_ns": 133246000,
+            "ns_per_get": 105810.34,
+            "process_ns": 135852887
+          },
+          {
+            "process_cpu_ns": 128023000,
+            "ns_per_get": 101240.529,
+            "process_ns": 130833859
+          },
+          {
+            "process_cpu_ns": 130187000,
+            "ns_per_get": 102772.001,
+            "process_ns": 132798717
+          },
+          {
+            "process_cpu_ns": 129835000,
+            "ns_per_get": 103602.386,
+            "process_ns": 133074209
+          },
+          {
+            "process_cpu_ns": 153360000,
+            "ns_per_get": 129617.508,
+            "process_ns": 162419220
+          },
+          {
+            "process_cpu_ns": 130922000,
+            "ns_per_get": 106683.086,
+            "process_ns": 134290661
+          },
+          {
+            "process_cpu_ns": 153433000,
+            "ns_per_get": 113354.885,
+            "process_ns": 158770096
+          },
+          {
+            "process_cpu_ns": 137573000,
+            "ns_per_get": 106579.933,
+            "process_ns": 140478322
+          }
+        ],
+        "Native AOT send": [
+          {
+            "process_cpu_ns": 298045000,
+            "ns_per_get": 140018.538,
+            "process_ns": 211921893,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "4ff51838fed61f537c38403761da1b515b859783d7ad3db8b52a59541ebcb0af"
+            }
+          },
+          {
+            "process_cpu_ns": 253797000,
+            "ns_per_get": 108065.814,
+            "process_ns": 170022465,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "6406cf0facca87e32e874841e4b51e67bc2c51e466bcc2cbd82941d39f5919bf"
+            }
+          },
+          {
+            "process_cpu_ns": 267588000,
+            "ns_per_get": 122247.633,
+            "process_ns": 190820861,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "841e9a72891e42541f2f9b68e85ac0f5afa8494f75369e1f81caa926f3b028f6"
+            }
+          },
+          {
+            "process_cpu_ns": 276421000,
+            "ns_per_get": 145505.043,
+            "process_ns": 205709195,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "dc01503f0882c31bc9ecd03f9d5a9d3c6f662bea46e1a1d2928999808826e3aa"
+            }
+          },
+          {
+            "process_cpu_ns": 271134000,
+            "ns_per_get": 126563.403,
+            "process_ns": 191212022,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "a98688704337e383876bde7e234daf421ae721bb30e5436ad014349ff66ee2a6"
+            }
+          },
+          {
+            "process_cpu_ns": 256480000,
+            "ns_per_get": 119180.055,
+            "process_ns": 182964477,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "27d8f7da36862f6327bfa3ae95d49c83c53a506b64510dd11a03b637fbcadc7c"
+            }
+          },
+          {
+            "process_cpu_ns": 274323000,
+            "ns_per_get": 130557.071,
+            "process_ns": 194855137,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "3b65d0233aef25bb05a2dfb0569da2866a35a90349c20da77e5bf558ff9331c1"
+            }
+          },
+          {
+            "process_cpu_ns": 267947000,
+            "ns_per_get": 138429.128,
+            "process_ns": 224719658,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "874b4a58704f5015444dd7ee76c8b4975e05fde7ec865b5ff907dab1d77886f1"
+            }
+          },
+          {
+            "process_cpu_ns": 269842000,
+            "ns_per_get": 127473.999,
+            "process_ns": 190259096,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "112f5919f55f60333d3a769fbf3d06c7d5d1cb171250f9b370c50300f0d14d60"
+            }
+          },
+          {
+            "process_cpu_ns": 261696000,
+            "ns_per_get": 108833.553,
+            "process_ns": 173745749,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "0093465cd954d835cf7de66a0d6d32378f8ad6f7050069b647b9ef44f4be0471"
+            }
+          },
+          {
+            "process_cpu_ns": 246588000,
+            "ns_per_get": 109595.76,
+            "process_ns": 165523799,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "61061a786b86cfacb5b4254ddff44ad3597985f6a965d4d37cc775d974a45189"
+            }
+          },
+          {
+            "process_cpu_ns": 263704000,
+            "ns_per_get": 137984.448,
+            "process_ns": 206350556,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "46494a902f815c99a586bc9c3f454178b29ae39a9d32d9862d9cbf225a2bab30"
+            }
+          },
+          {
+            "process_cpu_ns": 272114000,
+            "ns_per_get": 135700.836,
+            "process_ns": 199086762,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "7f62fce4612f175f56103fc0ece43669691253dc14184f4110c2366be6ab4085"
+            }
+          },
+          {
+            "process_cpu_ns": 279323000,
+            "ns_per_get": 127060.458,
+            "process_ns": 191450891,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "a04653b797562850d597d9bf02561d708c96ad1bbb8414ac88be08c6fb5c62c6"
+            }
+          },
+          {
+            "process_cpu_ns": 321369000,
+            "ns_per_get": 176976.562,
+            "process_ns": 254799562,
+            "guest_elf": {
+              "bytes": 39337,
+              "sha256": "72808d742105efe51beb1e3a2eb38a3be4880bb69654be3e619f9391e507105c"
+            }
+          }
+        ]
+      },
+      "order": [
+        [
+          "Astra VM send",
+          "Native AOT send",
+          "Python http.client",
+          "C libcurl",
+          "Blood Reactor",
+          "Mikasa Astra VM",
+          "Mikasa Precise",
+          "Mikasa Native AOT"
+        ],
+        [
+          "Python http.client",
+          "Mikasa Astra VM",
+          "Astra VM send",
+          "Mikasa Native AOT",
+          "Mikasa Precise",
+          "Native AOT send",
+          "Blood Reactor",
+          "C libcurl"
+        ],
+        [
+          "Mikasa Precise",
+          "Astra VM send",
+          "C libcurl",
+          "Mikasa Native AOT",
+          "Native AOT send",
+          "Python http.client",
+          "Mikasa Astra VM",
+          "Blood Reactor"
+        ],
+        [
+          "C libcurl",
+          "Astra VM send",
+          "Blood Reactor",
+          "Native AOT send",
+          "Mikasa Precise",
+          "Python http.client",
+          "Mikasa Native AOT",
+          "Mikasa Astra VM"
+        ],
+        [
+          "Blood Reactor",
+          "Native AOT send",
+          "Mikasa Astra VM",
+          "Mikasa Precise",
+          "Astra VM send",
+          "C libcurl",
+          "Mikasa Native AOT",
+          "Python http.client"
+        ],
+        [
+          "C libcurl",
+          "Astra VM send",
+          "Blood Reactor",
+          "Mikasa Native AOT",
+          "Python http.client",
+          "Native AOT send",
+          "Mikasa Precise",
+          "Mikasa Astra VM"
+        ],
+        [
+          "Astra VM send",
+          "Mikasa Native AOT",
+          "Blood Reactor",
+          "Native AOT send",
+          "C libcurl",
+          "Python http.client",
+          "Mikasa Precise",
+          "Mikasa Astra VM"
+        ],
+        [
+          "Astra VM send",
+          "Blood Reactor",
+          "C libcurl",
+          "Native AOT send",
+          "Python http.client",
+          "Mikasa Astra VM",
+          "Mikasa Precise",
+          "Mikasa Native AOT"
+        ],
+        [
+          "C libcurl",
+          "Python http.client",
+          "Mikasa Astra VM",
+          "Blood Reactor",
+          "Astra VM send",
+          "Mikasa Native AOT",
+          "Mikasa Precise",
+          "Native AOT send"
+        ],
+        [
+          "C libcurl",
+          "Python http.client",
+          "Astra VM send",
+          "Mikasa Native AOT",
+          "Native AOT send",
+          "Blood Reactor",
+          "Mikasa Astra VM",
+          "Mikasa Precise"
+        ],
+        [
+          "Native AOT send",
+          "Mikasa Native AOT",
+          "Blood Reactor",
+          "C libcurl",
+          "Mikasa Astra VM",
+          "Mikasa Precise",
+          "Python http.client",
+          "Astra VM send"
+        ],
+        [
+          "Mikasa Native AOT",
+          "Astra VM send",
+          "Blood Reactor",
+          "C libcurl",
+          "Mikasa Astra VM",
+          "Python http.client",
+          "Native AOT send",
+          "Mikasa Precise"
+        ],
+        [
+          "Native AOT send",
+          "C libcurl",
+          "Blood Reactor",
+          "Python http.client",
+          "Astra VM send",
+          "Mikasa Precise",
+          "Mikasa Astra VM",
+          "Mikasa Native AOT"
+        ],
+        [
+          "Mikasa Astra VM",
+          "Mikasa Precise",
+          "Blood Reactor",
+          "C libcurl",
+          "Astra VM send",
+          "Native AOT send",
+          "Mikasa Native AOT",
+          "Python http.client"
+        ],
+        [
+          "Mikasa Native AOT",
+          "Mikasa Astra VM",
+          "Python http.client",
+          "Blood Reactor",
+          "Astra VM send",
+          "Native AOT send",
+          "C libcurl",
+          "Mikasa Precise"
+        ]
+      ]
+    }
+  },
+  "seed": 42
+}

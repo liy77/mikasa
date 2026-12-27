@@ -56,6 +56,13 @@ class Page {
  int navigate(url: &str,timeout: int) { return __browser_call(self.handle,0,url,"",timeout) }
  int waitForSelector(selector: &str,timeout: int) { return __browser_call(self.handle,1,selector,"",timeout) }
  int click(selector: &str,timeout: int) { return __browser_call(self.handle,2,selector,"",timeout) }
+ int hover(selector: &str,timeout: int) { return __browser_call(self.handle,6,selector,"",timeout) }
+ int focus(selector: &str,timeout: int) { return __browser_call(self.handle,7,selector,"",timeout) }
+ int scrollIntoView(selector: &str,timeout: int) { return __browser_call(self.handle,8,selector,"",timeout) }
+ BrowserValue count(selector: &str,timeout: int) { return BrowserValue { handle: __browser_call(self.handle,15,selector,"",timeout) } }
+ BrowserValue allTextContents(selector: &str,timeout: int) { return BrowserValue { handle: __browser_call(self.handle,16,selector,"",timeout) } }
+ BrowserValue inputValue(selector: &str,timeout: int) { return BrowserValue { handle: __browser_call(self.handle,17,selector,"",timeout) } }
+ BrowserValue isVisible(selector: &str,timeout: int) { return BrowserValue { handle: __browser_call(self.handle,18,selector,"",timeout) } }
  int typeText(selector: &str,text: &str,timeout: int) { return __browser_call(self.handle,3,selector,text,timeout) }
  int fill(selector: &str,text: &str,timeout: int) { return __browser_call(self.handle,4,selector,text,timeout) }
  int screenshot(path: &str,timeout: int) { return __browser_call(self.handle,5,path,"",timeout) }
@@ -73,6 +80,13 @@ class Locator {
  int close() { return native_service(1187,self.handle,2,1000,0) }
  int waitForSelector(timeout: int) { return __browser_call(self.handle,1,"","",timeout) }
  int click(timeout: int) { return __browser_call(self.handle,2,"","",timeout) }
+ int hover(timeout: int) { return __browser_call(self.handle,6,"","",timeout) }
+ int focus(timeout: int) { return __browser_call(self.handle,7,"","",timeout) }
+ int scrollIntoView(timeout: int) { return __browser_call(self.handle,8,"","",timeout) }
+ BrowserValue count(timeout: int) { return BrowserValue { handle: __browser_call(self.handle,15,"","",timeout) } }
+ BrowserValue allTextContents(timeout: int) { return BrowserValue { handle: __browser_call(self.handle,16,"","",timeout) } }
+ BrowserValue inputValue(timeout: int) { return BrowserValue { handle: __browser_call(self.handle,17,"","",timeout) } }
+ BrowserValue isVisible(timeout: int) { return BrowserValue { handle: __browser_call(self.handle,18,"","",timeout) } }
  int typeText(text: &str,timeout: int) { return __browser_call(self.handle,3,"",text,timeout) }
  int fill(text: &str,timeout: int) { return __browser_call(self.handle,4,"",text,timeout) }
  BrowserValue text(timeout: int) { return BrowserValue { handle: __browser_call(self.handle,10,"","",timeout) } }

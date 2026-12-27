@@ -1364,7 +1364,15 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let (key, iv, mac_key) = ([7u8; 32], [9u8; 16], [3u8; 32]);
         // Empty, exact blocks, the edges of a piece and several pieces.
-        for size in [0, 1, 16, FILE_CHUNK - 1, FILE_CHUNK, FILE_CHUNK + 1, 700_001] {
+        for size in [
+            0,
+            1,
+            16,
+            FILE_CHUNK - 1,
+            FILE_CHUNK,
+            FILE_CHUNK + 1,
+            700_001,
+        ] {
             let plain: Vec<u8> = (0..size).map(|i| (i * 31 % 251) as u8).collect();
             let (a, b, c) = (dir.join("a"), dir.join("b"), dir.join("c"));
             std::fs::write(&a, &plain).unwrap();

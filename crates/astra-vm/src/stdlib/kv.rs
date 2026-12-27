@@ -1,8 +1,7 @@
 use crate::{error::RuntimeError, value::Value};
 use mikasa_syntax::ast::Span;
 
-#[path = "../../../../std/kv_store.rs"]
-mod store;
+use crate::kv_store as store;
 
 pub(super) fn dispatch(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
     let opt =

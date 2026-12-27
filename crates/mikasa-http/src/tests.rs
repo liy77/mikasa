@@ -112,6 +112,18 @@ fn requests_share_one_connection() {
 }
 
 #[test]
+fn split_responses_reuse_the_direct_connection() {
+    let (at, taken) = server();
+    let q = HttpRequest::get(&format!("{at}/big"));
+    for _ in 0..6 {
+        let response = q.send();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.bodyLength(), 900_000);
+    }
+    assert_eq!(taken.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn a_connection_made_ahead_is_used() {
     let (at, taken) = server();
     HttpRequest::get(&format!("{at}/v1/chat?key=1")).connectAhead();
@@ -119,6 +131,7 @@ fn a_connection_made_ahead_is_used() {
     while taken.load(Ordering::SeqCst) == 0 && start.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(5));
     }
+    assert_eq!(taken.load(Ordering::SeqCst), 1, "HEAD was not sent");
     std::thread::sleep(Duration::from_millis(150));
     assert!(HttpRequest::get(&format!("{at}/echo")).send().ok());
     assert_eq!(taken.load(Ordering::SeqCst), 1);
@@ -285,4 +298,106 @@ fn large_bodies_files_forms_and_parts() {
     let mut q = HttpRequest::get(&format!("{at}/none"));
     assert_eq!(q.query("q", "a b&c"), 0);
     assert!(q.send().finalUrl().ends_with("/none?q=a+b%26c"));
+}
+
+#[test]
+fn direct_reads_keep_limits_and_updated_queries() {
+    let (at, taken) = server();
+    let mut q = HttpRequest::get(&format!("{at}/echo"));
+    assert!(direct::eligible(&q));
+    assert!(q.send().ok());
+    assert_eq!(q.query("term", "a b"), 0);
+    let reply = q.send();
+    assert!(reply.finalUrl().ends_with("/echo?term=a+b"));
+    assert_eq!(reply.status(), 404);
+    assert_eq!(taken.load(Ordering::SeqCst), 1);
+    let mut q = HttpRequest::get(&format!("{at}/lines"));
+    q.limit(9);
+    let failed = q.send();
+    assert_eq!(failed.status(), TOO_LARGE);
+    assert!(failed.bytes().is_empty());
+    let short = HttpRequest::get(&format!("{at}/cut")).send();
+    assert!(short.status() < 0);
+    assert!(short.bytes().is_empty());
+}
+
+#[test]
+fn direct_driver_excludes_custom_policies_and_nested_runtimes() {
+    let (at, _) = server();
+    let mut q = HttpRequest::get(&format!("{at}/echo"));
+    assert!(!direct::eligible(&HttpRequest::get("https://example.com/")));
+    assert!(!direct::eligible(&HttpRequest::post(&at)));
+    assert!(!direct::eligible(&HttpRequest::get("file:///tmp/example")));
+    runtime().unwrap().block_on(async {
+        assert!(q.send().ok());
+    });
+    q.compressed();
+    assert!(!direct::eligible(&q));
+    let mut q = HttpRequest::get(&at);
+    q.redirects(1);
+    assert!(!direct::eligible(&q));
+    let mut q = HttpRequest::get(&at);
+    q.proxy("");
+    assert!(!direct::eligible(&q));
+    let mut q = HttpRequest::get(&at);
+    q.bodyText("payload");
+    assert!(!direct::eligible(&q));
+}
+
+#[test]
+fn secure_protocols_check_trust_and_report_the_negotiated_version() {
+    use rustls::pki_types::PrivateKeyDer;
+    let cert = include_bytes!("../../astra-vm/src/native_services/test_tls/server.der");
+    let key = include_bytes!("../../astra-vm/src/native_services/test_tls/test-only-key.der");
+    let root = include_bytes!("../../astra-vm/src/native_services/test_tls/ca.der");
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![CertificateDer::from(cert.to_vec())],
+        PrivateKeyDer::try_from(key.to_vec()).unwrap(),
+    )
+    .unwrap();
+    for protocol in [1, 2, 3] {
+        let server = secure::SecureServer::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            config.clone(),
+            protocol == 3,
+        )
+        .unwrap();
+        let url = format!("https://{}/secure", server.address());
+        let mut request = HttpRequest::get(&url);
+        assert_eq!(request.timeout(5000), 0);
+        assert_eq!(request.protocol(protocol), 0);
+        assert!(request.send().status() < 0);
+        assert_eq!(request.addRoot(root), 0);
+        let client = std::thread::spawn(move || request.send());
+        let incoming = server
+            .accept(Instant::now() + Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(incoming.protocol, protocol);
+        assert_eq!(incoming.method, "GET");
+        incoming
+            .reply
+            .send(200, "application/octet-stream", &vec![27; 65536], false)
+            .unwrap();
+        let response = client.join().unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.protocol(), protocol);
+        assert_eq!(response.bytes(), &[27; 65536]);
+    }
+}
+
+#[test]
+fn protocol_validation_does_not_fall_back_to_plaintext() {
+    let mut request = HttpRequest::queryRequest("http://127.0.0.1/");
+    assert_eq!(request.protocol(3), INVALID);
+    assert_eq!(request.protocol(4), INVALID);
+    let mut request = HttpRequest::get("https://127.0.0.1/");
+    assert_eq!(request.protocol(3), 0);
+    request.compressed();
+    assert_eq!(request.send().status(), INVALID);
 }

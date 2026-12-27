@@ -16,11 +16,14 @@ view Page() {
           Link(href: "\x23uikit") {
             Text("@uikit")
           }
+          Link(href: "./docs/native-effect/#effect-playground") {
+            Text("Effect lab")
+          }
           Link(href: "\x23benchmarks") {
             Text("Benchmarks")
           }
           Link(href: "./docs/agents/") {
-            Text("AI agents")
+            Text("Agents")
           }
           Link(href: "./docs/pt-br/", lang: "pt-BR", hreflang: "pt-BR") {
             Text("Português")
@@ -51,17 +54,17 @@ view Page() {
             Text("Mikasa")
           }
           Title() {
-            Text("Small syntax. ")
+            Text("One language for ")
             Emphasis() {
-              Text("Native machine code.")
+              Text("native apps.")
             }
           }
           Paragraph(class: "hero-lead") {
-            Text("Write a ")
+            Text("Compile a ")
             Code() {
               Text(".mika")
             }
-            Text(" file. Compile directly to machine code with Astra AOT. No generated Rust, Cargo subprocess or embedded VM in standalone output.")
+            Text(" file directly to machine code with Astra AOT. Build command-line tools and desktop interfaces for Windows and Linux.")
           }
           HStack(class: "hero-actions") {
             Link(href: "\x23start") {
@@ -72,102 +75,11 @@ view Page() {
             }
           }
         }
-        Figure(class: "flight", aria_hlabel: "Mikasa bird") {
-          ZStack(class: "sky") {
-            ZStack(class: "trail", aria_hhidden: "true")
-            Image(class: "bird", src: "./assets/dove.webp", width: "960", height: "720", alt: "Mikasa bird with a red scarf")
+        VStack(class: "workbench") {
+          HStack(class: "source-switch", hidden: "") {
+            Button(type: "button", aria_hpressed: "true") { Text("Language") }
+            Button(type: "button", aria_hpressed: "false") { Text("Live UI") }
           }
-          Caption(class: "wind", hidden: "") {
-            Button(type: "button", data_hflight: "", aria_hlabel: "Pause animation") {
-              Text("Pause")
-            }
-            Label(htmlFor: "velocity") {
-              Text("Wind")
-            }
-            Span(data_hslider: "")
-            Link(href: "./docs/mocidaui/") {
-              Text("MocidaUI ↗")
-            }
-          }
-        }
-      }
-      Section(class: "shell kit-feature", id: "uikit", aria_hlabelledby: "kit-title") {
-        VStack(class: "kit-intro") {
-          VStack(class: "kicker") {
-            Text("MocidaUI")
-          }
-          Title(id: "kit-title") {
-            Text("@uikit")
-          }
-          Paragraph() {
-            Text("Build a desktop interface in Mikasa. Start with a window, add controls and connect them to your application.")
-          }
-          Link(class: "kit-play", href: "./docs/native-uikit/#uikit-playground") {
-            Text("Try the playground →")
-          }
-          Link(href: "./docs/native-uikit/") {
-            Text("Window and widget reference")
-          }
-          Link(href: "./docs/pt-br/native-uikit/", lang: "pt-BR") {
-            Text("Guia em português")
-          }
-        }
-        Figure(class: "kit-preview") {
-          Image(src: "./assets/uikit-dashboard.png", alt: "Desktop dashboard built with Mikasa and MocidaUI")
-        }
-      }
-      Section(class: "shell start", id: "start") {
-        VStack() {
-          VStack(class: "kicker") {
-            Text("Quick start")
-          }
-          Title() {
-            Text("Run your first program")
-          }
-          VStack(class: "install-panel") {
-            VStack(class: "install-tabs") {
-              TextField(id: "install-agent", name: "install-mode", type: "radio", checked: "")
-              Label(htmlFor: "install-agent") {
-                Text("Agent")
-              }
-              TextField(id: "install-terminal", name: "install-mode", type: "radio")
-              Label(htmlFor: "install-terminal") {
-                Text("Terminal")
-              }
-            }
-            VStack(class: "install-pane", data_hpane: "agent") {
-              VStack(class: "install-command") {
-                Quote(id: "home-agent-prompt") {
-                  Text("Install Mikasa using https://github.com/liy77/mikasa/blob/main/INSTALL.md. Read the official Mikasa skills in https://github.com/liy77/mikasa/tree/main/skills and add them to this project.")
-                }
-                Button(class: "copy-button", type: "button", data_hcopy: "\x23home-agent-prompt", hidden: "") {
-                  Text("Copy")
-                }
-              }
-            }
-            VStack(class: "install-pane", data_hpane: "terminal") {
-              VStack(class: "install-command") {
-                Code(id: "home-install-commands") {
-                  Text("curl -fLSs --proto '=https' -o install-mikasa.sh https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh && \\\n  bash install-mikasa.sh")
-                }
-                Button(class: "copy-button", type: "button", data_hcopy: "\x23home-install-commands", hidden: "") {
-                  Text("Copy")
-                }
-              }
-            }
-          }
-          HStack(class: "hero-actions") {
-            Link(href: "./docs/install/") {
-              Text("Install guide ↗")
-            }
-            Link(href: "./docs/pt-br/install/", lang: "pt-BR") {
-              Text("Guia em português ↗")
-            }
-          }
-          Paragraph(class: "hero-note") {
-            Text("Build native executables for Windows and Linux x86-64 with mikasa build. The installed compiler needs no Cargo subprocess for native emission.")
-          }
-        }
         Figure(class: "sample") {
           VStack(class: "console") {
             VStack(class: "console-top") {
@@ -213,22 +125,6 @@ view Page() {
             Text(" print it.")
           }
         }
-      }
-      Section(class: "shell band", id: "interfaces") {
-        VStack(class: "band-copy") {
-          Title() {
-            Text("Mikasa × MocidaUI")
-          }
-          Paragraph() {
-            Text("Define a view, bind a signal and update it with a click. The counter runs in this page using the same MocidaUI runtime as the animation above.")
-          }
-          Link(class: "text-link", href: "./docs/mocidaui/") {
-            Text("Build an interface ↗")
-          }
-          Link(class: "text-link", href: "https://liy77.github.io/mocida/en/") {
-            Text("Explore Mocida ↗")
-          }
-        }
         VStack(class: "console demo") {
           VStack(class: "console-top") {
             Span(class: "file-label") {
@@ -245,6 +141,126 @@ view Page() {
             }
           }
           HStack(class: "counter", hidden: "", aria_hlive: "polite")
+        }
+        }
+      }
+      Section(class: "shell start", id: "start") {
+        VStack() {
+          VStack(class: "kicker") {
+            Text("Quick start")
+          }
+          Title() {
+            Text("Install Mikasa")
+          }
+          VStack(class: "install-panel") {
+            VStack(class: "install-tabs") {
+              TextField(id: "install-agent", name: "install-mode", type: "radio")
+              Label(htmlFor: "install-agent") {
+                Text("Agent")
+              }
+              TextField(id: "install-terminal", name: "install-mode", type: "radio", checked: "")
+              Label(htmlFor: "install-terminal") {
+                Text("Terminal")
+              }
+            }
+            VStack(class: "install-pane", data_hpane: "agent") {
+              VStack(class: "install-command") {
+                Quote(id: "home-agent-prompt") {
+                  Text("Install Mikasa using https://github.com/liy77/mikasa/blob/main/INSTALL.md. Read the official Mikasa skills in https://github.com/liy77/mikasa/tree/main/skills and add them to this project.")
+                }
+                Button(class: "copy-button", type: "button", data_hcopy: "\x23home-agent-prompt", hidden: "") {
+                  Text("Copy")
+                }
+              }
+            }
+            VStack(class: "install-pane", data_hpane: "terminal") {
+              VStack(class: "install-command") {
+                Code(id: "home-install-commands") {
+                  Text("curl -fLSs --proto '=https' -o install-mikasa.sh https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh && \\\n  bash install-mikasa.sh")
+                }
+                Button(class: "copy-button", type: "button", data_hcopy: "\x23home-install-commands", hidden: "") {
+                  Text("Copy")
+                }
+              }
+            }
+          }
+          HStack(class: "hero-actions") {
+            Link(href: "./docs/install/") {
+              Text("Install guide ↗")
+            }
+            Link(href: "./docs/pt-br/install/", lang: "pt-BR") {
+              Text("Guia em português ↗")
+            }
+          }
+          Paragraph(class: "hero-note") {
+            Text("Build native executables for Windows and Linux x86-64 with mikasa build. The installed compiler needs no Cargo subprocess for native emission.")
+          }
+        }
+        Navigation(class: "learn-index", aria_hlabel: "Explore Mikasa") {
+          Link(href: "./docs/native-effect/#effect-playground") { Text("Effect lab") Span() { Text("Run a retry policy ↗") } }
+          Link(href: "./docs/native-uikit/#uikit-playground") { Text("@uikit") Span() { Text("Edit a window ↗") } }
+          Link(href: "./docs/native-browser/") { Text("@browser") Span() { Text("Control a browser ↗") } }
+          Link(href: "\x23benchmarks") { Text("Benchmarks") Span() { Text("Inspect results ↓") } }
+        }
+      }
+      Section(class: "shell kit-feature", id: "uikit", aria_hlabelledby: "kit-title") {
+        VStack(class: "kit-intro") {
+          VStack(class: "kicker") {
+            Text("MocidaUI")
+          }
+          Title(id: "kit-title") {
+            Text("@uikit")
+          }
+          Paragraph() {
+            Text("Build a desktop interface in Mikasa. Start with a window, add controls and connect them to your application.")
+          }
+          Link(class: "kit-play", href: "./docs/native-uikit/#uikit-playground") {
+            Text("Try the playground →")
+          }
+          Link(href: "./docs/native-uikit/") {
+            Text("Window and widget reference")
+          }
+          Link(href: "./docs/pt-br/native-uikit/", lang: "pt-BR") {
+            Text("Guia em português")
+          }
+        }
+        Figure(class: "kit-preview") {
+          Image(src: "./assets/uikit-dashboard.png", alt: "Desktop dashboard built with Mikasa and MocidaUI")
+        }
+      }
+
+      Section(class: "shell band", id: "interfaces") {
+        VStack(class: "band-copy") {
+          Title() {
+            Text("Mikasa × MocidaUI")
+          }
+          Paragraph() {
+            Text("Change the wind speed to see how MocidaUI updates the animation. The live counter above uses the same runtime.")
+          }
+          Link(class: "text-link", href: "./docs/mocidaui/") {
+            Text("Build an interface ↗")
+          }
+          Link(class: "text-link", href: "https://liy77.github.io/mocida/en/") {
+            Text("Explore Mocida ↗")
+          }
+        }
+        Figure(class: "flight", aria_hlabel: "Mikasa bird") {
+          ZStack(class: "sky") {
+            ZStack(class: "trail", aria_hhidden: "true")
+            Image(class: "bird", src: "./assets/dove.webp", width: "960", height: "720", alt: "Mikasa bird with a red scarf")
+          }
+          Caption(class: "wind", hidden: "") {
+            Button(type: "button", data_hflight: "", aria_hlabel: "Pause animation") {
+              Text("Pause")
+            }
+            Label(htmlFor: "velocity") {
+              Text("Wind")
+            }
+            Span(data_hslider: "")
+            Link(href: "./docs/mocidaui/") {
+              Text("MocidaUI ↗")
+            }
+          }
         }
       }
       Section(class: "shell band", id: "benchmarks", aria_hlabelledby: "bench-title") {

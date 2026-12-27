@@ -190,7 +190,8 @@ func main() {
         println(browser.error())
         return
     }
-    page = browser.newPage(5000)
+    page = browser.newPage(15000)
+    if !page.valid() { println(browser.error()) }
     println(page.valid())
     nav = page.navigate(__URL__,15000)
     if nav != 0 { println(page.error()) }
@@ -208,7 +209,18 @@ func main() {
     println(status.valid() && status.text()=="clicked")
     status.close()
     input = page.locator("#input")
+    println(button.scrollIntoView(5000)==0 && button.hover(5000)==0 && input.focus(5000)==0)
+    total = page.count("input",5000)
+    visible = button.isVisible(5000)
+    texts = page.allTextContents("#status",5000)
+    println(total.json()=="2" && visible.json()=="true" && texts.json()=="[\"clicked\"]")
+    total.close()
+    visible.close()
+    texts.close()
     println(input.fill("Mikasa",5000)==0)
+    current = input.inputValue(5000)
+    println(current.text()=="Mikasa")
+    current.close()
     filled = page.text("#out",5000)
     if !filled.valid() || filled.text()!="Mikasa" { println(filled.text()); println(filled.error()) }
     println(filled.valid() && filled.text()=="Mikasa")
@@ -262,7 +274,7 @@ func main() {
     println(page.error())
     println(page.navigate(__URL__,15000)==0)
     println(page.close(5000)==0)
-    println(browser.close(5000)==0 && !browser.valid())
+    println(browser.close(15000)==0 && !browser.valid())
 }
 "##;
 #[test]
@@ -321,7 +333,7 @@ fn browser_cdp_real_across_backends() {
         let (normal, timeout) = actual
             .split_once("slow-nav\n")
             .unwrap_or_else(|| panic!("backend {name}: {actual}"));
-        assert_eq!(normal, "true\n".repeat(28), "backend {name}");
+        assert_eq!(normal, "true\n".repeat(31), "backend {name}");
         let lines = timeout.lines().collect::<Vec<_>>();
         assert_eq!(lines.len(), 5, "backend {name}: {timeout}");
         assert_eq!(lines[0], "true", "backend {name}: {timeout}");

@@ -662,3 +662,16 @@ for (const container of document.querySelectorAll("[data-js-runtime-tabs]")) {
   container.dataset.enhanced = "";
   list.hidden = false;
 }
+
+const switcher = document.querySelector('.source-switch');
+if (switcher) {
+  const panels = [...switcher.parentElement.children].slice(1);
+  const buttons = [...switcher.querySelectorAll('button')];
+  function showExample(index) {
+    buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+    panels.forEach((panel, i) => { panel.hidden = i !== index; });
+  }
+  buttons.forEach((button, i) => button.addEventListener('click', () => showExample(i)));
+  showExample(0);
+  switcher.hidden = false;
+}

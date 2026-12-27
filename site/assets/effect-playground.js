@@ -845,6 +845,42 @@ export async function mount(root){
     const response=await fetch(versionedAsset('./effect-playground.wasm'));
     if(!response.ok)throw Error('WASM returned '+response.status);
     const wasm=await WebAssembly.instantiate(await response.arrayBuffer());engine=wasm.instance.exports;
+    const catalog=exampleCatalog();
+    const library=create('div',{class:'effect-library'});
+    const hint=t('Find an example','Buscar exemplo');
+    const search=create('input',{type:'search',placeholder:hint+' · map, retry, timeout…','aria-label':hint,autocomplete:'off'});
+    const results=create('div',{class:'effect-matches'});
+    const count=create('span',{'aria-live':'polite'});
+    library.append(search,count,results);
+    find('.effect-frame').before(library);
+    function filterExamples(){
+      const query=search.value.trim().toLowerCase();
+      const matches=catalog.filter(item=>[item.title,item.tab,item.engine].join(' ').toLowerCase().includes(query));
+      count.textContent=matches.length+' / '+catalog.length;
+      results.replaceChildren();
+      const featured=['recover','Effect::allPure','plan.timeout','RetryPolicy::exponential'];
+      const shown=query?matches:featured.map(title=>catalog.find(item=>item.title===title));
+      for(const item of shown){
+        const link=create('button',{type:'button'},item.title);
+        link.append(create('small',{},item.engine==='native'?t('Native code','Código nativo'):item.engine==='browser'?t('Browser','Navegador'):'WASM'));
+        link.addEventListener('click',()=>{
+          states[item.tab]={...item.state};
+          search.value='';filterExamples();select(item.tab,true);
+        });
+        results.append(link);
+      }
+      if(!matches.length)results.append(create('span',{},t('No examples found','Nenhum exemplo encontrado')));
+    }
+    search.addEventListener('input',filterExamples);
+    search.addEventListener('keydown',event=>{
+      if(event.key==='Enter'){event.preventDefault();results.querySelector('button')?.click();}
+      if(event.key==='Escape'){search.value='';filterExamples();}
+    });
+    root.addEventListener('keydown',event=>{
+      if((event.ctrlKey||event.metaKey)&&event.key==='Enter'&&!run.disabled){event.preventDefault();run.click();}
+    });
+    run.title=t('Run · Ctrl/⌘ + Enter','Executar · Ctrl/⌘ + Enter');
+    filterExamples();
     run.disabled=reset.disabled=copy.disabled=false;select('outcome');
   }catch(error){
     stop();description.textContent=t('The WebAssembly engine could not load. The documentation examples below remain available.','Não foi possível carregar o motor WebAssembly. Os exemplos da documentação abaixo continuam disponíveis.');

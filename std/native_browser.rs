@@ -91,6 +91,24 @@ impl Page {
             .unwrap()
             .action(self.handle, 2, selector, "", timeout)
     }
+    pub fn hover(&self, selector: &str, timeout: i64) -> i64 {
+        self.host
+            .lock()
+            .unwrap()
+            .action(self.handle, 6, selector, "", timeout)
+    }
+    pub fn focus(&self, selector: &str, timeout: i64) -> i64 {
+        self.host
+            .lock()
+            .unwrap()
+            .action(self.handle, 7, selector, "", timeout)
+    }
+    pub fn scrollIntoView(&self, selector: &str, timeout: i64) -> i64 {
+        self.host
+            .lock()
+            .unwrap()
+            .action(self.handle, 8, selector, "", timeout)
+    }
     pub fn typeText(&self, selector: &str, text: &str, timeout: i64) -> i64 {
         self.host
             .lock()
@@ -115,6 +133,50 @@ impl Page {
             .lock()
             .unwrap()
             .value(self.handle, 10, selector, "", timeout);
+        BrowserValue {
+            host: self.host.clone(),
+            handle,
+        }
+    }
+    pub fn count(&self, selector: &str, timeout: i64) -> BrowserValue {
+        let handle = self
+            .host
+            .lock()
+            .unwrap()
+            .value(self.handle, 15, selector, "", timeout);
+        BrowserValue {
+            host: self.host.clone(),
+            handle,
+        }
+    }
+    pub fn allTextContents(&self, selector: &str, timeout: i64) -> BrowserValue {
+        let handle = self
+            .host
+            .lock()
+            .unwrap()
+            .value(self.handle, 16, selector, "", timeout);
+        BrowserValue {
+            host: self.host.clone(),
+            handle,
+        }
+    }
+    pub fn inputValue(&self, selector: &str, timeout: i64) -> BrowserValue {
+        let handle = self
+            .host
+            .lock()
+            .unwrap()
+            .value(self.handle, 17, selector, "", timeout);
+        BrowserValue {
+            host: self.host.clone(),
+            handle,
+        }
+    }
+    pub fn isVisible(&self, selector: &str, timeout: i64) -> BrowserValue {
+        let handle = self
+            .host
+            .lock()
+            .unwrap()
+            .value(self.handle, 18, selector, "", timeout);
         BrowserValue {
             host: self.host.clone(),
             handle,
@@ -200,6 +262,24 @@ impl Locator {
             .unwrap()
             .action(self.handle, 2, "", "", timeout)
     }
+    pub fn hover(&self, timeout: i64) -> i64 {
+        self.host
+            .lock()
+            .unwrap()
+            .action(self.handle, 6, "", "", timeout)
+    }
+    pub fn focus(&self, timeout: i64) -> i64 {
+        self.host
+            .lock()
+            .unwrap()
+            .action(self.handle, 7, "", "", timeout)
+    }
+    pub fn scrollIntoView(&self, timeout: i64) -> i64 {
+        self.host
+            .lock()
+            .unwrap()
+            .action(self.handle, 8, "", "", timeout)
+    }
     pub fn typeText(&self, text: &str, timeout: i64) -> i64 {
         self.host
             .lock()
@@ -218,6 +298,50 @@ impl Locator {
             .lock()
             .unwrap()
             .value(self.handle, 10, "", "", timeout);
+        BrowserValue {
+            host: self.host.clone(),
+            handle,
+        }
+    }
+    pub fn count(&self, timeout: i64) -> BrowserValue {
+        let handle = self
+            .host
+            .lock()
+            .unwrap()
+            .value(self.handle, 15, "", "", timeout);
+        BrowserValue {
+            host: self.host.clone(),
+            handle,
+        }
+    }
+    pub fn allTextContents(&self, timeout: i64) -> BrowserValue {
+        let handle = self
+            .host
+            .lock()
+            .unwrap()
+            .value(self.handle, 16, "", "", timeout);
+        BrowserValue {
+            host: self.host.clone(),
+            handle,
+        }
+    }
+    pub fn inputValue(&self, timeout: i64) -> BrowserValue {
+        let handle = self
+            .host
+            .lock()
+            .unwrap()
+            .value(self.handle, 17, "", "", timeout);
+        BrowserValue {
+            host: self.host.clone(),
+            handle,
+        }
+    }
+    pub fn isVisible(&self, timeout: i64) -> BrowserValue {
+        let handle = self
+            .host
+            .lock()
+            .unwrap()
+            .value(self.handle, 18, "", "", timeout);
         BrowserValue {
             host: self.host.clone(),
             handle,

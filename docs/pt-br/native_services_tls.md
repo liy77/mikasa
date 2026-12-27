@@ -137,3 +137,7 @@ Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native
 - `tls_write_from(handle: int, data: Buffer) -> int`
 - `tls_add_root_buffer(handle: int, data: Buffer) -> int`
 - `tls_local_into(handle: int, data: Buffer) -> int`
+
+## PEM
+
+621 · TlsConfig::serverPem(chain: Buffer, privateKey: Buffer). Lê uma cadeia PEM em ordem folha-primeiro e chave PEM sem senha. Um par incompatível falha com -12. Até 16 certificados de 64 KiB, cadeia PEM de até 1 MiB e chave PEM de até 64 KiB. Apague os bytes da chave após o uso.

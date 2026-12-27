@@ -117,6 +117,9 @@ class EffectPlan {
             if result.status == 0 { _cancel = task.cancel() }
             mut code = task.close()
             if code == 1 { code = 0 }
+            // A delayed waiter can observe success after both timers elapsed.
+            // A sleep longer than its budget could never have finished in time.
+            if result.status == 1 && self.a > ms { return Effect::fail(-8).withCleanup(code) }
             return __effect_task_result(result.status,result.value).withCleanup(code)
         }
         if self.operation == 11 || self.operation == 12 {

@@ -1031,9 +1031,7 @@ impl Interpreter {
                         )
                         .in_call(&def.name)
                     })?;
-                entry
-                    .borrow_mut()
-                    .define(contract_length_key(name), value);
+                entry.borrow_mut().define(contract_length_key(name), value);
             }
             let fields = contracts::field_uses(clauses);
             for (&(parameter, field), usage) in &fields {
@@ -1757,11 +1755,78 @@ impl Interpreter {
                         return self.call_method(recv, field, values, expr.span);
                     }
                 }
+                // Gateway calls have at most five scalar operands. Evaluate all
+                // arguments left-to-right before checking policy and types, just
+                // like ordinary calls, without allocating argument/place vectors.
+                if let ExprKind::Ident(name) = &callee.kind {
+                    if let Some(op) = crate::native_ir::service::Op::named(name) {
+                        let mut words = [0i64; 5];
+                        let mut bad_type = false;
+                        for (index, arg) in args.iter().enumerate() {
+                            match self.eval_expr(arg, env)? {
+                                Value::Int(n) => {
+                                    if let Some(slot) = words.get_mut(index) {
+                                        *slot = n;
+                                    }
+                                }
+                                _ => bad_type = true,
+                            }
+                        }
+                        if self.pure_gateway_depth != 0 {
+                            return Err(RuntimeError::new(
+                                "Pure function cannot access native gateway",
+                                expr.span,
+                            ));
+                        }
+                        if self.guarded_http.is_some() || self.test_services.is_some() {
+                            return Err(RuntimeError::new(
+                                "native gateway denied in guarded or deterministic test execution",
+                                expr.span,
+                            ));
+                        }
+                        if bad_type {
+                            return Err(RuntimeError::new(
+                                "native gateway argument must be int",
+                                expr.span,
+                            ));
+                        }
+                        let Some(ints) = words.get(..args.len()) else {
+                            return Err(RuntimeError::new(
+                                format!(
+                                    "native gateway operation expects {} arguments",
+                                    op.arity()
+                                ),
+                                expr.span,
+                            ));
+                        };
+                        if matches!(op, crate::native_ir::service::Op::DecodeUtf8) {
+                            if ints.len() != 2 {
+                                return Err(RuntimeError::new(
+                                    "Buffer: UTF-8 conversion expects offset and length",
+                                    expr.span,
+                                ));
+                            }
+                            let text = self
+                                .gateway
+                                .decode_utf8(ints[0], ints[1])
+                                .map_err(|e| RuntimeError::new(e, expr.span))?;
+                            return Ok(Value::Str(text));
+                        }
+                        let value = self
+                            .gateway
+                            .invoke(op, ints)
+                            .map_err(|e| RuntimeError::new(e, expr.span))?;
+                        return Ok(if op.result() == crate::native_ir::Scalar::Unit {
+                            Value::Unit
+                        } else {
+                            Value::Int(value)
+                        });
+                    }
+                }
                 let arg_vals: Vec<Value> = args
                     .iter()
                     .map(|a| self.eval_expr(a, env))
                     .collect::<Result<_, _>>()?;
-                let places: Vec<Option<String>> = args.iter().map(borrow_place).collect();
                 match &callee.kind {
                     // `vec![..]` arrives as Call{callee: Ident("vec"), args:[Array]}.
                     ExprKind::Ident(name) if name == "vec" => {
@@ -1825,49 +1890,6 @@ impl Interpreter {
                             };
                             return op.vm(arg).map_err(|e| RuntimeError::new(e, expr.span));
                         }
-                        if let Some(op) = crate::native_ir::service::Op::named(&name) {
-                            if self.pure_gateway_depth != 0 {
-                                return Err(RuntimeError::new(
-                                    "Pure function cannot access native gateway",
-                                    expr.span,
-                                ));
-                            }
-                            if self.guarded_http.is_some() || self.test_services.is_some() {
-                                return Err(RuntimeError::new("native gateway denied in guarded or deterministic test execution", expr.span));
-                            }
-                            let ints = arg_vals
-                                .iter()
-                                .map(|value| match value {
-                                    Value::Int(n) => Ok(*n),
-                                    _ => Err(RuntimeError::new(
-                                        "native gateway argument must be int",
-                                        expr.span,
-                                    )),
-                                })
-                                .collect::<Result<Vec<_>, _>>()?;
-                            if matches!(op, crate::native_ir::service::Op::DecodeUtf8) {
-                                if ints.len() != 2 {
-                                    return Err(RuntimeError::new(
-                                        "Buffer: UTF-8 conversion expects offset and length",
-                                        expr.span,
-                                    ));
-                                }
-                                let text = self
-                                    .gateway
-                                    .decode_utf8(ints[0], ints[1])
-                                    .map_err(|e| RuntimeError::new(e, expr.span))?;
-                                return Ok(Value::Str(text));
-                            }
-                            let value = self
-                                .gateway
-                                .invoke(op, &ints)
-                                .map_err(|e| RuntimeError::new(e, expr.span))?;
-                            return Ok(if op.result() == crate::native_ir::Scalar::Unit {
-                                Value::Unit
-                            } else {
-                                Value::Int(value)
-                            });
-                        }
                         // Imported stdlib function?
                         if let Some(module) = self.imports.get(&name).cloned() {
                             let normalized = module.trim_matches(['\'', '"']);
@@ -1909,6 +1931,7 @@ impl Interpreter {
                                 return res;
                             }
                         }
+                        let places: Vec<Option<String>> = args.iter().map(borrow_place).collect();
                         self.call_user(&name, arg_vals, expr.span, Some((env, &places)))
                     }
                     // Method call: `recv.method(args)`.
@@ -2277,14 +2300,13 @@ impl Interpreter {
             }
             scope.borrow_mut().define("self".to_string(), recv);
         }
-        let rest: Vec<&String> = params.collect();
-        if rest.len() != args.len() {
+        if params.len() != args.len() {
             return Err(RuntimeError::new(
-                format!("function expects {} args, got {}", rest.len(), args.len()),
+                format!("function expects {} args, got {}", params.len(), args.len()),
                 span,
             ));
         }
-        for (p, a) in rest.into_iter().zip(args) {
+        for (p, a) in params.zip(args) {
             scope.borrow_mut().define(p.clone(), a);
         }
         self.invoke_bound(def, &scope, span, false)
@@ -3836,6 +3858,22 @@ mod tests {
         let expr = expr.expect("no expr");
         let env = Env::new();
         Interpreter::new().eval_expr(&expr, &env)
+    }
+
+    #[test]
+    fn gateway_checks_arity_types_and_argument_evaluation() {
+        assert!(eval_err("native_service(230,0,0,0,0,0)")
+            .unwrap_err()
+            .message
+            .contains("expects 5"));
+        assert!(eval_err("native_service(230,true,0,0,0)")
+            .unwrap_err()
+            .message
+            .contains("must be int"));
+        assert!(eval_err("native_service(230,true,0,0,1/0)")
+            .unwrap_err()
+            .message
+            .contains("zero"));
     }
 
     #[test]

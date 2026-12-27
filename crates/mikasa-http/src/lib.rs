@@ -1,6 +1,6 @@
 //! The engine of `@http`.
 //!
-//! The VM, the JIT and hosted AOT reach it through the native services (operations 650 to 676);
+//! The VM, the JIT and hosted AOT reach it through the native services (operations 650 to 679);
 //! precise projects import the same classes directly:
 //!
 //! ```mika
@@ -12,12 +12,16 @@
 //! if response.ok() { println!("{}", response.text()) }
 //! ```
 //!
-//! Requests share one runtime and one connection pool, so only the first one to a host pays for
-//! DNS, TCP and TLS. Requests that trust different certificates never share a connection.
+//! Plain synchronous reads use a pool of HTTP/1 drivers. Other requests share an async runtime
+//! and connection pools by configuration. Requests that trust different certificates never share a connection.
 //! Status codes are the ones of `docs/en/native_services_http.md`: 0 or a count on success, a
 //! negative number on failure; a 4xx or 5xx is an answer, not a failure. There is no fixed limit
 //! on open requests, bodies or headers; `limit` sets one for an answer that is not trusted.
 #![allow(non_snake_case)]
+
+mod direct;
+mod quic_client;
+pub mod secure;
 
 use bytes::Bytes;
 use http_body::{Frame, SizeHint};
@@ -157,6 +161,7 @@ fn runtime() -> Option<&'static tokio::runtime::Runtime> {
 /// What a connection depends on. Requests that differ here get separate pools.
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
 struct Setup {
+    protocol: i64,
     roots: Vec<Vec<u8>>,
     system: bool,
     redirects: usize,
@@ -166,7 +171,7 @@ struct Setup {
     gzip: bool,
 }
 
-fn build_client(setup: &Setup) -> Result<Client, i64> {
+fn tls_config(setup: &Setup) -> Result<rustls::ClientConfig, i64> {
     let mut roots = RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
     if setup.system {
         let found = rustls_native_certs::load_native_certs();
@@ -184,7 +189,15 @@ fn build_client(setup: &Setup) -> Result<Client, i64> {
     .map_err(|_| TLS_ERROR)?
     .with_root_certificates(roots)
     .with_no_client_auth();
-    tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    tls.alpn_protocols = match setup.protocol {
+        1 => vec![b"http/1.1".to_vec()],
+        2 => vec![b"h2".to_vec()],
+        _ => vec![b"h2".to_vec(), b"http/1.1".to_vec()],
+    };
+    Ok(tls)
+}
+fn build_client(setup: &Setup) -> Result<Client, i64> {
+    let tls = tls_config(setup)?;
     let (redirects, cross) = (setup.redirects, setup.cross);
     let policy = if redirects == 0 {
         reqwest::redirect::Policy::none()
@@ -214,6 +227,11 @@ fn build_client(setup: &Setup) -> Result<Client, i64> {
         .http2_adaptive_window(true)
         .pool_idle_timeout(IDLE)
         .pool_max_idle_per_host(32);
+    let builder = match setup.protocol {
+        1 => builder.http1_only(),
+        2 => builder.http2_prior_knowledge(),
+        _ => builder,
+    };
     match setup.proxy.as_deref() {
         None => builder.no_proxy(),
         Some("") => builder,
@@ -297,6 +315,7 @@ pub struct HttpRequest {
     state: i64,
     method: Method,
     url: Option<Url>,
+    direct_uri: OnceLock<hyper::Uri>,
     headers: HeaderMap,
     body: Payload,
     fields: Fields,
@@ -334,6 +353,7 @@ impl HttpRequest {
             },
             method: method.unwrap_or_default(),
             url,
+            direct_uri: OnceLock::new(),
             headers: HeaderMap::new(),
             body: Payload::Bytes(Bytes::new()),
             fields: Fields::None,
@@ -343,6 +363,40 @@ impl HttpRequest {
         }
     }
 
+    pub fn head(url: &str) -> Self {
+        Self::create("HEAD", url)
+    }
+    pub fn put(url: &str) -> Self {
+        Self::create("PUT", url)
+    }
+    pub fn patch(url: &str) -> Self {
+        Self::create("PATCH", url)
+    }
+    pub fn delete(url: &str) -> Self {
+        Self::create("DELETE", url)
+    }
+    pub fn options(url: &str) -> Self {
+        Self::create("OPTIONS", url)
+    }
+    pub fn trace(url: &str) -> Self {
+        Self::create("TRACE", url)
+    }
+    pub fn connect(url: &str) -> Self {
+        Self::create("CONNECT", url)
+    }
+    pub fn queryRequest(url: &str) -> Self {
+        Self::create("QUERY", url)
+    }
+    /// Select automatic negotiation (0), HTTP/1.1 (1), HTTP/2 (2) or HTTP/3 (3).
+    pub fn protocol(&mut self, version: i64) -> i64 {
+        if !(0..=3).contains(&version)
+            || (version == 3 && self.url.as_ref().is_none_or(|u| u.scheme() != "https"))
+        {
+            return INVALID;
+        }
+        self.setup.protocol = version;
+        0
+    }
     pub fn get(url: &str) -> Self {
         Self::create("GET", url)
     }
@@ -395,6 +449,7 @@ impl HttpRequest {
     /// Adds `name=value` to the address, encoded.
     pub fn query(&mut self, name: &str, value: &str) -> i64 {
         if let Some(url) = &mut self.url {
+            self.direct_uri.take();
             url.query_pairs_mut().append_pair(name, value);
         }
         self.state
@@ -611,6 +666,9 @@ impl HttpRequest {
 
     /// Sends it and waits for the whole answer.
     pub fn send(&self) -> HttpResponse {
+        if let Some(response) = direct::send(self) {
+            return response;
+        }
         self.start().collect(None)
     }
 
@@ -736,13 +794,19 @@ impl HttpRequest {
     /// Opens a connection to the host in the background and leaves it in the pool, so that the
     /// next request there starts at once. Neither path, headers nor body are sent.
     pub fn connectAhead(&self) {
-        let (Some(url), Ok(client), Some(runtime)) = (&self.url, client(&self.setup), runtime())
-        else {
+        if self.setup.protocol == 3 {
+            return;
+        }
+        let (Some(url), Some(runtime)) = (&self.url, runtime()) else {
             return;
         };
         let mut root = url.clone();
         root.set_path("/");
         root.set_query(None);
+        direct::prefer_shared(self);
+        let Ok(client) = client(&self.setup) else {
+            return;
+        };
         runtime.spawn(async move {
             if let Ok(answer) = client.head(root).timeout(CONNECT).send().await {
                 let _ = answer.bytes().await;
@@ -777,6 +841,13 @@ impl HttpRequest {
             line: Vec::new(),
             end: None,
         };
+        let protocol = self.setup.protocol;
+        if protocol == 3 {
+            if let Err(code) = self.start_h3(&mut stream, tx, stall) {
+                stream.stop(code);
+            }
+            return stream;
+        }
         let ready = || {
             let url = self
                 .url
@@ -797,6 +868,7 @@ impl HttpRequest {
                 return stream;
             }
         };
+        direct::prefer_shared(self);
         let mut request = client
             .request(self.method.clone(), url)
             .headers(self.headers.clone())
@@ -809,11 +881,20 @@ impl HttpRequest {
         let task = runtime.spawn(async move {
             let work = async {
                 let mut answer = request.send().await.map_err(reqwest_error)?;
+                let negotiated = if answer.version() == hyper::Version::HTTP_2 {
+                    2
+                } else {
+                    1
+                };
+                if protocol != 0 && protocol != negotiated {
+                    return Err(HTTP_ERROR);
+                }
                 let head = Head {
+                    protocol: negotiated,
                     status: i64::from(answer.status().as_u16()),
-                    headers: answer.headers().clone(),
-                    url: answer.url().as_str().to_owned(),
                     length: answer.content_length(),
+                    url: answer.url().as_str().to_owned(),
+                    headers: std::mem::take(answer.headers_mut()),
                 };
                 if head.length.is_some_and(|n| n > limit as u64) {
                     return Err(TOO_LARGE);
@@ -854,6 +935,7 @@ impl HttpRequest {
 /// What came before the body. `status` is negative when there was no answer.
 #[derive(Clone, Debug, Default)]
 struct Head {
+    protocol: i64,
     status: i64,
     headers: HeaderMap,
     url: String,
@@ -1033,7 +1115,7 @@ impl HttpStream {
         }
         HttpResponse {
             head,
-            body,
+            body: body.into(),
             ..HttpResponse::default()
         }
     }
@@ -1055,6 +1137,13 @@ impl HttpStream {
     }
 
     /// The HTTP status, waiting for it when it has not arrived.
+    pub fn protocol(&mut self) -> i64 {
+        if self.status() < 0 {
+            self.head.status
+        } else {
+            self.head.protocol
+        }
+    }
     pub fn status(&mut self) -> i64 {
         self.settle(None);
         self.head.status
@@ -1121,12 +1210,19 @@ impl HttpStream {
 #[derive(Clone, Debug, Default)]
 pub struct HttpResponse {
     head: Head,
-    body: Vec<u8>,
+    body: Bytes,
     cursor: usize,
     saved: u64,
 }
 
 impl HttpResponse {
+    pub fn protocol(&self) -> i64 {
+        if self.head.status < 0 {
+            self.head.status
+        } else {
+            self.head.protocol
+        }
+    }
     fn failed(status: i64) -> Self {
         Self {
             head: Head {
@@ -1160,7 +1256,7 @@ impl HttpResponse {
     }
 
     pub fn intoBytes(self) -> Vec<u8> {
-        self.body
+        self.body.into()
     }
 
     pub fn text(&self) -> String {

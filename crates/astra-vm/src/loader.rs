@@ -2040,6 +2040,19 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "http_add_root",
             "http_final_url",
             "http_body_len",
+            "http_start",
+            "http_wait",
+            "http_set_option",
+            "http_append_body",
+            "http_set_body_path",
+            "http_download",
+            "http_header_get",
+            "http_set_proxy",
+            "http_connect_ahead",
+            "http_add_query",
+            "http_add_form_field",
+            "http_add_part",
+            "http_read_line",
         ],
     },
 ];
@@ -3212,6 +3225,21 @@ fn collect(
                         .collect();
                     if !selected.is_empty() {
                         merge_buffer_object(out, visited)?;
+                        // The bundled HttpServer signatures refer to TlsConfig,
+                        // including when the user imports just HttpRequest.
+                        if library.name == "native_http" {
+                            let tls = &EASY_SERVICES
+                                .iter()
+                                .find(|(name, _)| *name == "native_tls")
+                                .unwrap()
+                                .1;
+                            merge_source_library(
+                                tls,
+                                &ImportKind::Items(vec!["TlsConfig".into()]),
+                                out,
+                                visited,
+                            )?;
+                        }
                         if library.name == "native_ws" {
                             let events = &EASY_SERVICES
                                 .iter()

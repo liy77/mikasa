@@ -16,8 +16,9 @@ const server=http.createServer(async(req,res)=>{
   let file=path.resolve(root,decodeURIComponent(url.pathname.slice(8)));
   if(file!==root&&!file.startsWith(root+path.sep))throw Error('outside root');
   if((await fs.stat(file)).isDirectory())file=path.join(file,'index.html');
+  const data=await fs.readFile(file);
   res.writeHead(200,{'Content-Type':mime[path.extname(file)]||'application/octet-stream'});
-  res.end(await fs.readFile(file));
+  res.end(data);
  }catch{res.writeHead(404);res.end();}
 });
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -43,6 +44,24 @@ try {
  const run=()=>js('document.querySelector("[data-effect-run]").click()');
  await call('Runtime.enable');await call('Page.enable');
  await call('Page.addScriptToEvaluateOnNewDocument',{source:'window.effectPlayed=[];window.effectMedia=[];const realPlay=HTMLMediaElement.prototype.play;HTMLMediaElement.prototype.play=function(){const entry={src:this.src,volume:this.volume,played:false,ended:false};window.effectPlayed.push(this.src);window.effectMedia.push(entry);if(window.effectRejectedPlay){const name=window.effectRejectedPlay;window.effectRejectedPlay=null;return Promise.reject(new DOMException("QA simulated media rejection",name));}this.addEventListener("ended",()=>entry.ended=true,{once:true});const promise=realPlay.call(this);promise.then(()=>entry.played=true,()=>{});return promise;};'});
+ // The landing page is also an entry point to both playgrounds.
+ await call('Page.navigate',{url:base.replace(/docs\/$/,'')});
+ await eventually(()=>js('document.querySelector(".source-switch:not([hidden]) button") !== null'),'home examples');
+ await js('document.querySelector(".source-switch button:last-child").click()');
+ await eventually(()=>js('document.querySelector(".workbench .counter button")?.getBoundingClientRect().width > 0'),'live counter');
+ for(const theme of ['light','dark']){
+   await js('document.documentElement.dataset.theme='+JSON.stringify(theme));
+   const at=await js('(()=>{const a=document.querySelector(".kit-play");a.scrollIntoView({block:"center",behavior:"instant"});const box=a.getBoundingClientRect();return {x:box.x+10,y:box.y+10}})()');
+   await call('Input.dispatchMouseEvent',{type:'mouseMoved',...at});
+   await sleep(250);
+   assert.ok(await js('document.querySelector(".kit-play").matches(":hover")'));
+   const readable='(()=>{const s=getComputedStyle(document.querySelector(".kit-play"));return s.color!==s.backgroundColor})()';
+   assert.ok(await js(readable),theme+' playground hover');
+   await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
+   await js('document.querySelector(".kit-play").focus()');
+   await sleep(250);
+   assert.ok(await js(readable),theme+' playground focus');
+ }
  for(const locale of ['en','pt-br']){
   for(const width of [1440,390,320]){
    await call('Emulation.setDeviceMetricsOverride',{width,height:width>800?950:820,deviceScaleFactor:1,mobile:width<800});
@@ -63,12 +82,14 @@ try {
    assert.equal(await js('document.querySelector("[data-effect-sound]").getAttribute("aria-pressed")'),'true');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("role")'),'combobox');
    await js('document.querySelector(".effect-picker-button").focus()');
+   assert.equal(await js('(()=>{const input=document.querySelector(".effect-library input");input.value="allPure";input.dispatchEvent(new Event("input"));return document.querySelectorAll(".effect-matches button").length})()'),1);
+   await js('(()=>{const input=document.querySelector(".effect-library input");input.value="";input.dispatchEvent(new Event("input"))})()');
    const press=async key=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40})[key]});await call('Input.dispatchKeyEvent',{type:'keyUp',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40})[key]});};
    await press('Enter');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'true');
    assert.ok(await js('document.querySelectorAll(".effect-picker-option > svg").length')>=30);
    assert.equal(await js('document.querySelectorAll(".effect-picker-group").length'),7);
-   assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),44);
+   assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),47);
    assert.ok(await js('document.querySelector(".effect-picker-list").scrollHeight>document.querySelector(".effect-picker-list").clientHeight'));
    assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));
    for(const name of ['Effect::die','Effect::succeed','Effect::promise','Effect::sleep','Effect::sync','Effect::all','Effect::allPure','Effect::tryPromise','map','flatMap','orElse']){

@@ -1,8 +1,6 @@
 //! The same on-disk KV format/locking implementation as ordinary VM/Rust.
 //! Hosted services are trusted host operations, not a filesystem sandbox.
-#[path = "../../../../std/kv_store.rs"]
-#[allow(dead_code)]
-mod store;
+use crate::kv_store as store;
 
 const INVALID: i64 = -3;
 const FAILED: i64 = -5;
@@ -31,9 +29,9 @@ fn call(op: i64, [desc, size, out, capacity]: [i64; 4], bank: &mut [u8]) -> Resu
     let mut words = [0i64; 8];
     for (word, bytes) in words
         .iter_mut()
-        .zip(region(bank, desc, size)?.chunks_exact(8))
+        .zip(region(bank, desc, size)?.as_chunks::<8>().0)
     {
-        *word = i64::from_le_bytes(bytes.try_into().map_err(|_| INVALID)?);
+        *word = i64::from_le_bytes(*bytes);
     }
     let [p, pn, k, kn, v, vn, e, en] = words;
     let path = text(bank, p, pn, 4096)?;

@@ -1,4 +1,5 @@
-//! Bounded one-request-per-connection HTTP/1.1 server; no proxying or upgrades.
+//! Plain HTTP/1.1 and TLS-backed HTTPS listeners with a common request API.
+use mikasa_http::secure::{Reply, SecureServer};
 use std::{
     collections::BTreeMap,
     io::{self, Read, Write},
@@ -17,8 +18,13 @@ const MAX_HEADERS: usize = 16 * 1024;
 const MAX_BODY: usize = 1024 * 1024;
 const MAX_HANDLES: usize = 32;
 
+enum Wire {
+    Plain(TcpStream),
+    Secure(Reply),
+}
 struct Request {
-    stream: TcpStream,
+    stream: Wire,
+    protocol: i64,
     method: String,
     path: String,
     headers: Vec<(String, Vec<u8>)>,
@@ -26,6 +32,7 @@ struct Request {
 }
 enum Handle {
     Listener(TcpListener),
+    Secure(SecureServer),
     Request(Request),
 }
 #[derive(Default)]
@@ -200,7 +207,8 @@ fn read_request(mut stream: TcpStream, deadline: Instant) -> Result<Request, i64
         body.extend_from_slice(&buf[..n]);
     }
     Ok(Request {
-        stream,
+        stream: Wire::Plain(stream),
+        protocol: 1,
         method,
         path,
         headers,
@@ -221,6 +229,29 @@ fn write_deadline(stream: &mut TcpStream, mut data: &[u8], deadline: Instant) ->
     Ok(())
 }
 impl HttpServerState {
+    pub(super) fn bind_secure(
+        &mut self,
+        [at, len, _, version]: [i64; 4],
+        bank: &[u8],
+        config: rustls::ServerConfig,
+    ) -> Result<i64, i64> {
+        if !matches!(version, 2 | 3) || len > 128 {
+            return Err(INVALID);
+        }
+        if self.handles.len() >= MAX_HANDLES {
+            return Err(LIMIT);
+        }
+        let addr = std::str::from_utf8(input(bank, at, len)?)
+            .map_err(|_| INVALID)?
+            .parse()
+            .map_err(|_| INVALID)?;
+        self.insert(Handle::Secure(SecureServer::bind(
+            addr,
+            config,
+            version == 3,
+        )?))
+    }
+
     fn insert(&mut self, value: Handle) -> Result<i64, i64> {
         if self.handles.len() >= MAX_HANDLES {
             return Err(LIMIT);
@@ -260,13 +291,28 @@ impl HttpServerState {
                 self.insert(Handle::Listener(listener))
             }
             1541 => {
-                let addr = self.listener(a)?.local_addr().map_err(timeout)?.to_string();
+                let addr = match self.handles.get(&a) {
+                    Some(Handle::Secure(s)) => s.address(),
+                    _ => self.listener(a)?.local_addr().map_err(timeout)?,
+                }
+                .to_string();
                 put(bank, b, c, addr.as_bytes())
             }
             1542 => {
                 let deadline = Instant::now() + duration(b)?;
                 if self.handles.len() >= MAX_HANDLES {
                     return Err(LIMIT);
+                }
+                if let Some(Handle::Secure(s)) = self.handles.get(&a) {
+                    let request = s.accept(deadline)?;
+                    return self.insert(Handle::Request(Request {
+                        stream: Wire::Secure(request.reply),
+                        protocol: request.protocol,
+                        method: request.method,
+                        path: request.path,
+                        headers: request.headers,
+                        body: request.body,
+                    }));
                 }
                 let listener = self.listener(a)?;
                 let stream = loop {
@@ -287,6 +333,7 @@ impl HttpServerState {
                 let value = match b {
                     0 => req.method.as_bytes(),
                     1 => req.path.as_bytes(),
+                    3 => return Ok(req.protocol),
                     _ => return Err(INVALID),
                 };
                 put(bank, c, d, value)
@@ -300,8 +347,8 @@ impl HttpServerState {
                 let timeout = duration(d)?;
                 let desc = input(bank, c, 32)?;
                 let mut words = [0i64; 4];
-                for (i, part) in desc.chunks_exact(8).enumerate() {
-                    words[i] = i64::from_le_bytes(part.try_into().unwrap());
+                for (i, part) in desc.as_chunks::<8>().0.iter().enumerate() {
+                    words[i] = i64::from_le_bytes(*part);
                 }
                 let content_type = input(bank, words[0], words[1])?;
                 let body = input(bank, words[2], words[3])?;
@@ -324,26 +371,32 @@ impl HttpServerState {
                 // Reason phrases are optional in HTTP/1.1.
                 let head = format!("HTTP/1.1 {b} \r\nContent-Type: {content_type}\r\n{length}Connection: close\r\n\r\n");
                 // Response consumes the exchange even after partial network failure.
-                let Some(Handle::Request(mut req)) = self.handles.remove(&a) else {
+                let Some(Handle::Request(req)) = self.handles.remove(&a) else {
                     return Err(BAD_HANDLE);
                 };
                 let deadline = Instant::now() + timeout;
-                write_deadline(&mut req.stream, head.as_bytes(), deadline)?;
-                if !head_only {
-                    write_deadline(&mut req.stream, body, deadline)?;
+                match req.stream {
+                    Wire::Plain(mut stream) => {
+                        write_deadline(&mut stream, head.as_bytes(), deadline)?;
+                        if !head_only {
+                            write_deadline(&mut stream, body, deadline)?;
+                        }
+                    }
+                    Wire::Secure(reply) => reply.send(b as u16, content_type, body, head_only)?,
                 }
                 Ok(0)
             }
             1546 => self.handles.remove(&a).map(|_| 0).ok_or(BAD_HANDLE),
             1547 => match (self.handles.get(&a), b) {
-                (Some(Handle::Listener(_)), 1) | (Some(Handle::Request(_)), 2) => Ok(0),
+                (Some(Handle::Listener(_) | Handle::Secure(_)), 1)
+                | (Some(Handle::Request(_)), 2) => Ok(0),
                 _ => Err(BAD_HANDLE),
             },
             1548 => {
                 let desc = input(bank, b, 32)?;
                 let mut words = [0i64; 4];
-                for (i, part) in desc.chunks_exact(8).enumerate() {
-                    words[i] = i64::from_le_bytes(part.try_into().unwrap());
+                for (i, part) in desc.as_chunks::<8>().0.iter().enumerate() {
+                    words[i] = i64::from_le_bytes(*part);
                 }
                 let name = input(bank, words[0], words[1])?;
                 let index = usize::try_from(c).map_err(|_| INVALID)?;
@@ -387,7 +440,12 @@ mod tests {
         assert_eq!(state.invoke(1544, [request, 0, 3, 0], &mut bank), 3);
         assert_eq!(&bank[..3], b"a\0b");
         bank[32..56].copy_from_slice(b"application/octet-stream");
-        for (word, value) in bank[64..96].chunks_exact_mut(8).zip([32i64, 24, 0, 3]) {
+        for (word, value) in bank[64..96]
+            .as_chunks_mut::<8>()
+            .0
+            .iter_mut()
+            .zip([32i64, 24, 0, 3])
+        {
             word.copy_from_slice(&value.to_le_bytes());
         }
         assert_eq!(state.invoke(1545, [request, 200, 64, 1000], &mut bank), 0);

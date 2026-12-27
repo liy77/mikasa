@@ -1,0 +1,17 @@
+[workspace]
+
+[package]
+name = "http-bench"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[build-dependencies]
+mikasa-precise = { path = "../../../crates/mikasa-precise" }
+
+[dependencies]
+mikasa-http = { path = "../../../crates/mikasa-http" }
+
+[[bin]]
+name = "precise"
+path = "main.rs"

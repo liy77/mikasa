@@ -3,6 +3,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
+    sync::atomic::{AtomicUsize, Ordering},
     time::{SystemTime, UNIX_EPOCH},
 };
 const SOURCE: &str = include_str!("../examples/mikasa/fmt-errors-native.mika");
@@ -23,12 +24,16 @@ const EXPECTED: &str = concat!(
 struct Scratch(PathBuf);
 impl Scratch {
     fn new() -> Self {
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let serial = NEXT.fetch_add(1, Ordering::Relaxed);
         let nonce = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap()
             .as_nanos();
-        let p =
-            std::env::temp_dir().join(format!("mikasa-fmt-errors-{}-{nonce}", std::process::id()));
+        let p = std::env::temp_dir().join(format!(
+            "mikasa-fmt-errors-{}-{nonce}-{serial}",
+            std::process::id()
+        ));
         fs::create_dir(&p).unwrap();
         Self(p)
     }

@@ -15,6 +15,7 @@ mandatory. See [complete raw TLS ABI](native_services_tls.md).
 | TlsConfig::privateClient() | Client with empty root store; must add private CA before successful handshake |
 | TlsConfig::server(certificate: Buffer, privateKey: Buffer) | Server config, single DER leaf and key |
 | TlsConfig::serverChain(chain: Buffer, privateKey: Buffer) | Leaf-first length-prefixed DER chain and DER key |
+| TlsConfig::serverPem(chain: Buffer, privateKey: Buffer) | Read a leaf-first PEM chain and unencrypted PEM private key. A mismatched pair fails with -12. |
 | status(), valid() | 0 live, negative error; bool validity |
 | addRoot(certificate: Buffer) | Add trusted DER CA to client |
 | alpn(protocol) | Set one ALPN ID (1–255 bytes); empty clears list |
@@ -105,3 +106,7 @@ func main() {
 ```
 
 Runnable file: [tls_buffer_client.mika](../examples/native/tls_buffer_client.mika). Prints the live connection check and TLS version.
+
+## HTTPS with HTTP/2 and HTTP/3
+
+Pass the config to HttpServer::listenHttps or HttpServer::listenHttp3. Each listener uses an independent copy and sets ALPN. [Generate certificates, serve requests and test with curl](native-http-classes.md).

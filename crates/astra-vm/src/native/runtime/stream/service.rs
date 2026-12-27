@@ -19,6 +19,92 @@ fn data_ptr(stream: &Stream, c: &mut Code) {
     c.relative(stream.data);
 }
 
+// Linux scalar fast path. The mailbox state machine is documented in
+// hosted_native_services/mailbox.rs. Aligned loads and stores have acquire
+// and release ordering on x86-64. The locked transitions arbitrate timeouts.
+fn mailbox_ptr(stream: &Stream, c: &mut Code, missing: super::Label) {
+    data_ptr(stream, c);
+    c.emit(&[0x4c, 0x8b, 0x96]); // mov r10,[rsi+mailbox]
+    c.emit(&(stream.service_length_offset() - 8).to_le_bytes());
+    c.emit(&[0x4d, 0x85, 0xd2]);
+    c.branch(Cond::Equal, missing);
+}
+fn try_submit(
+    stream: &Stream,
+    c: &mut Code,
+    pipe: super::Label,
+    read: super::Label,
+    validate: super::Label,
+) {
+    mailbox_ptr(stream, c, pipe);
+    // The last buffered response has immutable metadata. Only a live,
+    // matching handle and zero trailing arguments can use this shortcut.
+    // Streams, stale handles, and other requests always use the host.
+    let normal = c.label();
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 16, 0x48, 0x85, 0xc0]); // rax = first argument
+    c.branch(Cond::LessEqual, normal);
+    c.emit(&[0x49, 0x3b, 0x42, 56]); // compare with published handle
+    c.branch(Cond::NotEqual, normal);
+    c.emit(&[
+        0x48, 0x8b, 0x44, 0x24, 24, 0x48, 0x0b, 0x44, 0x24, 32, 0x48, 0x0b, 0x44, 0x24, 40,
+    ]);
+    c.branch(Cond::NotEqual, normal);
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 8]);
+    for (op, offset) in [(656u32, 64), (662, 72), (681, 80), (663, 88)] {
+        let next = c.label();
+        c.emit(&[0x48, 0x3d]);
+        c.emit(&op.to_le_bytes());
+        c.branch(Cond::NotEqual, next);
+        c.emit(&[0x49, 0x8b, 0x42, offset, 0x48, 0x83, 0xc4, 56, 0xc3]);
+        c.bind(next);
+    }
+    // Acknowledge the close only if the broker still owns an active
+    // offer for this exact id. Otherwise issue the ordinary RPC.
+    c.emit(&[0x48, 0x3d]);
+    c.emit(&659u32.to_le_bytes());
+    c.branch(Cond::NotEqual, normal);
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 16, 0x31, 0xd2]); // rax=id, edx=0
+    c.emit(&[0xf0, 0x49, 0x0f, 0xb1, 0x52, 96]); // lock cmpxchg [r10+96],rdx
+    c.branch(Cond::NotEqual, normal);
+    c.emit(&[0x49, 0x89, 0x52, 56, 0x31, 0xc0, 0x48, 0x83, 0xc4, 56, 0xc3]); // invalidate and return 0
+    c.bind(normal);
+    c.emit(&[0x49, 0x83, 0x3a, 1]); // armed?
+    c.branch(Cond::NotEqual, pipe);
+    for i in 0..5u8 {
+        c.emit(&[
+            0x48,
+            0x8b,
+            0x44,
+            0x24,
+            8 + i * 8,
+            0x49,
+            0x89,
+            0x42,
+            16 + i * 8,
+        ]);
+    }
+    c.emit(&[0x49, 0xc7, 0x42, 8, 0, 0, 0, 0]); // response pending
+    c.emit(&[
+        0xb8, 1, 0, 0, 0, 0xba, 2, 0, 0, 0, 0xf0, 0x49, 0x0f, 0xb1, 0x12,
+    ]); // lock cmpxchg [r10],rdx
+    c.branch(Cond::NotEqual, pipe);
+    let wait = c.label();
+    let done = c.label();
+    c.emit(&[0xb9, 0, 32, 0, 0]); // at most 8192 pauses, then park on pipe
+    c.bind(wait);
+    c.emit(&[0x49, 0x83, 0x7a, 8, 1]);
+    c.branch(Cond::Equal, done);
+    c.emit(&[0xf3, 0x90, 0xff, 0xc9]);
+    c.branch(Cond::NotEqual, wait);
+    c.emit(&[0x31, 0xc0, 0xf0, 0x49, 0x0f, 0xb1, 0x52, 8]); // response 0 -> 2
+    c.branch(Cond::Equal, read);
+    c.bind(done);
+    for i in 0..5u8 {
+        c.emit(&[0x49, 0x8b, 0x42, 16 + i * 8, 0x48, 0x89, 0x44, 0x24, i * 8]);
+    }
+    c.jump(validate);
+}
+
 pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
     // R8 points to the descending checked five-word argument pack. Copy it
     // into the wire's contiguous, little-endian fixed header. RSP aligns at
@@ -30,27 +116,43 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
         c.emit(&[0x49, 0x8b, 0x40, 0u8.wrapping_sub(i * 8)]); // rax=[r8-i*8]
         c.emit(&[0x48, 0x89, 0x44, 0x24, (i + 1) * 8]);
     }
-    write_stack(c, rt, 48);
+    let validate = c.label();
     // Scalar-only operations (see native_services::scalar_only) send no bank.
-    let send_bank = c.label();
     let sent = c.label();
-    c.emit(&[0x48, 0x8b, 0x44, 0x24, 8, 0x48, 0x3d, 230, 0, 0, 0]); // rax=op; cmp 230
-    c.branch(Cond::Equal, sent);
-    c.emit(&[0x48, 0x2d, 0xee, 0x02, 0, 0, 0x48, 0x83, 0xf8, 4]); // rax-=750; cmp 4
-    c.branch(Cond::AboveEqual, send_bank);
-    c.jump(sent);
-    c.bind(send_bank);
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 8]); // rax = op
+    let mut previous = 0;
+    for &(lo, hi) in crate::native_services::SCALAR_RANGES {
+        // Unsigned (op - lo) < (hi - lo). Keep the running difference
+        // in rax; the frame on the stack retains the original opcode.
+        c.emit(&[0x48, 0x2d]);
+        c.emit(&(lo - previous).to_le_bytes());
+        c.emit(&[0x48, 0x3d]);
+        c.emit(&(hi - lo).to_le_bytes());
+        c.branch(Cond::Below, sent);
+        previous = lo;
+    }
+    write_stack(c, rt, 48);
     data_ptr(stream, c);
     c.emit(&[0x48, 0x8b, 0x96]); // mov rdx,[rsi+length]
     c.emit(&stream.service_length_offset().to_le_bytes());
     c.emit(&[0x48, 0x83, 0xc6, BANK]); // add rsi,BANK
     c.emit(&[0xbf, 1, 0, 0, 0]);
     c.call(rt.raw_write);
+    let read_reply = c.label();
+    c.jump(read_reply);
     c.bind(sent);
+    if rt.target == Target::LinuxX64 {
+        let pipe = c.label();
+        try_submit(stream, c, pipe, read_reply, validate);
+        c.bind(pipe);
+    }
+    write_stack(c, rt, 48);
+    c.bind(read_reply);
     // Response: 40-byte header (magic, value, bank offset, bytes following,
     // bytes to send next time) and then those bytes.
     c.emit(&[0x48, 0x89, 0xe6, 0xba, 40, 0, 0, 0]);
     c.call(stream.service_read_exact);
+    c.bind(validate);
     imm64(c, protocol::RESPONSE);
     c.emit(&[0x48, 0x39, 0x04, 0x24]);
     c.branch(Cond::NotEqual, stream.service_error);
@@ -102,6 +204,13 @@ pub(super) fn emit_helpers(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.emit(&[
         0x48, 0x83, 0xec, 40, 0x48, 0x89, 0x74, 0x24, 16, 0x48, 0x89, 0x54, 0x24, 8,
     ]);
+    if rt.target == Target::LinuxX64 {
+        // Preserve the order of stdout relative to later scalar requests.
+        let plain = c.label();
+        mailbox_ptr(stream, c, plain);
+        c.emit(&[0x31, 0xc0, 0x49, 0x87, 0x02]); // xchg [r10],rax
+        c.bind(plain);
+    }
     imm64(c, protocol::OUTPUT);
     c.emit(&[0x48, 0x89, 0x04, 0x24]);
     write_stack(c, rt, 16);
@@ -153,10 +262,33 @@ fn linux_hello(stream: &Stream, c: &mut Code, rt: &Runtime) {
     ]);
     c.emit(&[0x48, 0x83, 0xf8, 8]);
     c.branch(Cond::NotEqual, stream.service_error);
+    let standard = c.label();
+    let acknowledge = c.label();
+    c.emit(&[0x81, 0x7c, 0x24, 8, b'M', b'K', b'M', b'1']);
+    c.branch(Cond::NotEqual, standard);
+    // mmap(NULL,4096,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0).
+    c.emit(&[
+        0x44, 0x8b, 0x44, 0x24, 12, 0x31, 0xff, 0xbe, 0, 16, 0, 0, 0xba, 3, 0, 0, 0, 0x41, 0xba, 1,
+        0, 0, 0, 0x45, 0x31, 0xc9, 0xb8, 9, 0, 0, 0, 0x0f, 0x05,
+    ]);
+    c.emit(&[0x48, 0x85, 0xc0]);
+    let mapped = c.label();
+    c.branch(Cond::Greater, mapped);
+    imm64(c, protocol::ACK);
+    c.jump(acknowledge);
+    c.bind(mapped);
+    data_ptr(stream, c);
+    c.emit(&[0x48, 0x89, 0x86]);
+    c.emit(&(stream.service_length_offset() - 8).to_le_bytes());
+    c.emit(&[0x44, 0x89, 0xc7, 0xb8, 3, 0, 0, 0, 0x0f, 0x05]); // close(fd)
+    imm64(c, protocol::ACK_MAIL);
+    c.jump(acknowledge);
+    c.bind(standard);
     imm64(c, protocol::HELLO);
     c.emit(&[0x48, 0x39, 0x44, 0x24, 8]);
     c.branch(Cond::NotEqual, stream.service_error);
     imm64(c, protocol::ACK);
+    c.bind(acknowledge);
     c.emit(&[0x48, 0x89, 0x04, 0x24]);
     write_stack(c, rt, 8);
     c.emit(&[0x48, 0x83, 0xc4, 24, 0xc3]);

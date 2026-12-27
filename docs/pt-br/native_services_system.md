@@ -299,3 +299,11 @@ func main() {
     if disk.status == 0 { println(disk.availableBytes) }
 }
 ```
+
+## Selecionar uma foto
+
+Com `--services`, consulte `System::hasImagePicker()` antes de chamar `System::pickImage()` ou seu equivalente `System::openGallery()`. Ambos aguardam uma imagem e retornam o caminho ou texto vazio em caso de cancelamento ou erro. A disponibilidade do seletor não implica permissão para ler a galeria.
+
+`System::pickImageInto(output)` recebe um Buffer gravável e retorna a quantidade de bytes UTF-8. Em caso de sucesso, ajuste o tamanho do buffer a essa quantidade. Zero indica cancelamento. Os erros são argumentos inválidos (-1), falha do sistema (-5), espaço insuficiente (-6), seletor indisponível (-8), UTF-8 inválido (-10) e acesso negado (-13).
+
+O Windows usa o diálogo do sistema via Windows PowerShell. O Linux precisa de sessão gráfica e Zenity ou KDialog. O macOS aceita o seletor de linha de comando ou NSOpenPanel. No iOS e Android, integre os [adaptadores nativos](../../examples/gallery/README.md) e execute a VM fora da thread da interface. O usuário libera apenas a foto escolhida. Os adaptadores retornam cópias temporárias. Na linha de comando do desktop, o caminho aponta para o original.

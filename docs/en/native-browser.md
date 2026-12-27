@@ -82,3 +82,7 @@ An attribute not present is JSON `null`; do not confuse it with a failed operati
 A failed launch preserves its error on the Browser object so you can inspect it and close it. If `newPage` fails, inspect the owning browser's error. If a page action fails, inspect `page.error()`; a query result reports its own error. A timeout or closed connection is not permission to retry a state-changing click blindly.
 
 Navigation timeout diagnostics include the CDP stage (for example `Page.navigate`, top-level loader or `document.readyState`) and elapsed milliseconds. A navigation may have reached the server even when the deadline expires; inspect the page or error before deciding whether to start another navigation.
+
+## DOM controls and snapshots
+
+Page and Locator support `hover`, `focus` and `scrollIntoView` with a timeout in milliseconds. Pass the CSS selector first on Page. Use `count`, `allTextContents`, `inputValue` and `isVisible` for immediate BrowserValue snapshots. Read `.json()` and call `.close()` on each result. Missing matches yield 0, [], null and false respectively. Visibility checks layout and CSS visibility, without testing overlap or opacity. Use `waitForSelector` first for dynamic content. Batch text reads use a single browser command and share the 64 KiB result limit.
