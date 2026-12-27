@@ -1,12 +1,19 @@
 use regex::bytes::{Regex, RegexBuilder};
 use std::io::{self, BufRead, BufReader, BufWriter, Write};
-use std::{fs::File, path::PathBuf, process::ExitCode};
+use std::{
+    fs::{self, File},
+    path::{Path, PathBuf},
+    process::ExitCode,
+};
 
 #[derive(clap::Args)]
 pub struct Sed {
     /// Suppress automatic output.
     #[arg(short = 'n', long)]
     quiet: bool,
+    /// Write the result back to each file instead of the output.
+    #[arg(short = 'i', long, requires = "files")]
+    in_place: bool,
     /// s/pattern/replacement/[gi], or p or d after /pattern/, N, N,M, N,$ or /from/,/to/
     script: String,
     files: Vec<PathBuf>,
@@ -219,6 +226,31 @@ impl Edit {
         }
     }
 }
+/// Edits a file by way of another one beside it, so a failure leaves the original whole.
+fn rewrite(edit: &Edit, path: &Path, quiet: bool) -> io::Result<()> {
+    // A link keeps pointing to the file it names.
+    let path = fs::canonicalize(path)?;
+    let mut name = path.file_name().unwrap_or_default().to_owned();
+    name.push(format!(".{}.sed", std::process::id()));
+    let beside = path.with_file_name(name);
+    let result = (|| {
+        let input = File::open(&path)?;
+        let rights = input.metadata()?.permissions();
+        let new = File::options().write(true).create_new(true).open(&beside)?;
+        let mut out = BufWriter::with_capacity(65536, new);
+        edit.stream(BufReader::with_capacity(65536, input), &mut out, quiet)?;
+        out.into_inner().map_err(|e| e.into_error())?;
+        fs::set_permissions(&beside, rights)?;
+        fs::rename(&beside, &path)
+    })();
+    if result
+        .as_ref()
+        .is_err_and(|e: &io::Error| e.kind() != io::ErrorKind::AlreadyExists)
+    {
+        let _ = fs::remove_file(&beside);
+    }
+    result
+}
 impl Sed {
     pub fn run(self) -> ExitCode {
         let edit = match Edit::parse(&self.script) {
@@ -234,7 +266,11 @@ impl Sed {
                 edit.stream(io::stdin().lock(), &mut out, self.quiet)?;
             }
             for path in self.files {
-                if path.as_os_str() == "-" {
+                if self.in_place {
+                    rewrite(&edit, &path, self.quiet).map_err(|e| {
+                        io::Error::new(e.kind(), format!("{}: {e}", path.display()))
+                    })?;
+                } else if path.as_os_str() == "-" {
                     edit.stream(io::stdin().lock(), &mut out, self.quiet)?;
                 } else {
                     let file = File::open(&path).map_err(|e| {
@@ -287,6 +323,18 @@ mod tests {
                 .unwrap();
             assert_eq!(out, expected);
         }
+        // In place, with the line endings kept and nothing left beside the file.
+        let dir = std::env::temp_dir().join(format!("mikasa-sed-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.txt");
+        fs::write(&file, b"one\r\ntwo\none").unwrap();
+        rewrite(&Edit::parse("s/one/1/").unwrap(), &file, false).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"1\r\ntwo\n1");
+        rewrite(&Edit::parse("2d").unwrap(), &file, false).unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"1\r\n1");
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        assert!(rewrite(&Edit::parse("1d").unwrap(), &dir.join("none"), false).is_err());
+        fs::remove_dir_all(&dir).unwrap();
         for bad in ["s/foo", "s/a/b/x", "/x/q", "0p", "1,p", "2", r"s/a/\1/"] {
             assert!(Edit::parse(bad).is_err());
         }

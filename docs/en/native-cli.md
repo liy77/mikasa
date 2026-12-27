@@ -59,6 +59,6 @@ Prefer explicit paths and `--format json` / `--format compact` on inspect and ve
 
 ## Stream editing with sed
 
-Run `mikasa sed 's/old/new/g' file.txt` or pipe records to `mikasa sed -n '/WARN/p'`. Use `/pattern/d` to remove matching lines. Substitution accepts an alternate delimiter, `i` for case-insensitive matching, `g` for all matches, `&` for the entire match and `\1` through `\9` for captures. Patterns use Rust regex syntax. The editor accepts one expression, preserves line endings and writes to stdout. In-place editing and shell execution are unsupported.
+Run `mikasa sed 's/old/new/g' file.txt` or pipe records to `mikasa sed -n '/WARN/p'`. Use `/pattern/d` to remove matching lines. Add `-i` to write the result back to the files, as in `mikasa sed -i 's/old/new/' file.txt`. Substitution accepts an alternate delimiter, `i` for case-insensitive matching, `g` for all matches, `&` for the entire match and `\1` through `\9` for captures. Patterns use Rust regex syntax. The editor accepts one expression, preserves line endings and writes to stdout. In-place editing and shell execution are unsupported.
 
 For standalone tools, build `cargo build --release --locked -p mikasa-tools`. Run `mikasa-tools grep`, `mikasa-tools awk` or `mikasa-tools sed` with the usual arguments. Copy the executable under the desired command name in a directory on PATH (for example `sed.exe` on Windows). Dispatch uses the executable name and needs no interpreter.
