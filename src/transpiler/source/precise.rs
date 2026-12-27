@@ -14,6 +14,7 @@
 //! main = "app/main.mika"
 //! bin_name = "MoonFall"
 //! profile = "native"
+//! development_profile = "quick" // optional, only for non-release builds
 //! features = ["versailles-asr"]
 //! windows_resource = "app/moonfall.res"
 //! common_controls = true
@@ -21,6 +22,7 @@
 //!
 //! $profiles
 //!     native = { inherits = "release", lto = "fat", strip = "symbols" }
+//!     quick = { inherits = "release", lto = "off", incremental = true }
 //!
 //! $env
 //!     MOCIDA_STATIC = "1"
@@ -36,8 +38,9 @@
 //! `$env` values starting with `./` or `../` are relative to the project, and variables already
 //! set in the environment are left alone. `CFORGE_ONLINE=1` overrides `offline = true`.
 
-use crate::transpiler::cache::write_if_changed;
+use crate::transpiler::cache::{hash_source, hash_str, write_if_changed};
 use serde_json::Value;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// The parsed `properties.kson` when the project opts into precise Mikasa.
@@ -132,6 +135,38 @@ fn pin_paths(rust: &str, source_dir: &Path, project_dir: &Path, rust_src: &Path)
     out
 }
 
+// A rebuilt compiler must never reuse translations from an older binary. If
+// executable metadata is unavailable, transpile normally without the cache.
+fn compiler_tag() -> Option<String> {
+    let exe = std::env::current_exe().ok()?;
+    let meta = std::fs::metadata(&exe).ok()?;
+    let stamp = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(format!(
+        "{}:{}:{}",
+        exe.display(),
+        meta.len(),
+        stamp.as_nanos()
+    ))
+}
+
+// Resolve include and module paths afresh. Their canonical targets can change
+// without an edit to the referring file (asset moves, symlinks, new modules).
+fn cacheable(src: &str) -> bool {
+    !["include_str", "include_bytes", "path", "#[cfg_attr"]
+        .iter()
+        .any(|p| src.contains(p))
+}
+
+fn translation_matches(dest: &Path, entry: Option<&(String, String)>, hash: &str) -> bool {
+    entry.is_some_and(|(input, output)| {
+        input == hash && std::fs::read_to_string(dest).is_ok_and(|s| &hash_str(&s) == output)
+    })
+}
+
 /// Translates the project into `dist/rust` and writes its manifest and build script.
 pub fn transpile(project_dir: &Path, dist_dir: &Path, props: &Value) -> Result<PathBuf, String> {
     let project_dir = project_dir
@@ -163,10 +198,30 @@ pub fn transpile(project_dir: &Path, dist_dir: &Path, props: &Value) -> Result<P
         collect(&dir, &mut files);
     }
     let mut errors = Vec::new();
+    let stamp = compiler_tag();
+    let cache_path = rust_dir.join(".precise-cache.json");
+    let cached: BTreeMap<String, (String, String)> = std::fs::read(&cache_path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default();
+    let mut updated = BTreeMap::new();
     let mut written = std::collections::HashSet::new();
     for file in &files {
         let rel = file.strip_prefix(&project_dir).unwrap_or(file);
         let src = std::fs::read_to_string(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let dest = rust_src.join(rel).with_extension("rs");
+        let key = slash(rel);
+        let input = stamp
+            .as_ref()
+            .filter(|_| cacheable(&src))
+            .map(|tag| hash_source(&src, tag));
+        if let Some(ref hash) = input {
+            if translation_matches(&dest, cached.get(&key), hash) {
+                updated.insert(key.clone(), cached[&key].clone());
+                written.insert(dest);
+                continue;
+            }
+        }
         match mikasa_precise::to_rust(src.trim_start_matches('\u{feff}')) {
             Ok(rust) => {
                 let rust = pin_paths(
@@ -175,7 +230,9 @@ pub fn transpile(project_dir: &Path, dist_dir: &Path, props: &Value) -> Result<P
                     &project_dir,
                     &rust_src,
                 );
-                let dest = rust_src.join(rel).with_extension("rs");
+                if let Some(hash) = input {
+                    updated.insert(key, (hash, hash_str(&rust)));
+                }
                 write_if_changed(&dest, &rust).map_err(|e| format!("{}: {e}", dest.display()))?;
                 written.insert(dest);
             }
@@ -186,6 +243,11 @@ pub fn transpile(project_dir: &Path, dist_dir: &Path, props: &Value) -> Result<P
         return Err(errors.join("\n"));
     }
     remove_stale(&rust_src, &written);
+    if updated != cached {
+        if let Ok(json) = serde_json::to_string(&updated) {
+            let _ = write_if_changed(cache_path, &json);
+        }
+    }
 
     manifest(&project_dir, &rust_dir, props, &main)?;
     build_script(&project_dir, &rust_dir, props);
@@ -296,24 +358,47 @@ fn build_script(project_dir: &Path, rust_dir: &Path, props: &Value) {
     }
 }
 
+fn build_profile<'a>(props: &'a Value, release: bool) -> &'a str {
+    if !release {
+        if let Some(profile) = props["development_profile"].as_str() {
+            return profile;
+        }
+    }
+    props["profile"]
+        .as_str()
+        .unwrap_or(if release { "release" } else { "dev" })
+}
+
+// Compare bytes in bounded space. Unchanged binaries can remain open on Windows.
+fn identical_artifact(built: &Path, dest: &Path) -> std::io::Result<bool> {
+    use std::io::Read;
+    let mut source = std::fs::File::open(built)?;
+    let mut output = std::fs::File::open(dest)?;
+    if source.metadata()?.len() != output.metadata()?.len() {
+        return Ok(false);
+    }
+    let (mut a, mut b) = ([0u8; 32768], [0u8; 32768]);
+    loop {
+        let n = source.read(&mut a)?;
+        if n == 0 {
+            return Ok(output.read(&mut b)? == 0);
+        }
+        output.read_exact(&mut b[..n])?;
+        if a[..n] != b[..n] {
+            return Ok(false);
+        }
+    }
+}
+
 /// Compiles the translated project and copies the executable next to `dist/rust`.
 pub fn build(rust_dir: &Path, props: &Value, release: bool) -> Result<PathBuf, String> {
-    let profile = props["profile"]
-        .as_str()
-        .map(str::to_string)
-        .unwrap_or_else(|| {
-            if release {
-                "release".into()
-            } else {
-                "dev".into()
-            }
-        });
+    let profile = build_profile(props, release);
     // CFORGE_CHECK=1 type-checks every target (tests included) without linking.
     let check = std::env::var("CFORGE_CHECK").as_deref() == Ok("1");
     let mut cmd = std::process::Command::new("cargo");
     cmd.arg(if check { "check" } else { "build" })
         .arg("--profile")
-        .arg(&profile)
+        .arg(profile)
         .current_dir(rust_dir);
     if check {
         cmd.arg("--all-targets");
@@ -347,11 +432,7 @@ pub fn build(rust_dir: &Path, props: &Value, release: bool) -> Result<PathBuf, S
     if check {
         return Ok(rust_dir.to_path_buf());
     }
-    let dir = if profile == "dev" {
-        "debug"
-    } else {
-        profile.as_str()
-    };
+    let dir = if profile == "dev" { "debug" } else { profile };
     let name = props["bin_name"]
         .as_str()
         .or(props["name"].as_str())
@@ -359,6 +440,50 @@ pub fn build(rust_dir: &Path, props: &Value, release: bool) -> Result<PathBuf, S
     let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let built = rust_dir.join("target").join(dir).join(&exe);
     let dest = rust_dir.parent().unwrap_or(rust_dir).join(&exe);
-    std::fs::copy(&built, &dest).map_err(|e| format!("{}: {e}", built.display()))?;
+    if !identical_artifact(&built, &dest).unwrap_or(false) {
+        std::fs::copy(&built, &dest)
+            .map_err(|e| format!("{} -> {}: {e}", built.display(), dest.display()))?;
+    }
     Ok(dest)
+}
+
+#[cfg(test)]
+mod precise_build_tests {
+    use super::*;
+
+    #[test]
+    fn quick_profile_is_opt_in_and_never_changes_release() {
+        let config = serde_json::json!({"profile":"native", "development_profile":"quick"});
+        assert_eq!(build_profile(&config, false), "quick");
+        assert_eq!(build_profile(&config, true), "native");
+        assert_eq!(
+            build_profile(&serde_json::json!({"profile":"native"}), false),
+            "native"
+        );
+        assert_eq!(build_profile(&Value::Null, true), "release");
+        assert_eq!(build_profile(&Value::Null, false), "dev");
+    }
+
+    #[test]
+    fn deleted_or_modified_outputs_are_regenerated() {
+        let dir = std::env::temp_dir().join(format!("precise-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("a.rs");
+        let binary = dir.join("a.exe");
+        let entry = ("source".to_owned(), hash_str("abcd"));
+        std::fs::write(&file, "abcd").unwrap();
+        std::fs::write(&binary, "abcd").unwrap();
+        assert!(translation_matches(&file, Some(&entry), "source"));
+        assert!(!translation_matches(&file, Some(&entry), "edit"));
+        assert!(identical_artifact(&file, &binary).unwrap());
+        std::fs::write(&file, "abce").unwrap();
+        assert!(!identical_artifact(&file, &binary).unwrap());
+        assert!(!translation_matches(&file, Some(&entry), "source"));
+        std::fs::remove_file(&file).unwrap();
+        assert!(!translation_matches(&file, Some(&entry), "source"));
+        assert!(!cacheable("include_bytes!(...)"));
+        assert!(!cacheable("#[path = ...]"));
+        std::fs::remove_file(&binary).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
 }
