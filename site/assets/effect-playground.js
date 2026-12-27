@@ -1112,10 +1112,11 @@ export async function mount(root){
       copyCode.textContent=t('Copy','Copiar');
       const snippet=runtime.program(sample,integer(number.value,1,50));
       language.innerHTML=highlight(snippet,'mikasa');
-      explanation.textContent=generic?t('For Fx::access and Fx::make, the types are success, error and environment. Change n to see the three printed values.','Em Fx::access e Fx::make, os tipos indicam sucesso, erro e ambiente. Mude n para ver os três valores impressos.'):t('Each pair of lines prints status and value. The last line closes the runtime. Times are logical milliseconds.',
+      explanation.textContent=sample.helpEN?t('Change n and run again. The three tiles match the printed values.', 'Mude n e execute novamente. Os três blocos mostram os valores impressos.'):generic?t('For Fx::access and Fx::make, the types are success, error and environment. Change n to see the three printed values.','Em Fx::access e Fx::make, os tipos indicam sucesso, erro e ambiente. Mude n para ver os três valores impressos.'):t('Each pair of lines prints status and value. The last line closes the runtime. Times are logical milliseconds.',
         'Cada par de linhas imprime o status e o valor. A última linha fecha o ambiente. Os tempos são milissegundos do relógio lógico.');
     }
     function errorName(code){
+      if(generic&&sample.id==='record')return t('Missing units','Unidades em falta');
       return ({
         '-1':t('Overflow','Estouro'),'-2':t('Invalid state','Estado inválido'),'-3':t('Invalid input','Valor inválido'),
         '-4':t('Missing','Ausente'),'-7':t('Rejected','Recusado'),'-8':t('Pending','Pendente'),
@@ -1155,7 +1156,7 @@ export async function mount(root){
       if(rows.length){
         outcome.replaceChildren(...rows.map((r,i)=>{
           const line=create('span',{class:'effect-rt-row','data-state':stateOf(r)});
-          const message=r.status?(r.defect?t('Defect','Defeito'):errorName(r.status))+' '+r.status:'→ '+r.value;
+          const message=r.name==='reserve'&&r.status?t('Missing ','Faltam ')+Math.abs(r.value)+' ('+r.value+')':r.status?(r.defect?t('Defect','Defeito'):errorName(r.status))+' '+r.status:'→ '+r.value;
           line.append(create('small',{},String(i+1)),create('span',{},r.name),create('b',{},message));
           return line;
         }));
@@ -1172,6 +1173,9 @@ export async function mount(root){
       for(const node of [hero,flow,examples,source,explanation])node.hidden=!sample;
       if(!sample){outcome.textContent=t('No matches','Nenhum exemplo encontrado');return;}
       title.textContent=pt?sample.pt:sample.en;
+      if(generic)intro.textContent=sample.helpEN?t(sample.helpEN,sample.helpPT):
+        t('Fx builds a reusable plan. A closure like |x| x + fee reads fee from its surroundings. Run the plan with run or fold.',
+          'Fx cria um plano reutilizável. Uma closure como |x| x + taxa usa a taxa definida fora dela. Execute o plano com run ou fold.');
       outcome.textContent=t('Ready','Pronto');rows=[];active=-1;draw();showSource();
     }
     function filter(group,id){
@@ -1230,9 +1234,7 @@ export async function mount(root){
         runtime??=await import(versionedAsset('./effect-runtime.js').href);
         if(ticket!==serial)return;
         catalog=generic?runtime.typedCatalog:runtime.catalog;
-        intro.textContent=generic?t('Fx builds a reusable plan. A closure like |x| x + fee reads fee from its surroundings. Run the plan with run or fold.',
-          'Fx cria um plano reutilizável. Uma closure como |x| x + taxa usa a taxa definida fora dela. Execute o plano com run ou fold.'):
-          t('EffectRuntime is a local session for tasks, queues and services. open creates the session and close releases it.',
+        if(!generic)intro.textContent=t('EffectRuntime is a local session for tasks, queues and services. open creates the session and close releases it.',
             'EffectRuntime é uma sessão local para tarefas, filas e serviços. open cria a sessão e close libera os recursos.');
         search.placeholder=generic?t('Find e.g. map','Busque por map'):t('Find e.g. forkChild','Busque por forkChild');
         host.replaceChildren(intro,...(generic?[]:[nav]),choices,hero,flow,outcome,examples,source,explanation);

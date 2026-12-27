@@ -1337,6 +1337,8 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "EffectBatch",
             "EffectRuntime",
             "Fx",
+            "FxPlan",
+            "FxFn",
         ],
     },
     SourceModule {
@@ -2142,7 +2144,7 @@ fn merge_source_library(
         // Fx is a compiler namespace, not a runtime record.
         out.extend(program.items.into_iter().filter(|item| {
             library.name != "native_effect"
-                || !matches!(item, Item::Class { name, .. } if name == "Fx")
+                || !matches!(item, Item::Class { name, .. } if matches!(name.as_str(),"Fx"|"FxPlan"|"FxFn"))
         }));
         visited.bundled_sources.push(library.name);
     }
@@ -3246,7 +3248,10 @@ fn collect(
                     // Pure Fx only needs a marker for specialization. Linking the
                     // task wrappers would require host services even for arithmetic.
                     if let ImportKind::Items(names) = kind {
-                        if names.iter().any(|name| name == "Fx") {
+                        if names
+                            .iter()
+                            .any(|name| matches!(name.as_str(), "Fx" | "FxPlan" | "FxFn"))
+                        {
                             let marker = crate::generics::FX_MARKER;
                             if !visited.bundled_sources.contains(&marker) {
                                 out.push(Item::Class {
@@ -3256,7 +3261,10 @@ fn collect(
                                 });
                                 visited.bundled_sources.push(marker);
                             }
-                            if names.iter().all(|name| name == "Fx") {
+                            if names
+                                .iter()
+                                .all(|name| matches!(name.as_str(), "Fx" | "FxPlan" | "FxFn"))
+                            {
                                 continue;
                             }
                         }

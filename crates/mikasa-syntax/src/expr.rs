@@ -959,6 +959,10 @@ impl<'a> Parser<'a> {
             | TokenKind::Param
             | TokenKind::ParamType => {
                 match t.value.as_str() {
+                    "move" if self.toks.get(self.pos + 1).is_some_and(|t| t.value == "|") => {
+                        self.bump();
+                        Some(self.parse_closure(span))
+                    }
                     "await" => {
                         self.bump();
                         let task = self.parse_expr_bp(bp_unary())?;

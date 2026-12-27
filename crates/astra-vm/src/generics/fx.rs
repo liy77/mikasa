@@ -1,6 +1,7 @@
 //! Specialize local Fx plans and lift their closures to checked Mikasa functions.
 //! A plan binding is a static call graph. Only its captured values survive lowering.
 //! The regular Result, ownership, effect and native checks run on generated code.
+mod escape;
 use super::{error, type_list, Check};
 use crate::native_contract::source_forms::{walk_expr_mut, walk_stmt_mut};
 use mikasa_syntax::{
@@ -29,12 +30,14 @@ struct Plan {
 }
 #[derive(Default, Clone)]
 struct Scope {
+    returning: Option<usize>,
     locals: BTreeMap<String, Type>,
     closures: HashMap<String, Expr>,
     plans: HashMap<String, Plan>,
 }
 #[derive(Default)]
 struct Pass {
+    families: Vec<escape::Family>,
     helpers: Vec<Item>,
     signatures: HashMap<String, Type>,
     serial: usize,
@@ -55,8 +58,9 @@ fn invoke(f: &Lifted, mut args: Vec<Expr>, span: Span) -> Expr {
         span,
     )
 }
-fn ty_name(t: &Type, at: Span) -> Check<&'static str> {
+fn ty_name(t: &Type, at: Span) -> Check<&str> {
     match t {
+        Type::Named(name, args) if args.is_empty() => Ok(name),
         Type::Int => Ok("int"),
         Type::Bool => Ok("bool"),
         Type::Str => Ok("str"),
@@ -229,6 +233,7 @@ impl Pass {
         };
         let args: Vec<_> = params.iter().cloned().zip(inputs.iter().cloned()).collect();
         let mut inner = scope.clone();
+        inner.returning = None;
         for (n, t) in &args {
             inner.locals.insert(n.clone(), t.clone());
             inner.plans.remove(n);
@@ -551,6 +556,12 @@ impl Pass {
                 optional: false,
             } = &callee.kind
             {
+                if field == "call" {
+                    if let Some(value) = self.call(scope, base, args, at)? {
+                        *e = value;
+                        return Ok(());
+                    }
+                }
                 let mut before = Vec::new();
                 let plan = if matches!(field.as_str(), "run" | "fold") {
                     self.plan(scope, base, &mut before)?
@@ -602,6 +613,10 @@ impl Pass {
                     return Ok(());
                 }
             }
+            if associated(callee) == Some("closure") {
+                *e = self.closure(scope, args, turbofish.as_deref(), at)?;
+                return Ok(());
+            }
             if let Some(name @ ("apply" | "combine" | "run")) = associated(callee) {
                 let n = if name == "combine" { 2 } else { 1 };
                 check_args(args, n + 1, at)?;
@@ -627,7 +642,7 @@ impl Pass {
             return self.block(body, &mut scope.clone());
         }
         if let Some(n) = ident(e) {
-            if scope.plans.contains_key(n) {
+            if scope.plans.contains_key(n) && !scope.locals.contains_key(n) {
                 return Err(error(
                     at,
                     "Fx plans must be consumed with run, fold or a combinator",
@@ -674,6 +689,9 @@ impl Pass {
                         out.push(stmt);
                         continue;
                     }
+                    if let Some(t) = ty {
+                        self.normalize(t, *span)?;
+                    }
                     if let Some(plan) = self.plan(scope, expr, &mut out)? {
                         if *mutable || ty.is_some() {
                             return Err(error(
@@ -686,9 +704,12 @@ impl Pass {
                     }
                     self.rewrite(expr, scope)?;
                     if let Some(t) = ty.clone().or_else(|| self.infer(expr, scope)) {
-                        scope.locals.insert(name.clone(), t);
+                        self.local(scope, name, t);
                     }
                 }
+                Stmt::Return {
+                    value: Some(value), ..
+                } if scope.returning.is_some() => self.escape(scope, value, &mut out)?,
                 Stmt::If {
                     cond, then, els, ..
                 } => {
@@ -716,7 +737,11 @@ impl Pass {
         }
 
         if let Some(tail) = &mut b.tail {
-            self.rewrite(tail, scope)?;
+            if scope.returning.is_some() {
+                self.escape(scope, tail, &mut out)?
+            } else {
+                self.rewrite(tail, scope)?
+            }
         }
         out.retain(|s| !matches!(s,Stmt::Let{value:Some(v),..} if matches!(v.kind,E::Closure{..}) && self.used_closures.contains(&(v.span.start as usize))));
         b.stmts = out;
@@ -746,17 +771,35 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
     }
     program.items.retain(|i| !is_marker(i));
     let mut pass = Pass::default();
-    for item in &program.items {
+    for item in &mut program.items {
         if let Item::Function {
-            name, return_type, ..
+            name,
+            return_type,
+            params,
+            span,
+            ..
         } = item
         {
+            if let Some(t) = return_type {
+                pass.normalize(t, *span)?;
+            }
+            for param in params {
+                if let Some(t) = &mut param.ty {
+                    pass.normalize(t, param.span)?;
+                }
+            }
             pass.signatures
                 .insert(name.clone(), return_type.clone().unwrap_or(Type::Unit));
         }
     }
     for item in &mut program.items {
-        if let Item::Function { body, params, .. } = item {
+        if let Item::Function {
+            body,
+            params,
+            return_type,
+            ..
+        } = item
+        {
             fn contains_fx(expr: &mut Expr, found: &mut bool) -> Check<()> {
                 if associated(expr).is_some() {
                     *found = true;
@@ -772,18 +815,22 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
                 contains_fx(e, &mut found)?
             }
             pass.used_closures.clear();
-            if !found {
+            if !found && pass.families.is_empty() {
                 continue;
             }
-            let mut scope = Scope::default();
+            let mut scope = Scope {
+                returning: return_type.as_ref().and_then(|t| pass.family_of(t)),
+                ..Scope::default()
+            };
             for p in params {
                 if let Some(t) = &p.ty {
-                    scope.locals.insert(p.name.clone(), t.clone());
+                    pass.local(&mut scope, &p.name, t.clone());
                 }
             }
             pass.block(body, &mut scope)?;
         }
     }
+    pass.finish(program)?;
     program.items.extend(pass.helpers);
     Ok(())
 }

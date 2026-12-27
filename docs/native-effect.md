@@ -291,7 +291,39 @@ A plan waits for `run(env)` or `fold::<B>(env, error, success)`. The first retur
 | `tap`, `ensuring` | Observe success or run an action with the environment after success or failure. |
 | `Fx::apply`, `Fx::combine`, `Fx::run` | Immediately call a function with one value, two values or an environment producing Result. |
 
-Astra specializes local plans with explicit types. Use immutable bindings and named functions or closures with Mikasa expressions and blocks. For portability prefer `int` and `bool` for success and error. The Result ABI restricts other payloads. Keep plans local and closures outside the session registry. The browser runs precompiled cases in WebAssembly. To change the logic, copy the code to `main.mika` and run `mikasa run main.mika`. Pure examples importing only `Fx` run without `--services`.
+The browser executes precompiled WebAssembly examples. Copy the code to `main.mika` to edit the logic. Pure Fx programs run without `--services` using `mikasa run main.mika`.
+
+### Closures that outlive the factory
+
+A closure can keep its captures after the function that created it returns. Use `FxFn<A,B>` for a function taking A and returning B. Use `move` to carry the captured values with it. This example prints 7 and 13. Both calls use the same increment of 3.
+
+```mikasa
+import { Fx, FxFn } from @effect
+
+func FxFn<int,int> offset(delta: int) {
+    return Fx::closure::<int,int>(move |x| x + delta)
+}
+
+func main() {
+    add = offset(3)
+    println(add.call(4))
+    println(add.call(10))
+}
+```
+
+To return a computation that may fail, declare `FxPlan<A,E,R>`. Build the plan with `Fx::access` or `Fx::make`. After the factory returns, bind the plan to a variable and use `run` or `fold`. You can also pass it to another function. In the price example each plan keeps its own rate and fee.
+
+### Receipts and structured errors
+
+The stock example returns `Result<Receipt,Rejection>`. For 4 units, read `r.amount.cents` in the success branch to get 20. For 11 units, the error branch receives `e.code` equal to 7 and `e.missing` equal to 3. Recovery uses this field to fulfil 8 units.
+
+Astra stores captures by value. Use immutable bindings and records with scalar fields. Closures with the same signature can capture different integers and booleans. For text and record captures use matching types across all variants of that signature. Recursive environments and references to a returned stack frame are unsupported. See [checked Result](./astra-result.md) for payload limits.
+
+- [Return a closure and call it twice](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.closure#effect-playground)
+- [Pass a returned closure to another function](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.dispatch#effect-playground)
+- [Keep two prices after the factory returns](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.plan#effect-playground)
+- [Read a nested receipt or a stock error](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.record#effect-playground)
+- [Recover from a structured error](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.rejection#effect-playground)
 
 ### Interactive examples
 
@@ -332,7 +364,7 @@ func main() {
 }
 ```
 
-Each operation below returns EffectResult with status, value, defect and cleanup_status. A red step can be part of the exercise. The following handler can still recover. Close every session with rt.close(), which returns a status code. The session has a bounded integer interface, one local queue, one stream, a semaphore and a deferred cell. Use separate sessions for isolated state. Plans and sessions are limited to 64 entries per registry and plans to 64 steps. Each time increment is between 0 and 60000 ms. Callback and fiber APIs use plan IDs and cooperative scheduling. Use local `Fx` plans for closures with captures.
+Each operation below returns EffectResult with status, value, defect and cleanup_status. A red step can be part of the exercise. The following handler can still recover. Close every session with rt.close(), which returns a status code. The session has a bounded integer interface, one local queue, one stream, a semaphore and a deferred cell. Use separate sessions for isolated state. Plans and sessions are limited to 64 entries per registry and plans to 64 steps. Each time increment is between 0 and 60000 ms. Callback and fiber APIs use plan IDs and cooperative scheduling. Use `Fx` or `FxPlan` for closures with captures.
 
 Common codes include −2 for a closed resource or invalid state, −3 for an invalid argument, −4 for a missing key, −8 for a pending read or timeout, −10 for interruption, −11 for capacity and −12 for a transaction conflict. See `examples/native/effect_runtime.mika` for ownership, overflow and cleanup checks.
 

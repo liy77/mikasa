@@ -149,7 +149,7 @@ func main() {
 }
 ```
 
-Run with `mikasa run --services main.mika`. Output: `42`. The [Effect API](./docs/en/native-effect.md) includes [generic Fx plans with captured Mikasa closures](./examples/native/effect_generic.mika). Use EffectRuntime for stateful tasks, queues and services.
+Run with `mikasa run --services main.mika`. Output: `42`. The [Effect API](./docs/en/native-effect.md) includes [generic Fx plans with captured Mikasa closures](./examples/native/effect_generic.mika). Return [owned FxFn closures and FxPlan values](./examples/native/effect_escaping.mika) from factories and match structured results. Use EffectRuntime for stateful tasks, queues and services.
 
 ### Real network messaging
 

@@ -1,13 +1,15 @@
-//! Scalar Results keep their private pair [tag, payload] and its full i64 lane.
-//! An owning Vec<int> success instead uses a private nested owner: Ok is
-//! [[0], moved_value] and Err is [[1, error]]. No handle masquerades as an
-//! integer, no absent payload is read, and extraction removes the only owner.
+//! Scalars and records use a private [tag, payload...] with full i64 lanes.
+//! When either branch owns a vector, the first nested vector holds the tag
+//! and any scalar fields. A second child owns the active vector, if present.
+//! Extraction on the matching path removes the only owner.
 //! Lower `?` to a normal Return *before* either ownership pass inserts drops.
 use super::{
     error, AssignOp, BinOp, Block, Check, Expr, ExprKind as E, Item, Literal, Pattern, Program,
     Span, Stmt, StrPart, Type, UnOp, NATIVE_TEXT_PACK, NATIVE_TEXT_UNPACK,
 };
 use std::collections::{HashMap, HashSet};
+mod records;
+use records::Records;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Lane {
@@ -17,11 +19,13 @@ enum Lane {
     NativeText,
     LiteralText,
     JsonDocument,
+    Record(usize),
 }
 
 impl Lane {
     fn ty(self) -> Type {
         match self {
+            Self::Record(_) => unreachable!("record type needs its layout"),
             Self::Int => Type::Int,
             Self::Bool => Type::Bool,
             Self::IntVector => Type::Vec(Box::new(Type::Int)),
@@ -47,7 +51,7 @@ impl Pair {
     }
 
     fn owns_payload(self) -> bool {
-        self.ok == Lane::IntVector
+        self.ok == Lane::IntVector || self.err == Lane::IntVector
     }
 
     fn storage_type(self) -> Type {
@@ -59,7 +63,12 @@ impl Pair {
     }
 }
 
-fn pair(t: Option<&Type>, span: Span, native_text: bool) -> Check<Option<Pair>> {
+fn pair(
+    records: &mut Records,
+    t: Option<&Type>,
+    span: Span,
+    native_text: bool,
+) -> Check<Option<Pair>> {
     let Some(Type::Named(n, _)) = t else {
         return Ok(None);
     };
@@ -70,14 +79,16 @@ fn pair(t: Option<&Type>, span: Span, native_text: bool) -> Check<Option<Pair>> 
     let fail = || {
         error(
             span,
-            "checked Result requires Result<int|bool|Vec<int>|str|JsonDocument, int|bool|literal str>",
+            "checked Result requires a supported scalar, record or Vec<int> in each branch",
         )
     };
     let (a, b) = args.split_once(',').ok_or_else(fail)?;
-    let scalar = |s| match s {
+    let mut scalar = |s: &str| match s {
         "i64" | "int" => Ok(Lane::Int),
         "bool" => Ok(Lane::Bool),
-        _ => Err(fail()),
+        "Vec<int>" | "Vec<i64>" => Ok(Lane::IntVector),
+        _ if s.contains('<') => Err(fail()),
+        _ => records.resolve(s, span, native_text),
     };
     let ok = match a {
         "Vec<int>" | "Vec<i64>" => Lane::IntVector,
@@ -193,7 +204,10 @@ fn invoke(name: &str, args: Vec<Expr>, at: Span) -> Expr {
     )
 }
 
-fn payload(s: &str, pair: Pair, lane: Lane, at: Span) -> Expr {
+fn payload(records: &Records, s: &str, pair: Pair, lane: Lane, at: Span) -> Expr {
+    if matches!(lane, Lane::Record(_)) {
+        return records.read(lane, s, pair.owns_payload(), &mut 1, at);
+    }
     if lane == Lane::IntVector {
         // Only generated Ok branches can extract the child. Removing it
         // transfers ownership; recursive drop now sees just the header.
@@ -250,6 +264,7 @@ fn callee(e: &Expr) -> Option<&str> {
 }
 
 pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
+    let mut records = Records::new(p);
     let mut sigs = HashMap::new();
     for item in &p.items {
         if let Item::Function {
@@ -259,7 +274,7 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
             ..
         } = item
         {
-            if let Some(pair) = pair(return_type.as_ref(), *span, native_text)? {
+            if let Some(pair) = pair(&mut records, return_type.as_ref(), *span, native_text)? {
                 if name == "main" || sigs.insert(name.clone(), pair).is_some() {
                     return Err(error(
                         *span,
@@ -298,6 +313,7 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
                 *return_type = Some(pair.storage_type())
             }
             let mut l = Lower {
+                records: &mut records,
                 sigs: &sigs,
                 result,
                 next: 0,
@@ -364,6 +380,7 @@ fn text_lookup(texts: Vec<mikasa_syntax::expr::StrTemplate>) -> Item {
     }
 }
 struct Lower<'a> {
+    records: &'a mut Records,
     sigs: &'a HashMap<String, Pair>,
     result: Option<Pair>,
     next: usize,
@@ -395,7 +412,11 @@ impl Lower<'_> {
                         ident(s, e.span)
                     } else {
                         Expr::new(
-                            E::Array(vec![index(s, 0, e.span), index(s, 1, e.span)]),
+                            E::Array(
+                                (0..=self.records.width(p.ok).max(self.records.width(p.err)))
+                                    .map(|i| index(s, i as i64, e.span))
+                                    .collect(),
+                            ),
                             e.span,
                         )
                     };
@@ -485,28 +506,23 @@ impl Lower<'_> {
             out.push(bind(&text, Type::Str, method_field(&n, "text", at), at));
             (text, Lane::NativeText)
         } else {
-            out.push(bind(&n, lane.ty(), arg, at));
+            out.push(bind(&n, self.records.ty(lane), arg, at));
             (n, lane)
         };
-        let v = if lane == Lane::Bool {
-            Expr::new(
-                E::If {
-                    cond: Box::new(ident(&stored, at)),
-                    then: Box::new(int(1, at)),
-                    els: Some(Box::new(int(0, at))),
-                },
-                at,
-            )
-        } else if lane == Lane::NativeText {
-            invoke(NATIVE_TEXT_PACK, vec![ident(&stored, at)], at)
+        let mut header = vec![int(i64::from(err), at)];
+        let members = if lane == Lane::IntVector {
+            vec![Expr::new(E::Array(header), at), ident(&stored, at)]
         } else {
-            ident(&stored, at)
-        };
-        let tag = int(i64::from(err), at);
-        let members = match (p.owns_payload(), err) {
-            (false, _) => vec![tag, v],
-            (true, true) => vec![Expr::new(E::Array(vec![tag, v]), at)],
-            (true, false) => vec![Expr::new(E::Array(vec![tag]), at), v],
+            self.records.pack(lane, ident(&stored, at), at, &mut header);
+            if p.owns_payload() {
+                vec![Expr::new(E::Array(header), at)]
+            } else {
+                header.resize_with(
+                    1 + self.records.width(p.ok).max(self.records.width(p.err)),
+                    || int(0, at),
+                );
+                header
+            }
         };
         let slot = self.temp();
         out.push(storage_bind(
@@ -559,7 +575,11 @@ impl Lower<'_> {
             at,
         );
         let failure = vec![
-            Stmt::Expr(invoke("eprintln", vec![payload(&n, p, p.err, at)], at)),
+            Stmt::Expr(invoke(
+                "eprintln",
+                vec![payload(self.records, &n, p, p.err, at)],
+                at,
+            )),
             Stmt::Expr(trap),
         ];
         out.push(Stmt::If {
@@ -570,7 +590,12 @@ impl Lower<'_> {
             span: at,
         });
         let success = self.temp();
-        out.push(bind(&success, p.ok.ty(), payload(&n, p, p.ok, at), at));
+        out.push(bind(
+            &success,
+            self.records.ty(p.ok),
+            payload(self.records, &n, p, p.ok, at),
+            at,
+        ));
         *e = ident(&success, at);
         Ok(())
     }
@@ -663,13 +688,13 @@ impl Lower<'_> {
         let n = self.temp();
         out.push(storage_bind(&n, p, *expr.clone(), at, true));
         let mut failure = Vec::new();
-        let error_value = if result.owns_payload() == p.owns_payload() {
+        let error_value = if result == p {
             ident(&n, at)
         } else {
             self.pack(
                 result,
                 true,
-                payload(&n, p, p.error_storage_lane(), at),
+                payload(self.records, &n, p, p.error_storage_lane(), at),
                 &mut failure,
                 at,
             )
@@ -682,14 +707,19 @@ impl Lower<'_> {
             els: None,
             span: at,
         });
-        if p.owns_payload() {
+        if p.owns_payload() || matches!(p.ok, Lane::Record(_)) {
             // A take must occur in a typed owner initializer, not as an
             // untyped inline expression. Later use moves this fresh owner.
             let value = self.temp();
-            out.push(bind(&value, p.ok.ty(), payload(&n, p, p.ok, at), at));
+            out.push(bind(
+                &value,
+                self.records.ty(p.ok),
+                payload(self.records, &n, p, p.ok, at),
+                at,
+            ));
             *e = ident(&value, at);
         } else {
-            *e = payload(&n, p, p.ok, at);
+            *e = payload(self.records, &n, p, p.ok, at);
         }
         Ok(())
     }
@@ -837,9 +867,12 @@ impl Lower<'_> {
                         let lane = if i == 1 { p.err } else { p.ok };
                         match &elems[0] {
                             Pattern::Wildcard => {}
-                            Pattern::Ident(v) => {
-                                body.push(bind(v, lane.ty(), payload(&n, p, lane, at), at))
-                            }
+                            Pattern::Ident(v) => body.push(bind(
+                                v,
+                                self.records.ty(lane),
+                                payload(self.records, &n, p, lane, at),
+                                at,
+                            )),
                             _ => return Err(error(at, "expected payload binding")),
                         };
                         // An arm block can contain explicit returns and/or a
@@ -889,7 +922,7 @@ impl Lower<'_> {
                 let original = name.clone();
                 self.unwrap_literal_result(e, out)?;
                 self.try_binding(e, out)?;
-                let decl = pair(ty.as_ref(), at, self.native_text)?;
+                let decl = pair(self.records, ty.as_ref(), at, self.native_text)?;
                 if let Some(p) = self.value(e) {
                     if *mutable || ty.is_some() && decl != Some(p) {
                         return Err(error(

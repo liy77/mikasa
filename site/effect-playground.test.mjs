@@ -455,15 +455,17 @@ test('runtime captures plans at fork and registration, and pending fibers are ca
 
 test('typed Fx examples execute closures with captures and distinct success and error types in WASM',async()=>{
  const {typedCatalog,execute,program}=await import('./assets/effect-runtime.js');
- assert.equal(typedCatalog.length,10);
+ assert.equal(typedCatalog.length,15);
  for(const n of [1,4,8,10,12,13,50]){
    const expected={map:[n,n+3,2*(n+3)],bool:[n,10,n>=10],apply:[n,3,n*n+3],
      catch:[n,n>12?-7:5*n,n>12?0:5*n],flat_map:[n,n+1,5*(n+1)],zip_with:[n,n*3,n*3+5],
-     filter:[n,8,n<8?n-8:n],provide:[n,n*5,(n+2)*5],recover:[-7,true,n],combine:[n,n>=10,n>=10?n+3:n]};
+     filter:[n,8,n<8?n-8:n],provide:[n,n*5,(n+2)*5],recover:[-7,true,n],combine:[n,n>=10,n>=10?n+3:n],
+     closure:[n,n+4,n+10],dispatch:[n,n+3,n*3],plan:[n,3*n+1,4*n+2],
+     record:[n,8,n>8?8-n:n*5],rejection:[n,Math.max(0,n-8),Math.min(8,n)]};
    for(const demo of typedCatalog){
      assert.deepEqual((await execute(e,demo,n)).map(r=>r.value),expected[demo.id],demo.id);
      const code=program(demo,n);
-     assert.ok(code.startsWith('import { Fx } from @effect'));
+     assert.ok(code.startsWith('import { Fx') && code.includes(' } from @effect'));
      assert.ok(code.includes('n = '+n+'\n'));
      assert.doesNotMatch(code,/@js|EffectRuntime/);
    }

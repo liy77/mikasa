@@ -417,7 +417,94 @@ pub extern "C" fn typed_demo(mode: i32, n: i64, field: i32) -> i64 {
                 Fx::combine(n, enabled, |x, b| if b { x + bonus } else { x }),
             ]
         }
+        10..=14 => saved::values(mode, n),
         _ => return i64::MIN,
     };
     row[field as usize]
+}
+
+mod saved {
+    use super::effect::{Fx, FxFn, FxPlan};
+    fn offset(delta: i64) -> FxFn<i64, i64> {
+        Fx::closure(move |x| x + delta)
+    }
+    fn scale(factor: i64) -> FxFn<i64, i64> {
+        Fx::closure(move |x| x * factor)
+    }
+    fn use_saved(f: FxFn<i64, i64>, n: i64) -> i64 {
+        f.call(n)
+    }
+    fn price(rate: i64, fee: i64) -> FxPlan<i64, i64, i64> {
+        let base = Fx::access::<i64, i64, i64>(move |units| units * rate);
+        base.map(move |x| x + fee)
+    }
+    fn checkout(p: FxPlan<i64, i64, i64>, n: i64) -> i64 {
+        p.fold(n, |e| e, |x| x)
+    }
+    struct Money {
+        cents: i64,
+        paid: bool,
+    }
+    struct Receipt {
+        amount: Money,
+        units: i64,
+    }
+    struct Rejection {
+        code: i64,
+        missing: i64,
+    }
+    fn warehouse(stock: i64) -> FxPlan<Receipt, Rejection, i64> {
+        Fx::make(move |n| {
+            if n > stock {
+                Err(Rejection {
+                    code: 7,
+                    missing: n - stock,
+                })
+            } else {
+                Ok(Receipt {
+                    amount: Money {
+                        cents: n * 5,
+                        paid: true,
+                    },
+                    units: n,
+                })
+            }
+        })
+    }
+    pub(super) fn values(mode: i32, n: i64) -> [i64; 3] {
+        match mode {
+            10 => {
+                let add = offset(n);
+                [n, add.call(4), add.call(10)]
+            }
+            11 => [n, use_saved(offset(3), n), use_saved(scale(3), n)],
+            12 => [n, checkout(price(3, 1), n), checkout(price(4, 2), n)],
+            13 => [
+                n,
+                8,
+                warehouse(8).fold(
+                    n,
+                    |e| {
+                        debug_assert_eq!(e.code, 7);
+                        -e.missing
+                    },
+                    |r| {
+                        debug_assert!(r.amount.paid);
+                        r.amount.cents
+                    },
+                ),
+            ],
+            14 => {
+                let shortage = warehouse(8).map_error(|e| e.missing);
+                let available = shortage.map(|r| r.units);
+                let partial = available.catch_all(|missing| n - missing);
+                [
+                    n,
+                    shortage.fold(n, |e| e, |_| 0),
+                    partial.fold(n, |e| e, |x| x),
+                ]
+            }
+            _ => [i64::MIN; 3],
+        }
+    }
 }

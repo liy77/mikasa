@@ -291,7 +291,39 @@ O plano espera até `run(env)` ou `fold::<B>(env, erro, sucesso)`. O primeiro de
 | `tap`, `ensuring` | Observe o sucesso ou execute uma ação com o ambiente após sucesso ou erro. |
 | `Fx::apply`, `Fx::combine`, `Fx::run` | Chame imediatamente uma função com um valor, dois valores ou um ambiente que produz Result. |
 
-O Astra especializa planos locais com tipos explícitos. Use vínculos imutáveis, funções nomeadas ou closures com expressões e blocos Mikasa. Para rodar em todos os backends, prefira `int` e `bool` para sucesso e erro. A ABI de Result restringe outros tipos. Não devolva o próprio plano de uma função nem armazene closures na sessão. O navegador executa casos pré-compilados em WebAssembly. Para editar a lógica, copie o código para `main.mika` e execute `mikasa run main.mika`. Os exemplos que importam apenas `Fx` e fazem cálculos puros funcionam sem `--services`.
+O navegador executa os exemplos pré-compilados em WebAssembly. Copie o código para `main.mika` para editar a lógica. Os cálculos puros de Fx funcionam sem `--services` com `mikasa run main.mika`.
+
+### Closures que sobrevivem ao retorno
+
+Uma closure pode guardar valores depois que a função que a criou termina. Use `FxFn<A,B>` para receber A e devolver B. Escreva `move` para levar os valores capturados junto com a função. O exemplo imprime 7 e 13. Cada chamada lê o mesmo incremento de 3.
+
+```mikasa
+import { Fx, FxFn } from @effect
+
+func FxFn<int,int> offset(delta: int) {
+    return Fx::closure::<int,int>(move |x| x + delta)
+}
+
+func main() {
+    add = offset(3)
+    println(add.call(4))
+    println(add.call(10))
+}
+```
+
+Para devolver um cálculo que pode falhar, declare `FxPlan<A,E,R>`. Monte o plano com `Fx::access` ou `Fx::make`. Depois do retorno, atribua o plano a uma variável e execute `run` ou `fold`. Você também pode passar a variável para outra função. No exemplo de preços, cada plano retém sua própria tarifa e taxa.
+
+### Recibos e erros estruturados
+
+O exemplo de estoque retorna `Result<Receipt,Rejection>`. Com 4 unidades, leia `r.amount.cents` no ramo de sucesso para obter 20. Com 11, o ramo de erro recebe `e.code` igual a 7 e `e.missing` igual a 3. A recuperação usa esse campo para atender 8 unidades.
+
+O Astra guarda as capturas por valor. Use vínculos imutáveis e registros com campos escalares. Closures com a mesma assinatura podem capturar inteiros e booleanos diferentes. Para capturas de texto ou registros, use os mesmos tipos em todas as variantes da assinatura. Ambientes recursivos e referências à pilha de uma função encerrada ficam fora desse modelo. Consulte os limites de [Result verificado](./astra-result.md).
+
+- [Retorne uma closure e chame duas vezes](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.closure#effect-playground)
+- [Passe uma closure retornada para outra função](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.dispatch#effect-playground)
+- [Guarde dois preços após o retorno da função](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.plan#effect-playground)
+- [Leia um recibo aninhado ou um erro de estoque](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.record#effect-playground)
+- [Recupere um erro com vários campos](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.rejection#effect-playground)
 
 ### Exemplos interativos
 
@@ -332,7 +364,7 @@ func main() {
 }
 ```
 
-Cada operação abaixo retorna EffectResult com status, valor, defeito e status de limpeza. Uma etapa vermelha pode fazer parte do exercício. A etapa seguinte pode recuperar o erro. Feche toda sessão com rt.close(), que devolve um código de status. A sessão usa uma interface limitada a inteiros, uma fila local, um fluxo, um semáforo e uma célula de resolução única. Use sessões separadas para isolar estados. Há até 64 sessões por registro, 64 planos por sessão e 64 etapas por plano. Cada avanço de tempo aceita de 0 a 60000 ms. Callbacks e fibras usam IDs de planos e agendamento cooperativo. Para closures com captura, use os planos locais de `Fx`.
+Cada operação abaixo retorna EffectResult com status, valor, defeito e status de limpeza. Uma etapa vermelha pode fazer parte do exercício. A etapa seguinte pode recuperar o erro. Feche toda sessão com rt.close(), que devolve um código de status. A sessão usa uma interface limitada a inteiros, uma fila local, um fluxo, um semáforo e uma célula de resolução única. Use sessões separadas para isolar estados. Há até 64 sessões por registro, 64 planos por sessão e 64 etapas por plano. Cada avanço de tempo aceita de 0 a 60000 ms. Callbacks e fibras usam IDs de planos e agendamento cooperativo. Para closures com captura, use `Fx` ou `FxPlan`.
 
 Códigos comuns incluem −2 para recurso fechado ou estado inválido, −3 para argumento inválido, −4 para chave ausente, −8 para leitura pendente ou prazo vencido, −10 para interrupção, −11 para limite de capacidade e −12 para conflito de transação. Consulte `examples/native/effect_runtime.mika` para verificações de isolamento, limites e limpeza.
 

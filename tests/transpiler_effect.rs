@@ -83,6 +83,7 @@ fn effect_plans_and_tasks_share_real_rust_runtime() {
         (include_str!("../examples/native/effect_operators.mika"), 27),
         (include_str!("../examples/native/effect_runtime.mika"), 28),
         (include_str!("../examples/native/effect_generic.mika"), 23),
+        (include_str!("../examples/native/effect_escaping.mika"), 9),
     ] {
         fs::write(f.0.join("main.mika"), example).unwrap();
         let out = Command::new(cli)
@@ -141,20 +142,23 @@ fn effect_plans_and_tasks_share_real_rust_runtime() {
     any(target_os = "linux", target_os = "windows")
 ))]
 fn pure_fx_runs_without_service_companion() {
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("examples/native/effect_generic.mika");
-    let out = Command::new(env!("CARGO_BIN_EXE_mikasa"))
-        .arg("run")
-        .arg(source)
-        .output()
-        .unwrap();
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-    assert_eq!(
-        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
-        "true\n".repeat(23)
-    );
+    for (file, count) in [("effect_generic.mika", 23), ("effect_escaping.mika", 9)] {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples/native")
+            .join(file);
+        let out = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+            .arg("run")
+            .arg(source)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+            "true\n".repeat(count)
+        );
+    }
 }

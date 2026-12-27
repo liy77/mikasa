@@ -376,7 +376,7 @@ try {
    await js('document.querySelector("[data-effect-tab=outcome]").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));');
    assert.equal(await js('document.querySelector("[data-effect-tab=cleanup]").getAttribute("aria-selected")'),'true');
    await select('outcome');
-   for(const [index,count] of [[1,75],[2,10]]){
+   for(const [index,count] of [[1,75],[2,15]]){
     await js('document.querySelectorAll(".effect-switch button")['+index+'].click()');
     await eventually(()=>js('document.querySelector(".effect-companion select")?.options.length === '+count),'native examples');
     const palette=await js('new Set(Array.from(document.querySelectorAll(".effect-companion code[data-lang=mikasa] span"),n=>getComputedStyle(n).color)).size');

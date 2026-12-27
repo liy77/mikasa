@@ -137,6 +137,7 @@ fn effect_composition_and_races_preserve_outcomes_and_ownership() {
         ("effect_operators.mika", 27),
         ("effect_runtime.mika", 28),
         ("effect_generic.mika", 23),
+        ("effect_escaping.mika", 9),
     ] {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/native")
@@ -146,8 +147,8 @@ fn effect_composition_and_races_preserve_outcomes_and_ownership() {
             target_arch = "x86_64",
             any(target_os = "windows", target_os = "linux")
         )) {
-            // The pure fixture runs as a standalone executable in transpiler_effect.
-            if file != "effect_generic.mika" {
+            // The pure fixtures run as a standalone executable in transpiler_effect.
+            if !matches!(file, "effect_generic.mika" | "effect_escaping.mika") {
                 modes.push(&["native-services"]);
             }
             if cfg!(feature = "jit") {

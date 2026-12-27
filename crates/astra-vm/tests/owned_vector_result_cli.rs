@@ -105,8 +105,8 @@ func main() {
             "requires Int, got Bool",
         ),
         (
-            "func Result<Vec<int>,Vec<int>> make() { return Err([]) }\nfunc main() {}",
-            "checked Result requires",
+            "func Result<Vec<int>,Vec<int>> make() { return Err([false]) }\nfunc main() {}",
+            "requires Int, got Bool",
         ),
         (
             "func Result<Vec<Vec<int>>,int> make() { return Ok([]) }\nfunc main() {}",
@@ -158,4 +158,56 @@ func main() {{
     let expected = "65536 120 120\n-1\n-1\n";
     assert_eq!(success(s.astra(&["run", "main.mika"])), expected);
     assert_eq!(success(s.windows_or_linux()), expected);
+}
+
+#[test]
+fn result_preserves_the_active_payload_across_propagation() {
+    for (src, expected) in [
+        (
+            r#"func Result<Vec<int>,Vec<int>> collect(ok: bool) {
+    if ok { return Ok([5, 7]) }
+    return Err([9, 11])
+}
+func Result<int,Vec<int>> head(ok: bool) {
+    values = collect(ok)?
+    return Ok(values[0])
+}
+func main() {
+    match collect(true) { Ok(data) => println(data[1]), Err(_) => {} }
+    match collect(false) { Ok(_) => {}, Err(err) => println(err[1]) }
+    match head(true) { Ok(n) => println(n), Err(_) => {} }
+    match head(false) { Ok(_) => {}, Err(err) => println(err[0]) }
+}"#,
+            "7\n11\n5\n9\n",
+        ),
+        (
+            r#"struct Info {
+    qty: int,
+    good: bool,
+}
+struct Problem {
+    retry: bool,
+    info: Info,
+}
+func Result<Info,Problem> check(n: int) {
+    if n > 8 { return Err(Problem { retry: true, info: Info { qty: n - 8, good: false } }) }
+    return Ok(Info { qty: n, good: true })
+}
+func Result<int,Problem> read(n: int) {
+    row = check(n)?
+    return Ok(row.qty)
+}
+func main() {
+    match read(3) { Ok(x) => println(x), Err(_) => {} }
+    match read(10) { Ok(_) => {}, Err(problem) => println(problem.info.qty) }
+}"#,
+            "3\n2\n",
+        ),
+    ] {
+        let s = Scratch::new(src);
+        assert_eq!(success(s.astra(&["run", "--owned", "main.mika"])), expected);
+        assert_eq!(success(s.windows_or_linux()), expected);
+        #[cfg(feature = "jit")]
+        assert_eq!(success(s.astra(&["jit", "main.mika"])), expected);
+    }
 }

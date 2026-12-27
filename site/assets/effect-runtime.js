@@ -374,8 +374,100 @@ value = Fx::combine::<int,bool,int>(n, enabled, |x, b| {
 println(n)
 println(enabled)
 println(value)`, [1]],
-].map(([id,en,pt,labels,body,booleans=[]],lesson)=>({
-  id,en,pt,body,lesson,booleans,steps:labels.split(' ').map(x=>[x]),names:[body]
+  ["closure","Return a closure and call it twice","Retorne uma closure e chame duas vezes","n first second",`add = offset(n)
+println(n)
+println(add.call(4))
+println(add.call(10))`,[],"Fx, FxFn",`func FxFn<int,int> offset(delta: int) {
+    return Fx::closure::<int,int>(move |value| value + delta)
+}`,"Try changing n. The same function keeps the offset for both calls.","Mude n. A mesma função conserva o valor capturado para as duas chamadas."],
+  ["dispatch","Pass a returned closure to another function","Passe uma closure retornada para outra função","n add scale",`add = offset(3)
+triple = scale(3)
+println(n)
+println(use_saved(add, n))
+println(use_saved(triple, n))`,[],"Fx, FxFn",`func FxFn<int,int> offset(delta: int) {
+    return Fx::closure::<int,int>(move |value| value + delta)
+}
+
+func FxFn<int,int> scale(factor: int) {
+    return Fx::closure::<int,int>(move |value| value * factor)
+}
+
+func int use_saved(f: FxFn<int,int>, n: int) {
+    return f.call(n)
+}`,"Both functions capture 3. One adds it, the other multiplies by it.","As duas funções capturam 3. Uma soma e a outra multiplica."],
+  ["plan","Keep two prices after the factory returns","Guarde dois preços após o retorno da função","n basic express",`basic = price(3, 1)
+express = price(4, 2)
+println(n)
+println(checkout(basic, n))
+println(checkout(express, n))`,[],"Fx, FxPlan",`func FxPlan<int,int,int> price(rate: int, fee: int) {
+    base = Fx::access::<int,int,int>(move |units| units * rate)
+    return base.map::<int>(move |x| x + fee)
+}
+
+func int checkout(plan: FxPlan<int,int,int>, units: int) {
+    return plan.fold::<int>(units, |e| e, |x| x)
+}`,"Each plan owns its rate and fee. Compare both for the same quantity.","Cada plano guarda a própria tarifa e taxa. Compare os dois para a mesma quantidade."],
+  ["record","Read a nested receipt or a stock error","Leia um recibo aninhado ou um erro de estoque","n stock reserve",`store = warehouse(8)
+println(n)
+println(8)
+println(store.fold::<int>(n, |e| 0 - e.missing, |r| r.amount.cents))`,[],"Fx, FxPlan",`struct Money {
+    cents: int,
+    paid: bool,
+}
+
+struct Receipt {
+    amount: Money,
+    units: int,
+}
+
+struct Rejection {
+    code: int,
+    missing: int,
+}
+
+func Result<Receipt,Rejection> reserve(n: int, stock: int) {
+    if n > stock {
+        return Err(Rejection { code: 7, missing: n - stock })
+    }
+    return Ok(Receipt { amount: Money { cents: n * 5, paid: true }, units: n })
+}
+
+func FxPlan<Receipt,Rejection,int> warehouse(stock: int) {
+    return Fx::make::<Receipt,Rejection,int>(move |n| reserve(n, stock))
+}`,"Try 8 and 11. Success returns cents. A negative result gives the number of missing units.","Experimente 8 e 11. O sucesso retorna centavos. Um valor negativo indica quantas unidades faltam."],
+  ["rejection","Recover from a structured error","Recupere um erro com vários campos","n missing partial",`store = warehouse(8)
+shortage = store.map_error::<int>(|e| e.missing)
+available = shortage.map::<int>(|r| r.units)
+partial = available.catch_all(|missing| n - missing)
+println(n)
+println(shortage.fold::<int>(n, |e| e, |r| 0))
+println(partial.fold::<int>(n, |e| e, |x| x))`,[],"Fx, FxPlan",`struct Money {
+    cents: int,
+    paid: bool,
+}
+
+struct Receipt {
+    amount: Money,
+    units: int,
+}
+
+struct Rejection {
+    code: int,
+    missing: int,
+}
+
+func Result<Receipt,Rejection> reserve(n: int, stock: int) {
+    if n > stock {
+        return Err(Rejection { code: 7, missing: n - stock })
+    }
+    return Ok(Receipt { amount: Money { cents: n * 5, paid: true }, units: n })
+}
+
+func FxPlan<Receipt,Rejection,int> warehouse(stock: int) {
+    return Fx::make::<Receipt,Rejection,int>(move |n| reserve(n, stock))
+}`,"For n above 8, subtract the missing quantity from the order.","Acima de 8, subtraia do pedido a quantidade que faltou."],
+].map(([id,en,pt,labels,body,booleans=[],imports='Fx',prefix='',helpEN,helpPT],lesson)=>({
+  id,en,pt,body,lesson,booleans,imports,prefix,helpEN,helpPT,steps:labels.split(' ').map(x=>[x]),names:[body,prefix,imports]
 }));
 
 function validateInput(n){
@@ -392,7 +484,7 @@ function calls(sample,n){
 export function program(sample,n){
   if(sample.lesson!==undefined){
     validateInput(n);
-    return ['import { Fx } from @effect','','func main() {','    n = '+n,
+    return ['import { '+sample.imports+' } from @effect','',...(sample.prefix?[sample.prefix,'']:[]),'func main() {','    n = '+n,
       ...sample.body.split('\n').map(line=>'    '+line),'}'].join('\n');
   }
   const lines=['import { EffectRuntime } from @effect','','func main() {','    rt = EffectRuntime::open()',
@@ -414,7 +506,7 @@ export async function execute(engine,sample,n,before=()=>{},after=()=>{}){
       const value=Number(engine.typed_demo(sample.lesson,BigInt(n),i));
       if(!Number.isSafeInteger(value))throw RangeError('Unknown Fx lesson');
       // A folded error is also one of the printed values. Keep its failure tile until recovery.
-      const status=(name==='fail'||name==='make')&&value<0?value:0;
+      const status=(name==='fail'||name==='make'||name==='reserve')&&value<0?value:0;
       const row={name,status,value:sample.booleans.includes(i)?Boolean(value):value,cleanup:0,defect:0};
       rows.push(row);
       after(i,row);

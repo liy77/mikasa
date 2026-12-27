@@ -1,0 +1,67 @@
+import { Fx, FxPlan, FxFn } from @effect
+
+struct Money {
+    cents: int,
+    paid: bool,
+}
+
+struct Receipt {
+    amount: Money,
+    units: int,
+}
+
+struct Rejection {
+    code: int,
+    missing: int,
+}
+
+func FxFn<int,int> offset(delta: int) {
+    return Fx::closure::<int,int>(move |value| value + delta)
+}
+
+func FxFn<int,int> scale(factor: int) {
+    return Fx::closure::<int,int>(move |value| value * factor)
+}
+
+func int use_saved(f: FxFn<int,int>, n: int) {
+    return f.call(n)
+}
+
+func FxPlan<int,int,int> price(rate: int, fee: int) {
+    base = Fx::access::<int,int,int>(move |units| units * rate)
+    return base.map::<int>(move |x| x + fee)
+}
+
+func int checkout(plan: FxPlan<int,int,int>, units: int) {
+    return plan.fold::<int>(units, |e| e, |x| x)
+}
+
+func Result<Receipt,Rejection> reserve(n: int, stock: int) {
+    if n > stock {
+        return Err(Rejection { code: 7, missing: n - stock })
+    }
+    return Ok(Receipt { amount: Money { cents: n * 5, paid: true }, units: n })
+}
+
+func FxPlan<Receipt,Rejection,int> warehouse(stock: int) {
+    return Fx::make::<Receipt,Rejection,int>(move |n| reserve(n, stock))
+}
+
+func main() {
+    add = offset(3)
+    triple = scale(3)
+    println(add.call(5) == 8)
+    println(add.call(7) == 10)
+    println(use_saved(triple, 5) == 15)
+    a = price(3, 1)
+    b = price(4, 2)
+    println(a.fold::<int>(4, |e| e, |v| v) == 13)
+    println(checkout(b, 4) == 18)
+    store = warehouse(8)
+    println(store.fold::<int>(4, |e| e.code, |r| r.amount.cents) == 20)
+    println(store.fold::<int>(13, |e| e.missing, |r| r.units) == 5)
+    paid = store.map::<bool>(|r| r.amount.paid)
+    println(paid.fold::<bool>(1, |e| false, |ok| ok))
+    short = store.map_error::<int>(|e| e.missing)
+    println(short.fold::<int>(10, |e| e, |r| r.units) == 2)
+}
