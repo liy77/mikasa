@@ -113,13 +113,13 @@ pub fn system_method_targets(class: &str, method: &str) -> Option<&'static [&'st
         ) => Some(&["linux"]),
         (
             "MacOS",
-            "machine" | "machine_into" | "physical_memory" | "logical_cpu_count" | "physical_cpu_count"
-            | "uptime_raw_nanos",
+            "machine" | "machine_into" | "physical_memory" | "logical_cpu_count"
+            | "physical_cpu_count" | "uptime_raw_nanos",
         ) => Some(&["macos"]),
         (
             "IOS",
-            "machine" | "machine_into" | "physical_memory" | "logical_cpu_count" | "physical_cpu_count"
-            | "uptime_raw_nanos",
+            "machine" | "machine_into" | "physical_memory" | "logical_cpu_count"
+            | "physical_cpu_count" | "uptime_raw_nanos",
         ) => Some(&["ios"]),
         (
             "Android",

@@ -889,7 +889,14 @@ mod tests {
             assert!(module.methods.contains_key(name), "missing {name}");
         }
         let value = &library.classes["JsValue"];
-        for name in ["as_int", "as_float", "as_bool", "as_string", "status", "error"] {
+        for name in [
+            "as_int",
+            "as_float",
+            "as_bool",
+            "as_string",
+            "status",
+            "error",
+        ] {
             assert!(value.methods.contains_key(name), "missing {name}");
         }
     }
@@ -1122,6 +1129,20 @@ mod tests {
             "all",
             "all2",
             "all_pure",
+            "race",
+            "race_all",
+            "catch",
+            "timeout",
+            "retry",
+            "repeat",
+            "repeat_while",
+            "eventually",
+            "for_each",
+            "partition",
+            "validate",
+            "add_finalizer",
+            "acquire_release",
+            "scoped",
             "fail_plan",
             "succeed_plan",
             "die_plan",

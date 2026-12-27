@@ -113,7 +113,7 @@ impl HttpState {
             653 => request!().timeout(b),
             654 => request!().redirects(b),
             655 => {
-                let response = request!().send();
+                let response = request!().send_hosted();
                 self.answer(response)
             }
             // One round trip when the caller only needs a checked byte count.
@@ -128,7 +128,7 @@ impl HttpState {
                 if !(100..=599).contains(&b) || c != 0 || d != 0 {
                     return Ok(INVALID);
                 }
-                let response = request!().send();
+                let response = request!().send_hosted();
                 if !response.valid() {
                     response.status()
                 } else if response.status() != b {

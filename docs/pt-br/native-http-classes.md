@@ -48,7 +48,7 @@ Os métodos de configuração e fechamento retornam 0 em caso de sucesso. Um res
 | system_roots() | int | Inclui os certificados de confiança do sistema junto às raízes da biblioteca. |
 | limit(bytes: int) | int | Limita a resposta descomprimida em bytes. Zero remove o limite. Uma resposta maior falha com -6. |
 | compressed() | int | Negocia gzip e descomprime a resposta. Os tamanhos conhecidos se referem aos bytes descomprimidos. |
-| proxy(url: &str) | int | Define a URL do proxy. Texto vazio usa as configurações do sistema. Por padrão a conexão é direta. |
+| proxy(url: &str) | int | Por padrão o cliente se conecta diretamente. HTTP/1.1 e HTTP/2 aceitam uma URL de proxy ou texto vazio para as configurações do sistema. HTTP/3 exige SOCKS5 com UDP ASSOCIATE quando há proxy. |
 | connect_ahead() | int | Agenda um HEAD em segundo plano para a raiz da origem, sem caminho original, consulta, cabeçalhos ou corpo. O retorno não garante conexão. |
 | start() | [HttpResponse](#httpresponse) | Inicia o envio e devolve a resposta em fluxo. Use wait e read_into ou read_line. Fechar a resposta cancela o trabalho pendente. |
 | download(path: &str) | [HttpResponse](#httpresponse) | Grava o corpo 2xx no caminho e informa os bytes em body_length. Remove o arquivo incompleto. Para preservar um arquivo anterior, use send_to_file. |
@@ -221,7 +221,11 @@ Erros de validação antes do envio deixam a requisição aberta. Uma tentativa 
 
 ## HTTP/2, HTTP/3 e QUERY
 
-Use `protocol(0)` para negociação automática de HTTP/1.1 ou HTTP/2 em HTTPS. Use `1` para HTTP/1.1, `2` para exigir HTTP/2 (conhecimento prévio no HTTP sem TLS) ou `3` para HTTP/3 com QUIC, TLS 1.3 e ALPN h3. Verifique o retorno antes de enviar. Uma seleção inválida preserva a configuração anterior. A resposta informa a versão recebida. Em HTTP/3, use uma URL https com porta UDP acessível. Cada transferência abre uma conexão QUIC. Proxy, gzip, CONNECT e redirecionamentos automáticos ficam indisponíveis nesse modo e retornam -3.
+Use `protocol(0)` para negociação automática de HTTP/1.1 ou HTTP/2 em HTTPS. Use `1` para HTTP/1.1, `2` para exigir HTTP/2 (conhecimento prévio no HTTP sem TLS) ou `3` para HTTP/3 com QUIC, TLS 1.3 e ALPN h3. Verifique o retorno antes de enviar. Uma seleção inválida preserva a configuração anterior. A resposta informa a versão recebida. Em HTTP/3, use uma URL https com porta UDP acessível.
+
+A biblioteca reutiliza a conexão QUIC quando a origem e a configuração TLS coincidem. Para aceitar gzip, chame `compressed()`. O limite definido com `limit(bytes)` é aplicado ao conteúdo descomprimido. Use `redirects(n)` para seguir até n redirecionamentos HTTPS. A mudança de origem exige `cross_origin()`. A biblioteca remove Authorization e Cookie nessa mudança. Evite chaves em cabeçalhos personalizados.
+
+Para usar um proxy com HTTP/3, configure `proxy("socks5://127.0.0.1:1080")` com um serviço que aceite UDP ASSOCIATE sem autenticação. O proxy resolve o destino. O cliente verifica o certificado do servidor original. O transporte QUIC rejeita proxy HTTP comum, seleção automática de proxy e túneis CONNECT com -3. A falha não causa uma conexão direta por fora do proxy.
 
 O método [QUERY](https://www.rfc-editor.org/rfc/rfc10008.html) aceita uma consulta no corpo. O servidor define o formato e pode anunciá-lo em Accept-Query. Use `query_request` para o verbo e `query` para adicionar um parâmetro à URL. O exemplo requer uma API que aceite JSON e um certificado confiável.
 

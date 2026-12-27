@@ -18,13 +18,32 @@ effect-failure.wav | error.ogg | 798a782a320756af3d9cffc9dff15135706396ea58ed4ea
 effect-fatal.wav | cinematic/blocked.ogg | 8ef63dfe60f15a0686531eae569d9c3473dfbd9baf130d04195d1bb7a71d5878 | 42a25c3deafa989d7f3c569846cdf2322ac3162d25e433219b9b62b5acb062fa
 Fatal source: https://github.com/romainsimon/uisfx/blob/9950fe66f993a6660dab9c2651dcbcd899ffd83b/packages/uisfx/sounds/cinematic/blocked.ogg
 
-Original primary audio assets (effect-ui-*.wav)
-------------------------------------------------
-The five new primary samples are original non-musical UI transients, generated
-by site/generate-effect-ui-sounds.py. No external audio recordings, notes,
-chords, scale sequences or source code from the reference were incorporated.
-Design inspiration: synchronized, envelope-shaped status feedback in Visual
-Effect (https://effect.kitlangton.com/), MIT project by Kit Langton:
-https://github.com/kitlangton/visual-effect/blob/2f910e4a2fe2910ed6f6f550e7531ca5afe73e94/src/sounds/TaskSounds.ts
-The existing CC0 samples documented above are available as local media
-fallbacks. No runtime third-party audio or Tone.js dependency.
+Primary effect-ui-*.wav assets
+
+Five individual UI events rendered offline with Tone.js 15.1.22. The oscillator,
+envelope and effect settings are adapted from Kit Langton’s Visual Effect.
+The generator fixes a single voice per event, trims reverb and sets peak levels.
+Source: https://github.com/kitlangton/visual-effect/blob/2f910e4a2fe2910ed6f6f550e7531ca5afe73e94/src/sounds/TaskSounds.ts
+Rebuild with site/generate-effect-ui-sounds.mjs. The CC0 files above remain fallbacks.
+
+MIT License
+
+Copyright (c) 2025 Kit Langton
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

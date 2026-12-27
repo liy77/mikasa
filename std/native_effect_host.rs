@@ -1,7 +1,5 @@
 // Rust backend only: share the exact Tokio-backed task registry from @async.
 use mikasa_native_tasks::Task;
-use std::collections::BTreeMap;
-use std::sync::Mutex;
 fn task_effect(status: i64, value: i64) -> EffectResult {
     match status {
         1 => Effect::succeed(value),
@@ -33,7 +31,12 @@ impl EffectPlan {
                 let _ = task.cancel();
             }
             let code = task.close();
-            return task_effect(result.status, result.value).with_cleanup(if code == 1 {
+            let status = if result.status == 1 && self.a > ms {
+                0
+            } else {
+                result.status
+            };
+            return task_effect(status, result.value).with_cleanup(if code == 1 {
                 0
             } else {
                 code
@@ -104,129 +107,188 @@ impl EffectPlan {
         }
         Effect::die(-3)
     }
-    pub fn ensuring(&self, cleanup: EffectPlan) -> EffectResult {
-        let result = self.run();
-        let done = cleanup.run();
-        result.with_cleanup(if done.cleanup_status != 0 {
+}
+impl Effect {
+    pub fn catch(plan: EffectPlan, fallback: EffectPlan) -> EffectResult {
+        let result = plan.run();
+        if result.is_failure() && result.cleanup_status == 0 {
+            fallback.run()
+        } else {
+            result
+        }
+    }
+    pub fn timeout(plan: EffectPlan, ms: i64) -> EffectResult {
+        plan.timeout(ms)
+    }
+    pub fn retry(plan: EffectPlan, policy: RetryPolicy) -> EffectResult {
+        plan.retry(policy)
+    }
+    pub fn eventually(plan: EffectPlan, attempts: i64) -> EffectResult {
+        plan.retry(RetryPolicy::immediate(attempts))
+    }
+    pub fn repeat(plan: EffectPlan, times: i64, spacing_ms: i64) -> EffectResult {
+        Self::repeat_while(plan, times, spacing_ms, 60000)
+    }
+    pub fn repeat_while(
+        plan: EffectPlan,
+        times: i64,
+        spacing_ms: i64,
+        budget_ms: i64,
+    ) -> EffectResult {
+        if !(1..=64).contains(&times)
+            || !(0..=60000).contains(&spacing_ms)
+            || !(0..=60000).contains(&budget_ms)
+        {
+            return Self::fail(-3);
+        }
+        let deadline = Deadline::after(budget_ms);
+        let mut last = plan.run();
+        for _ in 1..times {
+            if !last.ok() || deadline.remaining_ms() <= spacing_ms {
+                break;
+            }
+            if spacing_ms > 0 {
+                let waited = Self::sleep(spacing_ms).run();
+                if !waited.ok() {
+                    return waited;
+                }
+            }
+            if deadline.remaining_ms() <= 0 {
+                break;
+            }
+            last = plan.run();
+        }
+        last
+    }
+    pub fn for_each(values: Vec<i64>, op: i64, operand: i64) -> EffectBatch {
+        let failed = |status| EffectBatch {
+            status,
+            defect: 0,
+            cleanup_status: 0,
+            count: 0,
+            handle: status,
+        };
+        if values.len() > 64 {
+            return failed(-11);
+        }
+        let plans = EffectList::create();
+        if !plans.valid() {
+            return failed(-9);
+        }
+        for value in values {
+            plans.push(Self::sync(op, value, operand));
+        }
+        let batch = Self::all(plans);
+        plans.close();
+        batch
+    }
+    fn collect(plans: EffectList, passed: Option<EffectList>, errors: EffectList) -> EffectResult {
+        let n = plans.count();
+        if n < 0 {
+            return Self::fail(n);
+        }
+        if errors.handle == plans.handle
+            || errors.count() != 0
+            || passed.is_some_and(|out| {
+                out.handle == plans.handle || out.handle == errors.handle || out.count() != 0
+            })
+        {
+            return Self::fail(-3);
+        }
+        let mut first = 0;
+        let mut count = 0;
+        for i in 0..n {
+            let item = plans.at(i).run();
+            if item.is_defect() || item.cleanup_status != 0 {
+                return item;
+            }
+            let status = if item.is_failure() {
+                if first == 0 {
+                    first = item.status;
+                }
+                errors.push(Self::succeed_plan(item.status))
+            } else {
+                count += 1;
+                passed.map_or(0, |out| out.push(Self::succeed_plan(item.value)))
+            };
+            if status != 0 {
+                return Self::fail(status);
+            }
+        }
+        if passed.is_none() && first != 0 {
+            Self::fail(first)
+        } else {
+            Self::succeed(count)
+        }
+    }
+    pub fn partition(plans: EffectList, passed: EffectList, errors: EffectList) -> EffectResult {
+        Self::collect(plans, Some(passed), errors)
+    }
+    pub fn validate(plans: EffectList, errors: EffectList) -> EffectResult {
+        Self::collect(plans, None, errors)
+    }
+    pub fn add_finalizer(scope: EffectList, cleanup: EffectPlan) -> i64 {
+        scope.push(cleanup)
+    }
+    fn cleanup_code(done: EffectResult) -> i64 {
+        if done.cleanup_status != 0 {
             done.cleanup_status
         } else {
             done.status
-        })
-    }
-}
-#[derive(Default)]
-struct EffectRegistry {
-    next: i64,
-    lists: BTreeMap<i64, Vec<EffectPlan>>,
-    batches: BTreeMap<i64, Vec<i64>>,
-}
-fn effect_registry() -> &'static Mutex<EffectRegistry> {
-    static REGISTRY: OnceLock<Mutex<EffectRegistry>> = OnceLock::new();
-    REGISTRY.get_or_init(|| Mutex::new(EffectRegistry::default()))
-}
-fn effect_id(reg: &mut EffectRegistry) -> Option<i64> {
-    if reg.lists.len() + reg.batches.len() >= 64 {
-        return None;
-    }
-    reg.next = reg.next.checked_add(1)?;
-    Some(reg.next)
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct EffectList {
-    pub handle: i64,
-}
-#[allow(non_snake_case)]
-impl EffectList {
-    pub fn create() -> Self {
-        let Ok(mut r) = effect_registry().lock() else {
-            return Self { handle: -9 };
-        };
-        let Some(id) = effect_id(&mut r) else {
-            return Self { handle: -9 };
-        };
-        r.lists.insert(id, Vec::new());
-        Self { handle: id }
-    }
-    pub fn valid(&self) -> bool {
-        self.count() >= 0
-    }
-    pub fn count(&self) -> i64 {
-        effect_registry()
-            .lock()
-            .ok()
-            .and_then(|r| r.lists.get(&self.handle).map(|v| v.len() as i64))
-            .unwrap_or(-2)
-    }
-    pub fn push(&self, plan: EffectPlan) -> i64 {
-        let Ok(mut r) = effect_registry().lock() else {
-            return -2;
-        };
-        let Some(v) = r.lists.get_mut(&self.handle) else {
-            return -2;
-        };
-        if v.len() >= 64 {
-            return -11;
         }
-        v.push(plan);
-        0
     }
-    pub fn at(&self, index: i64) -> EffectPlan {
-        effect_registry()
-            .lock()
-            .ok()
-            .and_then(|r| {
-                r.lists
-                    .get(&self.handle)
-                    .and_then(|v| usize::try_from(index).ok().and_then(|i| v.get(i).copied()))
-            })
-            .unwrap_or_else(|| Effect::die_plan(-3))
-    }
-    pub fn close(&self) -> i64 {
-        effect_registry()
-            .lock()
-            .ok()
-            .and_then(|mut r| r.lists.remove(&self.handle))
-            .map_or(-2, |_| 0)
-    }
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(non_snake_case)]
-pub struct EffectBatch {
-    pub status: i64,
-    pub defect: i64,
-    pub cleanup_status: i64,
-    pub count: i64,
-    pub handle: i64,
-}
-#[allow(non_snake_case)]
-impl EffectBatch {
-    pub fn ok(&self) -> bool {
-        self.status == 0 && self.defect == 0 && self.cleanup_status == 0
-    }
-    pub fn value_at(&self, index: i64) -> EffectResult {
-        if index < 0 || index >= self.count {
-            return Effect::fail(-3);
+    pub fn acquire_release(
+        scope: EffectList,
+        acquire: EffectPlan,
+        release: EffectPlan,
+    ) -> EffectResult {
+        let opened = acquire.run();
+        if !opened.ok() {
+            return opened;
         }
-        effect_registry()
-            .lock()
-            .ok()
-            .and_then(|r| {
-                r.batches
-                    .get(&self.handle)
-                    .and_then(|v| v.get(index as usize).copied())
-            })
-            .map_or_else(|| Effect::fail(-2), Effect::succeed)
+        let status = Self::add_finalizer(scope, release);
+        if status == 0 {
+            return opened;
+        }
+        Self::fail(status).with_cleanup(Self::cleanup_code(release.run()))
     }
-    pub fn close(&self) -> i64 {
-        effect_registry()
-            .lock()
-            .ok()
-            .and_then(|mut r| r.batches.remove(&self.handle))
-            .map_or(-2, |_| 0)
+    pub fn scoped(scope: EffectList, program: EffectPlan) -> EffectResult {
+        let n = scope.count();
+        if n < 0 {
+            return Self::fail(n);
+        }
+        let mut result = program.run();
+        for i in (0..n).rev() {
+            result = result.with_cleanup(Self::cleanup_code(scope.at(i).run()));
+        }
+        result.with_cleanup(scope.close())
     }
-}
-#[allow(non_snake_case)]
-impl Effect {
+    /// Wait for the first successful task. Handles remain owned by the caller.
+    pub fn race(first: Task, second: Task, timeout_ms: i64) -> EffectResult {
+        Self::race_all(vec![first.id(), second.id()], timeout_ms)
+    }
+
+    pub fn race_all(mut handles: Vec<i64>, timeout_ms: i64) -> EffectResult {
+        if !(1..=64).contains(&handles.len()) || !(0..=60000).contains(&timeout_ms) {
+            return Self::fail(-3);
+        }
+        if let Some(&bad) = handles.iter().find(|&&id| id <= 0) {
+            return Self::fail(if bad == 0 { -2 } else { bad });
+        }
+        let deadline = Deadline::after(timeout_ms);
+        loop {
+            let index = Task::race_many(handles.clone(), deadline.remaining_ms());
+            if index <= 0 {
+                return Self::fail(if index == 0 { -8 } else { index });
+            }
+            let handle = handles.remove(index as usize - 1);
+            let done = Task { handle }.wait(0);
+            if done.status == 1 || done.status < 0 || handles.is_empty() {
+                return task_effect(done.status, done.value);
+            }
+        }
+    }
+
     pub fn promise(task: Task, timeout_ms: i64) -> EffectPlan {
         EffectPlan {
             operation: 11,
@@ -241,84 +303,6 @@ impl Effect {
             a: task.handle,
             b: timeout_ms,
             c: 0,
-        }
-    }
-    pub fn all2(first: EffectPlan, second: EffectPlan) -> EffectPair {
-        let a = first.run();
-        if !a.ok() {
-            return effect_pair(a, Self::succeed(0));
-        }
-        effect_pair(a, second.run())
-    }
-    pub fn all(list: EffectList) -> EffectBatch {
-        let (plans, id) = {
-            let Ok(mut r) = effect_registry().lock() else {
-                return EffectBatch {
-                    status: -9,
-                    defect: 0,
-                    cleanup_status: 0,
-                    count: 0,
-                    handle: -9,
-                };
-            };
-            let Some(plans) = r.lists.get(&list.handle).cloned() else {
-                return EffectBatch {
-                    status: -2,
-                    defect: 0,
-                    cleanup_status: 0,
-                    count: 0,
-                    handle: -2,
-                };
-            };
-            let Some(id) = effect_id(&mut r) else {
-                return EffectBatch {
-                    status: -9,
-                    defect: 0,
-                    cleanup_status: 0,
-                    count: 0,
-                    handle: -9,
-                };
-            };
-            r.batches.insert(id, Vec::new());
-            (plans, id)
-        };
-        let mut values = Vec::with_capacity(plans.len());
-        let mut result = Effect::succeed(0);
-        for plan in plans {
-            result = plan.run();
-            if !result.ok() {
-                break;
-            }
-            values.push(result.value);
-        }
-        let count = values.len() as i64;
-        if let Ok(mut r) = effect_registry().lock() {
-            if let Some(output) = r.batches.get_mut(&id) {
-                *output = values;
-            } else {
-                return EffectBatch {
-                    status: -2,
-                    defect: 0,
-                    cleanup_status: 0,
-                    count: 0,
-                    handle: -2,
-                };
-            }
-        } else {
-            return EffectBatch {
-                status: -2,
-                defect: 0,
-                cleanup_status: 0,
-                count: 0,
-                handle: -2,
-            };
-        }
-        EffectBatch {
-            status: result.status,
-            defect: result.defect,
-            cleanup_status: result.cleanup_status,
-            count,
-            handle: id,
         }
     }
 }

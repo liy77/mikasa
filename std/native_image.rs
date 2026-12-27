@@ -2133,7 +2133,7 @@ impl Image {
     pub fn from_bitmap(bitmap: Bitmap) -> Self {
         Self::from_handle(access(|s| s.copy(bitmap.handle)))
     }
-    pub fn to_bitmap(&self) -> Bitmap {
+    pub fn to_bitmap(self) -> Bitmap {
         Bitmap::from_handle(access(|s| s.copy(self.handle)))
     }
     pub fn close(&self) -> i64 {
@@ -2167,7 +2167,7 @@ impl Bitmap {
     pub fn from_image(image: Image) -> Self {
         Self::from_handle(access(|s| s.copy(image.handle)))
     }
-    pub fn to_image(&self) -> Image {
+    pub fn to_image(self) -> Image {
         Image::from_handle(access(|s| s.copy(self.handle)))
     }
     pub fn status(&self) -> i64 {

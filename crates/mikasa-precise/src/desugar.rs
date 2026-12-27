@@ -276,8 +276,6 @@ const ITEM_HEADS: &[&str] = &[
 ];
 
 /// Contract clauses between a function's signature and its body.
-// Used once the contract handlers land.
-#[allow(dead_code)]
 const CLAUSES: &[&str] = &["requires", "ghost", "ensures"];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -430,6 +428,16 @@ impl<'a> Translator<'a> {
         }
         let first = self.tok(next.first());
         if !first.line_start {
+            return false;
+        }
+        // A contract and its body belong to the same function even on
+        // separate lines. A completed function must still end its statement.
+        if self.head_keyword(stmt).as_deref() == Some("func")
+            && (CLAUSES.contains(&first.text.as_str()) || self.is_group(next, "{"))
+            && stmt.iter().enumerate().all(|(i, node)| {
+                !self.is_group(node, "{") || (i > 0 && CLAUSES.contains(&self.text(&stmt[i - 1])))
+            })
+        {
             return false;
         }
         if self.only_attrs(stmt) {
@@ -822,6 +830,83 @@ impl<'a> Translator<'a> {
         }
     }
 
+    /// Synchronous scalar contracts. The closure captures every return path,
+    /// including explicit early returns, before checking the postconditions.
+    /// Keep the original body in place so its normal translation still runs.
+    fn contracts(&mut self, clauses: &[Node], body: &Node, ret: &str) {
+        let mut entry = String::new();
+        let mut exit = String::new();
+        let mut ghosts = HashSet::new();
+        let error = |node: &Node, message: &str| Error {
+            line: self.tokens[node.first()].line,
+            message: message.to_owned(),
+        };
+        for pair in clauses.chunks(2) {
+            let [name, block @ Node::Group { children, .. }] = pair else {
+                self.errors
+                    .push(error(&pair[0], "expected a contract block"));
+                return;
+            };
+            if !self.is_group(block, "{") || children.is_empty() {
+                self.errors
+                    .push(error(name, "expected a nonempty contract clause"));
+                return;
+            }
+            let text = self.src[self.tok(block.first()).end..self.tok(block.last()).start].trim();
+            match self.text(name) {
+                "requires" => entry.push_str(&format!("assert!(({text}), \"requires failed\"); ")),
+                "ghost" => {
+                    if children.len() < 3
+                        || !self.is_tok(&children[1], "=")
+                        || self.text(&children[0]) == "result"
+                        || !ghosts.insert(self.text(&children[0]).to_owned())
+                    {
+                        self.errors.push(error(
+                            name,
+                            "expected a unique ghost binding: name = expression",
+                        ));
+                        return;
+                    }
+                    entry.push_str(&format!("let {text}; "));
+                }
+                "ensures" => exit.push_str(&format!("assert!(({text}), \"ensures failed\"); ")),
+                _ => {
+                    self.errors
+                        .push(error(name, "unexpected clause after function signature"));
+                    return;
+                }
+            }
+        }
+        if self.tokens[body.first()..=body.last()]
+            .iter()
+            .any(|t| ghosts.contains(&t.text))
+        {
+            self.errors.push(error(
+                body,
+                "ghost bindings are only available in contracts",
+            ));
+            return;
+        }
+        let start = self.tok(clauses[0].first()).start;
+        if !exit.is_empty() {
+            let ty = if ret.is_empty() || ret == "void" {
+                "()"
+            } else {
+                ret
+            };
+            entry.push_str(&format!("let result: {ty} = (|| -> {ty} {{ "));
+            self.insert(
+                self.tok(body.last()).start,
+                &format!("}})(); {exit} result "),
+            );
+        }
+        self.edits.push((
+            start,
+            self.tok(body.first()).end - start,
+            format!("{{ {entry}"),
+        ));
+    }
+
     /// `func RET name<G>(params) where ... { body }` -> `fn name<G>(params) -> RET where ... { body }`.
     fn func(&mut self, stmt: &[Node]) {
         let Some(f) = stmt.iter().position(|n| self.is_tok(n, "func")) else {
@@ -879,6 +964,11 @@ impl<'a> Translator<'a> {
         }
         match body {
             Some(b) if b > params => {
+                if let Some(start) =
+                    (params + 1..b).find(|&i| CLAUSES.contains(&self.text(&stmt[i])))
+                {
+                    self.contracts(&stmt[start..b], &stmt[b], &ret);
+                }
                 if let Node::Group { children, .. } = &stmt[b] {
                     let children = children.clone();
                     self.block(&children, Some(func_tok.start));
@@ -1200,5 +1290,27 @@ impl<'a> Translator<'a> {
                 i += 1;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod scalar_contract_tests {
+    use super::to_rust;
+
+    #[test]
+    fn early_returns_are_checked_and_adjacent_functions_stay_separate() {
+        let code = to_rust("pub func i64 index(n: i64)\n requires { n >= 0 }\n ghost { limit = n + 1 }\n ensures { result < limit }\n{\n if n == 0 { return 0 }\n return n\n}\nfunc i64 next() { return 3 }").unwrap();
+        assert!(code.contains("let limit = n + 1;"));
+        assert!(code.contains("requires failed"));
+        assert!(code.contains("ensures failed"));
+        assert!(code.contains("fn next() -> i64"));
+        assert!(code.find("return n").unwrap() < code.find("ensures failed").unwrap());
+        syn::parse_file(&code).unwrap();
+    }
+
+    #[test]
+    fn ghost_cannot_be_used_as_a_runtime_value() {
+        assert!(to_rust("func i64 f(x: i64) ghost { before = x } { return before }").is_err());
+        assert!(to_rust("func i64 f(x: i64) requires {} { return x }").is_err());
     }
 }

@@ -1,0 +1,27 @@
+import { Buffer } from @buffer
+import { File } from @io
+
+func Buffer load_bytes(path: &str) {
+    data = Buffer::alloc(65536)
+    file = File::open_read(path)
+    if !file.valid() { data.free(); return data }
+    mut used = 0
+    mut n = 1
+    while n > 0 && used < data.length() {
+        n = file.read_into_at(data,used,data.length()-used)
+        if n > 0 { used += n }
+    }
+    file.close()
+    if n < 0 || used == data.length() { data.free(); return data }
+    data.truncate(used)
+    return data
+}
+
+func HttpRequest secure_request() {
+    request = HttpRequest::get("https://127.0.0.1:PORT/data")
+    ca = load_bytes("ca.der")
+    if request.add_root(ca) != 0 { println("CA error") }
+    ca.free()
+    if request.protocol(PROTOCOL) != 0 { println("protocol error") }
+    return request
+}

@@ -80,6 +80,65 @@ func main() {
 
 `EffectList` can hold 0–64 plans. `push` appends a plan, returning 0 or an error. `all(list)` runs sequentially in insertion order and stops before starting the next plan on any failure, defect or cleanup failure. Its independent `EffectBatch` records `status`, `defect`, `cleanup_status`, `count` (successful prefix length), `ok()`, and checked `value_at(index)` returning an `EffectResult` for zero-based indexing. The input list remains usable and both list and batch have explicit `close()`. `all2(first,second)` runs two plans without list allocation and returns an `EffectPair` with `first`, `second`, `count` and status fields. `all_pure(first,second)` does the same using `run_pure()` and works in WASM. No automatic parallel execution or cancellation of already running caller-owned tasks.
 
+## Concurrency and races
+
+In the lab, choose **sequential** for one active reading, **numbered** to set a concurrency limit, or **unbounded** to start all four readings together. This control schedules task starts. The Mikasa program uses `Task` to overlap waits and `Effect::all` to collect results in order. Temperatures are local inputs. The payment example stops on the first credit or payment failure.
+
+`Effect::race(first, second, timeout_ms)` races two running tasks. `Effect::race_all(handles, timeout_ms)` accepts 1 to 64 task IDs. Both return an `EffectResult` with the first observed success. The rabbit has value 3 in this example.
+
+```mikasa
+import { Effect } from @effect
+import { Task } from @async
+
+func main() {
+    cat = Task::sleep(940, 1)
+    dog = Task::sleep(630, 2)
+    rabbit = Task::sleep(410, 3)
+    winner = Effect::race_all([cat.id(), dog.id(), rabbit.id()], 3000)
+    println(winner.value)
+    cat.cancel()
+    dog.cancel()
+    rabbit.cancel()
+    cat.close()
+    dog.close()
+    println(rabbit.close())
+}
+```
+
+Rejection or cancellation of one task leaves the others in the race. If all fail, the last observed failure wins. Already completed tasks are checked in input order. The group shares a single 0–60,000 ms deadline. Zero polls the current state. Timeout returns -8. The caller owns cancellation and closing. The lab cancels unfinished tasks and marks them in orange.
+
+## Error handling and deadlines
+
+Browse **Concurrency**, **Schedule**, **Error handling**, **Constructors** and **Scope**. Search accepts both `raceAll` and `Effect::race_all`. Use snake_case in Mikasa code. Icons represent integer values and bubbles describe failures.
+
+```mikasa
+import { Effect } from @effect
+
+func main() {
+    shoot = Effect::fail_plan(-7)
+    question = Effect::succeed_plan(42)
+    answer = Effect::catch(shoot, question)
+    println(answer.value)
+
+    pizza = Effect::sleep(1400)
+    delivery = Effect::timeout(pizza, 1000)
+    println(delivery.status)
+}
+```
+
+- `Effect::catch(plan, fallback)` runs the fallback only after a recoverable failure with clean finalization. The example returns 42. Defects pass through.
+- `Effect::timeout(plan, ms)` uses the same limit as `plan.timeout(ms)`. Delivery exceeds 1,000 ms and returns -8. Valid limits range from 0 to 60,000 ms. Caller-supplied tasks remain caller-owned.
+- `Effect::for_each(values, op, operand)` applies a `sync` operation to up to 64 integers in order, stopping on the first error. Close the returned `EffectBatch`. Operation 0 adds the offset to every reading.
+- `Effect::partition(plans, passed, errors)` runs the plans in order and stores values and error codes in separate lists. The result contains the success count.
+- `Effect::validate(plans, errors)` collects all recoverable errors and returns the first failure or the success count. Both methods require open, empty output lists distinct from each other and the input. Use `at(i)` and run the returned value plan to read an entry. Defects and cleanup errors stop collection. Close all lists.
+
+## Scheduling and scopes
+
+- `Effect::retry(plan, policy)` retries recoverable failures with policy delays. `Effect::eventually(plan, attempts)` retries with no extra delay. The limit of 1 to 64 attempts includes the first. Each attempt in the copyable example waits up to 360 ms on the same task.
+- `Effect::repeat(plan, times, spacing_ms)` runs 1 to 64 times while successful, with fixed spacing and a 60-second admission window. `Effect::repeat_while(plan, times, spacing_ms, budget_ms)` sets that window explicitly. Valid inputs always allow the first run. Expiry blocks new runs and preserves the last outcome. Spacing and budget range from 0 to 60,000 ms.
+- `Effect::add_finalizer(scope, cleanup)` registers a cleanup plan in an `EffectList` and returns 0 on success. `Effect::acquire_release(scope, acquire, release)` runs acquisition, registers release on success and releases immediately if registration fails.
+- `Effect::scoped(scope, program)` runs the program, executes all finalizers in reverse order and closes the list. It preserves the program outcome and first cleanup error. Use a dedicated scope exactly once. The interrupt option represents status -10. The example uses local plans to demonstrate release order.
+
 ## Retry, timeout and ensuring
 
 ```mikasa
@@ -100,7 +159,7 @@ func main() {
 
 ## Backends and bounds
 
-Managed outcome/plan APIs work in Astra VM, owned VM, optional JIT, service-backed native PE/ELF and Rust. The browser lab executes the same pure core compiled to WebAssembly. `sleep` and `plan.timeout` use actual Web timers; `promise` and `try_promise` settle a real Web Promise and construct terminal outcomes in WASM. This is a browser host adapter, not execution of the OS/Tokio Task registry. `all` and `all2` preview the exact two pure input plans through `all_pure`; native `all` supports a list of up to 64 plans. Native `plan.retry` and `plan.ensuring` examples remain executable locally with `mikasa run --services`. Browser controls are not a general Mikasa compiler. Run the full 40-check example `examples/native/effect_advanced.mika` using `mikasa run --services main.mika`, `mikasa run --backend vm main.mika`, or `mikasa build --backend rust main.mika`. Host-side collections use bounded managed resources; release them and any caller-owned tasks. For real worker concurrency see [Async / await, tasks and promises](native_services_tasks.md). There are no generic dependency environments, arbitrary lazy callbacks, automatic fiber interruption or TypeScript runtime compatibility claims.
+Managed outcome/plan APIs work in Astra VM, owned VM, optional JIT, service-backed native PE/ELF and Rust. The browser lab executes the same pure core compiled to WebAssembly. `sleep` and `plan.timeout` use actual Web timers; `promise` and `try_promise` settle a real Web Promise and construct terminal outcomes in WASM. This is a browser host adapter, not execution of the OS/Tokio Task registry. `all` collects four sample temperatures in order and stops at the first failure. WASM uses the same lists, batches, policies and cleanup plans as the Rust backend. The browser schedules `retry` delays and tracks the shared deadline for `retry_within`. Browser controls are not a general Mikasa compiler. Run the full 40-check example `examples/native/effect_advanced.mika` using `mikasa run --services main.mika`, `mikasa run --backend vm main.mika`, or `mikasa build --backend rust main.mika`. Host-side collections use bounded managed resources; release them and any caller-owned tasks. For real worker concurrency see [Async / await, tasks and promises](native_services_tasks.md). There are no generic dependency environments, arbitrary lazy callbacks, automatic fiber interruption or TypeScript runtime compatibility claims.
 
 ### One shared retry budget
 

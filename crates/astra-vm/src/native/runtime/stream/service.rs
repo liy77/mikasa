@@ -32,6 +32,7 @@ fn mailbox_ptr(stream: &Stream, c: &mut Code, missing: super::Label) {
 fn try_submit(
     stream: &Stream,
     c: &mut Code,
+    target: Target,
     pipe: super::Label,
     read: super::Label,
     validate: super::Label,
@@ -83,6 +84,42 @@ fn try_submit(
             16 + i * 8,
         ]);
     }
+    // A previous pipe reply means the service outlasted the spin window.
+    // Park early on the next call. Probe periodically so a transient stall
+    // does not permanently force short calls through the pipe. Offset 104
+    // is private guest scratch in the Linux 4096-byte mailbox page.
+    if target == Target::LinuxX64 {
+        // A dense PAUSE loop can cause the hypervisor to deschedule a
+        // vCPU even when the reply is ready. Bound both the number of
+        // polls and the number of PAUSE instructions in a wait.
+        // A buffered HTTP response often just misses the ordinary window.
+        // Let send / send_checked wait longer, keeping the short path for
+        // consecutive slow replies and the original budget for other RPCs.
+        let http = c.label();
+        let ordinary = c.label();
+        let ready = c.label();
+        for op in [655u32, 679] {
+            c.emit(&[0x48, 0x81, 0x7c, 0x24, 8]); // cmp qword [rsp+8], op
+            c.emit(&op.to_le_bytes());
+            c.branch(Cond::Equal, http);
+        }
+        c.jump(ordinary);
+        for (entry, polls, mask) in [(http, 393216u32, 7u8), (ordinary, 131072, 63)] {
+            c.bind(entry);
+            c.emit(&[0xb9]); // mov ecx, polls
+            c.emit(&polls.to_le_bytes());
+            c.emit(&[0x49, 0x83, 0x7a, 8, 2]); // previous reply via pipe?
+            c.branch(Cond::NotEqual, ready);
+            c.emit(&[0x41, 0xfe, 0x42, 104]); // inc byte [r10+104]
+            c.emit(&[0x41, 0xf6, 0x42, 104, mask]);
+            c.branch(Cond::Equal, ready);
+            c.emit(&[0xb9, 0, 4, 0, 0]); // park after 1024 polls
+            c.jump(ready);
+        }
+        c.bind(ready);
+    } else {
+        c.emit(&[0xb9, 0, 32, 0, 0]); // ecx = 8192
+    }
     c.emit(&[0x49, 0xc7, 0x42, 8, 0, 0, 0, 0]); // response pending
     c.emit(&[
         0xb8, 1, 0, 0, 0, 0xba, 2, 0, 0, 0, 0xf0, 0x49, 0x0f, 0xb1, 0x12,
@@ -90,11 +127,19 @@ fn try_submit(
     c.branch(Cond::NotEqual, pipe);
     let wait = c.label();
     let done = c.label();
-    c.emit(&[0xb9, 0, 32, 0, 0]); // at most 8192 pauses, then park on pipe
     c.bind(wait);
     c.emit(&[0x49, 0x83, 0x7a, 8, 1]);
     c.branch(Cond::Equal, done);
-    c.emit(&[0xf3, 0x90, 0xff, 0xc9]);
+    if target == Target::LinuxX64 {
+        let step = c.label();
+        c.emit(&[0xf6, 0xc1, 127]); // test cl,127
+        c.branch(Cond::NotEqual, step);
+        c.emit(&[0xf3, 0x90]); // pause once per 128 polls
+        c.bind(step);
+    } else {
+        c.emit(&[0xf3, 0x90]);
+    }
+    c.emit(&[0xff, 0xc9]);
     c.branch(Cond::NotEqual, wait);
     c.emit(&[0x31, 0xc0, 0xf0, 0x49, 0x0f, 0xb1, 0x52, 8]); // response 0 -> 2
     c.branch(Cond::Equal, read);
@@ -121,7 +166,7 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
     if rt.target == Target::WindowsX64 {
         // The bank is in the same shared section, so no call has bytes to send.
         let pipe = c.label();
-        try_submit(stream, c, pipe, read_reply, validate);
+        try_submit(stream, c, rt.target, pipe, read_reply, validate);
         c.bind(pipe);
     }
     // Scalar-only operations (see native_services::scalar_only) send no bank.
@@ -149,7 +194,7 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.bind(sent);
     if rt.target == Target::LinuxX64 {
         let pipe = c.label();
-        try_submit(stream, c, pipe, read_reply, validate);
+        try_submit(stream, c, rt.target, pipe, read_reply, validate);
         c.bind(pipe);
     }
     write_stack(c, rt, 48);

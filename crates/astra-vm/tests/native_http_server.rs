@@ -75,7 +75,11 @@ fn secure_query_matches_across_backends() {
     .unwrap();
     let path = root.join("secure.mika");
     let source = include_str!("fixtures/https_query.mika");
-    for (version, listener) in [(1, "listen_https"), (2, "listen_https"), (3, "listen_http3")] {
+    for (version, listener) in [
+        (1, "listen_https"),
+        (2, "listen_https"),
+        (3, "listen_http3"),
+    ] {
         let fixture = source
             .replace("listen_https", listener)
             .replace("protocol(2)", &format!("protocol({version})"))

@@ -87,7 +87,7 @@ export async function mountImagePlayground(root) {
   switch(method){case 'create':return `import { Image } from @image\nimg = Image::create(${p.width}, ${p.height}, ${c(p.color)})`;
    case 'open':return `import { Image } from @image\nimg = Image::open(${name})`;
    case 'decode':return `import { Image } from @image\nimg = Image::decode(data) // Buffer`;
-   case 'from_rgba':return `import { Image } from @image\nimg = Image::from_rgba(${p.width}, ${p.height}, rgbaBytes) // Buffer`;
+   case 'from_rgba':return `import { Image } from @image\nimg = Image::from_rgba(${p.width}, ${p.height}, rgba_bytes) // Buffer`;
    case 'crop':args=[p.x,p.y,p.cropWidth,p.cropHeight];break;
    case 'resize':case 'cover_with':args=[p.width,p.height,p.filter];break;
    case 'contain':case 'cover':args=[p.width,p.height];break;

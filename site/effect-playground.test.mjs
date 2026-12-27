@@ -4,7 +4,7 @@ import {readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {renderEffectPlayground} from './effect-playground.mjs';
-import {readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,cueFor,cueAssetName,exampleCode,exampleCatalog} from './assets/effect-playground.js';
+import {readExample,readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,cueFor,cueAssetName,exampleCode,exampleCatalog} from './assets/effect-playground.js';
 
 const bytes=await readFile(new URL('./assets/effect-playground.wasm',import.meta.url));
 const {instance,module}=await WebAssembly.instantiate(bytes);
@@ -106,18 +106,18 @@ test('every public @effect method has a real selectable example',async()=>{
    const name=titleFor(className,method[1]);if(!name)continue;
    count++;if(!labels.has(name))missing.push(className+'.'+method[1]);
  }
- assert.equal(count,55);assert.deepEqual(missing,[]);
+ assert.equal(count,69);assert.deepEqual(missing,[]);
  for(const example of exampleCatalog()){
    const code=exampleCode(example.tab,example.state);
-   const method=example.title.split(/::|\./).at(-1);
+   const method=example.mode===55?"all":example.mode===72?"retry":example.title.split(/::|\./).at(-1);
    assert.ok(code.includes(method+'('),example.title+' must actually call its method');
  }
 });
-test('new deadline and retry constructors are selectable native examples, not fake WASM results',()=>{
+test('retry constructors are selectable and executable',()=>{
  const catalog=exampleCatalog();
  for(const name of ['plan.retry_within','RetryPolicy::fixed','RetryPolicy::immediate']){
   const entry=catalog.find(item=>item.title===name);
-  assert.ok(entry,name);assert.equal(entry.engine,'native',name);
+  assert.ok(entry,name);assert.equal(entry.engine,name==='plan.retry_within'?'browser':'wasm',name);
   assert.equal(entry.tab,'outcome');
   const code=exampleCode(entry.tab,{...entry.state,attempts:3,initial:20,maximum:60,timeout:200});
   assert.ok(code.includes(name.split(/::|\./).at(-1)+'('),code);
@@ -187,7 +187,7 @@ test('both locales expose the accessible lab and local assets',async()=>{
    assert.match(html,/data-effect-sound/);
    assert.match(html,/data-effect-cancel/);
    assert.match(html,/WebAssembly/);
-   assert.match(html,lang?/esta versão WASM do navegador não executa esses métodos novos/:/this browser WASM build does not execute these new methods/);
+   assert.match(html,lang?/Todos os exemplos rodam aqui/:/Every example runs here/);
   }
   assert.ok((await readFile(join(dir,'assets','effect-playground-highlight.js'))).length>1000);
  }finally{await rm(dir,{recursive:true,force:true})}
@@ -195,7 +195,7 @@ test('both locales expose the accessible lab and local assets',async()=>{
 
 test('vendored nonmusical UI feedback is WAV with explicit CC0 provenance',async()=>{
  for(const file of ['effect-click.wav','effect-run.wav','effect-success.wav','effect-failure.wav','effect-fatal.wav']){const wave=await readFile(new URL('./assets/'+file,import.meta.url));assert.equal(wave.subarray(0,4).toString(),'RIFF');assert.equal(wave.subarray(8,12).toString(),'WAVE');}
- const license=await readFile(new URL('./assets/effect-sounds-LICENSE.txt',import.meta.url),'utf8');assert.match(license,/CC0 1.0 Universal/);assert.match(license,/9950fe66f993a6660dab9c2651dcbcd899ffd83b/);
+ const license=await readFile(new URL('./assets/effect-sounds-LICENSE.txt',import.meta.url),'utf8');assert.match(license,/Kit Langton/);assert.match(license,/MIT License/);assert.match(license,/CC0 1.0 Universal/);assert.match(license,/9950fe66f993a6660dab9c2651dcbcd899ffd83b/);
 });
 
 test('deadline expiration uses the warning cue, not the success chime',()=>{
@@ -214,11 +214,147 @@ test('primary UI transients are bounded PCM, with explicit CC0 fallback routes',
   assert.equal(bytes.readUInt16LE(22),1);
   assert.equal(bytes.readUInt32LE(24),24000);
   assert.equal(bytes.readUInt16LE(34),16);
-  assert.ok(bytes.length>2000&&bytes.length<13000);
+  assert.ok(bytes.length>2000&&bytes.length<=48044);
   let peak=0;
   for(let i=44;i<bytes.length;i+=2)peak=Math.max(peak,Math.abs(bytes.readInt16LE(i)));
   assert.ok(peak>1000&&peak<9000);
   assert.equal(bytes.readInt16LE(44),0);
   assert.equal(bytes.readInt16LE(bytes.length-2),0);
  }
+});
+
+test('all browser examples execute with the real WASM adapter',async()=>{
+  const catalog=exampleCatalog();
+  assert.equal(catalog.length,73);
+  for(const {tab,state,engine,title} of catalog){
+    assert.ok(['wasm','browser'].includes(engine),title);
+    if(tab!=='outcome')continue;
+    const data=engine==='browser'?(await runBrowserPlan(e,{...state,duration:1})).result:readExample(e,state);
+    assert.equal(typeof data.ok,'boolean',title);
+    assert.ok(Number.isSafeInteger(data.status),title);
+  }
+});
+test('shared list and batch handles close even for partial results',()=>{
+  const run=(mode,patch={})=>readExample(e,{...exampleCatalog().find(x=>x.mode===mode).state,...patch});
+  for(let i=0;i<100;i++){
+    assert.deepEqual(run(18).values,[27,12,21,16]);
+    assert.deepEqual(run(18,{failAt:1}).values,[27]);
+    assert.equal(run(18,{failAt:0}).status,-7);
+  }
+  assert.equal(run(40).info.count,0);
+  assert.equal(run(41).info['valid() →'],false);
+  assert.equal(run(42).info['count() →'],2);
+  assert.equal(run(43).info.count,2);
+  assert.equal(run(44,{index:1}).value,42);
+  assert.equal(run(44,{index:-1}).defect,-3);
+  assert.equal(run(45).info.valid,false);
+  assert.deepEqual(run(46,{operation2:3,right2:0}).values,[23]);
+  assert.equal(run(47,{index:2}).status,-3);
+  assert.equal(run(47,{index:1}).value,42);
+  assert.equal(run(48).info['value_at(0).status'],-2);
+  assert.equal(run(48,{operation:3,right:0}).info['value_at(0).status'],-3);
+  assert.equal(run(23,{operation:3,right:0,cleanup:-7}).status,-2);
+  assert.equal(run(23,{operation:3,right:0,cleanup:-7}).cleanup_status,-7);
+  assert.deepEqual(run(38).delays,[20,20,-1]);
+  assert.deepEqual(run(39).delays,[0,0,-1]);
+  assert.equal(run(38,{initial:-1}).ok,false);
+});
+test('real retry attempts respect backoff, cancellation and the shared deadline',async()=>{
+  const s={...exampleCatalog().find(x=>x.mode===22).state,operation:3,right:0,initial:6};
+  const data=await runBrowserPlan(e,s);
+  assert.equal(data.result.status,-2);
+  assert.deepEqual(data.result.history.map(x=>x.delay),[6,12,0]);
+  assert.ok(data.elapsedMs>=18);
+  assert.equal((await runBrowserPlan(e,{...s,right:1})).result.history.length,1);
+  assert.equal((await runBrowserPlan(e,{...s,attempts:0})).result.status,-3);
+  for(const timeout of [0,5,6]){
+    const timed=await runBrowserPlan(e,{...s,mode:37,timeout});
+    assert.equal(timed.reason,'timeout');assert.equal(timed.result.status,-8);
+    assert.equal(timed.result.history.length,timeout?1:0);
+  }
+  const cancel=new AbortController();
+  const pending=runBrowserPlan(e,{...s,initial:100},cancel.signal);
+  cancel.abort();await assert.rejects(pending,{name:'AbortError'});
+});
+
+test('a pending Promise reaches the real timeout without a producer',async()=>{
+  const state={mode:17,pending:true,timeout:15,status:0,value:42};
+  const data=await runBrowserPlan(e,state);
+  assert.equal(data.reason,'timeout');assert.equal(data.result.status,-8);
+  assert.ok(data.elapsedMs>=15);
+  assert.doesNotMatch(exampleCode('outcome',state),/promise\.(resolve|reject)/);
+});
+
+test('concurrency limits control admission, preserve order and stop on the first failure',async()=>{
+ const state=exampleCatalog().find(e=>e.mode===18).state;
+ await Promise.all([1,2,3,0].map(async concurrency=>{
+   let active=0,peak=0;
+   const {result}=await runBrowserPlan(e,{...state,concurrency},new AbortController().signal,step=>{
+     active+=step.phase==='running'?1:-1;peak=Math.max(peak,active);
+   });
+   assert.equal(peak,concurrency||4);assert.equal(active,0);
+   assert.deepEqual(result.values,[27,12,21,16]);assert.equal(result.ok,true);
+ }));
+ const {result}=await runBrowserPlan(e,{...state,concurrency:2,failAt:1});
+ assert.equal(result.status,-7);
+ assert.deepEqual(result.states,['interrupted','failure','skipped','skipped']);
+ const payment=await runBrowserPlan(e,{...state,mode:55,paymentFail:1});
+ assert.deepEqual(payment.result.states,['success','failure','skipped']);
+});
+test('first success wins, losers are interrupted, and failures do not win',async()=>{
+ const state=exampleCatalog().find(e=>e.mode===54).state;
+ const [normal,recovered,failed,pair]=await Promise.all([state,{...state,raceCase:1},{...state,raceCase:2},{...state,mode:49}].map(s=>runBrowserPlan(e,s)));
+ assert.deepEqual(normal.result.states,['interrupted','interrupted','interrupted','success']);
+ assert.equal(normal.result.winner,3);assert.equal(normal.result.value,4);
+ assert.equal(recovered.result.states[3],'failure');assert.equal(recovered.result.winner,1);
+ assert.equal(failed.result.winner,-1);assert.equal(failed.result.ok,false);
+ assert.ok(failed.result.states.every(s=>s==='failure'));
+ assert.equal(pair.result.winner,1);
+ const controller=new AbortController(),events=[];
+ const run=runBrowserPlan(e,state,controller.signal,step=>events.push(step.phase));
+ controller.abort();await assert.rejects(run,{name:'AbortError'});
+ assert.deepEqual(events,Array(4).fill('running'));
+});
+test('alarm schedule respects transient failure count, limits and exponential delays',async()=>{
+ const state=exampleCatalog().find(e=>e.mode===56).state;
+ const [fixed,exponential,failed]=await Promise.all([{},{mode:72},{tries:1,misses:2}].map(extra=>runBrowserPlan(e,{...state,spacing:100,...extra})));
+ assert.deepEqual(fixed.result.history.map(h=>h.delay),[100,100,0]);
+ assert.deepEqual(exponential.result.history.map(h=>h.delay),[100,200,0]);
+ assert.equal(fixed.result.ok,true);assert.equal(failed.result.status,-8);
+});
+
+test('catch runs only the recoverable fallback and timeout distinguishes the winning timer',async()=>{
+ const sample=exampleCatalog().find(e=>e.mode===57).state;
+ const run=async patch=>{
+   const phases=[];
+   const data=await runBrowserPlan(e,{...sample,...patch},new AbortController().signal,step=>phases.push(step.phase));
+   return {...data,phases};
+ };
+ const [recovered,hit,fatal,slow,fast]=await Promise.all([
+   run({}),run({catchCase:1}),run({catchCase:2}),run({mode:58,delivery:100,limitMs:5}),run({mode:58,delivery:10,limitMs:500})
+ ]);
+ assert.equal(recovered.result.value,42);assert.deepEqual(recovered.phases,['running','failure','running','success']);
+ assert.equal(hit.result.value,1);assert.equal(hit.phases.at(-1),'skipped');
+ assert.equal(fatal.result.defect,-7);assert.equal(fatal.phases.at(-1),'skipped');
+ assert.equal(slow.reason,'timeout');assert.equal(slow.result.status,-8);
+ assert.equal(fast.result.ok,true);
+});
+
+test('collection, schedules and scope examples expose real results and finalizer order',async()=>{
+ const s=exampleCatalog().find(e=>e.mode===59).state;
+ const run=async(mode,x={})=>(await runBrowserPlan(e,{...s,mode,...x})).result;
+ const [mapped,partition,validation,valid,scope,limited,eventual]=await Promise.all([
+  run(59),run(67),run(68),run(68,{validCase:1}),run(70,{scopeCase:2}),run(65,{budget:0}),run(66,{misses:1})
+ ]);
+ assert.deepEqual(mapped.values,[29,18,23]);
+ assert.deepEqual(partition.values,[1,3,5]);assert.deepEqual(partition.errors,[-2,-4]);assert.equal(partition.ok,true);
+ assert.deepEqual(validation.errors,[-1,-3]);assert.equal(validation.status,-1);assert.equal(valid.ok,true);
+ assert.deepEqual(scope.released,['logger','cache','database']);assert.equal(scope.defect,-12);
+ assert.equal(limited.history.length,1);assert.equal(eventual.history.length,2);
+ const controller=new AbortController(),released=[];
+ const pending=runBrowserPlan(e,{...s,mode:70},controller.signal,step=>{
+   if(step.phase==='success'&&step.i===1)controller.abort();
+   if(step.phase==='released')released.push(step.name);
+ });
+ await assert.rejects(pending,{name:'AbortError'});assert.deepEqual(released,['cache','database']);
 });

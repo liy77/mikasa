@@ -153,12 +153,12 @@ struct Form {
 mut f = Form { age: Clamped::new(150, 0, 120) }
 println(f.age.wrappedValue)</code></pre>
       <p>Isso imprime <samp>120</samp>. O exemplo completo está em <a href="https://github.com/liy77/mikasa/blob/main/examples/mikasa/wrappers.mika"><code>wrappers.mika</code></a>.</p>
-      <p><code>@resultBuilder</code> marca um tipo builder. Uma função anotada com <code>@IntList</code> transforma cada expressão solta do corpo em um argumento de <code>IntList::buildBlock</code>. O builder precisa definir esse método.</p>
+      <p><code>@resultBuilder</code> marca um tipo builder. Uma função anotada com <code>@IntList</code> transforma cada expressão solta do corpo em um argumento de <code>IntList::build_block</code>. O builder precisa definir esse método.</p>
       <pre><code data-lang="mikasa">@resultBuilder
 struct IntList {}
 
 impl IntList {
-    func Vec&lt;i64&gt; buildBlock(parts: Vec&lt;i64&gt;) {
+    func Vec&lt;i64&gt; build_block(parts: Vec&lt;i64&gt;) {
         return parts
     }
 }

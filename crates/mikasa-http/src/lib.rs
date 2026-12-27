@@ -316,6 +316,7 @@ pub struct HttpRequest {
     method: Method,
     url: Option<Url>,
     direct_uri: OnceLock<hyper::Uri>,
+    quic: quic_client::Cache,
     headers: HeaderMap,
     body: Payload,
     fields: Fields,
@@ -354,6 +355,7 @@ impl HttpRequest {
             method: method.unwrap_or_default(),
             url,
             direct_uri: OnceLock::new(),
+            quic: Default::default(),
             headers: HeaderMap::new(),
             body: Payload::Bytes(Bytes::new()),
             fields: Fields::None,
@@ -644,8 +646,12 @@ impl HttpRequest {
 
     /// Uses a proxy (`http://host:port`, with `user:password@` when it asks for them). An empty
     /// text takes the one of the system or of `HTTPS_PROXY`, if any.
+    /// HTTP/3 requires an explicit unauthenticated SOCKS5 UDP relay.
     pub fn proxy(&mut self, url: &str) -> i64 {
-        if !url.is_empty() && reqwest::Proxy::all(url).is_err() {
+        let socks = url.starts_with("socks5://") || url.starts_with("socks5h://");
+        if socks && quic_client::proxy_url(url).is_err()
+            || !socks && !url.is_empty() && reqwest::Proxy::all(url).is_err()
+        {
             return INVALID;
         }
         self.setup.proxy = Some(url.to_owned());
@@ -665,9 +671,17 @@ impl HttpRequest {
         self.state
     }
 
+    /// Buffered send for the serialized VM and native service dispatcher.
+    pub fn send_hosted(&self) -> HttpResponse {
+        if let Some(response) = direct::send(self, true).or_else(|| direct::buffered(self)) {
+            return response;
+        }
+        self.start().collect(None)
+    }
+
     /// Sends it and waits for the whole answer.
     pub fn send(&self) -> HttpResponse {
-        if let Some(response) = direct::send(self) {
+        if let Some(response) = direct::send(self, false) {
             return response;
         }
         self.start().collect(None)
@@ -795,24 +809,27 @@ impl HttpRequest {
     /// Opens a connection to the host in the background and leaves it in the pool, so that the
     /// next request there starts at once. Neither path, headers nor body are sent.
     pub fn connect_ahead(&self) {
+        drop(self.preconnect());
+    }
+
+    fn preconnect(&self) -> Option<tokio::task::JoinHandle<()>> {
         if self.setup.protocol == 3 {
-            return;
+            let request = self.clone();
+            let url = request.url.clone()?;
+            return Some(runtime()?.spawn(async move {
+                let _ = request.session(&url).await;
+            }));
         }
-        let (Some(url), Some(runtime)) = (&self.url, runtime()) else {
-            return;
-        };
-        let mut root = url.clone();
+        let mut root = self.url.clone()?;
         root.set_path("/");
         root.set_query(None);
         direct::prefer_shared(self);
-        let Ok(client) = client(&self.setup) else {
-            return;
-        };
-        runtime.spawn(async move {
+        let client = client(&self.setup).ok()?;
+        Some(runtime()?.spawn(async move {
             if let Ok(answer) = client.head(root).timeout(CONNECT).send().await {
                 let _ = answer.bytes().await;
             }
-        });
+        }))
     }
 
     fn payload(&self) -> Result<reqwest::Body, i64> {

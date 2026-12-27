@@ -275,12 +275,20 @@ export function validateGrepVerification(primary,confirmation,variants){
 const variantTitles={
  'small-mixed':['Small file · mixed','Arquivo pequeno · misto'],'small-sparse':['Small file · sparse','Arquivo pequeno · esparso'],'small-no-match':['Small file · no matches','Arquivo pequeno · sem correspondências'],'small-dense':['Small file · dense','Arquivo pequeno · denso'],'large-mixed':['Large file · mixed','Arquivo grande · misto'],'large-no-match':['Large file · no matches','Arquivo grande · sem correspondências'],dense:['Dense matches','Correspondências densas'],sparse:['Sparse matches','Correspondências esparsas'],'no-match':['No matches','Sem correspondências'],'shift-to-dense':['Sparse → dense','Esparso → denso'],'shift-to-sparse':['Dense → sparse','Denso → esparso'],'variable-length':['Variable record length','Registros de tamanho variável'],'stdin-mixed':['Standard input · mixed','Entrada padrão (stdin) · mista']
 };
-const httpReceipt='http-aot-2026-12-27.json';
+const httpReceipts=['http1-2026-12-27.json','http2-2026-12-27.json','http3-2026-12-27.json'];
 export function renderHttpBenchmark(data,pt=false){
+ if(Array.isArray(data))return data.map((entry,i)=>{
+  if(entry&&(entry.protocol??1)!==i+1)throw Error('Wrong HTTP protocol');
+  return renderHttpBenchmark(entry,pt);
+ }).join('');
  if(!data)return '';
  if(data.reference_only||!Number.isSafeInteger(data.samples)||data.samples<1||data.timed!==1000||data.warmup!==100)throw Error('Invalid HTTP receipt');
+ const protocol=data.protocol??1;
+ const secure=protocol!==1;
+ if(secure&&(![2,3].includes(protocol)||!data.single_connection||!hash.test(data.server?.sha256)||!hash.test(data.root?.sha256)))throw Error('Invalid secure HTTP receipt');
+ const httpReceipt=httpReceipts[protocol-1];
  const sizes=[64,4096,65536];
- const names=['Mikasa Precise','Mikasa Astra VM','Mikasa Native AOT','Astra VM send','Native AOT send','Blood Reactor','C libcurl','Python http.client'];
+ const names=['Mikasa Precise','Mikasa Astra VM','Mikasa Native AOT','Astra VM send','Native AOT send','Blood Reactor','C libcurl','Python http.client'].filter(name=>!secure||!['Blood Reactor','Python http.client'].includes(name));
  const rows=names.map(name=>{
   const binary=data.executables?.[name];
   if(!validSize(binary?.bytes)||!hash.test(binary?.sha256))throw Error('Missing HTTP executable metadata for '+name);
@@ -291,13 +299,27 @@ export function renderHttpBenchmark(data,pt=false){
    const sorted=runs.map(r=>r.ns_per_get).sort((a,b)=>a-b), mid=(sorted.length-1)/2;
    const median=(sorted[Math.floor(mid)]+sorted[Math.ceil(mid)])/2;
    if(median!==series.median_ns?.[name])throw Error('Invalid HTTP median for '+name);
-   return '<td>'+fmt(median/1000,pt)+'</td>';
+   const value=fmt(median/1000,pt);
+   const fastest=names.every(other=>median<=series.median_ns[other]);
+   return '<td>'+(fastest?'<strong>'+value+'</strong>':value)+'</td>';
   });
   return '<tr><th scope="row">'+name+'</th>'+cells.join('')+'</tr>';
  });
- const intro=pt?'Tempo mediano em µs por GET sequencial no mesmo computador. Menor é melhor. Cada uma das '+data.samples+' rodadas usa 100 requisições de aquecimento e 1.000 medidas na mesma conexão HTTP/1.1.':'Median µs per sequential GET on loopback. Lower is better. Each of the '+data.samples+' rounds uses 100 warm-up requests and 1,000 measured requests on one HTTP/1.1 connection.';
- const note=pt?'Precise usa o backend Rust. A Astra VM interpreta o programa. O AOT executa um binário ELF x86-64 que chama o serviço HTTP do processo hospedeiro. VM e AOT usam send_checked(200) nas linhas principais. As linhas send medem também a consulta e o fechamento da resposta. No Linux, o AOT pode trocar chamadas escalares por memória compartilhada e consultar localmente os metadados da última resposta. A espera ativa no cliente e entre processos pode aumentar o uso de CPU. Os tempos excluem inicialização, DNS externo e TLS.':'Precise uses the Rust backend. Astra VM interprets the program. Native AOT runs an x86-64 ELF guest that calls the host HTTP service. The main VM and AOT rows use send_checked(200). The send rows also measure response inspection and close. On Linux, AOT can exchange scalar calls through shared memory and read the latest response metadata locally. Brief polling in the client and between processes can increase CPU use. Timings exclude startup, external DNS and TLS.';
- return '<section class="cli-bench-content"><h2 id="http-loopback">@http · HTTP/1.1</h2><p>'+intro+'</p><div class="table-scroll"><table><thead><tr><th scope="col">'+(pt?'Cliente':'Client')+'</th><th scope="col">64 B</th><th scope="col">4 KiB</th><th scope="col">64 KiB</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div><p>'+note+' '+esc(data.cpu)+' · '+esc(data.platform)+'</p><p><a href="https://github.com/liy77/mikasa/tree/main/scripts/benchmarks/http">'+(pt?'Reproduzir':'Reproduce')+'</a> · <a href="'+grepVerificationSource+httpReceipt+'">'+(pt?'Amostras e binários medidos':'Samples and executable metadata')+'</a></p></section>';
+ const deltas=sizes.map((size,i)=>{
+   const values=data.cases[size].median_ns;
+   const percent=100*(values['Mikasa Native AOT']/values['Mikasa Precise']-1);
+   return ['64 B','4 KiB','64 KiB'][i]+' '+(percent>0?'+':'')+fmt(percent,pt)+'%';
+ });
+ const summary=(pt?'Latência do AOT nativo em relação ao Precise (negativo é melhor)':'Native AOT latency relative to Precise (negative is better)')+' · '+deltas.join(' · ');
+ const version=['','1.1','2','3'][protocol];
+ const title='HTTP/'+version;
+ const medium=secure?(protocol===3?'QUIC · TLS 1.3':'TCP · TLS'):'TCP';
+ const id=secure?'http'+version+'-loopback':'http-loopback';
+ const intro=pt?'Mediana em µs por GET sequencial local. O menor tempo de cada coluna aparece em negrito. Cada uma das '+data.samples+' rodadas usa 100 requisições de aquecimento e 1.000 medidas na mesma conexão.':'Median µs per sequential loopback GET. The lowest time in each column is bold. Each of the '+data.samples+' rounds uses 100 warm-up requests and 1,000 timed requests on one connection.';
+ const note=pt?'Precise usa Rust. A VM e o AOT nativo usam send_checked(200). As linhas send incluem consulta e fechamento da resposta. O AOT executa um ELF x86-64 e chama o serviço do hospedeiro. A espera ativa pode consumir mais CPU.':'Precise uses Rust. VM and Native AOT use send_checked(200). The send rows include response inspection and close. AOT runs an x86-64 ELF and calls its host service. Brief polling can increase CPU use.';
+ const variant=protocol===3?(pt?' O cliente C usa a compilação libcurl-impersonate com QUIC.':' The C client uses the QUIC-enabled libcurl-impersonate build.'):'';
+ const method=secure?(pt?'O servidor confere a conexão e a versão a cada GET. O tempo exclui a negociação inicial. Esta série usa um servidor diferente do teste HTTP/1.1. Blood e Python só foram medidos em HTTP/1.1.':'The server checks the connection and version on every GET. The initial handshake is excluded. The HTTP/1.1 fixture uses a different server. Blood and Python were only measured on HTTP/1.1.'):'';
+ return '<section class="cli-bench-content"><h2 id="'+id+'">@http · '+title+'</h2><p>'+medium+' · '+intro+'</p><div class="table-scroll"><table><thead><tr><th scope="col">'+(pt?'Cliente':'Client')+'</th><th scope="col">64 B</th><th scope="col">4 KiB</th><th scope="col">64 KiB</th></tr></thead><tbody>'+rows.join('')+'</tbody></table></div><p>'+summary+'</p><p>'+note+' '+method+variant+' '+esc((data.versions?.libcurl??'').split(' ').slice(0,protocol===1?2:1).join(' '))+' · '+esc(data.cpu)+' · '+esc(data.platform)+'</p><p><a href="https://github.com/liy77/mikasa/tree/main/scripts/benchmarks/http">'+(pt?'Reproduzir':'Reproduce')+'</a> · <a href="'+grepVerificationSource+httpReceipt+'">'+(pt?'Amostras e binários medidos':'Samples and executable metadata')+'</a></p></section>';
 }
 
 const grepVerificationSource='https://github.com/liy77/mikasa/blob/main/docs/benchmarks/';
@@ -691,7 +713,8 @@ export async function renderCliBenchmarkPages(source,stage){
  const dir=join(source,'..','docs','benchmarks');
  const optional=async name=>{try{return JSON.parse(await readFile(join(dir,name),'utf8'));}catch(e){if(e.code==='ENOENT')return null;throw e;}};
  const compact=await loadCompactGrep(dir),paired=await loadPairedGrepDiagnostics(dir),pairedLatest=await loadPairedGrepDiagnostics(dir,latestPairedGrepProvenance);
- const http=await optional(httpReceipt);
+ const series=await Promise.all(httpReceipts.map(optional));
+ const http=series.some(Boolean)?series:null;
  const pilot=await optional('native-size-pilot-2026-12-25.json');
  const recorded=await optional('library-recorded.json'),historical=await optional('toolchain-recorded.json'),standalone=await optional('grep-standalone-6c.json'),experiments=await loadProfileExperiments(dir),sdk=await loadSdkBenchmark(dir),scout=await loadSdkScout(dir);
  if(standalone&&scout?.build.complete_sdk&&(standalone.tools?.mikasa?.binary_sha256!==scout.build.core_sha256||standalone.mikasa_revision!==scout.runs.find(r=>r.file===scout.build.selected)?.data.mikasa_revision))throw Error('Standalone grep does not match the SDK core');
@@ -733,9 +756,9 @@ export async function renderCliBenchmarkPages(source,stage){
    }
    html=decorateNativeBenchmarks(html,pt);
    if(allSections){if(!/<h2 id="reproduce">/.test(html))throw Error('Missing benchmark history mount '+name);html=html.replace(/<h2 id="reproduce">/,allSections+'<h2 id="reproduce">');}
-   const toc=[...(http?[['http-loopback','@http']]:[]),['cli-tools',pt?'Ferramentas CLI':'CLI tools'],...(compact?[['compact-grep',pt?'Grep compacto':'Compact grep']]:[]),...(pairedLatest?[['paired-full-profiles',pt?'Convencional e SDK completo':'Standalone and complete SDK']]:[]),...(compact?[['historical-grep-profiles',pt?'Histórico de grep':'Grep history']]:[...(verification?[['grep-verification',pt?'Variações de grep':'Grep workloads']]:[]),...(sdk?[['frontend-sdk-benchmarks',pt?'SDK CLI leve':'Lightweight CLI SDK']]:[]),...(standalone?[['standalone-grep',pt?'Grep convencional':'Standalone grep']]:[])]),...(buffer?[['buffer-kernel','Buffer']]:[]),...(recorded?[['library-benchmarks',pt?'Bibliotecas':'Libraries']]:[]),...(experiments?[['profile-experiments',pt?'Retestes e experimentos':'Repeats and experiments']]:[]),...(historical?[['historical-toolchain',pt?'Desempenho interno':'Internal performance']]:[]),...(archive.length?[['benchmark-archive',pt?'Arquivo':'Archive']]:[])];
+   const toc=[...series.flatMap((data,i)=>data?[[['http-loopback','http2-loopback','http3-loopback'][i],['HTTP/1.1','HTTP/2','HTTP/3'][i]]]:[]),['cli-tools',pt?'Ferramentas CLI':'CLI tools'],...(compact?[['compact-grep',pt?'Grep compacto':'Compact grep']]:[]),...(pairedLatest?[['paired-full-profiles',pt?'Convencional e SDK completo':'Standalone and complete SDK']]:[]),...(compact?[['historical-grep-profiles',pt?'Histórico de grep':'Grep history']]:[...(verification?[['grep-verification',pt?'Variações de grep':'Grep workloads']]:[]),...(sdk?[['frontend-sdk-benchmarks',pt?'SDK CLI leve':'Lightweight CLI SDK']]:[]),...(standalone?[['standalone-grep',pt?'Grep convencional':'Standalone grep']]:[])]),...(buffer?[['buffer-kernel','Buffer']]:[]),...(recorded?[['library-benchmarks',pt?'Bibliotecas':'Libraries']]:[]),...(experiments?[['profile-experiments',pt?'Retestes e experimentos':'Repeats and experiments']]:[]),...(historical?[['historical-toolchain',pt?'Desempenho interno':'Internal performance']]:[]),...(archive.length?[['benchmark-archive',pt?'Arquivo':'Archive']]:[])];
    const headings=entries=>entries.map(([id,label])=>'<a href="#'+id+'">'+esc(label)+'</a> ').join('');
-   const top=toc.filter(([id])=>['http-loopback','cli-tools','compact-grep','grep-verification','frontend-sdk-benchmarks','buffer-kernel'].includes(id)),extra=toc.filter(([id])=>!top.some(t=>t[0]===id));
+   const top=toc.filter(([id])=>['http-loopback','http2-loopback','http3-loopback','cli-tools','compact-grep','grep-verification','frontend-sdk-benchmarks','buffer-kernel'].includes(id)),extra=toc.filter(([id])=>!top.some(t=>t[0]===id));
    html=html.replace(/(<nav class="docs-toc"[^>]*>)/,'$1'+headings(top));
    html=html.replace(/(<nav class="docs-toc"[^>]*>[\s\S]*?)(<a href="#reproduce">)/,'$1'+headings(extra)+'$2');
    if(!compiler)html=html.replace(/(<h2 id="checked">[\s\S]*?<\/h2>)/,'$1<p class="bench-note">'+(pt?'O Blood não aparece nesta tabela histórica sem uma medição de compilação e execução comparável. Os resultados dos utilitários Blood estão nas medições CLI acima.':'Blood is not included in this historical table without comparable compilation and execution timings. The measured Blood CLI results appear above.')+'</p>');

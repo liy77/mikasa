@@ -71,7 +71,7 @@ for (const locale of ['en','pt-br']) {
 }
 
 test('HTTP chart recomputes the medians and rejects missing samples and historical data',()=>{
-  const data = JSON.parse(read('docs/benchmarks/http-aot-2026-12-27.json'));
+  const data = JSON.parse(read('docs/benchmarks/http1-2026-12-27.json'));
   for (const pt of [false,true]) {
     const html = renderHttpBenchmark(data,pt);
     for(const name of Object.keys(data.executables)) assert.ok(html.includes(name));
@@ -87,4 +87,19 @@ test('HTTP chart recomputes the medians and rejects missing samples and historic
   assert.throws(()=>renderHttpBenchmark(data),/median/);
   row.runs['Mikasa Precise'].pop();
   assert.throws(()=>renderHttpBenchmark(data),/samples/);
+});
+
+test('secure HTTP tables verify the server, protocol and all per-run executables',()=>{
+  const data=[1,2,3].map(n=>JSON.parse(read('docs/benchmarks/http'+n+'-2026-12-27.json')));
+  for(const pt of [false,true]){
+    const html=renderHttpBenchmark(data,pt);
+    for(const anchor of ['http-loopback','http2-loopback','http3-loopback'])assert.ok(html.includes('id="'+anchor+'"'));
+    assert.equal((html.match(/Blood Reactor/g)||[]).length,1);
+    assert.ok((html.match(/<td><strong>/g)||[]).length>=9);
+    assert.ok(html.includes(pt?'Latência do AOT nativo':'Native AOT latency'));
+    assert.ok(html.includes('libcurl-impersonate'));
+  }
+  assert.throws(()=>renderHttpBenchmark([data[0],data[2]]),/Wrong HTTP protocol/);
+  data[1].single_connection=false;
+  assert.throws(()=>renderHttpBenchmark(data),/Invalid secure/);
 });

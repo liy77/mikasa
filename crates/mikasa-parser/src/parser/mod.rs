@@ -5878,7 +5878,9 @@ impl Parser {
                 concat!(
                     include_str!("../../../../std/native_effect.rs"),
                     "\n",
-                    include_str!("../../../../std/native_effect_host.rs")
+                    include_str!("../../../../std/native_effect_host.rs"),
+                    "\n",
+                    include_str!("../../../../std/native_effect_collections.rs")
                 ),
             )),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),
@@ -6147,7 +6149,7 @@ impl Parser {
                 "rustls@!0.23+ring+std+tls12",
                 "rustls-native-certs@0.8",
                 "webpki-roots@1",
-                "tokio@1.52.3+rt+rt-multi-thread+net+time+sync+macros",
+                "tokio@1.52.3+rt+rt-multi-thread+net+time+sync+macros+io-util",
                 "bytes@1",
                 "http-body@1",
                 "hyper@1+client+http1+http2+server",
@@ -6155,6 +6157,9 @@ impl Parser {
                 "http-body-util@0.1",
                 "h3@0.0.8",
                 "h3-quinn@0.0.10",
+                "async-compression@0.4+tokio+gzip",
+                "tokio-util@0.7+io",
+                "futures-util@!0.3+std",
                 "quinn@!=0.11.11+runtime-tokio+rustls-ring",
                 "tokio-rustls@!0.26+ring+tls12",
                 "serde_json@1",
