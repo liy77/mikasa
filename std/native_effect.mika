@@ -248,7 +248,20 @@ class EffectBatch {
 }
 // Select a terminal handle, then compact the list without changing tie order.
 // A zero budget still permits a nonblocking check of settled tasks.
-func EffectResult __effect_race_pending(pending: Buffer, count: int, deadline: Deadline) {
+func EffectResult __effect_race_many(handles: Vec<int>, timeout_ms: int, first_exit: bool) {
+    n = handles.len()
+    if n < 1 || n > 64 || timeout_ms < 0 || timeout_ms > 60000 { return Effect::fail(-3) }
+    for i in 0..n {
+        if handles[i] <= 0 { return Effect::fail(__mika_task_invalid(handles[i])) }
+    }
+    deadline = Deadline::after(timeout_ms)
+    pending = __mika_buffer_words(handles)
+    if !pending.valid() { return Effect::fail(-9) }
+    result = __effect_race_pending(pending,n,deadline,first_exit)
+    released = native_service(753,pending.handle,0,0,0)
+    return result.with_cleanup(released)
+}
+func EffectResult __effect_race_pending(pending: Buffer, count: int, deadline: Deadline, first_exit: bool) {
     mut n = count
     while n > 0 {
         at = __mika_buffer_base(pending,n*8)
@@ -257,7 +270,7 @@ func EffectResult __effect_race_pending(pending: Buffer, count: int, deadline: D
         if index == 0 { return Effect::fail(-8) }
         task = Task { handle: pending.read_int64_le((index-1)*8) }
         done = task.wait(0)
-        if done.status == 1 || done.status < 0 || n == 1 {
+        if first_exit || done.status == 1 || done.status < 0 || n == 1 {
             return __effect_task_result(done.status,done.value)
         }
         for i in index..n {
@@ -318,21 +331,34 @@ class Effect {
     static EffectPlan try_promise(task: Task,timeout_ms: int) { return EffectPlan { operation: 12, a: task.handle, b: timeout_ms, c: 0 } }
     // Wait for the first success, ignoring terminal failures while another
     // task may still succeed. Caller retains ownership of all tasks.
+    // Unlike race, these return the first settled task, including failure.
+    static EffectResult race_first(first: Task, second: Task, timeout_ms: int) {
+        return Effect::race_all_first([first.id(),second.id()],timeout_ms)
+    }
+    static EffectResult race_all_first(handles: Vec<int>, timeout_ms: int) {
+        return __effect_race_many(handles,timeout_ms,true)
+    }
+    static EffectResult delay(plan: EffectPlan, ms: int) {
+        waited = Effect::sleep(ms).run()
+        if !waited.ok() { return waited }
+        return plan.run()
+    }
+    static EffectResult timeout_or_else(plan: EffectPlan, ms: int, fallback: EffectPlan) {
+        result = plan.timeout(ms)
+        if result.status == -8 && result.is_failure() && result.cleanup_status == 0 { return fallback.run() }
+        return result
+    }
+    static EffectResult retry_or_else(plan: EffectPlan, policy: RetryPolicy, fallback: EffectPlan) {
+        if !policy.valid() { return Effect::fail(-3) }
+        result = plan.retry(policy)
+        if result.is_failure() && result.cleanup_status == 0 { return fallback.run() }
+        return result
+    }
     static EffectResult race(first: Task, second: Task, timeout_ms: int) {
         return Effect::race_all([first.id(),second.id()],timeout_ms)
     }
     static EffectResult race_all(handles: Vec<int>, timeout_ms: int) {
-        n = handles.len()
-        if n < 1 || n > 64 || timeout_ms < 0 || timeout_ms > 60000 { return Effect::fail(-3) }
-        for i in 0..n {
-            if handles[i] <= 0 { return Effect::fail(__mika_task_invalid(handles[i])) }
-        }
-        deadline = Deadline::after(timeout_ms)
-        pending = __mika_buffer_words(handles)
-        if !pending.valid() { return Effect::fail(-9) }
-        result = __effect_race_pending(pending,n,deadline)
-        released = native_service(753,pending.handle,0,0,0)
-        return result.with_cleanup(released)
+        return __effect_race_many(handles,timeout_ms,false)
     }
     // Fallback plans run only for recoverable failures with clean finalization.
     static EffectResult catch(plan: EffectPlan, fallback: EffectPlan) {
@@ -404,6 +430,300 @@ class Effect {
         released = scope.close()
         if first_error == 0 { first_error = released }
         return result.with_cleanup(first_error)
+    }
+    static EffectResult map(plan: EffectPlan, op: int, value: int) {
+        a = plan.run()
+        return a.map(op,value)
+    }
+    static EffectResult map_error(plan: EffectPlan, value: int) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if recover { return Effect::fail(value) }
+        return a
+    }
+    static EffectResult map_both(plan: EffectPlan, op: int, value: int, code: int) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if recover { return Effect::fail(code) }
+        return a.map(op,value)
+    }
+    static EffectResult as_value(plan: EffectPlan, value: int) {
+        a = plan.run()
+        return a.as_value(value)
+    }
+    static EffectResult as_void(plan: EffectPlan) {
+        a = plan.run()
+        return a.as_value(0)
+    }
+    static EffectResult and_then(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        if a.ok() { return next.run() }
+        return a
+    }
+    static EffectResult tap(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        if !a.ok() { return a }
+        return a.tap(next.run())
+    }
+    static EffectResult tap_error(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if !recover { return a }
+        b = next.run()
+        if !b.ok() { return b }
+        return a
+    }
+    static EffectResult tap_defect(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        if !a.is_defect() { return a }
+        b = next.run()
+        if !b.ok() { return b }
+        return a
+    }
+    static EffectResult tap_cause(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        if a.ok() || a.cleanup_status != 0 { return a }
+        b = next.run()
+        if !b.ok() { return b }
+        return a
+    }
+    static EffectResult flip(plan: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if recover { return Effect::succeed(a.status) }
+        if a.ok() { return Effect::fail(a.value) }
+        return a
+    }
+    static EffectResult ignore(plan: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if recover || a.ok() { return Effect::succeed(0) }
+        return a
+    }
+    static EffectResult ignore_cause(plan: EffectPlan) {
+        a = plan.run()
+        if a.cleanup_status != 0 { return a }
+        return Effect::succeed(0)
+    }
+    static EffectResult or_die(plan: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if recover { return Effect::die(a.status) }
+        return a
+    }
+    static EffectResult or_else_succeed(plan: EffectPlan, value: int) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if recover { return Effect::succeed(value) }
+        return a
+    }
+    static EffectResult catch_if(plan: EffectPlan, code: int, next: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if recover && a.status == code { return next.run() }
+        return a
+    }
+    static EffectResult catch_defect(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        if a.is_defect() && a.cleanup_status == 0 { return next.run() }
+        return a
+    }
+    static EffectResult catch_cause(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        if !a.ok() && a.cleanup_status == 0 { return next.run() }
+        return a
+    }
+    static EffectResult match_effect(plan: EffectPlan, next: EffectPlan, other: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if recover { return next.run() }
+        if a.ok() { return other.run() }
+        return a
+    }
+    static EffectResult match_cause_effect(plan: EffectPlan, next: EffectPlan, other: EffectPlan) {
+        a = plan.run()
+        if a.cleanup_status != 0 { return a }
+        if !a.ok() { return next.run() }
+        return other.run()
+    }
+    static EffectResult filter_or_fail(plan: EffectPlan, value: int, code: int) {
+        a = plan.run()
+        if a.ok() && a.value < value { return Effect::fail(code) }
+        return a
+    }
+    static EffectResult filter_or_else(plan: EffectPlan, value: int, next: EffectPlan) {
+        a = plan.run()
+        if a.ok() && a.value < value { return next.run() }
+        return a
+    }
+    static EffectResult zip_with(plan: EffectPlan, next: EffectPlan, op: int) {
+        a = plan.run()
+        if !a.ok() { return a }
+        b = next.run()
+        if !b.ok() { return b }
+        return a.map(op,b.value)
+    }
+    static EffectResult is_success(plan: EffectPlan) {
+        a = plan.run()
+        if a.is_defect() || a.cleanup_status != 0 { return a }
+        if a.ok() { return Effect::succeed(1) }
+        return Effect::succeed(0)
+    }
+    static EffectResult is_failure(plan: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if a.is_defect() || a.cleanup_status != 0 { return a }
+        if recover { return Effect::succeed(1) }
+        return Effect::succeed(0)
+    }
+    static EffectResult on_error(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        if a.ok() { return a }
+        return a.with_cleanup(__effect_cleanup_code(next.run()))
+    }
+    static EffectResult on_error_if(plan: EffectPlan, code: int, next: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if !recover || a.status != code { return a }
+        return a.with_cleanup(__effect_cleanup_code(next.run()))
+    }
+    static EffectResult on_exit(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        return a.with_cleanup(__effect_cleanup_code(next.run()))
+    }
+    static EffectResult on_exit_if(plan: EffectPlan, code: int, next: EffectPlan) {
+        a = plan.run()
+        if a.status != code { return a }
+        return a.with_cleanup(__effect_cleanup_code(next.run()))
+    }
+    static EffectResult on_interrupt(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if !recover || a.status != -10 { return a }
+        return a.with_cleanup(__effect_cleanup_code(next.run()))
+    }
+    static EffectResult ensuring(plan: EffectPlan, next: EffectPlan) {
+        return plan.ensuring(next)
+    }
+    static EffectResult acquire_use_release(plan: EffectPlan, next: EffectPlan, other: EffectPlan) {
+        a = plan.run()
+        if !a.ok() { return a }
+        return next.ensuring(other)
+    }
+    static EffectResult when(plan: EffectPlan, code: int) {
+        if code == 0 { return Effect::succeed(0) }
+        return plan.run()
+    }
+    static EffectResult from_option(code: int, value: int, missing: int) {
+        if code != 0 { return Effect::succeed(value) }
+        return Effect::fail(missing)
+    }
+    static EffectResult from_result(code: int, value: int) {
+        return Effect::from_status(code,value)
+    }
+    static EffectResult replicate_effect(plan: EffectPlan, times: int) {
+        if times < 0 || times > 64 { return Effect::fail(-3) }
+        for i in 0..times {
+            part = plan.run()
+            if !part.ok() { return part }
+        }
+        return Effect::succeed(times)
+    }
+    static EffectResult while_loop(plan: EffectPlan, times: int, op: int, value: int) {
+        if times < 0 || times > 64 { return Effect::fail(-3) }
+        a = plan.run()
+        if !a.ok() { return a }
+        mut current = a.value
+        for i in 0..times {
+            part = __effect_compute(op,current,value)
+            if !part.ok() { return part }
+            current = part.value
+        }
+        return Effect::succeed(current)
+    }
+    static EffectResult run_sync(plan: EffectPlan) {
+        return plan.run_pure()
+    }
+    static EffectResult first_success_of(plan: EffectPlan, next: EffectPlan, other: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if !recover { return a }
+        b = next.run()
+        if b.is_failure() && b.cleanup_status == 0 { return other.run() }
+        return b
+    }
+    static EffectResult reduce(plan: EffectPlan, left: int, right: int, op: int) {
+        a = plan.run()
+        if !a.ok() { return a }
+        b = a.map(op,left)
+        return b.map(op,right)
+    }
+    static EffectResult find_first(left: int, right: int, value: int) {
+        if left >= value { return Effect::succeed(left) }
+        if right >= value { return Effect::succeed(right) }
+        return Effect::fail(-1)
+    }
+    static EffectResult filter_map(plan: EffectPlan, value: int, op: int, code: int) {
+        a = plan.run()
+        if !a.ok() { return a }
+        if a.value < code { return Effect::fail(-1) }
+        return a.map(op,value)
+    }
+    static EffectResult filter_map_or_else(plan: EffectPlan, value: int, op: int, code: int, next: EffectPlan) {
+        a = plan.run()
+        if !a.ok() { return a }
+        if a.value < code { return next.run() }
+        return a.map(op,value)
+    }
+    static EffectResult filter_map_or_fail(plan: EffectPlan, value: int, op: int, code: int, missing: int) {
+        a = plan.run()
+        if !a.ok() { return a }
+        if a.value < code { return Effect::fail(missing) }
+        return a.map(op,value)
+    }
+    static EffectResult catch_cause_if(plan: EffectPlan, code: int, next: EffectPlan) {
+        a = plan.run()
+        if !a.ok() && a.status == code && a.cleanup_status == 0 { return next.run() }
+        return a
+    }
+    static EffectResult interrupt() {
+        return Effect::fail(-10)
+    }
+    static EffectResult tap_error_tag(plan: EffectPlan, code: int, next: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if !recover || a.status != code { return a }
+        b = next.run()
+        if b.ok() { return a }
+        return b
+    }
+    static EffectResult catch_tag(plan: EffectPlan, code: int, next: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if recover && a.status == code { return next.run() }
+        return a
+    }
+    static EffectResult catch_tags(plan: EffectPlan, code: int, left: int, next: EffectPlan, other: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if !recover { return a }
+        if a.status == code { return next.run() }
+        if a.status == left { return other.run() }
+        return a
+    }
+    static EffectResult or_else(plan: EffectPlan, next: EffectPlan) {
+        a = plan.run()
+        recover = a.is_failure() && a.cleanup_status == 0
+        if recover { return next.run() }
+        return a
+    }
+    static EffectResult exit(plan: EffectPlan) {
+        return plan.run()
+    }
+    static EffectResult sandbox(plan: EffectPlan) {
+        a = plan.run()
+        if a.is_defect() && a.cleanup_status == 0 { return Effect::fail(a.defect) }
+        return a
     }
     static EffectPair all_pure(first: EffectPlan,second: EffectPlan) {
         a = first.run_pure()

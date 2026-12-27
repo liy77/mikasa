@@ -109,7 +109,7 @@ Uma rejeição ou um cancelamento individual permite continuar a corrida. Se tod
 
 ## Tratamento de erros e prazos
 
-Os exemplos estão agrupados em **Concorrência**, **Agendamento**, **Erros**, **Construtores** e **Escopo**. A busca aceita `raceAll` e `Effect::race_all`. Use os nomes em snake_case no código Mikasa. Os ícones representam valores inteiros e os balões explicam as falhas.
+O laboratório agrupa 130 exemplos por tema. A busca aceita `raceAll` e `Effect::race_all`. Use os nomes em snake_case no código Mikasa. Os ícones representam valores inteiros e os balões explicam as falhas.
 
 ```mikasa
 import { Effect } from @effect
@@ -156,6 +156,126 @@ func main() {
 ```
 
 `RetryPolicy::exponential(attempts,initial_ms,max_ms)` aceita 1–64 tentativas e atrasos limitados de 0–60000 ms. `should_retry(attempt,result)` exclui sucesso, defeitos, erros de limpeza e tentativa final; `delay_ms(attempt)` duplica até o limite. `plan.retry(policy)` executa novamente e realmente espera entre tentativas; retry de promise espera a mesma tarefa, não recria pedido externo. `plan.ensuring(cleanup_plan)` executa limpeza após sucesso/falha/defeito retornado normalmente, preservando resultado primário e registrando erro da limpeza; não é RAII automático nem tratamento de exceções. `with_cleanup(status)` preserva o primeiro status explícito de limpeza não zero. `Deadline::after(ms)` cria prazo monotônico com `remaining_ms()`, `expired()` e `valid()`; prazo sozinho não cancela trabalho.
+
+## Combine planos adiados
+
+Escolha uma operação no laboratório, altere a entrada e clique em **Executar**. Compare [a primeira conclusão](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=race_first#effect-playground) com [o primeiro sucesso](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=race#effect-playground) usando **Primeiro falha**. Um bloco vermelho indica falha. O exemplo interrompe as demais tarefas assim que obtém uma resposta. No programa nativo, quem criou as tarefas deve cancelá-las e fechá-las.
+
+Os métodos estáticos a seguir retornam EffectResult. Os argumentos `plan`, `next` e `other` são planos adiados do tipo EffectPlan. Em `Effect::map`, use 0 para somar, 1 para subtrair, 2 para multiplicar e 3 para dividir. Troque o divisor 2 por 0 no exemplo e observe o status −2.
+
+```mikasa
+import { Effect } from @effect
+
+func main() {
+    plan = Effect::succeed_plan(84)
+    result = Effect::map(plan, 3, 2)
+    println(result.status)
+    println(result.value)
+}
+```
+
+### Prazos e corridas
+
+| Método | Comportamento |
+| --- | --- |
+| [`Effect::race_first(first, second, timeout_ms)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Arace_first#effect-playground) | Retorne a primeira das duas tarefas a terminar, mesmo em caso de falha. |
+| [`Effect::race_all_first(handles, timeout_ms)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Arace_all_first#effect-playground) | Aguarde a primeira conclusão entre 1 e 64 IDs de tarefas. O prazo vencido retorna −8. |
+| [`Effect::delay(plan, ms)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Adelay#effect-playground) | Aguarde de 0 a 60000 ms antes de executar o plano. |
+| [`Effect::timeout_or_else(plan, ms, fallback)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Atimeout_or_else#effect-playground) | Execute o plano alternativo no status recuperável −8 após limpeza bem-sucedida. |
+| [`Effect::retry_or_else(plan, policy, fallback)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aretry_or_else#effect-playground) | Execute a alternativa após a última falha recuperável. Políticas inválidas retornam −3. |
+
+### Transforme um plano
+
+| Método | Comportamento |
+| --- | --- |
+| [`Effect::map(plan, op, value)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Amap#effect-playground) | Transforme o sucesso com aritmética verificada. |
+| [`Effect::map_error(plan, value)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Amap_error#effect-playground) | Substitua o código de uma falha recuperável. |
+| [`Effect::map_both(plan, op, value, code)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Amap_both#effect-playground) | Transforme o erro e o sucesso por caminhos diferentes. |
+| [`Effect::as_value(plan, value)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aas_value#effect-playground) | Substitua o valor de sucesso. |
+| [`Effect::as_void(plan)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aas_void#effect-playground) | Descarte o valor e mantenha o status. |
+| [`Effect::and_then(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aand_then#effect-playground) | Execute o segundo plano apenas após sucesso. |
+| [`Effect::tap(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Atap#effect-playground) | Execute o segundo plano e preserve o valor original se ambos funcionarem. |
+| [`Effect::tap_error(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Atap_error#effect-playground) | Execute outro plano ao observar um erro recuperável. |
+| [`Effect::tap_defect(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Atap_defect#effect-playground) | Execute um diagnóstico se houver defeito. |
+| [`Effect::tap_cause(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Atap_cause#effect-playground) | Inspecione falhas e defeitos. |
+
+### Recupere ou propague uma falha
+
+| Método | Comportamento |
+| --- | --- |
+| [`Effect::flip(plan)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aflip#effect-playground) | Inverta sucesso e falha recuperável. Erros com código zero viram −1. |
+| [`Effect::ignore(plan)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aignore#effect-playground) | Descarte resultados comuns e preserve defeitos. |
+| [`Effect::ignore_cause(plan)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aignore_cause#effect-playground) | Descarte explicitamente falhas e defeitos. |
+| [`Effect::or_die(plan)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aor_die#effect-playground) | Converta uma falha recuperável em defeito. |
+| [`Effect::or_else_succeed(plan, value)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aor_else_succeed#effect-playground) | Use um valor alternativo apenas para erros comuns. |
+| [`Effect::catch_if(plan, code, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Acatch_if#effect-playground) | Recupere apenas o código indicado. |
+| [`Effect::catch_defect(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Acatch_defect#effect-playground) | Trate defeitos explicitamente e preserve erros comuns. |
+| [`Effect::catch_cause(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Acatch_cause#effect-playground) | Trate uma falha recuperável ou um defeito. |
+| [`Effect::match_effect(plan, next, other)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Amatch_effect#effect-playground) | Selecione um plano para erro e outro para sucesso. Defeitos são preservados. |
+| [`Effect::match_cause_effect(plan, next, other)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Amatch_cause_effect#effect-playground) | Escolha o ramo de erro também para defeitos. |
+
+### Verificações e limpeza
+
+| Método | Comportamento |
+| --- | --- |
+| [`Effect::filter_or_fail(plan, value, code)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Afilter_or_fail#effect-playground) | Falhe quando o valor ficar abaixo do mínimo. |
+| [`Effect::filter_or_else(plan, value, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Afilter_or_else#effect-playground) | Execute a alternativa se o valor estiver abaixo do limite. |
+| [`Effect::zip_with(plan, next, op)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Azip_with#effect-playground) | Combine dois sucessos com uma operação verificada. |
+| [`Effect::is_success(plan)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Ais_success#effect-playground) | Retorne 1 para sucesso e 0 para falha recuperável. |
+| [`Effect::is_failure(plan)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Ais_failure#effect-playground) | Retorne 1 para falha recuperável e 0 para sucesso. |
+| [`Effect::on_error(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aon_error#effect-playground) | Finalize em falha ou defeito. Preserve os dois status. |
+| [`Effect::on_error_if(plan, code, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aon_error_if#effect-playground) | Finalize apenas no erro indicado. |
+| [`Effect::on_exit(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aon_exit#effect-playground) | Faça a limpeza em qualquer saída. |
+| [`Effect::on_exit_if(plan, code, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aon_exit_if#effect-playground) | Finalize no status de saída escolhido. |
+| [`Effect::on_interrupt(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aon_interrupt#effect-playground) | Finalize no cancelamento do Mikasa com status −10. |
+| [`Effect::ensuring(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aensuring#effect-playground) | Faça a limpeza uma vez, mesmo em caso de defeito. |
+| [`Effect::acquire_use_release(plan, next, other)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aacquire_use_release#effect-playground) | Libere o recurso após o uso somente se a aquisição funcionar. |
+
+### Valores e iteração
+
+| Método | Comportamento |
+| --- | --- |
+| [`Effect::when(plan, code)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Awhen#effect-playground) | Execute o plano apenas para uma condição diferente de zero. |
+| [`Effect::from_option(code, value, missing)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Afrom_option#effect-playground) | Leia o indicador de presença sem perder o valor zero. |
+| [`Effect::from_result(code, value)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Afrom_result#effect-playground) | Converta status e valor em um resultado. |
+| [`Effect::replicate_effect(plan, times)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Areplicate_effect#effect-playground) | Execute o plano até 64 vezes e retorne o total de execuções concluídas. |
+| [`Effect::while_loop(plan, times, op, value)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Awhile_loop#effect-playground) | Aplique uma atualização por uma quantidade limitada de iterações. |
+| [`Effect::run_sync(plan)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Arun_sync#effect-playground) | Execute apenas cálculos puros. Planos assíncronos geram defeito. |
+| [`Effect::first_success_of(plan, next, other)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Afirst_success_of#effect-playground) | Tente até três alternativas em ordem até obter sucesso. |
+| [`Effect::reduce(plan, left, right, op)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Areduce#effect-playground) | Acumule dois valores a partir de um resultado inicial, da esquerda para a direita. |
+| [`Effect::find_first(left, right, value)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Afind_first#effect-playground) | Encontre a primeira de duas leituras que alcance o mínimo. |
+| [`Effect::filter_map(plan, value, op, code)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Afilter_map#effect-playground) | Confira o mínimo antes de transformar o valor. |
+
+### Selecione uma alternativa
+
+| Método | Comportamento |
+| --- | --- |
+| [`Effect::filter_map_or_else(plan, value, op, code, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Afilter_map_or_else#effect-playground) | Execute a alternativa para valores abaixo do mínimo. |
+| [`Effect::filter_map_or_fail(plan, value, op, code, missing)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Afilter_map_or_fail#effect-playground) | Escolha o erro para uma leitura insuficiente. |
+| [`Effect::catch_cause_if(plan, code, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Acatch_cause_if#effect-playground) | Trate o código selecionado de erro ou defeito. |
+| [`Effect::interrupt()`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Ainterrupt#effect-playground) | Produza o status de cancelamento das tarefas do Mikasa. |
+| [`Effect::tap_error_tag(plan, code, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Atap_error_tag#effect-playground) | Execute um diagnóstico para a etiqueta numérica do erro. |
+| [`Effect::catch_tag(plan, code, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Acatch_tag#effect-playground) | Escolha um erro comum pela etiqueta numérica. |
+| [`Effect::catch_tags(plan, code, left, next, other)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Acatch_tags#effect-playground) | Encaminhe duas etiquetas numéricas a tratadores diferentes. |
+| [`Effect::or_else(plan, next)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aor_else#effect-playground) | Use uma alternativa adiada em caso de erro comum. |
+| [`Effect::exit(plan)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Aexit#effect-playground) | Observe status, valor, defeito e limpeza no mesmo resultado. |
+| [`Effect::sandbox(plan)`](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=Effect%3A%3Asandbox#effect-playground) | Exponha o código de defeito como falha recuperável. |
+
+## Use o Effect do TypeScript a partir do Mikasa
+
+A aba **Effect TS 4.2.2** executa uma cópia local do [pacote oficial](https://www.npmjs.com/package/effect/v/4.2.2). Os 42 programas incluem em conjunto os 230 nomes exportados em tempo de execução pelo módulo Effect dessa versão. Busque pelo nome da função, escolha um inteiro de 1 a 50 e execute o programa. A saída traz o valor e os eventos registrados. Use Parar para interromper uma execução. Cada programa tem limite de três segundos.
+
+Experimente [Stream](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=ts.stream#effect-playground) com 4 para obter [8, 10, 12]. Confira a ordem de limpeza em [Scope](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=ts.release#effect-playground), distribua eventos com [PubSub](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=ts.pubsub#effect-playground) ou forneça dependências com [Layer e Context](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=ts.services#effect-playground). Os programas também cobrem fibras, transações, filas, esquemas, requisições, rastreamento e métricas.
+
+Escolha **Mikasa · @js** para copiar o cliente do programa selecionado. Para usar o terminal, instale o Node.js e use uma versão do Mikasa com os novos operadores. A partir da raiz do repositório, execute
+
+```sh
+cd examples/native/effect_ts
+npm ci
+mikasa run main.mika
+```
+
+O exemplo chama `execute("doubled", 21)`, recebe 42 no Mikasa e imprime 43 após uma soma nativa. Salve os clientes copiados ao lado de `programs.mjs`. Registre funções locais confiáveis com `expose` em `bridge.mjs`. Cada uma recebe o pacote e os argumentos JSON. Mantenha callbacks, serviços e fibras no processo JavaScript e retorne valores serializáveis. Os 126 métodos nativos usam tipos do Mikasa. A ponte executa a biblioteca em JavaScript sem acrescentar os genéricos do TypeScript à interface binária nativa.
 
 ## Backends e limites
 

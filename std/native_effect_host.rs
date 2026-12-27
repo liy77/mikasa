@@ -263,6 +263,53 @@ impl Effect {
         }
         result.with_cleanup(scope.close())
     }
+    pub fn race_first(first: Task, second: Task, timeout_ms: i64) -> EffectResult {
+        Self::race_all_first(vec![first.id(), second.id()], timeout_ms)
+    }
+    pub fn race_all_first(handles: Vec<i64>, timeout_ms: i64) -> EffectResult {
+        if !(1..=64).contains(&handles.len()) || !(0..=60000).contains(&timeout_ms) {
+            return Self::fail(-3);
+        }
+        let index = Task::race_many(handles.clone(), timeout_ms);
+        if index <= 0 {
+            return Self::fail(if index == 0 { -8 } else { index });
+        }
+        let done = Task {
+            handle: handles[index as usize - 1],
+        }
+        .wait(0);
+        task_effect(done.status, done.value)
+    }
+    pub fn delay(plan: EffectPlan, ms: i64) -> EffectResult {
+        let waited = Self::sleep(ms).run();
+        if !waited.ok() {
+            return waited;
+        }
+        plan.run()
+    }
+    pub fn timeout_or_else(plan: EffectPlan, ms: i64, fallback: EffectPlan) -> EffectResult {
+        let result = plan.timeout(ms);
+        if result.status == -8 && result.is_failure() && result.cleanup_status == 0 {
+            fallback.run()
+        } else {
+            result
+        }
+    }
+    pub fn retry_or_else(
+        plan: EffectPlan,
+        policy: RetryPolicy,
+        fallback: EffectPlan,
+    ) -> EffectResult {
+        if !policy.valid() {
+            return Self::fail(-3);
+        }
+        let result = plan.retry(policy);
+        if result.is_failure() && result.cleanup_status == 0 {
+            fallback.run()
+        } else {
+            result
+        }
+    }
     /// Wait for the first successful task. Handles remain owned by the caller.
     pub fn race(first: Task, second: Task, timeout_ms: i64) -> EffectResult {
         Self::race_all(vec![first.id(), second.id()], timeout_ms)

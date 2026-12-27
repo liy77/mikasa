@@ -106,7 +106,7 @@ test('every public @effect method has a real selectable example',async()=>{
    const name=titleFor(className,method[1]);if(!name)continue;
    count++;if(!labels.has(name))missing.push(className+'.'+method[1]);
  }
- assert.equal(count,69);assert.deepEqual(missing,[]);
+ assert.equal(count,126);assert.deepEqual(missing,[]);
  for(const example of exampleCatalog()){
    const code=exampleCode(example.tab,example.state);
    const method=example.mode===55?"all":example.mode===72?"retry":example.title.split(/::|\./).at(-1);
@@ -225,7 +225,7 @@ test('primary UI transients are bounded PCM, with explicit CC0 fallback routes',
 
 test('all browser examples execute with the real WASM adapter',async()=>{
   const catalog=exampleCatalog();
-  assert.equal(catalog.length,73);
+  assert.equal(catalog.length,130);
   for(const {tab,state,engine,title} of catalog){
     assert.ok(['wasm','browser'].includes(engine),title);
     if(tab!=='outcome')continue;
@@ -357,4 +357,45 @@ test('collection, schedules and scope examples expose real results and finalizer
    if(step.phase==='released')released.push(step.name);
  });
  await assert.rejects(pending,{name:'AbortError'});assert.deepEqual(released,['cache','database']);
+});
+
+test('native plan operators preserve failure channels, branch lazily and bound iteration',()=>{
+ const run=(mode,changes={})=>readExample(e,{...exampleCatalog().find(x=>x.mode===mode).state,...changes});
+ assert.deepEqual(run(80,{value:21,mapOperation:2,operand:2}),result(0,42));
+ assert.deepEqual(run(81,{planKind:1,operand:99}),result(99,0));
+ assert.deepEqual(run(81,{planKind:2,operand:99}),result(7,0,0,7));
+ assert.deepEqual(run(85,{planKind:1,nextStatus:9}),result(7,0));
+ assert.deepEqual(run(96,{planKind:2}),result(0,42));
+ assert.deepEqual(run(102,{mapOperation:3,nextValue:0}),result(-2,0));
+ assert.deepEqual(run(111,{nextStatus:5,otherStatus:-2}),result(5,0,-2));
+ assert.deepEqual(run(111,{planKind:1,otherStatus:-2}),result(7,0));
+ assert.deepEqual(run(115,{times:65}),result(-3,0));
+ assert.deepEqual(run(116,{value:1,times:4,mapOperation:2,operand:2}),result(0,16));
+ assert.deepEqual(run(131,{planKind:2}),result(7,0));
+});
+test('bundled TypeScript examples work without downloading any dependencies',async()=>{
+ const file=await readFile(new URL('./assets/effect-interop.js',import.meta.url));
+ const {catalog,runChecked}=await import('data:text/javascript;base64,'+file.toString('base64'));
+ assert.equal(catalog.length,42);
+ assert.equal(new Set(catalog.flatMap(x=>x.names)).size,230);
+ for(const item of catalog){
+   const output=await runChecked(item.id,4);
+   assert.equal(output.ok,true,item.id);
+   if(item.id==='stream')assert.deepEqual(output.value,[8,10,12]);
+   if(item.id==='release')assert.deepEqual(output.events,['inner','ensuring','release','scope']);
+ }
+});
+
+test('race first returns a fast failure, delay waits and timeouts and retries select a fallback',async()=>{
+ const run=async(mode,patch={})=>(await runBrowserPlan(e,{...exampleCatalog().find(x=>x.mode===mode).state,...patch})).result;
+ for(const mode of [73,74]){
+   const first=await run(mode,{raceCase:1});
+   assert.equal(first.status,-7);
+   assert.equal(first.winner,mode===73?1:3);
+ }
+ assert.equal((await run(75,{delivery:1})).value,42);
+ assert.equal((await run(76,{delivery:150,limitMs:1})).value,42);
+ assert.equal((await run(76,{delivery:1,limitMs:150})).value,0);
+ assert.equal((await run(77,{tries:1,misses:1})).value,42);
+ assert.equal((await run(77,{tries:1,misses:0})).value,1);
 });

@@ -1,0 +1,22 @@
+import { require as JsRequire } from @js
+import { Effect } from @effect
+
+func main() {
+    module = JsRequire("bridge.mjs")
+    if !module.valid() {
+        println(module.error())
+        module.close()
+        return
+    }
+    reply = module.call_int("execute", "[\"doubled\",21]", 5000)
+    if reply.valid() {
+        answer = Effect::succeed_plan(reply.as_int().unwrap())
+        result = Effect::map(answer, 0, 1)
+        println(result.value)
+    } else {
+        println(reply.error())
+    }
+    reply.close()
+    module.close()
+    return
+}

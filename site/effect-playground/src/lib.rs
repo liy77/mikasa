@@ -232,3 +232,94 @@ pub extern "C" fn collection(
     }
     OUTPUT.with(|cell| cell.set(out));
 }
+
+fn pure_input(status: i64, value: i64, defect: i64) -> effect::EffectPlan {
+    if defect != 0 {
+        Effect::die_plan(status)
+    } else if status != 0 {
+        Effect::fail_plan(status)
+    } else {
+        Effect::succeed_plan(value)
+    }
+}
+
+// Explicit scalar boundary. A deferred operation is never serialized as a pointer.
+#[no_mangle]
+pub extern "C" fn compose(
+    mode: i32,
+    status: i64,
+    input: i64,
+    defect: i64,
+    next_status: i64,
+    next_value: i64,
+    other_status: i64,
+    other_value: i64,
+    op: i64,
+    value: i64,
+    code: i64,
+    missing: i64,
+    times: i64,
+    left: i64,
+    right: i64,
+    field: i32,
+) -> i64 {
+    let plan = pure_input(status, input, defect);
+    let next = pure_input(next_status, next_value, 0);
+    let other = pure_input(other_status, other_value, 0);
+    let result = match mode {
+        80 => Effect::map(plan, op, value),
+        81 => Effect::map_error(plan, value),
+        82 => Effect::map_both(plan, op, value, code),
+        83 => Effect::as_value(plan, value),
+        84 => Effect::as_void(plan),
+        85 => Effect::and_then(plan, next),
+        86 => Effect::tap(plan, next),
+        87 => Effect::tap_error(plan, next),
+        88 => Effect::tap_defect(plan, next),
+        89 => Effect::tap_cause(plan, next),
+        90 => Effect::flip(plan),
+        91 => Effect::ignore(plan),
+        92 => Effect::ignore_cause(plan),
+        93 => Effect::or_die(plan),
+        94 => Effect::or_else_succeed(plan, value),
+        95 => Effect::catch_if(plan, code, next),
+        96 => Effect::catch_defect(plan, next),
+        97 => Effect::catch_cause(plan, next),
+        98 => Effect::match_effect(plan, next, other),
+        99 => Effect::match_cause_effect(plan, next, other),
+        100 => Effect::filter_or_fail(plan, value, code),
+        101 => Effect::filter_or_else(plan, value, next),
+        102 => Effect::zip_with(plan, next, op),
+        103 => Effect::is_success(plan),
+        104 => Effect::is_failure(plan),
+        105 => Effect::on_error(plan, next),
+        106 => Effect::on_error_if(plan, code, next),
+        107 => Effect::on_exit(plan, next),
+        108 => Effect::on_exit_if(plan, code, next),
+        109 => Effect::on_interrupt(plan, next),
+        110 => Effect::ensuring(plan, next),
+        111 => Effect::acquire_use_release(plan, next, other),
+        112 => Effect::when(plan, code),
+        113 => Effect::from_option(code, value, missing),
+        114 => Effect::from_result(code, value),
+        115 => Effect::replicate_effect(plan, times),
+        116 => Effect::while_loop(plan, times, op, value),
+        117 => Effect::run_sync(plan),
+        118 => Effect::first_success_of(plan, next, other),
+        119 => Effect::reduce(plan, left, right, op),
+        120 => Effect::find_first(left, right, value),
+        121 => Effect::filter_map(plan, value, op, code),
+        122 => Effect::filter_map_or_else(plan, value, op, code, next),
+        123 => Effect::filter_map_or_fail(plan, value, op, code, missing),
+        124 => Effect::catch_cause_if(plan, code, next),
+        125 => Effect::interrupt(),
+        126 => Effect::tap_error_tag(plan, code, next),
+        127 => Effect::catch_tag(plan, code, next),
+        128 => Effect::catch_tags(plan, code, left, next, other),
+        129 => Effect::or_else(plan, next),
+        130 => Effect::exit(plan),
+        131 => Effect::sandbox(plan),
+        _ => return i64::MIN,
+    };
+    result_field(result, field)
+}

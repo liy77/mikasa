@@ -106,8 +106,8 @@ try {
    await press('Enter');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'true');
    assert.ok(await js('document.querySelectorAll(".effect-picker-option > svg").length')>=30);
-   assert.equal(await js('document.querySelectorAll(".effect-picker-group").length'),7);
-   assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),63);
+   assert.equal(await js('document.querySelectorAll(".effect-picker-group").length'),8);
+   assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),120);
    assert.ok(await js('document.querySelector(".effect-picker-list").scrollHeight>document.querySelector(".effect-picker-list").clientHeight'));
    assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));
    for(const name of ['Effect::die','Effect::succeed','Effect::promise','Effect::sleep','Effect::sync','Effect::all','Effect::all_pure','Effect::try_promise','map','flat_map','or_else']){
@@ -239,6 +239,18 @@ try {
    // Replacing the state object must also rebind the unchanged default controls.
    await js('document.querySelector("[data-effect-reset]").click()');
    await choose(2);await run();
+   const rotation=await js(`(()=>{
+     const tile=document.querySelector('.effect-capsule');
+     const animation=tile.getAnimations().find(a=>a.animationName==='effect-spin');
+     if(!animation)return [];
+     animation.pause();
+     return [0,.25,.5,.75].map(t=>{
+       animation.currentTime=t*animation.effect.getTiming().duration;
+       const matrix=new DOMMatrix(getComputedStyle(tile).transform);
+       return [matrix.a,matrix.b,matrix.e,matrix.f].map(n=>Math.round(n)||0);
+     });
+   })()`);
+   assert.deepEqual(rotation,[[1,0,0,0],[0,1,0,0],[-1,0,0,0],[0,-1,0,0]]);
    assert.deepEqual(await phases(),['running','running','waiting','waiting','running']);
    await js('document.querySelector("[data-effect-cancel]").click()');
    assert.equal((await phases()).at(-1),'cancelled');
@@ -374,7 +386,7 @@ try {
     const picker=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(out,'effect-operations-'+locale+'-'+width+'.png'),Buffer.from(picker.data,'base64'));
     await press('Escape');
    }
-   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, all 69 methods, secondary icons, fatal cue, state motion, dark/light themes and layout OK');
+   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, all 126 methods, secondary icons, fatal cue, state motion, dark/light themes and layout OK');
   }
  }
  assert.deepEqual(exceptions.filter(x=>x.includes('effect-playground')),[]);
