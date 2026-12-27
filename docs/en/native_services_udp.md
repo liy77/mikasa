@@ -20,16 +20,16 @@ func main() {
     sender = UdpSocket::bind("127.0.0.1:0")
     receiver = UdpSocket::bind("127.0.0.1:0")
     if sender.valid() && receiver.valid() {
-        println(receiver.readTimeout(3000))
+        println(receiver.read_timeout(3000))
         data = Buffer::from("hello")
         output = Buffer::alloc(64)
         address = Buffer::alloc(128)
-        println(sender.sendTo(data, receiver.address()))
-        n = receiver.receiveFrom(output,address)
+        println(sender.send_to(data, receiver.address()))
+        n = receiver.receive_from(output,address)
         if n >= 0 {
             output.truncate(n)
-            println(output.toString())
-            println(address.toString())
+            println(output.to_string())
+            println(address.to_string())
         }
         address.free()
         output.free()
@@ -40,9 +40,9 @@ func main() {
 }
 ```
 
-- `connect(address)`, `send(Buffer)`, `sendText(text)`, `receiveInto(Buffer)`, `sendTo(Buffer,address)`, `receiveFrom(Buffer,addressBuffer)`, `peek(Buffer)`. On success `receiveFrom` truncates the sender address Buffer to the actual address length; allocate a fresh capacity before another receive. The data Buffer is not truncated automatically.
-- `address()`, `peerAddress()`, `addressInto(Buffer)`, `peerAddressInto(Buffer)`, timeouts and TTL: see [TCP](native_services_tcp.md).
-- `broadcast(0/1)`, `getBroadcast()`, `joinMulticastV4(group,interface)`, `leaveMulticastV4(group,interface)`, `joinMulticastV6(group,interface)`, `leaveMulticastV6(group,interface)`, `multicastLoopV4(0/1)`, `multicastLoopV6(0/1)`, `getMulticastLoopV4()`, `getMulticastLoopV6()`, `multicastTtlV4(value)`, `getMulticastTtlV4()`, `nonblocking(0/1)`, `takeError()`.
+- `connect(address)`, `send(Buffer)`, `send_text(text)`, `receive_into(Buffer)`, `send_to(Buffer,address)`, `receive_from(Buffer,address_buffer)`, `peek(Buffer)`. On success `receive_from` truncates the sender address Buffer to the actual address length; allocate a fresh capacity before another receive. The data Buffer is not truncated automatically.
+- `address()`, `peer_address()`, `address_into(Buffer)`, `peer_address_into(Buffer)`, timeouts and TTL: see [TCP](native_services_tcp.md).
+- `broadcast(0/1)`, `get_broadcast()`, `join_multicast_v4(group,interface)`, `leave_multicast_v4(group,interface)`, `join_multicast_v6(group,interface)`, `leave_multicast_v6(group,interface)`, `multicast_loop_v4(0/1)`, `multicast_loop_v6(0/1)`, `get_multicast_loop_v4()`, `get_multicast_loop_v6()`, `multicast_ttl_v4(value)`, `get_multicast_ttl_v4()`, `nonblocking(0/1)`, `take_error()`.
 - `status()` returns 0 or negative error; `valid()` checks liveness. `close()` invalidates copies of the same handle. `duplicate()` creates a separate handle to the same OS endpoint. Release explicitly, and free caller-owned Buffers separately.
 
 The low-level functions below remain available.
@@ -108,7 +108,7 @@ The `udp_send_to`/ `udp_recv_from` descriptor occupies 16 bytes: two little-endi
 
 ## Multicast IPv4/IPv6 using UdpSocket
 
-IPv4 multicast group/interface are u32 values in natural network order: `239.255.0.1` = `4026466305`, `127.0.0.1` = `2130706433`; interface 0 selects the OS default. For IPv6 pass an unbracketed literal and OS interface index to `joinMulticastV6`. Membership and options depend on OS/interface. The example joins/leaves only; sends no packets.
+IPv4 multicast group/interface are u32 values in natural network order: `239.255.0.1` = `4026466305`, `127.0.0.1` = `2130706433`; interface 0 selects the OS default. For IPv6 pass an unbracketed literal and OS interface index to `join_multicast_v6`. Membership and options depend on OS/interface. The example joins/leaves only; sends no packets.
 
 ```mika
 // Local multicast membership only; sends no packets.
@@ -117,11 +117,11 @@ import { UdpSocket } from @udp
 func main() {
     socket = UdpSocket::bind("0.0.0.0:0")
     if !socket.valid() { println(socket.status()) return }
-    println(socket.multicastLoopV4(1))
-    println(socket.multicastTtlV4(1))
-    joined = socket.joinMulticastV4(4026466305,2130706433)
+    println(socket.multicast_loop_v4(1))
+    println(socket.multicast_ttl_v4(1))
+    joined = socket.join_multicast_v4(4026466305,2130706433)
     println(joined)
-    if joined == 0 { println(socket.leaveMulticastV4(4026466305,2130706433)) }
+    if joined == 0 { println(socket.leave_multicast_v4(4026466305,2130706433)) }
     socket.close()
     return
 }
@@ -131,7 +131,7 @@ Runnable file: [udp_multicast_class.mika](../../examples/native/udp_multicast_cl
 
 ## Runnable loopback example with UdpSocket and Buffer
 
-Bind two independent loopback sockets, send arbitrary bytes with `sendTo`, and receive the message and sender address into separate managed Buffers. No raw address descriptor is needed.
+Bind two independent loopback sockets, send arbitrary bytes with `send_to`, and receive the message and sender address into separate managed Buffers. No raw address descriptor is needed.
 
 ```mika
 import { UdpSocket } from @udp
@@ -146,13 +146,13 @@ func main() {
         println(false)
         return
     }
-    receiver.readTimeout(1000)
-    payload = Buffer::fromBytes([0,255,128])
+    receiver.read_timeout(1000)
+    payload = Buffer::from_bytes([0,255,128])
     data = Buffer::alloc(32)
     source = Buffer::alloc(128)
-    sent = sender.sendTo(payload,receiver.address())
-    received = receiver.receiveFrom(data,source)
-    println(sent == 3 && received == 3 && source.toString() == sender.address())
+    sent = sender.send_to(payload,receiver.address())
+    received = receiver.receive_from(data,source)
+    println(sent == 3 && received == 3 && source.to_string() == sender.address())
     if received >= 0 {
         data.truncate(received)
         println(data.get(0) == 0 && data.get(1) == 255 && data.get(2) == 128)

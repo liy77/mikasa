@@ -677,7 +677,7 @@ Importação por arquivo. Use portable_json_locate para consultas limitadas por 
 
 Operações verificadas de comprimento fixo em vetores portáteis, não arrays Rust const-generic. Repetição bool exige comprimento 0–65.536.
 
-Construtores curtos: Array::repeat(value, length) e Array::repeatBool(value, length) retornam vetores diretamente e exigem comprimento 0–65.536. Entrada inválida encerra a execução verificada; use array_repeat_int para Result recuperável.
+Construtores curtos: Array::repeat(value, length) e Array::repeat_bool(value, length) retornam vetores diretamente e exigem comprimento 0–65.536. Entrada inválida encerra a execução verificada; use array_repeat_int para Result recuperável.
 
 - [`func Result<Vec<int>,int> array_repeat_int(value: int, length: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L4)
 - [`func Result<Vec<int>,int> array_copy_exact_ints(values: &Vec<int>, length: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L12)
@@ -689,7 +689,7 @@ Construtores curtos: Array::repeat(value, length) e Array::repeatBool(value, len
 
 Transformações de vetores verificados e consultas bool/int por empréstimo. Limite de saída de 65.536 elementos.
 
-Use IntVec::getOr(&values,index,fallback), firstOr, lastOr para leituras com valor alternativo explícito. BoolVec::getOr, any, all, countTrue consultam bool. São métodos somente leitura e verificados; o valor alternativo é escolhido pelo chamador.
+Use IntVec::get_or(&values,index,fallback), first_or, last_or para leituras com valor alternativo explícito. BoolVec::get_or, any, all, count_true consultam bool. São métodos somente leitura e verificados; o valor alternativo é escolhido pelo chamador.
 
 - [`func Result<int,int> vec_get_int(values: &Vec<int>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L3)
 - [`func Result<bool,int> vec_get_bool(values: &Vec<bool>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L7)
@@ -748,7 +748,7 @@ Formatação nativa de inteiros, floats binary64, alinhamento/truncamento por es
 - [`func Vec<int> fmt_int_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L29)
 - [`func bool fmt_radix_valid(radix: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L30)
 - [`func Vec<int> fmt_bool_bytes(value: bool)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L31)
-- [`func Result<Vec<int>,int> fmt_int_options_bytes(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, minDigits: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L51)
+- [`func Result<Vec<int>,int> fmt_int_options_bytes(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, min_digits: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L51)
 - [`func Vec<int> fmt_hex_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L94)
 - [`func Vec<int> fmt_binary_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L95)
 - [`func Vec<int> fmt_octal_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L96)

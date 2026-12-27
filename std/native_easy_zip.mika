@@ -54,7 +54,7 @@ func int __mika_zip_entry_field(archive: Buffer, index: int, field: int) {
         _released_bad_info = native_service(753,info.handle,0,0,0)
         return n
     }
-    value = info.readInt64LE(field)
+    value = info.read_int64_le(field)
     _released_info = native_service(753,info.handle,0,0,0)
     return value
 }
@@ -134,7 +134,7 @@ func int __mika_zip_archive_text(name: &str, text: &str, capacity: int, level: i
 class ZipArchive {
     handle: int
 
-    static ZipArchive fromBuffer(input: Buffer) {
+    static ZipArchive from_buffer(input: Buffer) {
         return ZipArchive { handle: __mika_zip_archive_clone(input) }
     }
 
@@ -142,11 +142,11 @@ class ZipArchive {
         return ZipArchive { handle: __mika_zip_archive_clone(input) }
     }
 
-    static ZipArchive createSingle(name: &str, input: Buffer, capacity: int, level: int) {
+    static ZipArchive create_single(name: &str, input: Buffer, capacity: int, level: int) {
         return ZipArchive { handle: __mika_zip_archive_single(name,input,capacity,level) }
     }
 
-    static ZipArchive createText(name: &str, text: &str, capacity: int, level: int) {
+    static ZipArchive create_text(name: &str, text: &str, capacity: int, level: int) {
         return ZipArchive { handle: __mika_zip_archive_text(name,text,capacity,level) }
     }
 
@@ -183,7 +183,7 @@ class ZipArchive {
         return zip_entry_info_into(Buffer { handle: self.handle },index,output)
     }
 
-    int nameLength(index: int) {
+    int name_length(index: int) {
         status = __mika_zip_archive_status(self.handle)
         if status < 0 { return status }
         return zip_entry_name_length(Buffer { handle: self.handle },index)
@@ -209,14 +209,14 @@ class ZipArchive {
         return zip_extract_into(Buffer { handle: self.handle },index,output)
     }
 
-    int copyInto(output: Buffer) {
+    int copy_into(output: Buffer) {
         status = __mika_zip_archive_status(self.handle)
         if status < 0 { return status }
         if !output.valid() { return -4 }
         source = Buffer { handle: self.handle }
         n = source.length()
         if output.length() < n { return -6 }
-        source.copyTo(output,0,0,n)
+        source.copy_to(output,0,0,n)
         return n
     }
 
@@ -230,14 +230,14 @@ class ZipArchive {
 // Packed, fixed-capacity builder for the existing ZIP32 multi-entry provider.
 // Owns one managed allocation: a 32-byte header, a reserved 32-byte-per-entry
 // descriptor table, and a name/data payload. It never accesses the filesystem.
-func int __mika_zip_builder_new(maxEntries: int, payloadCapacity: int) {
-    if maxEntries < 1 || maxEntries > 256 || payloadCapacity < 0 || payloadCapacity > 8650752 { return -4 }
-    start = 32 + maxEntries*32
-    data = Buffer::alloc(start+payloadCapacity)
-    data.writeInt64LE(0,0)
-    data.writeInt64LE(8,start)
-    data.writeInt64LE(16,maxEntries)
-    data.writeInt64LE(24,0)
+func int __mika_zip_builder_new(max_entries: int, payload_capacity: int) {
+    if max_entries < 1 || max_entries > 256 || payload_capacity < 0 || payload_capacity > 8650752 { return -4 }
+    start = 32 + max_entries*32
+    data = Buffer::alloc(start+payload_capacity)
+    data.write_int64_le(0,0)
+    data.write_int64_le(8,start)
+    data.write_int64_le(16,max_entries)
+    data.write_int64_le(24,0)
     return data.handle
 }
 
@@ -247,20 +247,20 @@ func int __mika_zip_builder_status(handle: int) {
     if !data.valid() { return -4 }
     size = data.length()
     if size < 32 { return -4 }
-    count = data.readInt64LE(0)
-    cursor = data.readInt64LE(8)
-    maxEntries = data.readInt64LE(16)
-    rawTotal = data.readInt64LE(24)
-    if maxEntries < 1 || maxEntries > 256 || count < 0 || count > maxEntries { return -4 }
-    if cursor < 32+maxEntries*32 || cursor > size || rawTotal < 0 || rawTotal > 8388608 { return -4 }
+    count = data.read_int64_le(0)
+    cursor = data.read_int64_le(8)
+    max_entries = data.read_int64_le(16)
+    raw_total = data.read_int64_le(24)
+    if max_entries < 1 || max_entries > 256 || count < 0 || count > max_entries { return -4 }
+    if cursor < 32+max_entries*32 || cursor > size || raw_total < 0 || raw_total > 8388608 { return -4 }
     return 0
 }
 
 class ZipBuilder {
     handle: int
 
-    static ZipBuilder new(maxEntries: int, payloadCapacity: int) {
-        return ZipBuilder { handle: __mika_zip_builder_new(maxEntries,payloadCapacity) }
+    static ZipBuilder new(max_entries: int, payload_capacity: int) {
+        return ZipBuilder { handle: __mika_zip_builder_new(max_entries,payload_capacity) }
     }
     int status() { return __mika_zip_builder_status(self.handle) }
     bool valid() { return self.status() == 0 }
@@ -269,13 +269,13 @@ class ZipBuilder {
         status = self.status()
         if status < 0 { return status }
         data = Buffer { handle: self.handle }
-        return data.readInt64LE(0)
+        return data.read_int64_le(0)
     }
     int remaining() {
         status = self.status()
         if status < 0 { return status }
         data = Buffer { handle: self.handle }
-        return data.length()-data.readInt64LE(8)
+        return data.length()-data.read_int64_le(8)
     }
     int add(name: &str, input: Buffer) {
         status = self.status()
@@ -285,29 +285,29 @@ class ZipBuilder {
         n = input.length()
         if name_n < 1 || name_n > 1024 || n > 1048576 { return -7 }
         data = Buffer { handle: self.handle }
-        count = data.readInt64LE(0)
-        cursor = data.readInt64LE(8)
-        maxEntries = data.readInt64LE(16)
-        rawTotal = data.readInt64LE(24)
-        if count >= maxEntries || n > 8388608-rawTotal { return -7 }
+        count = data.read_int64_le(0)
+        cursor = data.read_int64_le(8)
+        max_entries = data.read_int64_le(16)
+        raw_total = data.read_int64_le(24)
+        if count >= max_entries || n > 8388608-raw_total { return -7 }
         if name_n+n > data.length()-cursor { return -6 }
         base = __mika_buffer_base(data,data.length())
         slot = 32+count*32
         // All capacity checks precede mutation. Add takes its own snapshot of
         // input, so freeing or modifying the caller's input cannot change it.
         data.write(name,cursor)
-        if n > 0 { input.copyTo(data,cursor+name_n,0,n) }
-        data.writeInt64LE(slot,base+cursor)
-        data.writeInt64LE(slot+8,name_n)
-        data.writeInt64LE(slot+16,base+cursor+name_n)
-        data.writeInt64LE(slot+24,n)
-        data.writeInt64LE(0,count+1)
-        data.writeInt64LE(8,cursor+name_n+n)
-        data.writeInt64LE(24,rawTotal+n)
+        if n > 0 { input.copy_to(data,cursor+name_n,0,n) }
+        data.write_int64_le(slot,base+cursor)
+        data.write_int64_le(slot+8,name_n)
+        data.write_int64_le(slot+16,base+cursor+name_n)
+        data.write_int64_le(slot+24,n)
+        data.write_int64_le(0,count+1)
+        data.write_int64_le(8,cursor+name_n+n)
+        data.write_int64_le(24,raw_total+n)
         return 0
     }
 
-    int addText(name: &str, text: &str) {
+    int add_text(name: &str, text: &str) {
         if text.byte_len() > 1048576 { return -7 }
         input = Buffer::from(text)
         result = self.add(name,input)
@@ -315,12 +315,12 @@ class ZipBuilder {
         return result
     }
 
-    int finishInto(output: Buffer, level: int) {
+    int finish_into(output: Buffer, level: int) {
         status = self.status()
         if status < 0 { return status }
         if level < 0 || level > 12 || !output.valid() || output.handle == self.handle { return -4 }
         data = Buffer { handle: self.handle }
-        count = data.readInt64LE(0)
+        count = data.read_int64_le(0)
         table = __mika_buffer_base(data,data.length())+32
         // The reader accepts at most 1 MiB archive bytes; enforce that limit
         // here even if caller provides a larger buffer.
@@ -336,7 +336,7 @@ class ZipBuilder {
     ZipArchive finish(capacity: int, level: int) {
         if capacity < 22 || capacity > 1048576 { return ZipArchive { handle: -4 } }
         output = Buffer::alloc(capacity)
-        n = self.finishInto(output,level)
+        n = self.finish_into(output,level)
         if n < 0 {
             output.free()
             return ZipArchive { handle: n }

@@ -8,7 +8,7 @@ Use `import { ... } from @pubsub` for the reserved built-in library (canonical `
 
 ## Publish and receive text without a Buffer
 
-Use `address()` to discover a publisher's selected ephemeral port. `next(timeout_ms)` and `receiveText(timeout_ms)` return a managed `PubSubMessage`: `status`, `topic_len` and `payload_len` are metadata; `topic()` and `payload()` return text. No caller-managed Buffer allocation or cleanup is required; close the message when finished. Copies alias the same result; `valid()` becomes false after closing, while metadata remains available. If you only need the payload, `nextText(timeout_ms)` returns a string and closes the managed result automatically (empty also means failure/timeout; use `next()` to distinguish).
+Use `address()` to discover a publisher's selected ephemeral port. `next(timeout_ms)` and `receive_text(timeout_ms)` return a managed `PubSubMessage`: `status`, `topic_len` and `payload_len` are metadata; `topic()` and `payload()` return text. No caller-managed Buffer allocation or cleanup is required; close the message when finished. Copies alias the same result; `valid()` becomes false after closing, while metadata remains available. If you only need the payload, `next_text(timeout_ms)` returns a string and closes the managed result automatically (empty also means failure/timeout; use `next()` to distinguish).
 
 ```mikasa
 import { Publisher, Subscriber } from @pubsub
@@ -28,7 +28,7 @@ func main() {
 }
 ```
 
-Status 1 means a received message (including an empty payload); -4 is a timeout and -13 is invalid UTF-8. The latter consumes the non-text message; use `receiveInto` to preserve binary bytes. `localAddress()` and `peerAddress()` return text; an empty address indicates failure. The text API above also works on the Rust backend using the same TCP protocol core, alongside Astra VM, owned VM, JIT and hosted AOT. The Buffer-based binary and raw ABI operations below remain Astra-specific.
+Status 1 means a received message (including an empty payload); -4 is a timeout and -13 is invalid UTF-8. The latter consumes the non-text message; use `receive_into` to preserve binary bytes. `local_address()` and `peer_address()` return text; an empty address indicates failure. The text API above also works on the Rust backend using the same TCP protocol core, alongside Astra VM, owned VM, JIT and hosted AOT. The Buffer-based binary and raw ABI operations below remain Astra-specific.
 
 ## Object-oriented API (recommended)
 
@@ -38,11 +38,11 @@ Status 1 means a received message (including an empty payload); -4 is a timeout 
 | --- | --- |
 | `status() -> int` / `valid() -> bool` | 0 / true if handle is usable; negative original bind error or stale handle |
 | `subscribers() -> int` | Number of peers with subscriptions or negative error |
-| `address() -> str` / `localAddress() -> str` | Local endpoint as text; empty on error |
-| `localInto(output: Buffer) -> int` | Actual bound address UTF-8 bytes, truncates output on success |
+| `address() -> str` / `local_address() -> str` | Local endpoint as text; empty on error |
+| `local_into(output: Buffer) -> int` | Actual bound address UTF-8 bytes, truncates output on success |
 | `publish(topic: &str, text: &str) -> int` | Queued matching peers |
-| `publishBuffer(topic: &str, payload: Buffer) -> int` | Binary payload |
-| `publishBytes(topic: Buffer, payload: Buffer) -> int` | Binary topic and payload |
+| `publish_buffer(topic: &str, payload: Buffer) -> int` | Binary payload |
+| `publish_bytes(topic: Buffer, payload: Buffer) -> int` | Binary topic and payload |
 | `close() -> int` | 0 on close; -2 on stale handle |
 
 | Subscriber method | Result |
@@ -50,13 +50,13 @@ Status 1 means a received message (including an empty payload); -4 is a timeout 
 | `status() -> int` / `valid() -> bool` | 0 / true for a registered socket; negative original connect error or stale handle. Not a remote liveness probe. |
 | `subscribe(prefix: &str, timeout_ms: int) -> int` | 0 after acknowledged subscription |
 | `unsubscribe(prefix: &str, timeout_ms: int) -> int` | 0 after acknowledged removal |
-| `subscribeBuffer(prefix: Buffer, timeout_ms: int) -> int` | Binary prefix |
-| `unsubscribeBuffer(prefix: Buffer, timeout_ms: int) -> int` | Binary prefix removal |
-| `nextText(timeout_ms: int) -> str` | Payload text only; closes result automatically, empty on failure/timeout |
-| `receiveText(timeout_ms: int) -> PubSubMessage` / `next(timeout_ms: int)` | Managed message and metadata, status 1 / timeout -4 / invalid UTF-8 -13 |
-| `localAddress() -> str` / `peerAddress() -> str` | Local/remote socket address as text |
-| `receiveInto(topic: Buffer, payload: Buffer, timeout_ms: int) -> PubSubReceived` | `status` 1 on success, -4 timeout, -6 too small with required lengths, other negative errors |
-| `localInto(output: Buffer) -> int` / `peerInto(output: Buffer) -> int` | Local or remote socket address bytes; truncates on success |
+| `subscribe_buffer(prefix: Buffer, timeout_ms: int) -> int` | Binary prefix |
+| `unsubscribe_buffer(prefix: Buffer, timeout_ms: int) -> int` | Binary prefix removal |
+| `next_text(timeout_ms: int) -> str` | Payload text only; closes result automatically, empty on failure/timeout |
+| `receive_text(timeout_ms: int) -> PubSubMessage` / `next(timeout_ms: int)` | Managed message and metadata, status 1 / timeout -4 / invalid UTF-8 -13 |
+| `local_address() -> str` / `peer_address() -> str` | Local/remote socket address as text |
+| `receive_into(topic: Buffer, payload: Buffer, timeout_ms: int) -> PubSubReceived` | `status` 1 on success, -4 timeout, -6 too small with required lengths, other negative errors |
+| `local_into(output: Buffer) -> int` / `peer_into(output: Buffer) -> int` | Local or remote socket address bytes; truncates on success |
 | `close() -> int` | 0 on close; -2 on stale handle |
 
 `PubSubReceived` contains `status`, `topic_len`, and `payload_len` (all int). The caller owns every supplied Buffer and must free it. Successful receive shrinks both buffers to the actual message; allocate sufficient fresh capacity for a larger next message. Failed receive leaves outputs unmodified. Socket errors can invalidate a subscriber even when the registered socket's address is still available.
@@ -127,7 +127,7 @@ Destination ranges must not overlap each other or the descriptor. On success `pu
 
 ## Local publisher/subscriber example with managed classes
 
-Bind a local `Publisher`, read its actual address into a Buffer, connect a `Subscriber`, subscribe by prefix and send binary data. `receiveInto` fills separate topic and payload Buffers.
+Bind a local `Publisher`, read its actual address into a Buffer, connect a `Subscriber`, subscribe by prefix and send binary data. `receive_into` fills separate topic and payload Buffers.
 
 ```mika
 import { Publisher, Subscriber, PubSubReceived } from @pubsub
@@ -137,19 +137,19 @@ func main() {
     publisher = Publisher::bind("127.0.0.1:0")
     if !publisher.valid() { println(publisher.status()) return }
     address = Buffer::alloc(128)
-    n = publisher.localInto(address)
+    n = publisher.local_into(address)
     if n <= 0 { println(n); address.free(); publisher.close(); return }
-    subscriber = Subscriber::connect(address.toString(),2000)
+    subscriber = Subscriber::connect(address.to_string(),2000)
     address.free()
     if !subscriber.valid() { println(subscriber.status()); publisher.close(); return }
     println(subscriber.subscribe("news/",2000) == 0)
-    binary = Buffer::fromBytes([0,255,65])
-    println(publisher.publishBuffer("news/local",binary) == 1)
+    binary = Buffer::from_bytes([0,255,65])
+    println(publisher.publish_buffer("news/local",binary) == 1)
 
     topic = Buffer::alloc(64)
     payload = Buffer::alloc(64)
-    received = subscriber.receiveInto(topic,payload,2000)
-    println(received.status == 1 && topic.toString() == "news/local")
+    received = subscriber.receive_into(topic,payload,2000)
+    println(received.status == 1 && topic.to_string() == "news/local")
     println(received.payload_len == 3 && payload.get(1) == 255)
     binary.free()
     topic.free()
@@ -217,7 +217,7 @@ func main() {
     address = Buffer::alloc(64)
     n = pubsub_local_into(publisher,address)
     address.truncate(n)
-    subscriber = pubsub_connect_to(address.toString(),3000)
+    subscriber = pubsub_connect_to(address.to_string(),3000)
     println(subscriber > 0)
     println(pubsub_subscribe_to(subscriber,"news/",3000) == 0)
     message = Buffer::from("hello")
@@ -226,8 +226,8 @@ func main() {
     payload = Buffer::alloc(64)
     received = pubsub_receive_into(subscriber,topic,payload,3000)
     println(received.status == 1)
-    println(topic.toString())
-    println(payload.toString())
+    println(topic.to_string())
+    println(payload.to_string())
     message.free()
     address.free()
     topic.free()
@@ -239,9 +239,9 @@ func main() {
 
 ### Managed binary messages
 
-`Publisher.publishBinary(topic,Vec<int>)` accepts byte values 0–255 and
-at most 65536 bytes. `Subscriber.receiveBinary(timeoutMs)` returns
+`Publisher.publish_binary(topic,Vec<int>)` accepts byte values 0–255 and
+at most 65536 bytes. `Subscriber.receive_binary(timeout_ms)` returns
 `PubSubBinary`, preserving NUL and non-UTF-8. Access independent copies
-with `topicBytes()` and `payloadBytes()`; `topic_len`, `payload_len`,
+with `topic_bytes()` and `payload_bytes()`; `topic_len`, `payload_len`,
 `status`, `valid()` and `close()` provide status and lifecycle.
 An empty payload succeeds with status 1. Closing invalidates aliases.

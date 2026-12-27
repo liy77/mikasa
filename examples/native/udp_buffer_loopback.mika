@@ -10,13 +10,13 @@ func main() {
         println(false)
         return
     }
-    receiver.readTimeout(1000)
-    payload = Buffer::fromBytes([0,255,128])
+    receiver.read_timeout(1000)
+    payload = Buffer::from_bytes([0,255,128])
     data = Buffer::alloc(32)
     source = Buffer::alloc(128)
-    sent = sender.sendTo(payload,receiver.address())
-    received = receiver.receiveFrom(data,source)
-    println(sent == 3 && received == 3 && source.toString() == sender.address())
+    sent = sender.send_to(payload,receiver.address())
+    received = receiver.receive_from(data,source)
+    println(sent == 3 && received == 3 && source.to_string() == sender.address())
     if received >= 0 {
         data.truncate(received)
         println(data.get(0) == 0 && data.get(1) == 255 && data.get(2) == 128)

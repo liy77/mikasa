@@ -14,7 +14,7 @@ func str __mika_path_text(op: int, text: &str) {
     mut n = __mika_path_into(op,text,out)
     if n < 0 { n = 0 }
     out.truncate(n)
-    result = out.toString()
+    result = out.to_string()
     out.free()
     return result
 }
@@ -37,7 +37,7 @@ func str path_join(base: &str, child: &str) {
     mut n = __mika_path_join_into(base,child,out)
     if n < 0 { n = 0 }
     out.truncate(n)
-    result = out.toString()
+    result = out.to_string()
     out.free()
     return result
 }
@@ -60,7 +60,7 @@ func str path_separator() {
     out = Buffer::alloc(1)
     n = native_service(744,0,0,__mika_buffer_base(out,1),1)
     out.truncate(n)
-    result = out.toString()
+    result = out.to_string()
     out.free()
     return result
 }
@@ -70,18 +70,18 @@ class Path {
     static str normalize(text: &str) { return path_normalize(text) }
     static str parent(text: &str) { return path_parent(text) }
     static str basename(text: &str) { return path_basename(text) }
-    static str fileName(text: &str) { return path_basename(text) }
+    static str file_name(text: &str) { return path_basename(text) }
     static str stem(text: &str) { return path_stem(text) }
     static str extension(text: &str) { return path_extension(text) }
-    static bool isAbsolute(text: &str) { return path_is_absolute(text) }
-    static bool isRelative(text: &str) { return path_is_relative(text) }
+    static bool is_absolute(text: &str) { return path_is_absolute(text) }
+    static bool is_relative(text: &str) { return path_is_relative(text) }
     static str separator() { return path_separator() }
-    static int normalizeInto(text: &str, output: Buffer) { return __mika_path_into(736,text,output) }
-    static int parentInto(text: &str, output: Buffer) { return __mika_path_into(737,text,output) }
-    static int basenameInto(text: &str, output: Buffer) { return __mika_path_into(738,text,output) }
-    static int stemInto(text: &str, output: Buffer) { return __mika_path_into(739,text,output) }
-    static int extensionInto(text: &str, output: Buffer) { return __mika_path_into(740,text,output) }
-    static int joinInto(base: &str, child: &str, output: Buffer) { return __mika_path_join_into(base,child,output) }
+    static int normalize_into(text: &str, output: Buffer) { return __mika_path_into(736,text,output) }
+    static int parent_into(text: &str, output: Buffer) { return __mika_path_into(737,text,output) }
+    static int basename_into(text: &str, output: Buffer) { return __mika_path_into(738,text,output) }
+    static int stem_into(text: &str, output: Buffer) { return __mika_path_into(739,text,output) }
+    static int extension_into(text: &str, output: Buffer) { return __mika_path_into(740,text,output) }
+    static int join_into(base: &str, child: &str, output: Buffer) { return __mika_path_join_into(base,child,output) }
 }
 
 // PathBuf owns an independent host path; assigning its handle aliases that
@@ -103,17 +103,17 @@ func str __pathbuf_text(op: int,id: int,mode: int) {
     mut n = native_service(op,id,mode,__mika_buffer_base(out,32768),32768)
     if n < 0 { n = 0 }
     out.truncate(n)
-    result = out.toString()
+    result = out.to_string()
     out.free()
     return result
 }
 class PathBuf {
     handle: int
-    int writeInto(output: Buffer) {
+    int write_into(output: Buffer) {
         capacity = __mika_buffer_size(output)
         return native_service(1253,self.handle,0,__mika_buffer_base(output,capacity),capacity)
     }
-    int componentInto(index: int, output: Buffer) {
+    int component_into(index: int, output: Buffer) {
         capacity = __mika_buffer_size(output)
         return native_service(1259,self.handle,index,__mika_buffer_base(output,capacity),capacity)
     }
@@ -121,8 +121,8 @@ class PathBuf {
     static PathBuf from(text: &str) { return PathBuf { handle: __pathbuf_input(1250,0,0,text) } }
     bool valid() { return native_service(1257,self.handle,5,0,0) == 1 }
     int status() { if self.handle < 0 { return self.handle } if !self.valid() { return -1 } return 0 }
-    str toString() { return __pathbuf_text(1253,self.handle,0) }
-    str as_path() { return self.toString() }
+    str to_string() { return __pathbuf_text(1253,self.handle,0) }
+    str as_path() { return self.to_string() }
     PathBuf clone() { return PathBuf { handle: native_service(1251,self.handle,0,0,0) } }
     int close() { return native_service(1252,self.handle,0,0,0) }
     int push(child: &str) { return __pathbuf_input(1254,self.handle,0,child) }

@@ -326,90 +326,90 @@ class Crypto {
     static Buffer sha256(input: Buffer) { return sha256_buffer(input) }
     static Buffer sha512(input: Buffer) { return sha512_buffer(input) }
     static Buffer random(size: int) { return random_buffer(size) }
-    static int hmacSha256Into(key: Buffer, message: Buffer, output: Buffer) {
+    static int hmac_sha256_into(key: Buffer, message: Buffer, output: Buffer) {
         return hmac_sha256_into(key,message,output)
     }
-    static Buffer x25519Public(privateKey: Buffer) { return x25519_public_buffer(privateKey) }
-    static Buffer x25519Shared(privateKey: Buffer, publicKey: Buffer) {
-        return x25519_shared_buffer(privateKey,publicKey)
+    static Buffer x25519_public(private_key: Buffer) { return x25519_public_buffer(private_key) }
+    static Buffer x25519_shared(private_key: Buffer, public_key: Buffer) {
+        return x25519_shared_buffer(private_key,public_key)
     }
-    static Buffer aesGcmSeal(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) {
+    static Buffer aes_gcm_seal(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) {
         return aes_gcm_seal_buffer(key,nonce,aad,plain)
     }
-    static Buffer aesGcmOpen(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) {
+    static Buffer aes_gcm_open(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) {
         return aes_gcm_open_buffer(key,nonce,aad,sealed)
     }
-    static int aesGcmOpenInPlace(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) {
+    static int aes_gcm_open_in_place(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) {
         return aes_gcm_open_in_place(key,nonce,aad,data)
     }
-    static Buffer hkdfSha256(salt: Buffer, ikm: Buffer, info: Buffer, length: int) {
+    static Buffer hkdf_sha256(salt: Buffer, ikm: Buffer, info: Buffer, length: int) {
         return hkdf_sha256_buffer(salt,ikm,info,length)
     }
-    static Buffer xeddsaSign(privateKey: Buffer, message: Buffer) {
-        return xeddsa_sign_buffer(privateKey,message)
+    static Buffer xeddsa_sign(private_key: Buffer, message: Buffer) {
+        return xeddsa_sign_buffer(private_key,message)
     }
-    static bool xeddsaVerify(publicKey: Buffer, message: Buffer, signature: Buffer) {
-        return xeddsa_verify_buffer(publicKey,message,signature)
+    static bool xeddsa_verify(public_key: Buffer, message: Buffer, signature: Buffer) {
+        return xeddsa_verify_buffer(public_key,message,signature)
     }
     static Buffer sha1(input: Buffer) { return sha1_buffer(input) }
-    static Buffer aesIgeEncrypt(key: Buffer, iv: Buffer, plain: Buffer) {
+    static Buffer aes_ige_encrypt(key: Buffer, iv: Buffer, plain: Buffer) {
         return aes_ige_encrypt_buffer(key,iv,plain)
     }
-    static Buffer aesIgeDecrypt(key: Buffer, iv: Buffer, sealed: Buffer) {
+    static Buffer aes_ige_decrypt(key: Buffer, iv: Buffer, sealed: Buffer) {
         return aes_ige_decrypt_buffer(key,iv,sealed)
     }
-    static Buffer modPow(base: Buffer, exponent: Buffer, modulus: Buffer) {
+    static Buffer mod_pow(base: Buffer, exponent: Buffer, modulus: Buffer) {
         return mod_pow_buffer(base,exponent,modulus)
     }
-    static Buffer pbkdf2Sha256(password: Buffer, salt: Buffer, iterations: int, length: int) {
+    static Buffer pbkdf2_sha256(password: Buffer, salt: Buffer, iterations: int, length: int) {
         return pbkdf2_sha256_buffer(password,salt,iterations,length)
     }
-    static Buffer aesCtr(key: Buffer, iv: Buffer, data: Buffer) {
+    static Buffer aes_ctr(key: Buffer, iv: Buffer, data: Buffer) {
         return aes_ctr_buffer(key,iv,data)
     }
-    static Buffer aesCbcEncrypt(key: Buffer, iv: Buffer, plain: Buffer) {
+    static Buffer aes_cbc_encrypt(key: Buffer, iv: Buffer, plain: Buffer) {
         return aes_cbc_encrypt_buffer(key,iv,plain)
     }
-    static int aesCbcDecryptInPlace(key: Buffer, iv: Buffer, data: Buffer) {
+    static int aes_cbc_decrypt_in_place(key: Buffer, iv: Buffer, data: Buffer) {
         return aes_cbc_decrypt_in_place(key,iv,data)
     }
-    static Buffer hkdfSha256Each(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) {
+    static Buffer hkdf_sha256_each(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) {
         return hkdf_sha256_each_buffer(salt,items,size,info,length)
     }
-    static Buffer aesCbcDecryptEach(key: Buffer, records: Buffer) {
+    static Buffer aes_cbc_decrypt_each(key: Buffer, records: Buffer) {
         return aes_cbc_decrypt_each_buffer(key,records)
     }
-    static Buffer sealFile(key: Buffer, iv: Buffer, mac: Buffer, source: &str, target: &str) {
+    static Buffer seal_file(key: Buffer, iv: Buffer, mac: Buffer, source: &str, target: &str) {
         return seal_file_buffer(key,iv,mac,source,target)
     }
-    static Buffer openFile(key: Buffer, iv: Buffer, mac: Buffer, source: &str, target: &str) {
+    static Buffer open_file(key: Buffer, iv: Buffer, mac: Buffer, source: &str, target: &str) {
         return open_file_buffer(key,iv,mac,source,target)
     }
-    static Buffer x3dhSealEach(identity: Buffer, peers: Buffer, plain: Buffer) {
+    static Buffer x3dh_seal_each(identity: Buffer, peers: Buffer, plain: Buffer) {
         return x3dh_seal_each_buffer(identity,peers,plain)
     }
 }
 
 class Binary {
     marker: int
-    static Buffer hexEncode(input: Buffer) { return hex_buffer(input) }
-    static Buffer base64Encode(input: Buffer) { return base64_buffer(input) }
-    static int hexDecodeInto(input: Buffer, output: Buffer) {
+    static Buffer hex_encode(input: Buffer) { return hex_buffer(input) }
+    static Buffer base64_encode(input: Buffer) { return base64_buffer(input) }
+    static int hex_decode_into(input: Buffer, output: Buffer) {
         return hex_decode_into(input,output)
     }
-    static int base64DecodeInto(input: Buffer, output: Buffer) {
+    static int base64_decode_into(input: Buffer, output: Buffer) {
         return base64_decode_into(input,output)
     }
-    static int zlibCompressInto(input: Buffer, output: Buffer) {
+    static int zlib_compress_into(input: Buffer, output: Buffer) {
         return zlib_compress_into(input,output)
     }
-    static int zlibDecompressInto(input: Buffer, output: Buffer) {
+    static int zlib_decompress_into(input: Buffer, output: Buffer) {
         return zlib_decompress_into(input,output)
     }
-    static int zlibDecompressRangeInto(input: Buffer, skip: int, output: Buffer) {
+    static int zlib_decompress_range_into(input: Buffer, skip: int, output: Buffer) {
         return zlib_decompress_range_into(input,skip,output)
     }
-    static int gunzipInto(input: Buffer, output: Buffer) {
+    static int gunzip_into(input: Buffer, output: Buffer) {
         return gunzip_into(input,output)
     }
 }

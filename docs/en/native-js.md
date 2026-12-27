@@ -28,17 +28,17 @@ In the same directory, save as `main.mika`:
 import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("node")
+    js = JavaScript::with_executable("node")
     if !js.valid() {
         println(js.status())
         return
     }
-    result = js.runFile("node-example.cjs", "", 5000)
+    result = js.run_file("node-example.cjs", "", 5000)
     if result.valid() && result.status() == 0 {
-        println(result.stdoutText())
+        println(result.stdout_text())
     } else {
         println(result.status())
-        println(result.stderrText())
+        println(result.stderr_text())
     }
     result.close()
     js.close()
@@ -64,17 +64,17 @@ In the same directory, save as `main.mika`:
 import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("bun")
+    js = JavaScript::with_executable("bun")
     if !js.valid() {
         println(js.status())
         return
     }
-    result = js.runFile("bun-example.ts", "", 5000)
+    result = js.run_file("bun-example.ts", "", 5000)
     if result.valid() && result.status() == 0 {
-        println(result.stdoutText())
+        println(result.stdout_text())
     } else {
         println(result.status())
-        println(result.stderrText())
+        println(result.stderr_text())
     }
     result.close()
     js.close()
@@ -100,17 +100,17 @@ In the same directory, save as `main.mika`:
 import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("deno")
+    js = JavaScript::with_executable("deno")
     if !js.valid() {
         println(js.status())
         return
     }
-    result = js.runFile("deno-example.ts", "", 5000)
+    result = js.run_file("deno-example.ts", "", 5000)
     if result.valid() && result.status() == 0 {
-        println(result.stdoutText())
+        println(result.stdout_text())
     } else {
         println(result.status())
-        println(result.stderrText())
+        println(result.stderr_text())
     }
     result.close()
     js.close()
@@ -122,14 +122,14 @@ The first line prints the actual version of Deno, followed by `42`.
 
 <!-- js-runtime-tabs:end -->
 
-Use `runtimeName()` and `executablePath()` to inspect the engine and resolved executable.
+Use `runtime_name()` and `executable_path()` to inspect the engine and resolved executable.
 
 
 The three names are resolved from absolute entries in PATH, with no shell,
 alias evaluation, current-directory search, package install or executable
 download. On Windows only actual .exe files are accepted, never batch
 wrappers. You can also pass an absolute executable path with a recognized
-basename, or `JavaScript::withRuntime("node", "/absolute/custom-name")` to
+basename, or `JavaScript::with_runtime("node", "/absolute/custom-name")` to
 choose an engine explicitly for a renamed executable. `valid()` checks the
 runtime executable; a missing runtime returns status -2.
 
@@ -165,11 +165,11 @@ func main() {
         println(module.error())
         return
     }
-    first = module.callInt("increment", "[40]", 5000)
-    second = module.callInt("increment", "[2]", 5000)
+    first = module.call_int("increment", "[40]", 5000)
+    second = module.call_int("increment", "[2]", 5000)
     if first.valid() && second.valid() {
-        println(first.asInt().unwrap()) // 40
-        println(second.asInt().unwrap()) // 42
+        println(first.as_int().unwrap()) // 40
+        println(second.as_int().unwrap()) // 42
     }
     first.close()
     second.close()
@@ -180,8 +180,8 @@ func main() {
 
 `require(path)` chooses the first installed runtime in Node → Bun → Deno order
 for JavaScript files, and Bun → Deno → Node for TypeScript. It does not retry a
-module with another engine after executing it. Use `requireWithTimeout(path,
-timeoutMs)` or `runtime.require(path, timeoutMs)` to override the startup
+module with another engine after executing it. Use `require_with_timeout(path,
+timeout_ms)` or `runtime.require(path, timeout_ms)` to override the startup
 deadline or select a particular engine. Each require creates its own persistent
 module session; export state survives multiple calls in that session and other
 sessions are isolated.
@@ -201,10 +201,10 @@ import { require as JsRequire } from @js
 
 func main() {
     mod = JsRequire("calc.ts")
-    answer = mod.callInt("multiply", "[6,7]", 5000)
-    if answer.valid() { println(answer.asInt().unwrap()) }
-    greeting = mod.callString("default", "[\"Mikasa\"]", 5000)
-    if greeting.valid() { println(greeting.asString()) }
+    answer = mod.call_int("multiply", "[6,7]", 5000)
+    if answer.valid() { println(answer.as_int().unwrap()) }
+    greeting = mod.call_string("default", "[\"Mikasa\"]", 5000)
+    if greeting.valid() { println(greeting.as_string()) }
     answer.close()
     greeting.close()
     mod.close()
@@ -224,15 +224,15 @@ module loading. Use a trusted local dependency tree.
 
 | Method | Behavior |
 | --- | --- |
-| `valid()`, `status()`, `error()`, `runtimeName()` | Module availability, status, diagnostics, engine. |
-| `call(name, argsJson, timeoutMs)` | Invoke an exported function; args must be a JSON array. Await promises. |
-| `callInt(name,argsJson,timeoutMs)` | Require a safe JS integer or an i64-representable BigInt result. |
-| `callNumber(name,argsJson,timeoutMs)` | Require a finite JS Number. |
-| `callBool(name,argsJson,timeoutMs)` | Require a boolean. |
-| `callString(name,argsJson,timeoutMs)` | Require a string. |
-| `get(name,timeoutMs)` | Read an own export, with `default` supported. |
-| `exports(timeoutMs)` | JSON array of export names and types; getters are identified without invoking them. |
-| `setJson(name,valueJson,timeoutMs)` | Set an existing writable CommonJS export; ESM namespace exports are read-only. |
+| `valid()`, `status()`, `error()`, `runtime_name()` | Module availability, status, diagnostics, engine. |
+| `call(name, args_json, timeout_ms)` | Invoke an exported function; args must be a JSON array. Await promises. |
+| `call_int(name,args_json,timeout_ms)` | Require a safe JS integer or an i64-representable BigInt result. |
+| `call_number(name,args_json,timeout_ms)` | Require a finite JS Number. |
+| `call_bool(name,args_json,timeout_ms)` | Require a boolean. |
+| `call_string(name,args_json,timeout_ms)` | Require a string. |
+| `get(name,timeout_ms)` | Read an own export, with `default` supported. |
+| `exports(timeout_ms)` | JSON array of export names and types; getters are identified without invoking them. |
+| `set_json(name,value_json,timeout_ms)` | Set an existing writable CommonJS export; ESM namespace exports are read-only. |
 | `close()` | Close the session and direct runtime child. |
 
 Every call returns a `JsValue`. Inspect `valid()/status()/error()` first.
@@ -243,10 +243,10 @@ have mutated module state before a type mismatch is reported.
 | --- | --- |
 | `status()`, `valid()`, `error()` | 0 for success; negative error or exception status and diagnostic. |
 | `kind()` | 0 undefined, 1 null, 2 bool, 3 safe integer, 4 finite number, 5 string, 6 array, 7 object, 8 BigInt, 9 Uint8Array/Buffer. |
-| `asInt()` | `Result<int,str>`, checked signed i64 from safe Number or representable BigInt. |
-| `asBool()` | `Result<bool,str>`, checked boolean. |
-| `asFloat()` | f64 for a numeric value; NaN for a non-number. |
-| `asString()` | String or decimal BigInt text, empty for other kinds. |
+| `as_int()` | `Result<int,str>`, checked signed i64 from safe Number or representable BigInt. |
+| `as_bool()` | `Result<bool,str>`, checked boolean. |
+| `as_float()` | f64 for a numeric value; NaN for a non-number. |
+| `as_string()` | String or decimal BigInt text, empty for other kinds. |
 | `json()` | Serialized JSON value; BigInt is a quoted decimal string, undefined is null with kind 0, top-level Uint8Array/Buffer is a byte array. |
 | `close()` | Release the captured value handle. |
 
@@ -267,11 +267,11 @@ guaranteed by this bridge.
 import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("node")
+    js = JavaScript::with_executable("node")
     addon = js.require("/absolute/path/my_addon.node", 5000)
     if addon.valid() {
-        value = addon.callInt("add", "[20,22]", 5000)
-        if value.valid() { println(value.asInt().unwrap()) }
+        value = addon.call_int("add", "[20,22]", 5000)
+        if value.valid() { println(value.as_int().unwrap()) }
         value.close()
     }
     addon.close()
@@ -395,19 +395,19 @@ does not share native pointers or JS handles with user functions.
 
 | Runtime method | Behavior |
 | --- | --- |
-| `eval(script,timeoutMs)` | Execute trusted JS and capture output. |
-| `evalWithArg(script,arg,timeoutMs)` | One opaque argument at `process.argv[1]` for eval. |
-| `runFile(path,arg,timeoutMs)` | Run a local JS/TS program with one opaque argv value. |
-| `evalJson(expression,inputJson,timeoutMs)` | Parse JSON stdin into `input` and serialize the result to stdout. |
-| `evalBytes(script,bytes,timeoutMs)` | Supply bytes as stdin. |
+| `eval(script,timeout_ms)` | Execute trusted JS and capture output. |
+| `eval_with_arg(script,arg,timeout_ms)` | One opaque argument at `process.argv[1]` for eval. |
+| `run_file(path,arg,timeout_ms)` | Run a local JS/TS program with one opaque argv value. |
+| `eval_json(expression,input_json,timeout_ms)` | Parse JSON stdin into `input` and serialize the result to stdout. |
+| `eval_bytes(script,bytes,timeout_ms)` | Supply bytes as stdin. |
 | `close()` | Release the runtime configuration; already-created module sessions remain independent. |
 
 For Deno eval the adapter provides Node-compatible `require` and normalizes
 `process.argv`; Deno eval follows the runtime eval permissions; local file/module execution is launched with read permission, no interactive prompts, cached-only/no-remote resolution and no added write, network or FFI permission. Bun and Node use their runtime CommonJS eval convention.
 
-One-shot `JsResult` methods: `valid()`, `status()`, `stdoutLen()`,
-`stderrLen()`, `stdoutText()`, `stderrText()`, `stdoutTextStatus()`,
-`stderrTextStatus()`, `stdoutBytes(offset,max)`, `stderrBytes(offset,max)`,
+One-shot `JsResult` methods: `valid()`, `status()`, `stdout_len()`,
+`stderr_len()`, `stdout_text()`, `stderr_text()`, `stdout_text_status()`,
+`stderr_text_status()`, `stdout_bytes(offset,max)`, `stderr_bytes(offset,max)`,
 and `close()`. Binary methods return `Result<Vec<int>,str>`.
 Text is strict UTF-8, up to 32 KiB; text status distinguishes empty output
 from invalid or excessive output. A completed process may have nonzero exit
@@ -441,13 +441,13 @@ actual child exit code.
 explicitly named runtime from PATH; they do not install software or silently
 select another runtime. `JsResult.ok()` means a valid captured execution
 with exit status zero. `JsModule.call0(name,timeout)` and
-`call0Int(name,timeout)` pass an empty argument array through the existing
+`call0_int(name,timeout)` pass an empty argument array through the existing
 checked persistent-module protocol.
 
-Use `JsValue.isUndefined()`, `isNull()`, `isBool()`, `isNumber()`,
-`isString()`, `isArray()`, `isObject()`, `isBigInt()`, `isBytes()`
+Use `JsValue.is_undefined()`, `is_null()`, `is_bool()`, `is_number()`,
+`is_string()`, `is_array()`, `is_object()`, `is_big_int()`, `is_bytes()`
 to distinguish results without memorizing the kind codes. All predicates
-return false for failed or closed values. `fitsInt()` verifies the exact
+return false for failed or closed values. `fits_int()` verifies the exact
 signed 64-bit representation, including representable BigInts; it is distinct
 from JavaScript's Number type. No interpolation of a caller string into a
 JavaScript program is introduced by these helpers.
@@ -459,7 +459,7 @@ func main() {
     if !js.valid() { return }
     result = js.eval("console.log(42)",5000)
     println(result.ok())
-    println(result.stdoutText())
+    println(result.stdout_text())
     _r = result.close()
     _j = js.close()
 }

@@ -15,10 +15,10 @@ func main() {
     println(subscriber.subscribe("mikasa/buffer/demo",1) == 1)
 
     // Text and arbitrary bytes use the same managed Buffer API.
-    data = Buffer::fromBytes([0,255,65])
-    println(publisher.publishBuffer("mikasa/buffer/demo",data,1,false) == 1)
+    data = Buffer::from_bytes([0,255,65])
+    println(publisher.publish_buffer("mikasa/buffer/demo",data,1,false) == 1)
     packet = Buffer::alloc(256)
-    received = subscriber.receiveInto(packet,5000)
+    received = subscriber.receive_into(packet,5000)
     if received.status > 0 {
         payload = packet.slice(received.status - received.payload_len,received.status)
         println(payload.length() == 3 && payload.get(0) == 0 && payload.get(1) == 255 && payload.get(2) == 65)

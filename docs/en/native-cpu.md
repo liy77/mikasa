@@ -66,16 +66,16 @@ import { Cpu } from @cpu
 import { Buffer } from @buffer
 
 func main() {
-    println(Cpu::logicalCount())
-    println(Cpu::physicalCount())
-    println(Cpu::availableParallelism())
+    println(Cpu::logical_count())
+    println(Cpu::physical_count())
+    println(Cpu::available_parallelism())
     if Cpu::sample() == 0 {
-        println(Cpu::usageBps())
-        println(Cpu::coreUsageBps(0))
+        println(Cpu::usage_bps())
+        println(Cpu::core_usage_bps(0))
     }
     snapshot = Buffer::alloc(262144)
     if Cpu::snapshot(snapshot) >= 0 {
-        println(snapshot.toString())
+        println(snapshot.to_string())
     }
     snapshot.free()
 }
@@ -87,17 +87,17 @@ Query only the current service thread and the host process mask (Windows) or
 the host process's main-thread mask (Linux). Linux has per-thread affinity,
 not one common process-wide mask. The returned list holds actual OS logical
 CPU IDs in signed little-endian i64 words; it is not the CPU metadata index.
-The managed facade can read a list through Buffer, or firstAllowedCore()
+The managed facade can read a list through Buffer, or first_allowed_core()
 returns a real eligible CPU ID directly.
 
-pin(id) and setAffinity(ids) only select an explicit subset of the calling
+pin(id) and set_affinity(ids) only select an explicit subset of the calling
 thread's original mask for this execution. No arbitrary target process or
 thread ID, no process-wide mutation, no realtime/priority change, no clock
 or voltage control. Duplicates, negative IDs, empty lists and lists over
 1024 IDs are rejected; IDs outside the saved mask return -3. The service
 verifies the actual OS mask after change; it does not silently accept an
 OS-truncated subset. On verification failure it attempts to rollback to the
-previous mask and returns -5. restoreAffinity() restores the original mask
+previous mask and returns -5. restore_affinity() restores the original mask
 and verifies it; when the same thread destroys the state it also attempts
 best-effort restoration. Explicit restore is recommended because external
 cpuset/permission changes can make an old mask impossible to restore.
@@ -114,7 +114,7 @@ cannot fit libc cpu_set_t return an OS error. See [Windows processor groups](htt
 [SetThreadGroupAffinity](https://learn.microsoft.com/en-us/windows/win32/api/processtopologyapi/nf-processtopologyapi-setthreadgroupaffinity)
 and [Linux affinity calls](https://man7.org/linux/man-pages/man2/sched_getaffinity.2.html).
 Hosted AOT and unsupported platform affinity queries/mutations fail with
--13, and affinitySupported() is 0. This avoids confusing the broker's CPU
+-13, and affinity_supported() is 0. This avoids confusing the broker's CPU
 mask with that of the guest.
 
 ### Example: explicitly select and restore one eligible CPU
@@ -123,16 +123,16 @@ mask with that of the guest.
 import { Cpu } from @cpu
 
 func main() {
-    if Cpu::affinitySupported() == 1 {
-        id = Cpu::firstAllowedCore()
+    if Cpu::affinity_supported() == 1 {
+        id = Cpu::first_allowed_core()
         if id >= 0 {
             status = Cpu::pin(id)
             println(status)
             if status == 0 {
                 // Work on the chosen CPU; restore before returning.
-                println(Cpu::firstAllowedCore())
+                println(Cpu::first_allowed_core())
             }
-            println(Cpu::restoreAffinity())
+            println(Cpu::restore_affinity())
         }
     } else {
         println("Affinity control unavailable in this execution mode.")
@@ -151,15 +151,15 @@ independent handle to close.
 | Cpu method | Result |
 |---|---|
 | refresh(), sample() | Nonblocking refresh or bounded waiting for a real usage sample |
-| logicalCount(), physicalCount(), availableParallelism() | Counts |
-| usageBps(), coreUsageBps(index), coreFrequencyMHz(index) | Usage or reported frequency |
-| coreName(index, Buffer), coreBrand(index, Buffer), coreVendor(index, Buffer) | UTF-8 metadata |
+| logical_count(), physical_count(), available_parallelism() | Counts |
+| usage_bps(), core_usage_bps(index), core_frequency_mhz(index) | Usage or reported frequency |
+| core_name(index, Buffer), core_brand(index, Buffer), core_vendor(index, Buffer) | UTF-8 metadata |
 | architecture(Buffer), features(Buffer) | Runtime architecture / feature JSON |
 | snapshot(Buffer), core(index, Buffer) | Complete CPU snapshot / one CPU JSON |
-| threadAffinity(Buffer), processAffinity(Buffer) | Actual affinity IDs |
-| firstAllowedCore() | First eligible CPU ID, or negative error |
-| pin(id), setAffinity(ids: Vec<int>), restoreAffinity() | Calling-thread selection and restore |
-| affinitySupported() | 1 supported, 0 unsupported or negative OS error |
+| thread_affinity(Buffer), process_affinity(Buffer) | Actual affinity IDs |
+| first_allowed_core() | First eligible CPU ID, or negative error |
+| pin(id), set_affinity(ids: Vec<int>), restore_affinity() | Calling-thread selection and restore |
+| affinity_supported() | 1 supported, 0 unsupported or negative OS error |
 
 ## Complete raw API
 
@@ -208,13 +208,13 @@ these native service effects. See [shared services](native-services.md).
 
 ### Query one CPU feature
 
-`Cpu::hasFeature(name)` uses actual runtime detection on x86/x86-64/AArch64 without parsing JSON. Returns 1 if available, 0 for a recognized but unavailable feature, -1 for invalid names, -13 for unsupported architecture. Accepted names: sse, sse2, sse3, ssse3, sse4.1, sse4.2, popcnt, aes, pclmulqdq, avx, avx2, fma, bmi1, bmi2, lzcnt, adx, rdrand, rdseed, sha, avx512f, avx512bw, avx512vl, fp, neon, sha2, crc, lse, dotprod and sve. The query describes the host, not the guest architecture.
+`Cpu::has_feature(name)` uses actual runtime detection on x86/x86-64/AArch64 without parsing JSON. Returns 1 if available, 0 for a recognized but unavailable feature, -1 for invalid names, -13 for unsupported architecture. Accepted names: sse, sse2, sse3, ssse3, sse4.1, sse4.2, popcnt, aes, pclmulqdq, avx, avx2, fma, bmi1, bmi2, lzcnt, adx, rdrand, rdseed, sha, avx512f, avx512bw, avx512vl, fp, neon, sha2, crc, lse, dotprod and sve. The query describes the host, not the guest architecture.
 
 `cpu_has_feature(offset,size)` (operation 1432) accepts a 1–32-byte ASCII feature name at the bank offset and returns the same status.
 
 ```mika
 import { Cpu } from @cpu
 func main() {
-    if Cpu::hasFeature("avx2") == 1 { println("AVX2") }
+    if Cpu::has_feature("avx2") == 1 { println("AVX2") }
 }
 ```

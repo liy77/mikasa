@@ -15,8 +15,8 @@ import { Crypto, Binary } from @data
 func main() {
     input = Buffer::from("abc")
     digest = Crypto::sha256(input)
-    hex = Binary::hexEncode(digest)
-    println(hex.toString())
+    hex = Binary::hex_encode(digest)
+    println(hex.to_string())
     hex.free()
     digest.free()
     input.free()
@@ -30,36 +30,36 @@ Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
 | `Crypto::sha256(input: Buffer) -> Buffer` | Buffer próprio de digest de 32 bytes |
 | `Crypto::sha512(input: Buffer) -> Buffer` | Buffer próprio de digest de 64 bytes |
 | `Crypto::random(size: int) -> Buffer` | Buffer próprio de bytes aleatórios criptograficamente seguros |
-| `Crypto::hmacSha256Into(key: Buffer, message: Buffer, output: Buffer) -> int` | 32 bytes de autenticação ou status negativo |
-| `Crypto::x25519Public(privateKey: Buffer) -> Buffer` | Buffer próprio com a chave pública Curve25519 de 32 bytes |
-| `Crypto::x25519Shared(privateKey: Buffer, publicKey: Buffer) -> Buffer` | Buffer próprio com o segredo compartilhado de 32 bytes (vazio se os tamanhos forem inválidos) |
-| `Crypto::hkdfSha256(salt: Buffer, ikm: Buffer, info: Buffer, length: int) -> Buffer` | Buffer próprio com `length` bytes derivados (1..8160) |
-| `Crypto::aesGcmSeal(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado seguido da etiqueta de 16 bytes |
-| `Crypto::aesGcmOpen(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer` | Buffer próprio com o texto claro; vazio se a autenticação falhar |
-| `Crypto::aesGcmOpenInPlace(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) -> int` | decifra `data` nele mesmo e o trunca; retorna o tamanho do texto claro, ou um erro negativo deixando `data` intacto. Uma mensagem grande ocupa só o próprio tamanho no pool de 31 MiB |
-| `Crypto::xeddsaSign(privateKey: Buffer, message: Buffer) -> Buffer` | Buffer próprio com a assinatura XEdDSA de 64 bytes |
-| `Crypto::xeddsaVerify(publicKey: Buffer, message: Buffer, signature: Buffer) -> bool` | `true` apenas para assinatura válida |
+| `Crypto::hmac_sha256_into(key: Buffer, message: Buffer, output: Buffer) -> int` | 32 bytes de autenticação ou status negativo |
+| `Crypto::x25519_public(private_key: Buffer) -> Buffer` | Buffer próprio com a chave pública Curve25519 de 32 bytes |
+| `Crypto::x25519_shared(private_key: Buffer, public_key: Buffer) -> Buffer` | Buffer próprio com o segredo compartilhado de 32 bytes (vazio se os tamanhos forem inválidos) |
+| `Crypto::hkdf_sha256(salt: Buffer, ikm: Buffer, info: Buffer, length: int) -> Buffer` | Buffer próprio com `length` bytes derivados (1..8160) |
+| `Crypto::aes_gcm_seal(key: Buffer, nonce: Buffer, aad: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado seguido da etiqueta de 16 bytes |
+| `Crypto::aes_gcm_open(key: Buffer, nonce: Buffer, aad: Buffer, sealed: Buffer) -> Buffer` | Buffer próprio com o texto claro; vazio se a autenticação falhar |
+| `Crypto::aes_gcm_open_in_place(key: Buffer, nonce: Buffer, aad: Buffer, data: Buffer) -> int` | decifra `data` nele mesmo e o trunca; retorna o tamanho do texto claro, ou um erro negativo deixando `data` intacto. Uma mensagem grande ocupa só o próprio tamanho no pool de 31 MiB |
+| `Crypto::xeddsa_sign(private_key: Buffer, message: Buffer) -> Buffer` | Buffer próprio com a assinatura XEdDSA de 64 bytes |
+| `Crypto::xeddsa_verify(public_key: Buffer, message: Buffer, signature: Buffer) -> bool` | `true` apenas para assinatura válida |
 | `Crypto::sha1(input: Buffer) -> Buffer` | Buffer próprio com o digest SHA-1 de 20 bytes (só para protocolos legados) |
-| `Crypto::aesIgeEncrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado AES-256-IGE (MTProto) |
-| `Crypto::aesIgeDecrypt(key: Buffer, iv: Buffer, sealed: Buffer) -> Buffer` | Buffer próprio com o texto claro AES-256-IGE |
-| `Crypto::modPow(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer` | Buffer próprio big-endian com `base^exponent mod modulus`, no tamanho do módulo |
-| `Crypto::pbkdf2Sha256(password: Buffer, salt: Buffer, iterations: int, length: int) -> Buffer` | Buffer próprio com a chave PBKDF2-HMAC-SHA256 de `length` bytes |
-| `Crypto::aesCtr(key: Buffer, iv: Buffer, data: Buffer) -> Buffer` | Buffer próprio com a saída AES-256-CTR (cifra e decifra) |
-| `Crypto::aesCbcEncrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado AES-256-CBC com padding PKCS#7 |
-| `Crypto::aesCbcDecryptInPlace(key: Buffer, iv: Buffer, data: Buffer) -> int` | decifra `data` nele mesmo e remove o padding; retorna o tamanho do texto claro, ou um erro negativo deixando `data` intacto |
-| `Crypto::hkdfSha256Each(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) -> Buffer` | HKDF-SHA256 de cada item de `size` bytes, `length` bytes cada, em um único pedido |
-| `Crypto::aesCbcDecryptEach(key: Buffer, records: Buffer) -> Buffer` | abre registros com tamanho de 4 bytes little-endian, iv e dados; os textos claros voltam no mesmo formato, tamanho 0 quando um não abre |
-| `Crypto::x3dhSealEach(identity: Buffer, peers: Buffer, plain: Buffer) -> Buffer` | inicia uma sessão Signal (X3DH) com cada peer de 161 bytes e cifra `plain` para ele; tamanho 0 quando a assinatura não é válida |
-| `Crypto::sealFile(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | AES-256-CBC de um arquivo inteiro mais os 10 primeiros bytes de HMAC-SHA256(iv, cifra); devolve o SHA-256 do arquivo aberto e do cifrado |
-| `Crypto::openFile(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | abre o que `sealFile` fez; o destino só aparece se for autêntico |
-| `Binary::hexEncode(input: Buffer) -> Buffer` | Buffer próprio de hexadecimal minúsculo |
-| `Binary::base64Encode(input: Buffer) -> Buffer` | Buffer próprio de Base64 canônico preenchido |
-| `Binary::hexDecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
-| `Binary::base64DecodeInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
-| `Binary::zlibCompressInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes zlib portátil nível 1 ou status negativo |
-| `Binary::zlibDecompressInto(input: Buffer, output: Buffer) -> int` | bytes zlib descompactados estritamente ou status negativo |
-| `Binary::zlibDecompressRangeInto(input: Buffer, offset: int, output: Buffer) -> int` | bytes descompactados a partir de `offset` (até o tamanho da saída); 0 depois do fim, então qualquer tamanho de resultado pode ser lido em partes |
-| `Binary::gunzipInto(input: Buffer, output: Buffer) -> int` | bytes decodificados de gzip (RFC 1952) ou status negativo |
+| `Crypto::aes_ige_encrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado AES-256-IGE (MTProto) |
+| `Crypto::aes_ige_decrypt(key: Buffer, iv: Buffer, sealed: Buffer) -> Buffer` | Buffer próprio com o texto claro AES-256-IGE |
+| `Crypto::mod_pow(base: Buffer, exponent: Buffer, modulus: Buffer) -> Buffer` | Buffer próprio big-endian com `base^exponent mod modulus`, no tamanho do módulo |
+| `Crypto::pbkdf2_sha256(password: Buffer, salt: Buffer, iterations: int, length: int) -> Buffer` | Buffer próprio com a chave PBKDF2-HMAC-SHA256 de `length` bytes |
+| `Crypto::aes_ctr(key: Buffer, iv: Buffer, data: Buffer) -> Buffer` | Buffer próprio com a saída AES-256-CTR (cifra e decifra) |
+| `Crypto::aes_cbc_encrypt(key: Buffer, iv: Buffer, plain: Buffer) -> Buffer` | Buffer próprio com o texto cifrado AES-256-CBC com padding PKCS#7 |
+| `Crypto::aes_cbc_decrypt_in_place(key: Buffer, iv: Buffer, data: Buffer) -> int` | decifra `data` nele mesmo e remove o padding; retorna o tamanho do texto claro, ou um erro negativo deixando `data` intacto |
+| `Crypto::hkdf_sha256_each(salt: Buffer, items: Buffer, size: int, info: Buffer, length: int) -> Buffer` | HKDF-SHA256 de cada item de `size` bytes, `length` bytes cada, em um único pedido |
+| `Crypto::aes_cbc_decrypt_each(key: Buffer, records: Buffer) -> Buffer` | abre registros com tamanho de 4 bytes little-endian, iv e dados; os textos claros voltam no mesmo formato, tamanho 0 quando um não abre |
+| `Crypto::x3dh_seal_each(identity: Buffer, peers: Buffer, plain: Buffer) -> Buffer` | inicia uma sessão Signal (X3DH) com cada peer de 161 bytes e cifra `plain` para ele; tamanho 0 quando a assinatura não é válida |
+| `Crypto::seal_file(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | AES-256-CBC de um arquivo inteiro mais os 10 primeiros bytes de HMAC-SHA256(iv, cifra); devolve o SHA-256 do arquivo aberto e do cifrado |
+| `Crypto::open_file(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | abre o que `seal_file` fez; o destino só aparece se for autêntico |
+| `Binary::hex_encode(input: Buffer) -> Buffer` | Buffer próprio de hexadecimal minúsculo |
+| `Binary::base64_encode(input: Buffer) -> Buffer` | Buffer próprio de Base64 canônico preenchido |
+| `Binary::hex_decode_into(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
+| `Binary::base64_decode_into(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
+| `Binary::zlib_compress_into(input: Buffer, output: Buffer) -> int` | quantidade de bytes zlib portátil nível 1 ou status negativo |
+| `Binary::zlib_decompress_into(input: Buffer, output: Buffer) -> int` | bytes zlib descompactados estritamente ou status negativo |
+| `Binary::zlib_decompress_range_into(input: Buffer, offset: int, output: Buffer) -> int` | bytes descompactados a partir de `offset` (até o tamanho da saída); 0 depois do fim, então qualquer tamanho de resultado pode ser lido em partes |
+| `Binary::gunzip_into(input: Buffer, output: Buffer) -> int` | bytes decodificados de gzip (RFC 1952) ou status negativo |
 
 Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o chamador deve liberar. Os utilitários Into gravam apenas no Buffer de saída existente e mantêm sua capacidade; trunque após sucesso quando necessário. Entradas pertencem ao chamador. O wrapper gerenciado HMAC `hmac_sha256_into(key,message,output)` também está disponível diretamente. As regras de erros e capacidade abaixo continuam válidas; falhas de alocação e handles de Buffer inválidos são diagnósticos de execução. Hashes e HMAC não são criptografia de dados nem hash de senha. Para níveis de compactação selecionáveis e DEFLATE bruto, veja as [classes Zlib/Deflate](native_services_zlib_fast.md).
 
@@ -141,15 +141,15 @@ As operações 510–515, 517–519 e 521–522 recebem um descritor de pares `(
 | 521 `pbkdf2_sha256` | password, salt, iterations (4 bytes, big-endian) | De 1 a 10.000.000 iterações; preenche todo o intervalo de saída (1..1024 bytes). |
 | 522 `aes_ctr` | key (32), iv (16), data | AES-256 em modo CTR com contador big-endian de 128 bits começando em `iv`. Qualquer tamanho de dados; a mesma chamada cifra e decifra. |
 | 523 / 524 `aes_cbc_encrypt` / `aes_cbc_decrypt` | key (32), iv (16), data | AES-256-CBC com padding PKCS#7 (mensagens Signal, mídia do WhatsApp). Decifrar exige blocos inteiros de 16 bytes e padding válido; o intervalo de saída pode ser o próprio intervalo dos dados. |
-| 525 `zlib_decompress_range` | dados zlib, offset (8 bytes, little-endian) | Descompacta e guarda só a saída a partir de `offset`, até a capacidade da saída; 0 depois do fim. Lê em partes um resultado maior que o pool de Buffer de 31 MiB: `Binary::zlibDecompressRangeInto(input, offset, output)`. |
+| 525 `zlib_decompress_range` | dados zlib, offset (8 bytes, little-endian) | Descompacta e guarda só a saída a partir de `offset`, até a capacidade da saída; 0 depois do fim. Lê em partes um resultado maior que o pool de Buffer de 31 MiB: `Binary::zlib_decompress_range_into(input, offset, output)`. |
 | 526 `hkdf_sha256_each` | salt, itens, info, tamanho do item (8 bytes, little-endian) | HKDF-SHA256 de cada item; o intervalo de saída é dividido igualmente entre eles. |
 | 527 `aes_cbc_decrypt_each` | chave (32), registros | AES-256-CBC com padding PKCS#7 por registro: tamanho de 4 bytes little-endian, iv, dados. A saída usa o mesmo formato; tamanho 0 marca um registro que não abre. |
 | 528 `x3dh_seal_each` | chave de identidade privada (32), peers, texto | por peer: chave de identidade, prekey assinada, assinatura (64), prekey de uso único e um byte que diz se ela existe; a saída é tamanho de 4 bytes little-endian, chave efêmera pública, root key, chave privada do ratchet, próxima chave da cadeia e a SignalMessage |
 | 529 `seal_file`, 530 `open_file` | chave (32), IV (16), chave do MAC, caminho de origem, caminho de destino | 64 bytes (SHA-256 aberto e cifrado) ou 32 bytes (SHA-256 aberto) |
 
-SHA-1 e AES-IGE existem para protocolos que os exigem, como o MTProto; não os escolha para projetos novos. `modPow` não é de tempo constante: use-o só com valores públicos ou expoentes de protocolo gerados para uma sessão.
+SHA-1 e AES-IGE existem para protocolos que os exigem, como o MTProto; não os escolha para projetos novos. `mod_pow` não é de tempo constante: use-o só com valores públicos ou expoentes de protocolo gerados para uma sessão.
 
-XEdDSA permite que uma mesma chave de identidade X25519 faça acordo de chaves e assine (a construção "XEdDSA" do Signal), então `xeddsaVerify` recebe a mesma chave pública Montgomery de 32 bytes devolvida por `x25519Public`. Nunca reutilize um nonce AES-GCM com a mesma chave; derive nonces por mensagem a partir de um contador ou use 12 bytes aleatórios novos.
+XEdDSA permite que uma mesma chave de identidade X25519 faça acordo de chaves e assine (a construção "XEdDSA" do Signal), então `xeddsa_verify` recebe a mesma chave pública Montgomery de 32 bytes devolvida por `x25519_public`. Nunca reutilize um nonce AES-GCM com a mesma chave; derive nonces por mensagem a partir de um contador ou use 12 bytes aleatórios novos.
 
 ```mika
 import { Buffer } from @buffer
@@ -158,21 +158,21 @@ import { Crypto, Binary } from @data
 func main() {
     alice = Crypto::random(32)
     bob = Crypto::random(32)
-    alice_pub = Crypto::x25519Public(alice)
-    bob_pub = Crypto::x25519Public(bob)
-    s1 = Crypto::x25519Shared(alice,bob_pub)
-    s2 = Crypto::x25519Shared(bob,alice_pub)
-    println(Binary::hexEncode(s1).toString() == Binary::hexEncode(s2).toString())
+    alice_pub = Crypto::x25519_public(alice)
+    bob_pub = Crypto::x25519_public(bob)
+    s1 = Crypto::x25519_shared(alice,bob_pub)
+    s2 = Crypto::x25519_shared(bob,alice_pub)
+    println(Binary::hex_encode(s1).to_string() == Binary::hex_encode(s2).to_string())
 
-    key = Crypto::hkdfSha256(Buffer::alloc(32),s1,Buffer::from("demo"),32)
+    key = Crypto::hkdf_sha256(Buffer::alloc(32),s1,Buffer::from("demo"),32)
     nonce = Buffer::alloc(12)
-    sealed = Crypto::aesGcmSeal(key,nonce,Buffer::alloc(0),Buffer::from("hello"))
-    opened = Crypto::aesGcmOpen(key,nonce,Buffer::alloc(0),sealed)
-    println(opened.toString())
+    sealed = Crypto::aes_gcm_seal(key,nonce,Buffer::alloc(0),Buffer::from("hello"))
+    opened = Crypto::aes_gcm_open(key,nonce,Buffer::alloc(0),sealed)
+    println(opened.to_string())
 
     msg = Buffer::from("signed")
-    sig = Crypto::xeddsaSign(alice,msg)
-    println(Crypto::xeddsaVerify(alice_pub,msg,sig))
+    sig = Crypto::xeddsa_sign(alice,msg)
+    println(Crypto::xeddsa_verify(alice_pub,msg,sig))
 }
 ```
 
@@ -207,14 +207,14 @@ import { Crypto, Binary } from @data
 func main() {
     input = Buffer::from("abc")
     digest = Crypto::sha256(input)
-    text = Binary::hexEncode(digest)
-    println(text.toString())
-    encoded = Binary::base64Encode(input)
+    text = Binary::hex_encode(digest)
+    println(text.to_string())
+    encoded = Binary::base64_encode(input)
     decoded = Buffer::alloc(input.length())
-    n = Binary::base64DecodeInto(encoded,decoded)
+    n = Binary::base64_decode_into(encoded,decoded)
     if n >= 0 {
         decoded.truncate(n)
-        println(decoded.toString() == input.toString())
+        println(decoded.to_string() == input.to_string())
     }
     decoded.free()
     encoded.free()
@@ -270,7 +270,7 @@ func main() {
     data = Buffer::from("abc")
     digest = sha256_buffer(data)
     hex = hex_buffer(digest)
-    println(hex.toString())
+    println(hex.to_string())
     hex.free()
     digest.free()
     data.free()

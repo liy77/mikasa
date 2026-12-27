@@ -28,17 +28,17 @@ No mesmo diretório, salve como `main.mika`:
 import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("node")
+    js = JavaScript::with_executable("node")
     if !js.valid() {
         println(js.status())
         return
     }
-    result = js.runFile("node-example.cjs", "", 5000)
+    result = js.run_file("node-example.cjs", "", 5000)
     if result.valid() && result.status() == 0 {
-        println(result.stdoutText())
+        println(result.stdout_text())
     } else {
         println(result.status())
-        println(result.stderrText())
+        println(result.stderr_text())
     }
     result.close()
     js.close()
@@ -64,17 +64,17 @@ No mesmo diretório, salve como `main.mika`:
 import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("bun")
+    js = JavaScript::with_executable("bun")
     if !js.valid() {
         println(js.status())
         return
     }
-    result = js.runFile("bun-example.ts", "", 5000)
+    result = js.run_file("bun-example.ts", "", 5000)
     if result.valid() && result.status() == 0 {
-        println(result.stdoutText())
+        println(result.stdout_text())
     } else {
         println(result.status())
-        println(result.stderrText())
+        println(result.stderr_text())
     }
     result.close()
     js.close()
@@ -100,17 +100,17 @@ No mesmo diretório, salve como `main.mika`:
 import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("deno")
+    js = JavaScript::with_executable("deno")
     if !js.valid() {
         println(js.status())
         return
     }
-    result = js.runFile("deno-example.ts", "", 5000)
+    result = js.run_file("deno-example.ts", "", 5000)
     if result.valid() && result.status() == 0 {
-        println(result.stdoutText())
+        println(result.stdout_text())
     } else {
         println(result.status())
-        println(result.stderrText())
+        println(result.stderr_text())
     }
     result.close()
     js.close()
@@ -122,14 +122,14 @@ A primeira linha mostra a versão real de Deno, seguida de `42`.
 
 <!-- js-runtime-tabs:end -->
 
-Use `runtimeName()` e `executablePath()` para consultar a engine e o executável resolvido.
+Use `runtime_name()` e `executable_path()` para consultar a engine e o executável resolvido.
 
 
 Os três nomes são procurados nas entradas absolutas do PATH: sem shell, aliases
 de terminal, busca automática no diretório atual, instalação ou download de
 executáveis. No Windows são aceitos executáveis .exe reais, não arquivos batch.
 Também é possível passar um caminho absoluto com nome reconhecido ou usar
-`JavaScript::withRuntime("node", "/caminho/executavel-renomeado")` para informar
+`JavaScript::with_runtime("node", "/caminho/executavel-renomeado")` para informar
 a engine. `valid()` verifica o executável; runtime ausente retorna -2.
 
 ```sh
@@ -164,11 +164,11 @@ func main() {
         println(module.error())
         return
     }
-    first = module.callInt("increment", "[40]", 5000)
-    second = module.callInt("increment", "[2]", 5000)
+    first = module.call_int("increment", "[40]", 5000)
+    second = module.call_int("increment", "[2]", 5000)
     if first.valid() && second.valid() {
-        println(first.asInt().unwrap()) // 40
-        println(second.asInt().unwrap()) // 42
+        println(first.as_int().unwrap()) // 40
+        println(second.as_int().unwrap()) // 42
     }
     first.close()
     second.close()
@@ -180,7 +180,7 @@ func main() {
 `require(path)` escolhe o primeiro runtime instalado na ordem Node → Bun →
 Deno para JavaScript e Bun → Deno → Node para TypeScript. Não tenta executar
 novamente o módulo com outra engine após uma falha. Use
-`requireWithTimeout(path, timeoutMs)` ou `runtime.require(path, timeoutMs)` para
+`require_with_timeout(path, timeout_ms)` ou `runtime.require(path, timeout_ms)` para
 ajustar o prazo de inicialização ou escolher a engine. Cada require cria uma
 sessão persistente e independente: o estado dos exports é preservado durante
 múltiplas chamadas na mesma sessão.
@@ -200,10 +200,10 @@ import { require as JsRequire } from @js
 
 func main() {
     mod = JsRequire("calc.ts")
-    answer = mod.callInt("multiply", "[6,7]", 5000)
-    if answer.valid() { println(answer.asInt().unwrap()) }
-    greeting = mod.callString("default", "[\"Mikasa\"]", 5000)
-    if greeting.valid() { println(greeting.asString()) }
+    answer = mod.call_int("multiply", "[6,7]", 5000)
+    if answer.valid() { println(answer.as_int().unwrap()) }
+    greeting = mod.call_string("default", "[\"Mikasa\"]", 5000)
+    if greeting.valid() { println(greeting.as_string()) }
     answer.close()
     greeting.close()
     mod.close()
@@ -223,15 +223,15 @@ locais confiáveis.
 
 | Método | Comportamento |
 | --- | --- |
-| `valid()`, `status()`, `error()`, `runtimeName()` | Disponibilidade, status, erro e engine. |
-| `call(name,argsJson,timeoutMs)` | Invoca função exportada; argumentos são um array JSON. Aguarda promises. |
-| `callInt(name,argsJson,timeoutMs)` | Exige inteiro JS seguro ou BigInt representável em i64. |
-| `callNumber(name,argsJson,timeoutMs)` | Exige Number JS finito. |
-| `callBool(name,argsJson,timeoutMs)` | Exige booleano. |
-| `callString(name,argsJson,timeoutMs)` | Exige string. |
-| `get(name,timeoutMs)` | Lê export próprio, incluindo `default`. |
-| `exports(timeoutMs)` | Array JSON de nomes e tipos; identifica getters sem invocá-los. |
-| `setJson(name,valueJson,timeoutMs)` | Altera export CommonJS existente que aceita escrita; exports ESM são somente leitura. |
+| `valid()`, `status()`, `error()`, `runtime_name()` | Disponibilidade, status, erro e engine. |
+| `call(name,args_json,timeout_ms)` | Invoca função exportada; argumentos são um array JSON. Aguarda promises. |
+| `call_int(name,args_json,timeout_ms)` | Exige inteiro JS seguro ou BigInt representável em i64. |
+| `call_number(name,args_json,timeout_ms)` | Exige Number JS finito. |
+| `call_bool(name,args_json,timeout_ms)` | Exige booleano. |
+| `call_string(name,args_json,timeout_ms)` | Exige string. |
+| `get(name,timeout_ms)` | Lê export próprio, incluindo `default`. |
+| `exports(timeout_ms)` | Array JSON de nomes e tipos; identifica getters sem invocá-los. |
+| `set_json(name,value_json,timeout_ms)` | Altera export CommonJS existente que aceita escrita; exports ESM são somente leitura. |
 | `close()` | Fecha a sessão e o subprocesso direto. |
 
 Cada chamada retorna um `JsValue`. Consulte `valid()/status()/error()` antes
@@ -242,10 +242,10 @@ uma função JS pode alterar estado antes de retornar um resultado incompatível
 | --- | --- |
 | `status()`, `valid()`, `error()` | 0 em caso de sucesso, erro negativo ou diagnóstico de exceção. |
 | `kind()` | 0 undefined, 1 null, 2 bool, 3 inteiro seguro, 4 número finito, 5 string, 6 array, 7 objeto, 8 BigInt, 9 Uint8Array/Buffer. |
-| `asInt()` | `Result<int,str>`, i64 verificado de Number seguro ou BigInt representável. |
-| `asBool()` | `Result<bool,str>`, booleano verificado. |
-| `asFloat()` | f64 se numérico; NaN se não for um número. |
-| `asString()` | String ou texto decimal de BigInt; vazio para outros tipos. |
+| `as_int()` | `Result<int,str>`, i64 verificado de Number seguro ou BigInt representável. |
+| `as_bool()` | `Result<bool,str>`, booleano verificado. |
+| `as_float()` | f64 se numérico; NaN se não for um número. |
+| `as_string()` | String ou texto decimal de BigInt; vazio para outros tipos. |
 | `json()` | JSON serializado; BigInt é string decimal, undefined é null com kind 0 e Uint8Array/Buffer de topo é array de bytes. |
 | `close()` | Libera o identificador do valor capturado. |
 
@@ -265,11 +265,11 @@ compatibilidade do runtime, e não é garantida pela integração.
 import { JavaScript } from @js
 
 func main() {
-    js = JavaScript::withExecutable("node")
+    js = JavaScript::with_executable("node")
     addon = js.require("/absolute/path/my_addon.node", 5000)
     if addon.valid() {
-        value = addon.callInt("add", "[20,22]", 5000)
-        if value.valid() { println(value.asInt().unwrap()) }
+        value = addon.call_int("add", "[20,22]", 5000)
+        if value.valid() { println(value.as_int().unwrap()) }
         value.close()
     }
     addon.close()
@@ -395,19 +395,19 @@ nativos ou handles JS compartilhados com as funções do usuário.
 
 | Método do runtime | Comportamento |
 | --- | --- |
-| `eval(script,timeoutMs)` | Executa JS confiável e captura saída. |
-| `evalWithArg(script,arg,timeoutMs)` | Um argumento opaco em `process.argv[1]` durante eval. |
-| `runFile(path,arg,timeoutMs)` | Executa arquivo JS/TS local com um argumento opaco. |
-| `evalJson(expression,inputJson,timeoutMs)` | Lê JSON de stdin em `input` e serializa resultado para stdout. |
-| `evalBytes(script,bytes,timeoutMs)` | Envia bytes para stdin. |
+| `eval(script,timeout_ms)` | Executa JS confiável e captura saída. |
+| `eval_with_arg(script,arg,timeout_ms)` | Um argumento opaco em `process.argv[1]` durante eval. |
+| `run_file(path,arg,timeout_ms)` | Executa arquivo JS/TS local com um argumento opaco. |
+| `eval_json(expression,input_json,timeout_ms)` | Lê JSON de stdin em `input` e serializa resultado para stdout. |
+| `eval_bytes(script,bytes,timeout_ms)` | Envia bytes para stdin. |
 | `close()` | Libera configuração; módulos já criados permanecem independentes. |
 
 Em Deno eval o adaptador disponibiliza `require` compatível com Node e normaliza
 `process.argv`; execução de arquivos segue a CLI e permissões do Deno: eval segue as permissões da própria engine, enquanto arquivos/módulos locais são executados com permissão de leitura, sem prompts, resolução cached-only/no-remote e sem permissões extras de escrita, rede ou FFI. Node e Bun usam suas convenções CommonJS de eval.
 
-Métodos de `JsResult`: `valid()`, `status()`, `stdoutLen()`, `stderrLen()`,
-`stdoutText()`, `stderrText()`, `stdoutTextStatus()`, `stderrTextStatus()`,
-`stdoutBytes(offset,max)`, `stderrBytes(offset,max)` e `close()`. Métodos
+Métodos de `JsResult`: `valid()`, `status()`, `stdout_len()`, `stderr_len()`,
+`stdout_text()`, `stderr_text()`, `stdout_text_status()`, `stderr_text_status()`,
+`stdout_bytes(offset,max)`, `stderr_bytes(offset,max)` e `close()`. Métodos
 binários retornam `Result<Vec<int>,str>`. Texto é UTF-8 estrito de até 32 KiB;
 status textual diferencia saída vazia de conteúdo inválido ou excessivo.
 Um processo concluído pode apresentar código de saída diferente de zero.
@@ -439,13 +439,13 @@ preservam o código de saída real do subprocesso.
 runtime explicitamente indicado no PATH; não instalam software nem selecionam
 outro runtime silenciosamente. `JsResult.ok()` indica uma execução capturada
 válida com status de saída zero. `JsModule.call0(name,timeout)` e
-`call0Int(name,timeout)` passam uma lista vazia de argumentos pelo protocolo
+`call0_int(name,timeout)` passam uma lista vazia de argumentos pelo protocolo
 verificado de módulos persistentes.
 
-Use `JsValue.isUndefined()`, `isNull()`, `isBool()`, `isNumber()`,
-`isString()`, `isArray()`, `isObject()`, `isBigInt()`, `isBytes()`
+Use `JsValue.is_undefined()`, `is_null()`, `is_bool()`, `is_number()`,
+`is_string()`, `is_array()`, `is_object()`, `is_big_int()`, `is_bytes()`
 para distinguir resultados sem memorizar os códigos dos tipos. Todos os
-predicados retornam false para valores fechados ou com falha. `fitsInt()`
+predicados retornam false para valores fechados ou com falha. `fits_int()`
 verifica a representação signed exata de 64 bits, inclusive BigInts
 representáveis; é distinto do tipo Number do JavaScript. Esses helpers não
 interpolam texto do chamador num programa JavaScript.
@@ -457,7 +457,7 @@ func main() {
     if !js.valid() { return }
     result = js.eval("console.log(42)",5000)
     println(result.ok())
-    println(result.stdoutText())
+    println(result.stdout_text())
     _r = result.close()
     _j = js.close()
 }

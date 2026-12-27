@@ -201,7 +201,7 @@ AOT and JIT are not supported by this spelling adapter.
 
 ## File: managed API
 
-The @fs module also provides File for the shared native I/O service. Use File::openRead(path), File::open(path, flags), and readInto(Buffer), writeFrom(Buffer), seek, sync and close without raw offsets. This is the same File class as @io, not a change in the legacy @fs function return types. See the [File class API, error codes and two-instance example](native_services_io.md).
+The @fs module also provides File for the shared native I/O service. Use File::open_read(path), File::open(path, flags), and read_into(Buffer), write_from(Buffer), seek, sync and close without raw offsets. This is the same File class as @io, not a change in the legacy @fs function return types. See the [File class API, error codes and two-instance example](native_services_io.md).
 
 ### Bounded read (2026-12-25)
 

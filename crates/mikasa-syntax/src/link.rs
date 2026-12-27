@@ -386,10 +386,10 @@ fn native_type(lane: &str) -> &str {
 }
 fn method_lane(lane: &str) -> &str {
     match lane {
-        "i32" => "I32",
-        "i64" => "I64",
-        "f32" => "F32",
-        _ => "F64",
+        "i32" => "i32",
+        "i64" => "i64",
+        "f32" => "f32",
+        _ => "f64",
     }
 }
 struct Decl {
@@ -604,7 +604,7 @@ pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
                     .collect::<Vec<_>>()
                     .join(", ");
                 let args = d.args.join(", ");
-                out.push_str(&format!("func {ty} {}({params}) {{\n    __mika_link_lib = CLibrary::openLinked({path:?})\n    __mika_link_fn = __mika_link_lib.bindLinked{}({:?},{})\n    return __mika_link_fn.call{}({args})\n}}\n",d.name,method_lane(&d.lane),d.symbol,d.args.len(),d.args.len()));
+                out.push_str(&format!("func {ty} {}({params}) {{\n    __mika_link_lib = CLibrary::open_linked({path:?})\n    __mika_link_fn = __mika_link_lib.bind_linked_{}({:?},{})\n    return __mika_link_fn.call{}({args})\n}}\n",d.name,method_lane(&d.lane),d.symbol,d.args.len(),d.args.len()));
                 ranges.push((start..out.len(), d.at, true));
             }
             copied = end;
@@ -678,12 +678,12 @@ func main(){println(add(20,22))}"#;
         let lowered = lower_source(src).unwrap();
         assert_eq!(lowered.source.matches("import { CLibrary }").count(), 1);
         assert!(lowered.source.contains("func int add(x: int, y: int)"));
-        assert!(lowered.source.contains("bindLinkedI32(\"actual\",2)"));
-        assert!(lowered.source.contains("bindLinkedF64(\"square\",1)"));
+        assert!(lowered.source.contains("bind_linked_i32(\"actual\",2)"));
+        assert!(lowered.source.contains("bind_linked_f64(\"square\",1)"));
         assert!(lowered
             .source
-            .contains("CLibrary::openLinked(\"/tmp/example.so\")"));
-        let at = lowered.source.find("bindLinkedI32").unwrap() as u32;
+            .contains("CLibrary::open_linked(\"/tmp/example.so\")"));
+        let at = lowered.source.find("bind_linked_i32").unwrap() as u32;
         let mapped = lowered.original_span(Span::new(at, at + 3));
         assert!(src[mapped.start as usize..mapped.end as usize].contains("func i32 add"));
     }
@@ -698,8 +698,8 @@ extern "C" {
     func c_double square(x:c_double);
 }"#;
         let lowered = lower_source(src).unwrap().source;
-        for name in ["I32", "I64", "F32", "F64"] {
-            assert!(lowered.contains(&format!("bindLinked{name}")));
+        for name in ["i32", "i64", "f32", "f64"] {
+            assert!(lowered.contains(&format!("bind_linked_{name}")));
         }
         for ty in ["c_void", "c_char", "c_long", "c_uint", "*mut c_void"] {
             let src = format!(r#"#[link(path="/tmp/example.so")] extern "C" {{ func {ty} f(); }}"#);
@@ -713,7 +713,7 @@ extern "C" {
         for sample in [source.to_owned(), source.replace("\r\n", "\n")] {
             let lowered = lower_source(&sample).unwrap();
             assert!(lowered.source.contains("func int add(x: int, y: int)"));
-            assert!(lowered.source.contains("bindLinkedF64(\"actual\",1)"));
+            assert!(lowered.source.contains("bind_linked_f64(\"actual\",1)"));
             assert!(lower_source(&sample.replace(';', "")).is_err());
         }
     }

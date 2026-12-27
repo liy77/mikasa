@@ -10,7 +10,7 @@ import { QuicEndpoint } from @quic
 
 // peer is a numeric address; ca is the trusted DER CA.
 func bool echo(peer: &str, ca: Buffer) {
-    endpoint = QuicEndpoint::clientWithRoot(
+    endpoint = QuicEndpoint::client_with_root(
         "127.0.0.1:0", "mika-quic/1", ca)
     if !endpoint.valid() { return false }
     conn = endpoint.connect(peer,"localhost",10000)
@@ -18,18 +18,18 @@ func bool echo(peer: &str, ca: Buffer) {
         endpoint.close()
         return false
     }
-    stream = conn.openBidi(5000)
+    stream = conn.open_bidi(5000)
     if !stream.valid() {
         endpoint.close()
         return false
     }
-    bytes = Buffer::fromBytes([0,255,1,0,128,32,9,10,13,0,42])
-    sent = stream.writeAll(bytes,5000)
+    bytes = Buffer::from_bytes([0,255,1,0,128,32,9,10,13,0,42])
+    sent = stream.write_all(bytes,5000)
     finished = stream.finish()
     chunk = Buffer::alloc(64)
     mut total = 0
     mut same = sent == bytes.length() && finished == 0
-    mut n = stream.readInto(chunk,5000)
+    mut n = stream.read_into(chunk,5000)
     while n > 0 && same {
         if total+n > bytes.length() {
             same = false
@@ -38,7 +38,7 @@ func bool echo(peer: &str, ca: Buffer) {
                 if chunk.get(i) != bytes.get(total+i) { same = false }
             }
             total += n
-            n = stream.readInto(chunk,5000)
+            n = stream.read_into(chunk,5000)
         }
     }
     same = same && n == 0 && total == bytes.length()
@@ -117,10 +117,10 @@ export const libraryComparisons = new Map([
     'Run trusted JavaScript with separate JSON input','Executar JavaScript confiável com dados JSON separados',
     String.raw`import { JavaScript } from @js
 func main() {
-    js = JavaScript::withExecutable("/usr/bin/node")
-    result = js.evalJson("({total: input.price * input.quantity})",
+    js = JavaScript::with_executable("/usr/bin/node")
+    result = js.eval_json("({total: input.price * input.quantity})",
         "{\"price\":15,\"quantity\":3}",5000)
-    println(result.stdoutText())
+    println(result.stdout_text())
     result.close()
     js.close()
 }`,
@@ -145,8 +145,8 @@ func main() {
     engine = ContainerEngine::open("docker")
     result = engine.version(5000)
     println(result.status())
-    if result.valid() && result.stdoutLen() <= 65536 {
-        println(result.stdoutText())
+    if result.valid() && result.stdout_len() <= 65536 {
+        println(result.stdout_text())
     }
     result.close()
     engine.close()
@@ -168,7 +168,7 @@ fn main() -> std::io::Result<()> {
     `import { Fs } from @fs
 func main() {
     println(Fs::writeText("hello.txt","hello") == 5)
-    println(Fs::appendText("hello.txt","!") == 1)
+    println(Fs::append_text("hello.txt","!") == 1)
     info = Fs::stat("hello.txt")
     println(info.isFile() && info.size == 6)
 }`,
@@ -219,7 +219,7 @@ fn main() -> std::io::Result<()> {
 func main() {
     term = Terminal::stdout()
     term.styled("Ready",46,-1,1)
-    term.writeLine("")
+    term.write_line("")
     return
 }`,
     `use std::{env, io::{self, IsTerminal}};
@@ -315,10 +315,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 func main() {
     data = Buffer::alloc(8)
-    data.writeInt64LE(0,-42)
+    data.write_int64_le(0,-42)
     copy = data.slice(0,8)
     data.fill(0)
-    println(copy.readInt64LE(0))
+    println(copy.read_int64_le(0))
     copy.free()
     data.free()
 }`,
@@ -387,7 +387,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     'tungstenite 0.30.0', 'examples/native/ws_oop_server.mika')],
   ['native-events',pair(
     'Named topic, two independent listeners', 'Tópico nomeado, dois ouvintes independentes',
-    "import { EventEmitter } from @events\n\nfunc main() {\n    bus = EventEmitter::new()\n    first = bus.on(\"message\")\n    second = bus.on(\"message\")\n    bus.emitText(\"message\",\"hello\")\n    println(first.nextText())\n    println(second.nextText())\n    first.close()\n    second.close()\n    bus.close();\n}",
+    "import { EventEmitter } from @events\n\nfunc main() {\n    bus = EventEmitter::new()\n    first = bus.on(\"message\")\n    second = bus.on(\"message\")\n    bus.emit_text(\"message\",\"hello\")\n    println(first.next_text())\n    println(second.next_text())\n    first.close()\n    second.close()\n    bus.close();\n}",
     "use std::collections::HashMap;\nuse std::sync::mpsc::{sync_channel, SyncSender, Receiver};\n\n#[derive(Default)]\nstruct EventBus {\n    listeners: HashMap<String, Vec<SyncSender<String>>>,\n}\nimpl EventBus {\n    fn on(&mut self, name: &str) -> Receiver<String> {\n        let (tx, rx) = sync_channel(64);\n        self.listeners.entry(name.to_owned()).or_default().push(tx);\n        rx\n    }\n    fn emit(&self, name: &str, text: &str) {\n        if let Some(listeners) = self.listeners.get(name) {\n            for listener in listeners {\n                listener.try_send(text.to_owned()).unwrap();\n            }\n        }\n    }\n}\n\nfn main() {\n    let mut bus = EventBus::default();\n    let first = bus.on(\"message\");\n    let second = bus.on(\"message\");\n    bus.emit(\"message\", \"hello\");\n    println!(\"{}\", first.try_recv().unwrap());\n    println!(\"{}\", second.try_recv().unwrap());\n}",
     'Both print hello twice from named bounded FIFO subscriptions. The Rust std sample creates a named listener registry; it does not implement wildcard, atomic fan-out on exhaustion or once semantics. Mikasa also offers those features in its actual runtime.',
     'Ambos imprimem hello duas vezes com assinaturas FIFO nomeadas e limitadas. O exemplo Rust std implementa um registro de ouvintes; não implementa wildcard, distribuição atômica em falhas nem once. O runtime real do Mikasa oferece esses recursos.',
@@ -409,11 +409,11 @@ func main() {
     client = TcpSocket::connect(server.address(),3000)
     peer = server.accept(3000)
     if client.valid() && peer.valid() {
-        client.writeTimeout(3000)
-        peer.readTimeout(3000)
+        client.write_timeout(3000)
+        peer.read_timeout(3000)
         if client.writeText("hello") == 5 {
             data = Buffer::alloc(5)
-            if peer.readExactInto(data) == 5 {
+            if peer.read_exact_into(data) == 5 {
                 println(data.toString())
             }
             data.free()
@@ -450,7 +450,7 @@ fn main() -> std::io::Result<()> {
 import { Buffer } from @buffer
 
 func main() {
-    zip = ZipArchive::createText(
+    zip = ZipArchive::create_text(
         "hello.txt","Hello from Mikasa!",1024,9)
     if zip.valid() {
         if zip.verify() == 1 {
@@ -493,9 +493,9 @@ fn main() -> Result<(), Box<dyn Error>> {
 
 func main() {
     image = Image::create(2,1,4278190335)
-    println(image.setPixel(1,0,65535) == 0)
-    flipped = image.flipHorizontal()
-    println(flipped.savePng("mirrored.png") == 0)
+    println(image.set_pixel(1,0,65535) == 0)
+    flipped = image.flip_horizontal()
+    println(flipped.save_png("mirrored.png") == 0)
     flipped.close()
     image.close()
 }`,
@@ -521,7 +521,7 @@ import { Buffer } from @buffer
 func main() {
     input = Buffer::from("abc")
     digest = Crypto::sha256(input)
-    hex = Binary::hexEncode(digest)
+    hex = Binary::hex_encode(digest)
     println(hex.toString())
     hex.free()
     digest.free()

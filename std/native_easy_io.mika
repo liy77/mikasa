@@ -108,19 +108,19 @@ class File {
         return File { handle: file_open_path(path,flags) }
     }
 
-    static File openRead(path: &str) {
+    static File open_read(path: &str) {
         return File { handle: file_open_path(path,1) }
     }
 
-    static File openWrite(path: &str) {
+    static File open_write(path: &str) {
         return File { handle: file_open_path(path,26) }
     }
 
-    static File openAppend(path: &str) {
+    static File open_append(path: &str) {
         return File { handle: file_open_path(path,22) }
     }
 
-    static File openExclusive(path: &str) {
+    static File open_exclusive(path: &str) {
         return File { handle: file_open_path(path,35) }
     }
 
@@ -140,13 +140,13 @@ class File {
         return native_service(203,self.handle,0,1,0) >= 0
     }
 
-    int readInto(data: Buffer) {
+    int read_into(data: Buffer) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         if !data.valid() { return -7 }
-        return self.readIntoAt(data,0,data.length())
+        return self.read_into_at(data,0,data.length())
     }
 
-    int readIntoAt(data: Buffer, index: int, count: int) {
+    int read_into_at(data: Buffer, index: int, count: int) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         if !data.valid() { return -7 }
         if index < 0 || count < 0 || index > data.length() || count > data.length()-index { return -1 }
@@ -155,7 +155,7 @@ class File {
         return native_service(201,self.handle,at,count,0)
     }
 
-    int readExactIntoAt(data: Buffer, index: int, count: int) {
+    int read_exact_into_at(data: Buffer, index: int, count: int) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         if !data.valid() { return -7 }
         if index < 0 || count < 0 || index > data.length() || count > data.length()-index { return -1 }
@@ -164,18 +164,18 @@ class File {
         return native_service(231,self.handle,at,count,0)
     }
 
-    int readExactInto(data: Buffer) {
+    int read_exact_into(data: Buffer) {
         if !data.valid() { return -7 }
-        return self.readExactIntoAt(data,0,data.length())
+        return self.read_exact_into_at(data,0,data.length())
     }
 
-    int writeFrom(data: Buffer) {
+    int write_from(data: Buffer) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         if !data.valid() { return -7 }
-        return self.writeFromAt(data,0,data.length())
+        return self.write_from_at(data,0,data.length())
     }
 
-    int writeFromAt(data: Buffer, index: int, count: int) {
+    int write_from_at(data: Buffer, index: int, count: int) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         if !data.valid() { return -7 }
         if index < 0 || count < 0 || index > data.length() || count > data.length()-index { return -1 }
@@ -184,12 +184,12 @@ class File {
         return native_service(202,self.handle,at,count,0)
     }
 
-    int writeText(text: &str) {
+    int write_text(text: &str) {
         size = text.byte_len()
         data = Buffer::alloc(size)
         if !data.valid() { return -9 }
         data.write(text,0)
-        result = self.writeFrom(data)
+        result = self.write_from(data)
         data.free()
         return result
     }
@@ -200,7 +200,7 @@ class File {
     }
 
     int rewind() { return self.seek(0,0) }
-    int seekEnd(delta: int) { return self.seek(delta,2) }
+    int seek_end(delta: int) { return self.seek(delta,2) }
 
     int position() {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
@@ -217,12 +217,12 @@ class File {
         return native_service(219,self.handle,0,0,0)
     }
 
-    int setLength(length: int) {
+    int set_length(length: int) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         return native_service(220,self.handle,length,0,0)
     }
 
-    int metadataInto(output: Buffer) {
+    int metadata_into(output: Buffer) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         capacity = __mika_buffer_size(output)
         at = __mika_buffer_base(output,capacity)
@@ -231,10 +231,10 @@ class File {
 
     FileInfo info() {
         data = Buffer::alloc(24)
-        if !data.valid() { return FileInfo { code:-9, kind:0, size:0, modifiedNs:0 } }
-        n = self.metadataInto(data)
-        if n < 0 { data.free(); return FileInfo { code:n, kind:0, size:0, modifiedNs:0 } }
-        result = FileInfo { code:0, kind:data.readInt64LE(0), size:data.readInt64LE(8), modifiedNs:data.readInt64LE(16) }
+        if !data.valid() { return FileInfo { code:-9, kind:0, size:0, modified_ns:0 } }
+        n = self.metadata_into(data)
+        if n < 0 { data.free(); return FileInfo { code:n, kind:0, size:0, modified_ns:0 } }
+        result = FileInfo { code:0, kind:data.read_int64_le(0), size:data.read_int64_le(8), modified_ns:data.read_int64_le(16) }
         data.free()
         return result
     }
@@ -282,11 +282,11 @@ class Process {
         return Process { handle: result }
     }
 
-    static Process runBuffer(manifest: Buffer, timeout_ms: int) {
+    static Process run_buffer(manifest: Buffer, timeout_ms: int) {
         return Process { handle: __mika_process_run_buffer(manifest,timeout_ms) }
     }
 
-    static Process runWithInput(manifest: &str, input: Buffer, timeout_ms: int) {
+    static Process run_with_input(manifest: &str, input: Buffer, timeout_ms: int) {
         size = manifest.byte_len()
         if size < 1 { return Process { handle: -1 } }
         if size > 65536 { return Process { handle: -9 } }
@@ -296,7 +296,7 @@ class Process {
         return Process { handle: result }
     }
 
-    static Process runBufferWithInput(manifest: Buffer, input: Buffer, timeout_ms: int) {
+    static Process run_buffer_with_input(manifest: Buffer, input: Buffer, timeout_ms: int) {
         return Process { handle: __mika_process_run_input(manifest,input,timeout_ms) }
     }
 
@@ -310,28 +310,28 @@ class Process {
         return native_service(216,self.handle,0,0,0)
     }
 
-    int stdoutLen() {
+    int stdout_len() {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         return native_service(222,self.handle,0,0,0)
     }
 
-    int stderrLen() {
+    int stderr_len() {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         return native_service(222,self.handle,1,0,0)
     }
 
-    int stdout(output: Buffer, streamOffset: int) {
+    int stdout(output: Buffer, stream_offset: int) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         count = __mika_buffer_size(output)
         at = __mika_buffer_base(output,count)
-        return native_service(217,self.handle,streamOffset,at,count)
+        return native_service(217,self.handle,stream_offset,at,count)
     }
 
-    int stderr(output: Buffer, streamOffset: int) {
+    int stderr(output: Buffer, stream_offset: int) {
         if self.handle <= 0 { return __mika_io_invalid(self.handle) }
         count = __mika_buffer_size(output)
         at = __mika_buffer_base(output,count)
-        return native_service(218,self.handle,streamOffset,at,count)
+        return native_service(218,self.handle,stream_offset,at,count)
     }
 
     int close() {
@@ -345,12 +345,12 @@ class FileInfo {
     code: int
     kind: int
     size: int
-    modifiedNs: int
+    modified_ns: int
 
     bool valid() { return self.code == 0 }
-    bool isFile() { return self.code == 0 && self.kind == 1 }
-    bool isDirectory() { return self.code == 0 && self.kind == 2 }
-    bool isSymlink() { return self.code == 0 && self.kind == 3 }
+    bool is_file() { return self.code == 0 && self.kind == 1 }
+    bool is_directory() { return self.code == 0 && self.kind == 2 }
+    bool is_symlink() { return self.code == 0 && self.kind == 3 }
 }
 
 func int __mika_fs_pathop(op: int, path: &str, extra: int) {
@@ -366,14 +366,14 @@ func int __mika_fs_pathop(op: int, path: &str, extra: int) {
 
 func int __mika_fs_pair(op: int, source: &str, target: &str) {
     if source.byte_len() < 1 || target.byte_len() < 1 || source.byte_len() > 32768 || target.byte_len() > 32768 { return -1 }
-    sourceName = Buffer::from(source)
-    if !sourceName.valid() { return -9 }
+    source_name = Buffer::from(source)
+    if !source_name.valid() { return -9 }
     dest = Buffer::from(target)
-    if !dest.valid() { sourceName.free() return -9 }
-    a = sourceName.length()
+    if !dest.valid() { source_name.free() return -9 }
+    a = source_name.length()
     b = dest.length()
-    status = native_service(op,__mika_buffer_base(sourceName,a),a,__mika_buffer_base(dest,b),b)
-    sourceName.free()
+    status = native_service(op,__mika_buffer_base(source_name,a),a,__mika_buffer_base(dest,b),b)
+    source_name.free()
     dest.free()
     return status
 }
@@ -385,7 +385,7 @@ func int __mika_fs_write_text(path: &str, text: &str, flags: int) {
     if !data.valid() { return -9 }
     file = File::open(path,flags)
     if !file.valid() { data.free() return file.status() }
-    written = file.writeFrom(data)
+    written = file.write_from(data)
     data.free()
     closed = file.close()
     if written >= 0 && closed < 0 { return closed }
@@ -395,16 +395,16 @@ func int __mika_fs_write_text(path: &str, text: &str, flags: int) {
 class Fs {
     marker: int
     static FileInfo stat(path: &str) {
-        if path.byte_len() < 1 || path.byte_len() > 32768 { return FileInfo { code:-1, kind:0, size:0, modifiedNs:0 } }
+        if path.byte_len() < 1 || path.byte_len() > 32768 { return FileInfo { code:-1, kind:0, size:0, modified_ns:0 } }
         name = Buffer::from(path)
-        if !name.valid() { return FileInfo { code:-9, kind:0, size:0, modifiedNs:0 } }
+        if !name.valid() { return FileInfo { code:-9, kind:0, size:0, modified_ns:0 } }
         output = Buffer::alloc(24)
-        if !output.valid() { name.free() return FileInfo { code:-9, kind:0, size:0, modifiedNs:0 } }
+        if !output.valid() { name.free() return FileInfo { code:-9, kind:0, size:0, modified_ns:0 } }
         n = name.length()
         status = native_service(206,__mika_buffer_base(name,n),n,__mika_buffer_base(output,24),24)
         name.free()
-        if status < 0 { output.free() return FileInfo { code:status, kind:0, size:0, modifiedNs:0 } }
-        info = FileInfo { code:0, kind:output.readInt64LE(0), size:output.readInt64LE(8), modifiedNs:output.readInt64LE(16) }
+        if status < 0 { output.free() return FileInfo { code:status, kind:0, size:0, modified_ns:0 } }
+        info = FileInfo { code:0, kind:output.read_int64_le(0), size:output.read_int64_le(8), modified_ns:output.read_int64_le(16) }
         output.free()
         return info
     }
@@ -417,18 +417,18 @@ class Fs {
         if recursive { flag = 1 }
         return __mika_fs_pathop(208,path,flag)
     }
-    static int removeDir(path: &str) { return __mika_fs_pathop(211,path,0) }
-    static int removeFile(path: &str) { return __mika_fs_pathop(210,path,0) }
+    static int remove_dir(path: &str) { return __mika_fs_pathop(211,path,0) }
+    static int remove_file(path: &str) { return __mika_fs_pathop(210,path,0) }
     static int rename(source: &str, target: &str) { return __mika_fs_pair(221,source,target) }
     static int copy(source: &str, target: &str) { return __mika_fs_pair(229,source,target) }
-    static int writeText(path: &str, text: &str) { return __mika_fs_write_text(path,text,26) }
-    static int appendText(path: &str, text: &str) { return __mika_fs_write_text(path,text,22) }
-    static int writeBytes(path: &str, data: Buffer) {
+    static int write_text(path: &str, text: &str) { return __mika_fs_write_text(path,text,26) }
+    static int append_text(path: &str, text: &str) { return __mika_fs_write_text(path,text,22) }
+    static int write_bytes(path: &str, data: Buffer) {
         if !data.valid() { return -7 }
         if path.byte_len() < 1 || path.byte_len() > 32768 { return -1 }
         return write_file_buffer(path,data)
     }
-    static int listInto(path: &str, data: Buffer) {
+    static int list_into(path: &str, data: Buffer) {
         if !data.valid() { return -7 }
         if path.byte_len() < 1 || path.byte_len() > 32768 { return -1 }
         name = Buffer::from(path)
@@ -439,17 +439,17 @@ class Fs {
         name.free()
         return status
     }
-    static Buffer readBytes(path: &str, limit: int) {
+    static Buffer read_bytes(path: &str, limit: int) {
         if path.byte_len() < 1 || path.byte_len() > 32768 { return Buffer { handle:-1 } }
         if limit < 0 || limit > 262144 { return Buffer { handle:-9 } }
-        file = File::openRead(path)
+        file = File::open_read(path)
         if !file.valid() { return Buffer { handle:file.status() } }
         result = Buffer::alloc(limit)
         if !result.valid() { _c = file.close() return result }
         mut total = 0
         mut status = 0
         while total < limit {
-            n = file.readIntoAt(result,total,limit-total)
+            n = file.read_into_at(result,total,limit-total)
             if n < 0 { status = n break }
             if n == 0 { break }
             total += n
@@ -457,7 +457,7 @@ class Fs {
         if status == 0 && total == limit {
             extra = Buffer::alloc(1)
             if !extra.valid() { status = -9 } else {
-                n = file.readInto(extra)
+                n = file.read_into(extra)
                 if n < 0 { status = n } else if n > 0 { status = -6 }
                 extra.free()
             }

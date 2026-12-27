@@ -15,7 +15,7 @@ import { Buffer } from @buffer
 import { ZipArchive } from @zip
 
 func main() {
-    archive = ZipArchive::createText("hello.txt","Hello from Mikasa!",1024,12)
+    archive = ZipArchive::create_text("hello.txt","Hello from Mikasa!",1024,12)
     if archive.valid() {
         println(archive.count())
         println(archive.verify())
@@ -25,7 +25,7 @@ func main() {
             written = archive.extract(0,contents)
             if written >= 0 {
                 contents.truncate(written)
-                println(contents.toString())
+                println(contents.to_string())
             }
             contents.free()
         }
@@ -38,10 +38,10 @@ Saída esperada: 1, 1, Hello from Mikasa! Veja o [exemplo integrado de múltiplo
 
 | Fábrica estática | Finalidade |
 | --- | --- |
-| `ZipArchive::createSingle(name: &str, input: Buffer, capacity: int, level: int) -> ZipArchive` | cria um membro binário; possui uma alocação ZIP limitada pela capacidade |
-| `ZipArchive::createText(name: &str, text: &str, capacity: int, level: int) -> ZipArchive` | cria um membro de texto UTF-8, níveis 0–12 |
-| `ZipArchive::fromBuffer(input: Buffer) -> ZipArchive` | valida estrutura e copia os bytes exatos em memória própria |
-| `ZipArchive::open(input: Buffer) -> ZipArchive` | alias de fromBuffer; abre memória, não caminho do sistema de arquivos |
+| `ZipArchive::create_single(name: &str, input: Buffer, capacity: int, level: int) -> ZipArchive` | cria um membro binário; possui uma alocação ZIP limitada pela capacidade |
+| `ZipArchive::create_text(name: &str, text: &str, capacity: int, level: int) -> ZipArchive` | cria um membro de texto UTF-8, níveis 0–12 |
+| `ZipArchive::from_buffer(input: Buffer) -> ZipArchive` | valida estrutura e copia os bytes exatos em memória própria |
+| `ZipArchive::open(input: Buffer) -> ZipArchive` | alias de from_buffer; abre memória, não caminho do sistema de arquivos |
 
 | Método de instância | Resultado em caso de sucesso / finalidade |
 | --- | --- |
@@ -50,15 +50,15 @@ Saída esperada: 1, 1, Hello from Mikasa! Veja o [exemplo integrado de múltiplo
 | `length() -> int` | comprimento exato do ZIP em bytes |
 | `count() -> int` | quantidade de membros com estrutura validada |
 | `verify() -> int` | arquivo inteiro verificado, retorna quantidade de membros |
-| `nameLength(index: int) -> int` | comprimento do nome do membro em bytes |
+| `name_length(index: int) -> int` | comprimento do nome do membro em bytes |
 | `size(index: int) -> int` | tamanho descompactado do membro |
 | `name(index: int, output: Buffer) -> int` | bytes exatos do nome escritos |
 | `info(index: int, output: Buffer) -> int` | seis palavras i64 de metadados, retorna 48 (capacidade ≥48) |
 | `extract(index: int, output: Buffer) -> int` | bytes extraídos após validação de tamanho exato e CRC |
-| `copyInto(output: Buffer) -> int` | copia todos os bytes do ZIP para salvar/transferir; retorna seu comprimento |
+| `copy_into(output: Buffer) -> int` | copia todos os bytes do ZIP para salvar/transferir; retorna seu comprimento |
 | `free() -> int` | 0 ao liberar; status negativo para arquivo inválido/já liberado |
 
-As fábricas retornam uma instância inválida quando o formato, caminho, nível ou capacidade provocam um status de erro ZIP; consulte status() antes de acessá-la. Falhas de alocação do pool limitado de Buffer continuam sendo diagnósticos de execução. Cada instância válida possui exatamente uma alocação. fromBuffer/open **criam uma cópia**, portanto liberar um arquivo nunca libera o Buffer do chamador. Copiar um valor ZipArchive cria um alias de sua própria alocação (não um segundo arquivo); liberar um alias invalida todos, e métodos seguintes retornam -4. Para criar outra instância independente, copie os bytes do ZIP para um Buffer de tamanho length(), abra esse Buffer e libere o temporário se desejar. Não há finalizador automático: chame free uma vez por arquivo independente vivo. Buffers de entrada/saída passados aos métodos pertencem ao chamador; trunque a saída após sucesso quando necessário. As APIs procedurais originais abaixo permanecem inalteradas, inclusive criação de vários membros.
+As fábricas retornam uma instância inválida quando o formato, caminho, nível ou capacidade provocam um status de erro ZIP; consulte status() antes de acessá-la. Falhas de alocação do pool limitado de Buffer continuam sendo diagnósticos de execução. Cada instância válida possui exatamente uma alocação. from_buffer/open **criam uma cópia**, portanto liberar um arquivo nunca libera o Buffer do chamador. Copiar um valor ZipArchive cria um alias de sua própria alocação (não um segundo arquivo); liberar um alias invalida todos, e métodos seguintes retornam -4. Para criar outra instância independente, copie os bytes do ZIP para um Buffer de tamanho length(), abra esse Buffer e libere o temporário se desejar. Não há finalizador automático: chame free uma vez por arquivo independente vivo. Buffers de entrada/saída passados aos métodos pertencem ao chamador; trunque a saída após sucesso quando necessário. As APIs procedurais originais abaixo permanecem inalteradas, inclusive criação de vários membros.
 
 ## Funções Buffer gerenciadas (compatibilidade procedural)
 
@@ -81,7 +81,7 @@ func main() {
             written = zip_extract_into(archive,0,contents)
             if written >= 0 {
                 contents.truncate(written)
-                println(contents.toString())
+                println(contents.to_string())
             }
             contents.free()
         }
@@ -90,7 +90,7 @@ func main() {
 }
 ```
 
-Saída esperada: 1, 1, Hello from Mikasa! Para membros binários, use Buffer.get ou Buffer.toBytes. Os wrappers liberam descritores temporários internamente, mas buffers de entrada e saída são do chamador; libere cada um uma vez. Um Buffer de saída mantém a capacidade até o chamador truncá-lo, e truncate não pode aumentá-la. Handles inválidos/liberados ou esgotamento do pool são diagnósticos de execução; status ZIP negativos são retornados normalmente.
+Saída esperada: 1, 1, Hello from Mikasa! Para membros binários, use Buffer.get ou Buffer.to_bytes. Os wrappers liberam descritores temporários internamente, mas buffers de entrada e saída são do chamador; libere cada um uma vez. Um Buffer de saída mantém a capacidade até o chamador truncá-lo, e truncate não pode aumentá-la. Handles inválidos/liberados ou esgotamento do pool são diagnósticos de execução; status ZIP negativos são retornados normalmente.
 
 | Função | Significado / sucesso |
 | --- | --- |
@@ -104,7 +104,7 @@ Saída esperada: 1, 1, Hello from Mikasa! Para membros binários, use Buffer.get
 | `zip_entry_name_into(archive: Buffer, index: int, output: Buffer) -> int` | grava bytes do nome sem terminador |
 | `zip_extract_into(archive: Buffer, index: int, output: Buffer) -> int` | extrai e valida CRC; retorna os bytes reais |
 
-Use os auxiliares de tamanho/comprimento do nome para evitar decodificar palavras de metadados manualmente. As seis palavras de `zip_entry_info_into` seguem o formato de informações do membro abaixo, acessível via Buffer.readInt64LE. Todos os limites do ZIP, validação de caminhos e status negativos são idênticos à API de baixo nível. Para vários membros, use a tabela de criação de baixo nível descrita abaixo. Veja o [exemplo integrado de compressão e ZIP gerenciados](../../examples/native/easy_compression_zip.mika).
+Use os auxiliares de tamanho/comprimento do nome para evitar decodificar palavras de metadados manualmente. As seis palavras de `zip_entry_info_into` seguem o formato de informações do membro abaixo, acessível via Buffer.read_int64_le. Todos os limites do ZIP, validação de caminhos e status negativos são idênticos à API de baixo nível. Para vários membros, use a tabela de criação de baixo nível descrita abaixo. Veja o [exemplo integrado de compressão e ZIP gerenciados](../../examples/native/easy_compression_zip.mika).
 
 ## Tutorial: criar e extrair ZIP com ZipArchive
 
@@ -115,7 +115,7 @@ import { Buffer } from @buffer
 import { ZipArchive } from @zip
 
 func main() {
-    archive = ZipArchive::createText("hello.txt","Hello from Mikasa!",1024,12)
+    archive = ZipArchive::create_text("hello.txt","Hello from Mikasa!",1024,12)
     println(archive.valid())
     if archive.valid() {
         println(archive.count() == 1)
@@ -127,7 +127,7 @@ func main() {
             println(written == length)
             if written >= 0 {
                 contents.truncate(written)
-                println(contents.toString() == "Hello from Mikasa!")
+                println(contents.to_string() == "Hello from Mikasa!")
             }
             contents.free()
         }
@@ -138,7 +138,7 @@ func main() {
 
 Arquivo executável: [zip_buffer_roundtrip.mika](../../examples/native/zip_buffer_roundtrip.mika). Cinco verificações imprimem `true`.
 
-Para salvar o ZIP, utilize `archive.length()`, `archive.copyInto(buffer)` e `File::openExclusive`/ `file.writeFrom(buffer)` em [I/O](native_services_io.md). Para abrir bytes já lidos use `ZipArchive::fromBuffer`. O [fixture ABI](../../examples/native/compression_zip.mika) continua disponível, e [fixture de classes](../../examples/native/compression_archive_classes.mika) testa codecs e arquivos independentes.
+Para salvar o ZIP, utilize `archive.length()`, `archive.copy_into(buffer)` e `File::open_exclusive`/ `file.write_from(buffer)` em [I/O](native_services_io.md). Para abrir bytes já lidos use `ZipArchive::from_buffer`. O [fixture ABI](../../examples/native/compression_zip.mika) continua disponível, e [fixture de classes](../../examples/native/compression_archive_classes.mika) testa codecs e arquivos independentes.
 
 ## Formato dos descritores
 
@@ -233,7 +233,7 @@ import { ZipBuilder, ZipArchive } from @zip
 
 func main() {
     builder = ZipBuilder::new(4,4096)
-    if builder.addText("a.txt","hello") == 0 && builder.addText("b.txt","world") == 0 {
+    if builder.add_text("a.txt","hello") == 0 && builder.add_text("b.txt","world") == 0 {
         archive = builder.finish(8192,6)
         if archive.valid() {
             println(archive.verify())
@@ -249,11 +249,11 @@ Saída esperada: 2. [Fixture completo](https://github.com/liy77/mikasa/blob/main
 
 | Método | Resultado em caso de sucesso / finalidade |
 | --- | --- |
-| `ZipBuilder::new(maxEntries,payloadCapacity)` | Builder proprietário com entradas reservadas e capacidade conjunta de nomes/membros |
+| `ZipBuilder::new(max_entries,payload_capacity)` | Builder proprietário com entradas reservadas e capacidade conjunta de nomes/membros |
 | `valid(), status()` | Estado gerenciado válido / 0 ou status negativo |
 | `count(), remaining()` | Quantidade de membros / bytes restantes |
-| `add(name,input)`, `addText(name,text)` | 0 ao aceitar o membro; a entrada continua pertencendo ao chamador |
-| `finishInto(output,level)` | Grava bytes do ZIP e retorna o comprimento; o chamador trunca o buffer |
+| `add(name,input)`, `add_text(name,text)` | 0 ao aceitar o membro; a entrada continua pertencendo ao chamador |
+| `finish_into(output,level)` | Grava bytes do ZIP e retorna o comprimento; o chamador trunca o buffer |
 | `finish(capacity,level)` | ZipArchive independente com tamanho exato; status negativo em falha |
 | `close()` | 0 ao liberar builder; aliases ficam inválidos, arquivo final continua independente |
 

@@ -127,12 +127,12 @@ def manifest(payload: Path, output: Path) -> None:
     lines += ["    return true", "}", "pub func bool uninstall_payload(destination: string) {"]
     for name, size, sha, executable in reversed(files):
         lines.append(f'    if !verify_file(destination,{literal(name)},{size},"{sha}") {{ return false }}')
-        lines.append(f"    if Fs::removeFile(destination + {literal('/' + name)}) != 0 {{ return false }}")
+        lines.append(f"    if Fs::remove_file(destination + {literal('/' + name)}) != 0 {{ return false }}")
     for name in sorted(dirs, key=lambda d: (d.count("/"), d), reverse=True):
-        lines.append(f"    if Fs::removeDir(destination + {literal('/' + name)}) != 0 {{ return false }}")
+        lines.append(f"    if Fs::remove_dir(destination + {literal('/' + name)}) != 0 {{ return false }}")
     lines += ['    if !receipt_matches(destination,payload_id()) { return false }',
-              '    if Fs::removeFile(destination + "/.mikasa-install-receipt") != 0 { return false }',
-              "    return Fs::removeDir(destination) == 0", "}", ""]
+              '    if Fs::remove_file(destination + "/.mikasa-install-receipt") != 0 { return false }',
+              "    return Fs::remove_dir(destination) == 0", "}", ""]
     output.write_text("\n".join(lines), encoding="utf-8")
 
 

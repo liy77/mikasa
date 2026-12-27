@@ -1,18 +1,18 @@
 import { Command, ProcessCapture } from @process
 import { Terminal, Style, Color } from @terminal
 func main() {
-    cmd = Command::new(PROGRAM).stdinBytes([0,255,128])
+    cmd = Command::new(PROGRAM).stdin_bytes([0,255,128])
     child = cmd.output(5000)
     println(child.success() && !child.running() && child.done())
-    cap = child.stdoutCapture(3)
+    cap = child.stdout_capture(3)
     b = cap.bytes()
     println(cap.valid() && cap.length()==3 && cap.status==0)
     println(b[0]==0 && b[1]==255 && b[2]==128)
-    refused = child.stdoutCapture(2)
+    refused = child.stdout_capture(2)
     println(!refused.valid() && refused.status==-9)
-    invalid = child.stderrCapture(-1)
+    invalid = child.stderr_capture(-1)
     println(!invalid.valid() && invalid.status==-1)
-    err = child.stderrCapture(2)
+    err = child.stderr_capture(2)
     e = err.bytes()
     println(err.valid() && e[0]==0 && e[1]==255)
     println(child.close()==0 && cap.valid())
@@ -21,7 +21,7 @@ func main() {
     cmd.close()
     big = Command::new(PROGRAM).arg("big")
     big_child = big.output(5000)
-    full = big_child.stdoutCapture(70000)
+    full = big_child.stdout_capture(70000)
     body = full.bytes()
     println(full.valid() && full.length()==70000 && body.len()==70000)
     println(body[0]==0 && body[65535]==255 && body[65536]==0 && body[69999]==111)
@@ -36,7 +36,7 @@ func main() {
     println(!invalid_style.valid() && !invalid_style.bold().valid())
     t = Terminal::stdout()
     println(t.rule(0,plain)==-1)
-    println(t.paintLine("line",plain)==0)
+    println(t.paint_line("line",plain)==0)
     println(t.rule(5,no_bold)==0)
     return
 }

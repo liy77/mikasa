@@ -23,6 +23,7 @@ use strings::Strings;
 use time::Time;
 pub(super) use time::TimeImports;
 use vector::Heap;
+pub(super) use vector::STATE_BYTES as VECTOR_STATE_BYTES;
 
 const WIN_ALLOC: usize = 3;
 const WIN_FREE: usize = 4;
@@ -54,10 +55,14 @@ pub(super) struct Runtime {
     pub imports: [Label; WIN_IMPORT_COUNT],
     pub arithmetic_error: Label,
     atomic_error: Option<Label>,
+    /// Where a broken contract of each named function stops the program.
+    contract_errors: Vec<(String, Label)>,
     pub stack_error: Label,
     pub number: Label,
     pub text_mark: Label,
     pub text_release: Label,
+    /// Forgets the text packed since the mark, but keeps the text itself.
+    pub text_unpin: Label,
     /// Release that is skipped when text was packed into a value since the mark.
     pub text_release_kept: Label,
     pub text_pin: Label,
@@ -80,10 +85,12 @@ impl Runtime {
             imports: std::array::from_fn(|_| c.label()),
             arithmetic_error: c.label(),
             atomic_error: None,
+            contract_errors: Vec::new(),
             stack_error: c.label(),
             number: c.label(),
             text_mark: c.label(),
             text_release: c.label(),
+            text_unpin: c.label(),
             text_release_kept: c.label(),
             text_pin: c.label(),
             float_number: None,
@@ -96,6 +103,20 @@ impl Runtime {
             files: None,
             time: None,
         }
+    }
+
+    /// The stop for a contract of `function` that does not hold.
+    pub fn contract_error(&mut self, c: &mut Code, function: &str) -> Label {
+        if let Some((_, label)) = self
+            .contract_errors
+            .iter()
+            .find(|(name, _)| name == function)
+        {
+            return *label;
+        }
+        let label = c.label();
+        self.contract_errors.push((function.to_owned(), label));
+        label
     }
 
     pub fn time_entry(&mut self, c: &mut Code, op: crate::native_time::TimeOp) -> Label {
@@ -280,14 +301,6 @@ impl Runtime {
             .as_ref()
             .and_then(Strings::arena_label)
             .filter(|_| reclaim_text);
-        // RAX = arena position (mark), or the position to restore (release).
-        c.bind(self.text_mark);
-        if let Some(data) = arena {
-            c.emit(&[0x4c, 0x8d, 0x1d]); // lea r11,[rip+data]
-            c.relative(data);
-            c.emit(&[0x41, 0x8b, 0x03]); // mov eax,[r11]
-        }
-        c.emit(&[0xc3]);
         // Results, enums and structs keep text as packed handles inside
         // vectors. `pinned` (the word after the arena bytes) is the highest
         // position a packed handle may point below.
@@ -296,18 +309,33 @@ impl Runtime {
             .as_ref()
             .and_then(Strings::pin_offset)
             .unwrap_or(0);
-        c.bind(self.text_release);
+        // RAX = the mark: the arena position in the low half, `pinned` in the high one.
+        // Every release takes it back in RAX.
+        c.bind(self.text_mark);
         if let Some(data) = arena {
-            c.emit(&[0x4c, 0x8d, 0x1d]);
+            c.emit(&[0x4c, 0x8d, 0x1d]); // lea r11,[rip+data]
             c.relative(data);
-            c.emit(&[0x41, 0x89, 0x03]); // mov [r11],eax
-            c.emit(&[0x41, 0x39, 0x83]); // cmp [r11+pinned],eax
+            c.emit(&[0x41, 0x8b, 0x83]); // mov eax,[r11+pinned]
             c.emit(&pinned.to_le_bytes());
-            c.emit(&[0x76, 0x07]); // jbe done
-            c.emit(&[0x41, 0x89, 0x83]); // mov [r11+pinned],eax
-            c.emit(&pinned.to_le_bytes());
+            c.emit(&[0x48, 0xc1, 0xe0, 0x20]); // shl rax,32
+            c.emit(&[0x45, 0x8b, 0x13]); // mov r10d,[r11]
+            c.emit(&[0x4c, 0x09, 0xd0]); // or rax,r10
         }
         c.emit(&[0xc3]);
+        for (label, text) in [(self.text_release, true), (self.text_unpin, false)] {
+            c.bind(label);
+            if let Some(data) = arena {
+                c.emit(&[0x4c, 0x8d, 0x1d]);
+                c.relative(data);
+                if text {
+                    c.emit(&[0x41, 0x89, 0x03]); // mov [r11],eax
+                }
+                c.emit(&[0x48, 0xc1, 0xe8, 0x20]); // shr rax,32
+                c.emit(&[0x41, 0x89, 0x83]); // mov [r11+pinned],eax
+                c.emit(&pinned.to_le_bytes());
+            }
+            c.emit(&[0xc3]);
+        }
         c.bind(self.text_release_kept);
         if let Some(data) = arena {
             c.emit(&[0x4c, 0x8d, 0x1d]);
@@ -337,6 +365,13 @@ impl Runtime {
         ] {
             c.bind(label);
             c.string(message);
+            c.emit(&[0xbf, 2, 0, 0, 0]); // stderr
+            self.string(c);
+            self.exit(c, 1);
+        }
+        for (name, label) in &self.contract_errors {
+            c.bind(*label);
+            c.string(&format!("astra: a contract of `{name}` does not hold\n"));
             c.emit(&[0xbf, 2, 0, 0, 0]); // stderr
             self.string(c);
             self.exit(c, 1);

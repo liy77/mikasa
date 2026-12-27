@@ -56,10 +56,10 @@ import { KvStore } from @kv
 func main() {
     if KvStore::put("example.kv", "city", "Lisbon") != 0 { return }
     output = Buffer::alloc(64)
-    size = KvStore::getInto("example.kv", "city", output)
+    size = KvStore::get_into("example.kv", "city", output)
     if size >= 0 {
         output.truncate(size)
-        println(output.toString())
+        println(output.to_string())
     }
     output.free()
     return
@@ -74,12 +74,12 @@ persists between executions; this is not an in-memory emulation.
 
 | Method | Return |
 | --- | --- |
-| `getInto(path,key,output)` | Written byte count, including zero for an empty value; -2 missing, -6 insufficient capacity. On failure output unchanged. |
+| `get_into(path,key,output)` | Written byte count, including zero for an empty value; -2 missing, -6 insufficient capacity. On failure output unchanged. |
 | `put(path,key,value)` | 0 on successful insertion/replacement. |
 | `delete(path,key)` | 1 removed; 0 missing. |
-| `compareExchange(path,key,expected,value)` | 1 matched and committed; 0 did not match. |
-| `putIfAbsent(path,key,value)` | 1 inserted; 0 already present. |
-| `countPrefix(path,prefix)` | Number of matching keys; empty prefix counts all. |
+| `compare_exchange(path,key,expected,value)` | 1 matched and committed; 0 did not match. |
+| `put_if_absent(path,key,value)` | 1 inserted; 0 already present. |
+| `count_prefix(path,prefix)` | Number of matching keys; empty prefix counts all. |
 
 All methods return -3 on invalid parameters, -5 on store/OS errors and
 -11 if the managed buffer cannot be allocated. The path/key cap is 4096

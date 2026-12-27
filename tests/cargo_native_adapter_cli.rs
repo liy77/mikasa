@@ -104,7 +104,7 @@ fn native_cargo_bind_is_explicit_cached_typed_verified_and_not_rust_app_backend(
         std::env::consts::ARCH
     ));
     let original = fs::read_to_string(&module).unwrap();
-    assert!(original.contains("openVerifiedLinked"));
+    assert!(original.contains("open_verified_linked"));
     assert!(!root.join(".mikasa/cargo/target").exists());
     failed(run(&trusted), "refusing to overwrite");
     assert_eq!(fs::read_to_string(&module).unwrap(), original);

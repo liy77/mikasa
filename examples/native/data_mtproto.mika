@@ -3,14 +3,14 @@ import { Crypto, Binary } from @data
 
 func main() {
     digest = Crypto::sha1(Buffer::from("abc"))
-    println(Binary::hexEncode(digest).toString())
+    println(Binary::hex_encode(digest).to_string())
 
     key = Crypto::random(32)
     iv = Crypto::random(32)
     plain = Buffer::from("sixteen byte blk")
-    sealed = Crypto::aesIgeEncrypt(key,iv,plain)
-    opened = Crypto::aesIgeDecrypt(key,iv,sealed)
-    println(opened.toString())
+    sealed = Crypto::aes_ige_encrypt(key,iv,plain)
+    opened = Crypto::aes_ige_decrypt(key,iv,sealed)
+    println(opened.to_string())
 
     base = Buffer::alloc(1)
     base.set(0,4)
@@ -19,6 +19,6 @@ func main() {
     modulus = Buffer::alloc(2)
     modulus.set(0,1)
     modulus.set(1,241)
-    power = Crypto::modPow(base,exponent,modulus)
+    power = Crypto::mod_pow(base,exponent,modulus)
     println(power.get(0) * 256 + power.get(1))
 }

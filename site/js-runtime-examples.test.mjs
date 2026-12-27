@@ -25,8 +25,8 @@ async function examples(locale){
     assert.equal(fences.length,2,spec.label);
     assert.equal(fences[0][1],spec.language);
     assert.equal(fences[1][1],'mikasa');
-    assert.ok(fences[1][2].includes('JavaScript::withExecutable("'+spec.runtime+'")'));
-    assert.ok(fences[1][2].includes('js.runFile("'+spec.file+'"'));
+    assert.ok(fences[1][2].includes('JavaScript::with_executable("'+spec.runtime+'")'));
+    assert.ok(fences[1][2].includes('js.run_file("'+spec.file+'"'));
     return {...spec,source:fences[0][2],mikasa:fences[1][2]};
   });
   return {md,code};

@@ -1,18 +1,30 @@
-//! Single outstanding scalar call for a locally compiled Linux ELF.
+//! Single outstanding call of a locally compiled guest, through memory both processes map.
+//! On Linux it is a page of its own and carries the scalar calls. On Windows it lies in the section
+//! that already holds the shared bank, so every call takes it.
 //! The request flag is 0 (pipes), 1 (broker listening), or 2 (submitted).
 //! The response flag is 0 (pending), 1 (complete), or 2 (reply via pipe).
 //! A compare/exchange on each transition prevents duplicate sends on timeout.
-//! Share only the frame and immutable buffered HTTP response metadata. The guest's bank remains private.
+//! Share only the frame and immutable buffered HTTP response metadata. A Linux guest's bank remains private.
 use std::sync::atomic::{
     AtomicU64,
     Ordering::{AcqRel, Acquire, Relaxed, Release},
 };
 use std::time::{Duration, Instant};
 
+/// How long the broker listens for the next call before it sleeps on the pipe. Calls come in runs:
+/// waking up costs more than this.
+const LISTEN: Duration = Duration::from_micros(40);
+
 pub(super) struct Mailbox {
     #[cfg(target_os = "linux")]
     file: std::fs::File,
+    #[cfg(not(windows))]
     words: std::ptr::NonNull<[AtomicU64; 13]>,
+    /// The start of the section and its size; the guest says where in it the words are.
+    #[cfg(windows)]
+    section: (std::ptr::NonNull<u8>, usize),
+    #[cfg(windows)]
+    words: std::cell::Cell<Option<std::ptr::NonNull<[AtomicU64; 13]>>>,
 }
 
 // SAFETY: the unique owner moves into the broker thread. The only shared
@@ -67,9 +79,37 @@ impl Mailbox {
             words: std::ptr::NonNull::new(ptr.cast())?,
         })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(all(not(target_os = "linux"), not(windows)))]
     pub(super) fn new() -> Option<Self> {
         None
+    }
+    /// # Safety
+    /// `start..start + size` is mapped, zeroed or written by the guest, and outlives the value.
+    #[cfg(windows)]
+    pub(super) unsafe fn in_section(start: std::ptr::NonNull<u8>, size: usize) -> Self {
+        Self {
+            section: (start, size),
+            words: std::cell::Cell::new(None),
+        }
+    }
+    /// After the guest answered that it uses the mailbox: false when its place makes no sense.
+    #[cfg(not(windows))]
+    pub(super) fn connect(&self) -> bool {
+        true
+    }
+    #[cfg(windows)]
+    pub(super) fn connect(&self) -> bool {
+        let (start, size) = self.section;
+        // SAFETY: the section is mapped, page-aligned and holds at least the bank. The guest
+        // wrote the place before the greeting that led here.
+        let at = unsafe { start.cast::<AtomicU64>().as_ref() }.load(Acquire) as usize;
+        let bytes = std::mem::size_of::<[AtomicU64; 13]>();
+        if at % 8 != 0 || at.checked_add(bytes).is_none_or(|end| end > size) {
+            return false;
+        }
+        // SAFETY: just checked to be aligned and inside the section.
+        self.words.set(Some(unsafe { start.add(at) }.cast()));
+        true
     }
 
     pub(super) fn inherit(&self, _cmd: &mut std::process::Command) {
@@ -105,7 +145,14 @@ impl Mailbox {
     fn cells(&self) -> &[AtomicU64; 13] {
         // SAFETY: the mmap is page-aligned, initialized, sealed against
         // truncation and kept alive by self. All accesses are atomic.
-        unsafe { self.words.as_ref() }
+        #[cfg(not(windows))]
+        unsafe {
+            self.words.as_ref()
+        }
+        #[cfg(windows)]
+        unsafe {
+            self.words.get().expect("a connected mailbox").as_ref()
+        }
     }
     // Publish before the reply. The guest never owns the response body,
     // and the host never relies on guest-writable metadata for validation.
@@ -137,7 +184,7 @@ impl Mailbox {
     pub(super) fn receive(&self) -> Option<[i64; 5]> {
         let cells = self.cells();
         let start = Instant::now();
-        while cells[0].load(Acquire) == 1 && start.elapsed() < Duration::from_micros(16) {
+        while cells[0].load(Acquire) == 1 && start.elapsed() < LISTEN {
             std::hint::spin_loop();
         }
         if cells[0].swap(0, AcqRel) != 2 {

@@ -91,38 +91,39 @@ pub fn system_export_targets(name: &str) -> Option<&'static [&'static str]> {
 /// host. macOS and iOS class methods explicitly gate their individual OS,
 /// although the underlying Apple scalar raw services support both.
 pub fn system_method_targets(class: &str, method: &str) -> Option<&'static [&'static str]> {
+    let method = crate::old_names::current(method).unwrap_or(method);
     match (class, method) {
-        ("System", "pageSize" | "threadId") => {
+        ("System", "page_size" | "thread_id") => {
             Some(&["windows", "macos", "ios", "android", "linux"])
         }
         (
             "Win32",
-            "allocationGranularity"
-            | "processorArchitecture"
-            | "tickCountMillis"
-            | "qpcTicks"
-            | "qpcFrequency"
-            | "totalPhysicalMemory"
-            | "availablePhysicalMemory",
+            "allocation_granularity"
+            | "processor_architecture"
+            | "tick_count_millis"
+            | "qpc_ticks"
+            | "qpc_frequency"
+            | "total_physical_memory"
+            | "available_physical_memory",
         ) => Some(&["windows"]),
         (
             "Linux",
-            "uid" | "gid" | "effectiveUid" | "effectiveGid" | "bootTimeNanos" | "load1mMilli"
-            | "load5mMilli" | "load15mMilli",
+            "uid" | "gid" | "effective_uid" | "effective_gid" | "boot_time_nanos" | "load1m_milli"
+            | "load5m_milli" | "load15m_milli",
         ) => Some(&["linux"]),
         (
             "MacOS",
-            "machine" | "machineInto" | "physicalMemory" | "logicalCpuCount" | "physicalCpuCount"
-            | "uptimeRawNanos",
+            "machine" | "machine_into" | "physical_memory" | "logical_cpu_count" | "physical_cpu_count"
+            | "uptime_raw_nanos",
         ) => Some(&["macos"]),
         (
             "IOS",
-            "machine" | "machineInto" | "physicalMemory" | "logicalCpuCount" | "physicalCpuCount"
-            | "uptimeRawNanos",
+            "machine" | "machine_into" | "physical_memory" | "logical_cpu_count" | "physical_cpu_count"
+            | "uptime_raw_nanos",
         ) => Some(&["ios"]),
         (
             "Android",
-            "sdkInt" | "bootTimeNanos" | "uid" | "release" | "releaseInto" | "abi" | "abiInto",
+            "sdk_int" | "boot_time_nanos" | "uid" | "release" | "release_into" | "abi" | "abi_into",
         ) => Some(&["android"]),
         _ => None,
     }
@@ -139,12 +140,13 @@ pub fn system_method_unsupported(class: &str, method: &str) -> &'static str {
 
 /// Expected ABI id for the real platform availability predicates.
 pub fn system_method_predicate(class: &str, method: &str) -> Option<i64> {
+    let method = crate::old_names::current(method).unwrap_or(method);
     match (class, method) {
-        ("System", "isWindows") | ("Win32", "supported") => Some(1),
-        ("System", "isMacOS") | ("MacOS", "supported") => Some(2),
-        ("System", "isIOS") | ("IOS", "supported") => Some(3),
-        ("System", "isAndroid") | ("Android", "supported") => Some(4),
-        ("System", "isLinux") | ("Linux", "supported") => Some(5),
+        ("System", "is_windows") | ("Win32", "supported") => Some(1),
+        ("System", "is_macos") | ("MacOS", "supported") => Some(2),
+        ("System", "is_ios") | ("IOS", "supported") => Some(3),
+        ("System", "is_android") | ("Android", "supported") => Some(4),
+        ("System", "is_linux") | ("Linux", "supported") => Some(5),
         _ => None,
     }
 }

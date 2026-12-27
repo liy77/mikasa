@@ -143,7 +143,7 @@ Para comparar com a VM, execute-a a partir do diretório do arquivo. O adaptador
 
 ## File: API gerenciada
 
-O módulo @fs também disponibiliza File para os serviços nativos de I/O compartilhados. Use File::openRead(path), File::open(path, flags), os métodos readInto(Buffer), writeFrom(Buffer), seek, sync e close sem offsets brutos. Essa é a mesma classe de @io, não uma mudança nos retornos das funções legadas de @fs. Consulte a [API da classe File, códigos de erro e exemplo de duas instâncias](native_services_io.md).
+O módulo @fs também disponibiliza File para os serviços nativos de I/O compartilhados. Use File::open_read(path), File::open(path, flags), os métodos read_into(Buffer), write_from(Buffer), seek, sync e close sem offsets brutos. Essa é a mesma classe de @io, não uma mudança nos retornos das funções legadas de @fs. Consulte a [API da classe File, códigos de erro e exemplo de duas instâncias](native_services_io.md).
 
 ### Leitura limitada (2026-12-25)
 

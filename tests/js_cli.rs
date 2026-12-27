@@ -70,33 +70,33 @@ const SOURCE: &str = r#"
 import { JavaScript, JsResult } from @js
 
 func main() {
-    bad = JavaScript::withExecutable("unknown-runtime")
+    bad = JavaScript::with_executable("unknown-runtime")
     println(!bad.valid())
     invalid = bad.eval("42",5000)
     println(invalid.status() == -1)
 
-    selected = JavaScript::withExecutable(__NODE_EXECUTABLE__)
-    discovered = JavaScript::withExecutable("node")
-    println(selected.valid() && discovered.valid() && discovered.runtimeName() == "node")
+    selected = JavaScript::with_executable(__NODE_EXECUTABLE__)
+    discovered = JavaScript::with_executable("node")
+    println(selected.valid() && discovered.valid() && discovered.runtime_name() == "node")
     selected.close()
     js = discovered
-    arg = js.evalWithArg("process.stdout.write(process.argv[1]);process.stderr.write('err');","a & b | c",5000)
-    println(arg.valid() && arg.status() == 0 && arg.stdoutTextStatus() == 0 && arg.stdoutText() == "a & b | c" && arg.stderrText() == "err")
+    arg = js.eval_with_arg("process.stdout.write(process.argv[1]);process.stderr.write('err');","a & b | c",5000)
+    println(arg.valid() && arg.status() == 0 && arg.stdout_text_status() == 0 && arg.stdout_text() == "a & b | c" && arg.stderr_text() == "err")
     println(arg.close() == 0 && !arg.valid())
 
-    file = js.runFile(__SCRIPT_FILE__,"a && b | c",5000)
-    println(file.status() == 0 && file.stdoutText() == "a && b | c")
+    file = js.run_file(__SCRIPT_FILE__,"a && b | c",5000)
+    println(file.status() == 0 && file.stdout_text() == "a && b | c")
     file.close()
 
-    value = js.evalJson("({sum:input.a+input.b,name:input.name})","{\"a\":12,\"b\":30,\"name\":\"acao\"}",5000)
-    println(value.status() == 0 && value.stdoutText() == "{\"sum\":42,\"name\":\"acao\"}")
+    value = js.eval_json("({sum:input.a+input.b,name:input.name})","{\"a\":12,\"b\":30,\"name\":\"acao\"}",5000)
+    println(value.status() == 0 && value.stdout_text() == "{\"sum\":42,\"name\":\"acao\"}")
     value.close()
 
-    binary = js.evalBytes("process.stdout.write(require('node:fs').readFileSync(0));process.stderr.write(Buffer.from([255]));",[0,255,42],5000)
-    bytes = binary.stdoutBytes(0,3).unwrap()
-    err = binary.stderrBytes(0,1).unwrap()
+    binary = js.eval_bytes("process.stdout.write(require('node:fs').readFileSync(0));process.stderr.write(Buffer.from([255]));",[0,255,42],5000)
+    bytes = binary.stdout_bytes(0,3).unwrap()
+    err = binary.stderr_bytes(0,1).unwrap()
     println(binary.status() == 0 && bytes[0] == 0 && bytes[1] == 255 && bytes[2] == 42 && err[0] == 255)
-    println(binary.stderrTextStatus() == -10)
+    println(binary.stderr_text_status() == -10)
     binary.close()
 
     failed = js.eval("process.exit(23)",5000)
@@ -105,12 +105,12 @@ func main() {
 
     timeout = js.eval("while(true){}",100)
     println(!timeout.valid() && timeout.status() == -8)
-    badByte = js.evalBytes("process.exit(77)",[-1],5000)
+    badByte = js.eval_bytes("process.exit(77)",[-1],5000)
     println(!badByte.valid() && badByte.status() == -1)
 
     long = js.eval("process.stdout.write(Buffer.alloc(32769,65))",5000)
-    tail = long.stdoutBytes(32760,16).unwrap()
-    println(long.status() == 0 && long.stdoutLen() == 32769 && long.stdoutTextStatus() == -9 && tail.len() == 9 && tail[0] == 65)
+    tail = long.stdout_bytes(32760,16).unwrap()
+    println(long.status() == 0 && long.stdout_len() == 32769 && long.stdout_text_status() == -9 && tail.len() == 9 && tail[0] == 65)
     long.close()
 
     println(js.close() == 0 && !js.valid())

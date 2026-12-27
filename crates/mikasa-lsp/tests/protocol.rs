@@ -637,7 +637,7 @@ fn managed_native_classes_offer_only_real_static_and_instance_members() {
         "import { Document } from @json\n",
         "func main() {\n",
         "    b = Buffer::from(\"abc\")\n",
-        "    doc = Document::parseJSON(\"{}\")\n",
+        "    doc = Document::parse_json(\"{}\")\n",
         "    typed: Buffer = Buffer::alloc(4)\n",
         "    b.length()\n",
         "    doc.valid()\n",
@@ -660,12 +660,12 @@ fn managed_native_classes_offer_only_real_static_and_instance_members() {
         json!({"textDocument":{"uri":URI},"position":{"line":line,"character":line_text.find(fragment).unwrap()+extra}})
     };
     for (line, part, yes, no) in [
-        (3, "Buffer::", "fromBytes", "length"),
-        (4, "Document::", "parseXML", "valid"),
-        (6, "b.", "readInt64LE", "alloc"),
-        (7, "doc.", "serialize", "parseJSON"),
-        (8, "typed.", "toString", "from"),
-        (9, "unknown.", "", "readInt64LE"),
+        (3, "Buffer::", "from_bytes", "length"),
+        (4, "Document::", "parse_xml", "valid"),
+        (6, "b.", "read_int64_le", "alloc"),
+        (7, "doc.", "serialize", "parse_json"),
+        (8, "typed.", "to_string", "from"),
+        (9, "unknown.", "", "read_int64_le"),
     ] {
         let items = lsp.request("textDocument/completion", at(line, part, part.len()));
         let labels: Vec<&str> = items
@@ -716,16 +716,16 @@ fn managed_service_classes_share_source_backed_completion_metadata() {
         "import { Buffer } from @buffer\n",
         "import { Document } from @json\n",
         "func main() {\n",
-        "    f = File::openRead(\"notes.txt\")\n",
+        "    f = File::open_read(\"notes.txt\")\n",
         "    p = Process::run(\"tool.exe\",1000)\n",
         "    bytes = Buffer::from(\"hello\")\n",
         "    part = bytes.slice(0,2)\n",
-        "    doc = Document::parseJSON(\"{}\")\n",
+        "    doc = Document::parse_json(\"{}\")\n",
         "    node = doc.get(\"/x\")\n",
         "    f.position()\n",
-        "    p.stdoutLen()\n",
+        "    p.stdout_len()\n",
         "    System::platform()\n",
-        "    part.toString()\n",
+        "    part.to_string()\n",
         "    node.serialize(bytes)\n",
         "    unknown.notAMethod()\n",
         "}\n",
@@ -745,14 +745,14 @@ fn managed_service_classes_share_source_backed_completion_metadata() {
         json!({"textDocument":{"uri":URI},"position":{"line":line,"character":line_text.find(fragment).unwrap()+extra}})
     };
     for (line, fragment, expected, unexpected) in [
-        (6, "File::", "openExclusive", "readInto"),
-        (7, "Process::", "runWithInput", "stdout"),
-        (12, "f.", "readIntoAt", "openRead"),
-        (13, "p.", "stderrLen", "runBuffer"),
-        (14, "System::", "snapshotInto", "reserved"),
-        (15, "part.", "toString", "alloc"),
-        (16, "node.", "serialize", "parseJSON"),
-        (17, "unknown.", "", "readIntoAt"),
+        (6, "File::", "open_exclusive", "read_into"),
+        (7, "Process::", "run_with_input", "stdout"),
+        (12, "f.", "read_into_at", "open_read"),
+        (13, "p.", "stderr_len", "run_buffer"),
+        (14, "System::", "snapshot_into", "reserved"),
+        (15, "part.", "to_string", "alloc"),
+        (16, "node.", "serialize", "parse_json"),
+        (17, "unknown.", "", "read_into_at"),
     ] {
         let items = lsp.request(
             "textDocument/completion",
@@ -787,9 +787,9 @@ fn event_and_websocket_classes_expose_source_backed_methods() {
         "    sub = bus.once(\"hello\")\n",
         "    server = WebSocketServer::listen(\"127.0.0.1:0\")\n",
         "    peers = server.on(\"connection\")\n",
-        "    bus.emitText(\"hello\",\"world\")\n",
+        "    bus.emit_text(\"hello\",\"world\")\n",
         "    sub.pending()\n",
-        "    peers.receiveInto(data)\n",
+        "    peers.receive_into(data)\n",
         "    server.poll(1000)\n",
         "}\n",
     );
@@ -798,8 +798,8 @@ fn event_and_websocket_classes_expose_source_backed_methods() {
     let _ = lsp.diagnostics(1);
     for (line, fragment, method) in [
         (3, "EventEmitter::", "new"),
-        (7, "bus.", "emitText"),
-        (8, "sub.", "receiveInto"),
+        (7, "bus.", "emit_text"),
+        (8, "sub.", "receive_into"),
         (9, "peers.", "pending"),
         (10, "server.", "poll"),
     ] {

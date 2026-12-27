@@ -12,7 +12,7 @@ func main() {
         return
     }
 
-    page = browser.newPage(5000)
+    page = browser.new_page(5000)
     if page.navigate("https://example.com", 10000) == 0 {
         heading = page.locator("h1")
         result = heading.text(5000)
@@ -26,13 +26,13 @@ func main() {
 }
 ```
 
-Choose `"chrome"`, `"chromium"`, `"edge"`, a trusted browser command found on an absolute PATH entry, or an explicit absolute executable path. `Browser::launch` defaults to headless with a 10-second startup deadline. `Browser::launchWithOptions(executable, headless, timeout)` can open a visible **new, isolated** browser. It never attaches to a currently signed-in browser.
+Choose `"chrome"`, `"chromium"`, `"edge"`, a trusted browser command found on an absolute PATH entry, or an explicit absolute executable path. `Browser::launch` defaults to headless with a 10-second startup deadline. `Browser::launch_with_options(executable, headless, timeout)` can open a visible **new, isolated** browser. It never attaches to a currently signed-in browser.
 
 ## API
 
-* **Browser**: `launch`, `launchWithOptions`, `valid`, `status`, `error`, `newPage(timeout)`, `close(timeout)`.
-* **Page**: `navigate(url, timeout)`, `waitForSelector(css, timeout)`, `click(css, timeout)`, `typeText(css, text, timeout)`, `fill(css, text, timeout)`, `text(css, timeout)`, `attribute(css, name, timeout)`, `title(timeout)`, `url(timeout)`, `evaluate(expression, timeout)`, `screenshot(path, timeout)`, `locator(css)`, `close(timeout)`, `valid/status/error`.
-* **Locator**: `waitForSelector(timeout)`, `click(timeout)`, `typeText(text, timeout)`, `fill(text, timeout)`, `text(timeout)`, `attribute(name, timeout)`, `close()`, `valid/status/error`.
+* **Browser**: `launch`, `launch_with_options`, `valid`, `status`, `error`, `new_page(timeout)`, `close(timeout)`.
+* **Page**: `navigate(url, timeout)`, `wait_for_selector(css, timeout)`, `click(css, timeout)`, `type_text(css, text, timeout)`, `fill(css, text, timeout)`, `text(css, timeout)`, `attribute(css, name, timeout)`, `title(timeout)`, `url(timeout)`, `evaluate(expression, timeout)`, `screenshot(path, timeout)`, `locator(css)`, `close(timeout)`, `valid/status/error`.
+* **Locator**: `wait_for_selector(timeout)`, `click(timeout)`, `type_text(text, timeout)`, `fill(text, timeout)`, `text(timeout)`, `attribute(name, timeout)`, `close()`, `valid/status/error`.
 * **BrowserValue**: `valid()`, `status()`, `error()`, `text()` (string or serialized JSON), `json()` (serialized JSON), `close()`. Value types must be JSON-transferable; remote JS objects are not exposed.
 
 Actions return zero on success, negative status on failure. Timeouts are milliseconds, 1–60,000. CSS waits detect DOM attachment, not all Playwright actionability conditions; clicks use real CDP pointer events, text entry uses browser input, and fill selects current editable text first. `evaluate` executes explicitly supplied JavaScript in the page: only use trusted code. Navigation accepts HTTP, HTTPS and about:blank. Screenshots are PNG of the current viewport and create a new file, never overwrite an existing path. Relative paths are relative to the project when started through Mikasa.
@@ -46,7 +46,7 @@ Once a Page is open on your web app, use independent locators for controls and r
 ```mikasa
 name = page.locator("#name")
 submit = page.locator("button[type=submit]")
-if name.waitForSelector(5000) == 0 {
+if name.wait_for_selector(5000) == 0 {
     if name.fill("Mikasa", 5000) == 0 {
         submit.click(5000)
     }
@@ -77,6 +77,6 @@ An attribute not present is JSON `null`; do not confuse it with a failed operati
 | -9 | Resource/size limit |
 | -12 | CDP, DOM or JavaScript error |
 
-A failed launch preserves its error on the Browser object so you can inspect it and close it. If `newPage` fails, inspect the owning browser's error. If a page action fails, inspect `page.error()`; a query result reports its own error. A timeout or closed connection is not permission to retry a state-changing click blindly.
+A failed launch preserves its error on the Browser object so you can inspect it and close it. If `new_page` fails, inspect the owning browser's error. If a page action fails, inspect `page.error()`; a query result reports its own error. A timeout or closed connection is not permission to retry a state-changing click blindly.
 
 Navigation timeout diagnostics include the CDP stage (for example `Page.navigate`, top-level loader or `document.readyState`) and elapsed milliseconds. A navigation may have reached the server even when the deadline expires; inspect the page or error before deciding whether to start another navigation.

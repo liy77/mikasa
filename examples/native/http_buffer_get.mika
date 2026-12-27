@@ -13,14 +13,14 @@ func main() {
     request.close()
     if !response.valid() { println(response.status()) return }
     println(response.status())
-    println(response.bodyLength())
+    println(response.body_length())
     chunk = Buffer::alloc(4096)
-    mut count = response.readInto(chunk)
+    mut count = response.read_into(chunk)
     while count > 0 {
         piece = chunk.slice(0,count)
-        println(piece.toString())
+        println(piece.to_string())
         piece.free()
-        count = response.readInto(chunk)
+        count = response.read_into(chunk)
     }
     if count < 0 { println(count) }
     chunk.free()

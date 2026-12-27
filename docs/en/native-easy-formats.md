@@ -13,25 +13,25 @@ for format rules, node kinds, errors, path syntax and resource limits.
 
 | Method | Result and behavior |
 |---|---|
-| Document::parseJSON(text), parseTOML(text), parseKSON(text), parseXML(text) | Document with live handle on success, or exact negative parse error |
-| Document::fromText(text) | JSON string Document; safely quotes and escapes arbitrary UTF-8 |
+| Document::parse_json(text), parse_toml(text), parse_kson(text), parse_xml(text) | Document with live handle on success, or exact negative parse error |
+| Document::from_text(text) | JSON string Document; safely quotes and escapes arbitrary UTF-8 |
 | status() | 0 live; otherwise negative service error, including original parse/query error |
 | valid() | true only for a currently live handle |
 | get(path) | Independent snapshot Document at JSON Pointer path |
 | exists(path) | 1 present, 0 missing, or negative error |
-| kind(), typeCode() | Node kind code, or negative error |
+| kind(), type_code() | Node kind code, or negative error |
 | format() | Format code, or negative error |
 | len() | Child count for object/array/tagged node, or negative error |
 | child(index) | Independent snapshot of indexed child |
 | key(index, output: Buffer) | Key or array index encoded as text |
 | text(output: Buffer) | Scalar bytes (raw binary bytes for KSON bytes) |
-| intInto(output: Buffer) | Exact i64 in 8 little-endian bytes |
+| int_into(output: Buffer) | Exact i64 in 8 little-endian bytes |
 | serialize(output: Buffer) | Original-format document text |
 | replace(path, value: Document) | Copy value into existing path; -2 if absent |
 | insert(path, value: Document) | Insert absent object field; -4 if already present |
 | append(path, value: Document) | Append value to existing array |
-| replaceText(path, value: str) | Replace existing node with a string |
-| insertText(path, value: str) | Insert absent object field with a string |
+| replace_text(path, value: str) | Replace existing node with a string |
+| insert_text(path, value: str) | Insert absent object field with a string |
 | remove(path) | Remove field or array item |
 | close() | Release this live document or node handle; 0 on success |
 
@@ -39,9 +39,9 @@ The four output methods return the number of bytes written, or a negative
 status. On success the supplied Buffer is truncated to exactly the bytes written
 (including zero). On a service error it is untouched. Allocate a fresh Buffer
 with sufficient capacity for a larger later write; insufficient capacity
-returns -6. Use Buffer.toString() only for valid UTF-8, or Buffer.get()/toBytes()
-for binary values. intInto writes a little-endian value, which can be read
-locally with Buffer.readInt64LE(0).
+returns -6. Use Buffer.to_string() only for valid UTF-8, or Buffer.get()/to_bytes()
+for binary values. int_into writes a little-endian value, which can be read
+locally with Buffer.read_int64_le(0).
 
 Document handles are checked by the service. Calling a method on a Document
 with a negative stored handle propagates its original error; a copied Document
@@ -60,7 +60,7 @@ strings correctly, including quotes, backslashes, control characters and UTF-8.
 
 The document service still limits input/output to 256 KiB, path text to 4096
 bytes, 128 live document/node handles and 8 MiB estimated tree memory.
-fromText and text edits check the escaped JSON length against 256 KiB.
+from_text and text edits check the escaped JSON length against 256 KiB.
 The managed Buffer pool has 31 MiB shared capacity and its own checked
 allocation limit; exhausted/invalid Buffer allocations trap according to the
 Buffer contract. Do not mix raw writes into its reserved bank region. No raw
@@ -73,19 +73,19 @@ import { Document } from @json
 import { Buffer } from @buffer
 
 func main() {
-    doc = Document::parseJSON("{\"name\":\"Ana\"}")
+    doc = Document::parse_json("{\"name\":\"Ana\"}")
     if doc.valid() {
-        println(doc.replaceText("/name","Maria"))
+        println(doc.replace_text("/name","Maria"))
         name = doc.get("/name")
         if name.valid() {
             data = Buffer::alloc(64)
             n = name.text(data)
-            if n >= 0 { println(data.toString()) }
+            if n >= 0 { println(data.to_string()) }
             data.free()
             name.close()
         }
         out = Buffer::alloc(1024)
-        if doc.serialize(out) >= 0 { println(out.toString()) }
+        if doc.serialize(out) >= 0 { println(out.to_string()) }
         out.free()
         doc.close()
     } else {
@@ -101,11 +101,11 @@ import { Document } from @xml
 import { Buffer } from @buffer
 
 func main() {
-    doc = Document::parseXML("<root id=\"old\"/>")
+    doc = Document::parse_xml("<root id=\"old\"/>")
     if doc.valid() {
-        println(doc.replaceText("/attributes/id","new & safe"))
+        println(doc.replace_text("/attributes/id","new & safe"))
         out = Buffer::alloc(256)
-        if doc.serialize(out) >= 0 { println(out.toString()) }
+        if doc.serialize(out) >= 0 { println(out.to_string()) }
         out.free()
         doc.close()
     }

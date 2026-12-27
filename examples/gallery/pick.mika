@@ -2,12 +2,12 @@ import { System } from @system
 import { Buffer } from @buffer
 
 func main() {
-    if System::hasImagePicker() {
+    if System::has_image_picker() {
         out = Buffer::alloc(32768)
-        n = System::pickImageInto(out)
+        n = System::pick_image_into(out)
         if n > 0 {
             out.truncate(n)
-            println(out.toString())
+            println(out.to_string())
         } else {
             println(n)
         }

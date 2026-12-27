@@ -11,6 +11,18 @@ use crate::native_ir::vector::{
 
 const _: () = assert!(ELEMENT_BYTES == 8 && HEADER_BYTES == 16 && PAGE_BYTES == 4096);
 const MAP_BYTES: u8 = 8;
+
+/// A dropped mapping goes to a stack of the process and serves the next vector: asking the system
+/// for one and giving it back costs far more than what a short vector holds. The state is the
+/// budget, a flag, the top of the stack and the bytes in it; a mapping in the stack has the next one
+/// where its length was. A thread that finds the flag taken goes to the system instead of waiting.
+pub(in crate::native) const STATE_BYTES: u32 = 32;
+const POOL_FLAG: u8 = 8;
+const POOL_TOP: u8 = 16;
+const POOL_HELD: u8 = 24;
+/// Larger mappings go back to the system at once, and so does whatever does not fit in the pool.
+const POOL_ITEM_BYTES: u32 = 256 * 1024;
+const POOL_BYTES: u32 = 16 * 1024 * 1024;
 const DATA: u8 = HEADER_BYTES as u8;
 
 /// RAX is a verified Vec<int> owner; preserve it and return its length in R10.
@@ -312,13 +324,68 @@ impl Heap {
         c.branch(Cond::NotEqual, retry);
     }
 
+    /// The first push of a vector: continue at `store` with RAX = a pooled mapping and RDX = 0, or at
+    /// `fresh` when there is none at hand. RCX, the element, is kept.
+    fn take_pooled(&self, c: &mut Code, fresh: Label, store: Label) {
+        let unlock = c.label();
+        self.budget_register(c);
+        c.emit(&[0x49, 0x83, 0x78, POOL_TOP, 0]); // cmp qword [r8+TOP],0
+        c.branch(Cond::Equal, fresh);
+        c.emit(&[0xb8, 1, 0, 0, 0, 0x49, 0x87, 0x40, POOL_FLAG]); // xchg [r8+FLAG],rax=1
+        test_address(c);
+        c.branch(Cond::NotEqual, fresh);
+        c.emit(&[0x49, 0x8b, 0x40, POOL_TOP]); // rax = top
+        test_address(c);
+        c.branch(Cond::Equal, unlock);
+        c.emit(&[0x48, 0x8b, 0x10, 0x49, 0x89, 0x50, POOL_TOP]); // top = [rax]
+        c.emit(&[0x48, 0x8b, 0x70, MAP_BYTES]); // rsi = its bytes
+        c.emit(&[0x49, 0x29, 0x70, POOL_HELD]); // held -= rsi
+        release_pool(c);
+        c.emit(&[0x49, 0x89, 0xf1, 0xf0, 0x4d, 0x0f, 0xc1, 0x08]); // r9 = rsi; lock xadd [r8],r9
+        c.emit(&[0x49, 0x01, 0xf1, 0x49, 0x81, 0xf9]); // r9 += rsi; cmp r9,MAX_HEAP_BYTES
+        c.emit(&MAX_HEAP_BYTES.to_le_bytes());
+        c.branch(Cond::Above, self.limit);
+        c.emit(&[0x48, 0xc7, 0x00, 0, 0, 0, 0, 0x31, 0xd2]); // len = 0; rdx = 0
+        c.jump(store);
+        c.bind(unlock);
+        release_pool(c);
+        c.jump(fresh);
+    }
+
+    /// RAX is a mapping being dropped and RSI its bytes. Continue at `done` when the pool took it, or
+    /// at `release` with both kept.
+    fn give_pooled(&self, c: &mut Code, release: Label, done: Label) {
+        let unlock = c.label();
+        c.emit(&[0x48, 0x81, 0xfe]); // cmp rsi,POOL_ITEM_BYTES
+        c.emit(&POOL_ITEM_BYTES.to_le_bytes());
+        c.branch(Cond::Above, release);
+        self.budget_register(c);
+        c.emit(&[0xba, 1, 0, 0, 0, 0x49, 0x87, 0x50, POOL_FLAG]); // xchg [r8+FLAG],rdx=1
+        c.emit(&[0x48, 0x85, 0xd2]); // test rdx,rdx
+        c.branch(Cond::NotEqual, release);
+        c.emit(&[0x49, 0x8b, 0x50, POOL_HELD, 0x48, 0x01, 0xf2]); // rdx = held + rsi
+        c.emit(&[0x48, 0x81, 0xfa]); // cmp rdx,POOL_BYTES
+        c.emit(&POOL_BYTES.to_le_bytes());
+        c.branch(Cond::Above, unlock);
+        c.emit(&[0x49, 0x89, 0x50, POOL_HELD]); // held = rdx
+        c.emit(&[0x49, 0x8b, 0x50, POOL_TOP, 0x48, 0x89, 0x10]); // [rax] = top
+        c.emit(&[0x49, 0x89, 0x40, POOL_TOP]); // top = rax
+        release_pool(c);
+        c.emit(&[0xf0, 0x49, 0x29, 0x30]); // lock sub [r8],rsi
+        c.jump(done);
+        c.bind(unlock);
+        release_pool(c);
+        c.jump(release);
+    }
+
     fn emit_push(&self, c: &mut Code, rt: &Runtime) {
+        let empty = c.label();
         let first = c.label();
         let grow = c.label();
         let update = c.label();
         let store = c.label();
         test_address(c);
-        c.branch(Cond::Equal, first);
+        c.branch(Cond::Equal, empty);
         c.emit(&[0x48, 0x8b, 0x10]); // mov rdx,[rax+LEN]
         c.emit(&[0x4c, 0x8d, 0x04, 0xd5, DATA + 8, 0, 0, 0]); // r8 = len*8+header+8
         c.emit(&[0x4c, 0x3b, 0x40, MAP_BYTES]); // cmp r8,[rax+MAP_BYTES]
@@ -327,6 +394,9 @@ impl Heap {
         c.emit(&[0x48, 0x89, 0x4c, 0xd0, DATA]); // mov [rax+rdx*8+DATA],rcx
         c.emit(&[0x48, 0xff, 0x00]); // inc qword [rax+LEN]
         c.emit(&[0xc3]);
+
+        c.bind(empty);
+        self.take_pooled(c, first, store);
 
         if rt.target == Target::WindowsX64 {
             self.emit_windows_push(c, rt, grow, first, update, store);
@@ -432,8 +502,11 @@ impl Heap {
         let done = c.label();
         test_address(c);
         c.branch(Cond::Equal, done);
+        c.emit(&[0x48, 0x8b, 0x70, MAP_BYTES]); // rsi=committed bytes (public ABI preserves)
+        let release = c.label();
+        self.give_pooled(c, release, done);
+        c.bind(release);
         if rt.target == Target::WindowsX64 {
-            c.emit(&[0x48, 0x8b, 0x70, MAP_BYTES]); // rsi=committed bytes (public ABI preserves)
             c.emit(&[0x48, 0x89, 0xc1, 0x31, 0xd2]); // rcx=base; rdx=0 required for MEM_RELEASE
             c.emit(&[0x41, 0xb8, 0, 0x80, 0, 0]); // r8d=MEM_RELEASE
             c.emit(&[0x48, 0x83, 0xec, 0x28]); // 32 bytes of home space plus alignment
@@ -441,7 +514,7 @@ impl Heap {
             c.emit(&[0x48, 0x83, 0xc4, 0x28, 0x85, 0xc0]); // test Win64 BOOL in eax
             c.branch(Cond::Equal, self.alloc);
         } else {
-            c.emit(&[0x48, 0x89, 0xc7, 0x48, 0x8b, 0x70, MAP_BYTES]); // rdi=map; rsi=size
+            c.emit(&[0x48, 0x89, 0xc7]); // rdi=map
             c.emit(&[0xb8, 11, 0, 0, 0, 0x0f, 0x05]); // munmap(map,size)
             test_address(c);
             c.branch(Cond::Negative, self.alloc);
@@ -451,6 +524,11 @@ impl Heap {
         c.bind(done);
         c.emit(&[0x31, 0xc0]); // canonical Unit on both operating systems
     }
+}
+
+/// Opens the pool again: mov qword [r8+FLAG],0, which x86 orders after the writes before it.
+fn release_pool(c: &mut Code) {
+    c.emit(&[0x49, 0xc7, 0x40, POOL_FLAG, 0, 0, 0, 0]);
 }
 
 fn load_three(c: &mut Code) {

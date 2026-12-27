@@ -15,7 +15,7 @@ import { Buffer } from @buffer
 import { ZipArchive } from @zip
 
 func main() {
-    archive = ZipArchive::createText("hello.txt","Hello from Mikasa!",1024,12)
+    archive = ZipArchive::create_text("hello.txt","Hello from Mikasa!",1024,12)
     if archive.valid() {
         println(archive.count())
         println(archive.verify())
@@ -25,7 +25,7 @@ func main() {
             written = archive.extract(0,contents)
             if written >= 0 {
                 contents.truncate(written)
-                println(contents.toString())
+                println(contents.to_string())
             }
             contents.free()
         }
@@ -38,10 +38,10 @@ Expected: 1, 1, Hello from Mikasa! See the [multi-archive and codec class fixtur
 
 | Static factory | Purpose |
 | --- | --- |
-| `ZipArchive::createSingle(name: &str, input: Buffer, capacity: int, level: int) -> ZipArchive` | create one binary member; owns an archive allocation limited by capacity |
-| `ZipArchive::createText(name: &str, text: &str, capacity: int, level: int) -> ZipArchive` | create one UTF-8 text member, levels 0–12 |
-| `ZipArchive::fromBuffer(input: Buffer) -> ZipArchive` | validate structure and clone exact input bytes into owned memory |
-| `ZipArchive::open(input: Buffer) -> ZipArchive` | alias of fromBuffer; opens memory, not a filesystem path |
+| `ZipArchive::create_single(name: &str, input: Buffer, capacity: int, level: int) -> ZipArchive` | create one binary member; owns an archive allocation limited by capacity |
+| `ZipArchive::create_text(name: &str, text: &str, capacity: int, level: int) -> ZipArchive` | create one UTF-8 text member, levels 0–12 |
+| `ZipArchive::from_buffer(input: Buffer) -> ZipArchive` | validate structure and clone exact input bytes into owned memory |
+| `ZipArchive::open(input: Buffer) -> ZipArchive` | alias of from_buffer; opens memory, not a filesystem path |
 
 | Instance method | Successful result / purpose |
 | --- | --- |
@@ -50,15 +50,15 @@ Expected: 1, 1, Hello from Mikasa! See the [multi-archive and codec class fixtur
 | `length() -> int` | exact ZIP byte length |
 | `count() -> int` | structurally validated entry count |
 | `verify() -> int` | entire archive verified, returns entry count |
-| `nameLength(index: int) -> int` | member name length in bytes |
+| `name_length(index: int) -> int` | member name length in bytes |
 | `size(index: int) -> int` | uncompressed member length |
 | `name(index: int, output: Buffer) -> int` | exact name bytes written |
 | `info(index: int, output: Buffer) -> int` | six i64 metadata words, returns 48 (capacity ≥48) |
 | `extract(index: int, output: Buffer) -> int` | extracted bytes after exact-size and CRC verification |
-| `copyInto(output: Buffer) -> int` | copies all archive bytes for saving/transferring, returns their count |
+| `copy_into(output: Buffer) -> int` | copies all archive bytes for saving/transferring, returns their count |
 | `free() -> int` | 0 on release; negative status on an invalid/already released archive |
 
-Factories return an invalid instance on ZIP format, path, level or capacity status failure; consult status() before accessing it. Allocation failures in the bounded Buffer pool remain runtime diagnostics. Each valid instance owns exactly one allocation. fromBuffer/open **clone**, so freeing an archive never frees the caller's Buffer. Copying a ZipArchive value aliases its own allocation (not a second archive); freeing one alias invalidates all aliases, and subsequent methods return -4. To make another independent instance, copy archive bytes into a Buffer of length(), then open that Buffer and free the temporary as desired. No automatic finalizer: call free once per independent live archive. Input and output buffers passed to methods remain caller-owned; truncate output after a successful write when needed. The original procedural APIs below remain unchanged, including multi-member creation.
+Factories return an invalid instance on ZIP format, path, level or capacity status failure; consult status() before accessing it. Allocation failures in the bounded Buffer pool remain runtime diagnostics. Each valid instance owns exactly one allocation. from_buffer/open **clone**, so freeing an archive never frees the caller's Buffer. Copying a ZipArchive value aliases its own allocation (not a second archive); freeing one alias invalidates all aliases, and subsequent methods return -4. To make another independent instance, copy archive bytes into a Buffer of length(), then open that Buffer and free the temporary as desired. No automatic finalizer: call free once per independent live archive. Input and output buffers passed to methods remain caller-owned; truncate output after a successful write when needed. The original procedural APIs below remain unchanged, including multi-member creation.
 
 ## Managed Buffer functions (procedural compatibility)
 
@@ -81,7 +81,7 @@ func main() {
             written = zip_extract_into(archive,0,contents)
             if written >= 0 {
                 contents.truncate(written)
-                println(contents.toString())
+                println(contents.to_string())
             }
             contents.free()
         }
@@ -90,7 +90,7 @@ func main() {
 }
 ```
 
-Expected: 1, 1, Hello from Mikasa! To extract binary members, use Buffer.get or Buffer.toBytes. The wrappers release temporary descriptors internally, but input and output buffers remain caller-owned; free each once. An output Buffer retains capacity until the caller truncates it, and cannot be grown by truncate. Invalid/freed handles or pool exhaustion are runtime diagnostics; ZIP negative statuses are returned normally.
+Expected: 1, 1, Hello from Mikasa! To extract binary members, use Buffer.get or Buffer.to_bytes. The wrappers release temporary descriptors internally, but input and output buffers remain caller-owned; free each once. An output Buffer retains capacity until the caller truncates it, and cannot be grown by truncate. Invalid/freed handles or pool exhaustion are runtime diagnostics; ZIP negative statuses are returned normally.
 
 | Function | Meaning / success |
 | --- | --- |
@@ -104,7 +104,7 @@ Expected: 1, 1, Hello from Mikasa! To extract binary members, use Buffer.get or 
 | `zip_entry_name_into(archive: Buffer, index: int, output: Buffer) -> int` | write name bytes without terminator |
 | `zip_extract_into(archive: Buffer, index: int, output: Buffer) -> int` | extract and verify CRC; returns actual bytes |
 
-Use the size/name-length helpers to avoid decoding metadata words manually. The six words in `zip_entry_info_into` use the entry-information layout below, accessible through Buffer.readInt64LE. All archive limits, path validation and error codes are identical to the low-level API. For multiple members, use the low-level create table described below. See [managed compression and ZIP integration example](../../examples/native/easy_compression_zip.mika).
+Use the size/name-length helpers to avoid decoding metadata words manually. The six words in `zip_entry_info_into` use the entry-information layout below, accessible through Buffer.read_int64_le. All archive limits, path validation and error codes are identical to the low-level API. For multiple members, use the low-level create table described below. See [managed compression and ZIP integration example](../../examples/native/easy_compression_zip.mika).
 
 ## Tutorial: create and extract a ZIP with ZipArchive
 
@@ -115,7 +115,7 @@ import { Buffer } from @buffer
 import { ZipArchive } from @zip
 
 func main() {
-    archive = ZipArchive::createText("hello.txt","Hello from Mikasa!",1024,12)
+    archive = ZipArchive::create_text("hello.txt","Hello from Mikasa!",1024,12)
     println(archive.valid())
     if archive.valid() {
         println(archive.count() == 1)
@@ -127,7 +127,7 @@ func main() {
             println(written == length)
             if written >= 0 {
                 contents.truncate(written)
-                println(contents.toString() == "Hello from Mikasa!")
+                println(contents.to_string() == "Hello from Mikasa!")
             }
             contents.free()
         }
@@ -138,7 +138,7 @@ func main() {
 
 Runnable file: [zip_buffer_roundtrip.mika](../../examples/native/zip_buffer_roundtrip.mika). Five checks print `true`.
 
-To save the ZIP, use `archive.length()`, `archive.copyInto(buffer)` and `File::openExclusive`/ `file.writeFrom(buffer)` in [I/O](native_services_io.md). To open already-read bytes use `ZipArchive::fromBuffer`. The [raw ABI fixture](../../examples/native/compression_zip.mika) remains, while [class fixture](../../examples/native/compression_archive_classes.mika) checks independent codecs and archives.
+To save the ZIP, use `archive.length()`, `archive.copy_into(buffer)` and `File::open_exclusive`/ `file.write_from(buffer)` in [I/O](native_services_io.md). To open already-read bytes use `ZipArchive::from_buffer`. The [raw ABI fixture](../../examples/native/compression_zip.mika) remains, while [class fixture](../../examples/native/compression_archive_classes.mika) checks independent codecs and archives.
 
 ## Descriptor formats
 
@@ -232,7 +232,7 @@ import { ZipBuilder, ZipArchive } from @zip
 
 func main() {
     builder = ZipBuilder::new(4,4096)
-    if builder.addText("a.txt","hello") == 0 && builder.addText("b.txt","world") == 0 {
+    if builder.add_text("a.txt","hello") == 0 && builder.add_text("b.txt","world") == 0 {
         archive = builder.finish(8192,6)
         if archive.valid() {
             println(archive.verify())
@@ -248,11 +248,11 @@ Expected output: 2. [Full test fixture](https://github.com/liy77/mikasa/blob/mai
 
 | Method | Successful result / purpose |
 | --- | --- |
-| `ZipBuilder::new(maxEntries,payloadCapacity)` | Owned builder with reserved entries and combined name/member byte capacity |
+| `ZipBuilder::new(max_entries,payload_capacity)` | Owned builder with reserved entries and combined name/member byte capacity |
 | `valid(), status()` | Live managed state / 0 or negative status |
 | `count(), remaining()` | Member count / remaining payload bytes |
-| `add(name,input)`, `addText(name,text)` | 0 on accepted member; input remains caller-owned |
-| `finishInto(output,level)` | Writes verified-format archive bytes, returns length; caller truncates output |
+| `add(name,input)`, `add_text(name,text)` | 0 on accepted member; input remains caller-owned |
+| `finish_into(output,level)` | Writes verified-format archive bytes, returns length; caller truncates output |
 | `finish(capacity,level)` | Independent owned ZipArchive with exact size; negative status on failure |
 | `close()` | 0 on freeing builder; aliases become invalid, finished archive remains independent |
 

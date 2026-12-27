@@ -23,7 +23,7 @@ func main() {
     if original.valid() {
         preview = original.resize(256,256,4)
         if preview.valid() {
-            println(preview.savePng("preview.png"))
+            println(preview.save_png("preview.png"))
             preview.close()
         }
         original.close()
@@ -42,24 +42,24 @@ Os pixels são inteiros de `0..4294967295`, representando `0xRRGGBBAA` (vermelho
 | `Image::create(width,height,rgba)` | Nova imagem RGBA8 preenchida |
 | `Image::open(path)` | Decodifica PNG/JPEG/BMP/WebP/GIF/TIFF/QOI de um arquivo regular |
 | `status()`, `valid()` | 0 para handle ativo; negativo em erro; bool como atalho |
-| `width()`, `height()`, `byteLength()` | Dimensões e bytes RGBA |
-| `getPixel(x,y)`, `setPixel(x,y,rgba)` | Leitura/escrita de pixel com limites |
+| `width()`, `height()`, `byte_length()` | Dimensões e bytes RGBA |
+| `get_pixel(x,y)`, `set_pixel(x,y,rgba)` | Leitura/escrita de pixel com limites |
 | `fill(rgba)` | Preenche a imagem existente |
 | `copy()` | Cópia independente |
 | `resize(width,height,filter)` | Nova imagem: 0 vizinho próximo, 1 triângulo, 2 Catmull-Rom, 3 gaussiano, 4 Lanczos3 |
 | `crop(x,y,width,height)` | Nova imagem; recorte deve caber na entrada |
-| `flipHorizontal()`, `flipVertical()` | Nova imagem espelhada |
+| `flip_horizontal()`, `flip_vertical()` | Nova imagem espelhada |
 | `rotate90()`, `rotate180()`, `rotate270()` | Nova imagem rotacionada no sentido horário |
 | `grayscale()` | Tons de cinza com luminância inteira (77R+150G+29B+128)/256, preserva alfa |
 | `invert()` | RGB invertido, preserva alfa |
-| `savePng(path)`, `saveJpeg(path,quality)` | Grava arquivos reais; qualidade 1–100; 0 em sucesso |
+| `save_png(path)`, `save_jpeg(path,quality)` | Grava arquivos reais; qualidade 1–100; 0 em sucesso |
 | `close()` | Libera o recurso; invalida todas as cópias do handle |
 
 Copiar o handle cria um alias; `copy()` copia os pixels. Transformações devolvem handles independentes sem mudar o original. Feche cada um quando terminar. Erros: -2 handle inválido/fechado, -3 parâmetro/limite inválido, -5 erro de E/S, -6 falta de capacidade, -9 limite de recurso, -10 codec/dados inválidos. Criação inválida mantém o código de erro em `status()`. Dimensão máxima 4096, até 64 imagens ativas, 128 MiB de pixels RGBA residentes; dados codificados limitados a 80 MiB. A decodificação valida dimensões e limites do decoder antes de alocar pixels. A gravação codifica antes de substituir o conteúdo do arquivo; um erro de E/S não garante troca atômica. Serviços nativos não são uma sandbox: use apenas código confiável.
 
 ## Operações avançadas: edição estilo Jimp
 
-Os métodos de edição devolvem imagens independentes. Assim dá para reutilizar etapas e trabalhar com vários handles, sem depender de uma imagem global. `setPixel`, `fill` e `writeRgba` são exceções que alteram a própria imagem. Confira `valid()` e feche cada resultado intermediário quando terminar.
+Os métodos de edição devolvem imagens independentes. Assim dá para reutilizar etapas e trabalhar com vários handles, sem depender de uma imagem global. `set_pixel`, `fill` e `write_rgba` são exceções que alteram a própria imagem. Confira `valid()` e feche cada resultado intermediário quando terminar.
 
 ```mika
 import { Image } from @image
@@ -72,10 +72,10 @@ func main() {
     tilted = softened.rotate(12.5)
     framed = tilted.contain(64,64)
     masked = framed.mask(mask)
-    composed = masked.compositeWith(logo,8,8,0.75)
+    composed = masked.composite_with(logo,8,8,0.75)
     adjusted = composed.contrast(0.2)
     if adjusted.valid() {
-        println(adjusted.saveWebp("edited.webp"))
+        println(adjusted.save_webp("edited.webp"))
     }
     adjusted.close()
     composed.close()
@@ -94,20 +94,20 @@ func main() {
 | `blur(radius)` | Desfoque box separável rápido, bordas estendidas, raio 0-64 pixels |
 | `gaussian(sigma)` | Filtro gaussiano real, sigma 0.0-32.0 pixels |
 | `rotate(degrees)` | Ângulo arbitrário horário, amplia tela, bilinear e fundo transparente |
-| `rotateWith(degrees,filter,fill)` | Rotação filtro 0 vizinho próximo, 1 bilinear; fundo em RGBA |
-| `mask(other)`, `maskAt(other,x,y)` | Multiplica alfa pela luminância BT.601 e alfa da máscara; origem (0,0) para mask |
-| `maskAlpha(other)`, `maskAlphaAt(other,x,y)` | Multiplica alfa apenas pelo alfa da máscara |
-| `composite(other,x,y)`, `compositeWith(other,x,y,opacity)` | Composição source-over; opacidade padrão 1.0, intervalo 0.0-1.0 |
+| `rotate_with(degrees,filter,fill)` | Rotação filtro 0 vizinho próximo, 1 bilinear; fundo em RGBA |
+| `mask(other)`, `mask_at(other,x,y)` | Multiplica alfa pela luminância BT.601 e alfa da máscara; origem (0,0) para mask |
+| `mask_alpha(other)`, `mask_alpha_at(other,x,y)` | Multiplica alfa apenas pelo alfa da máscara |
+| `composite(other,x,y)`, `composite_with(other,x,y,opacity)` | Composição source-over; opacidade padrão 1.0, intervalo 0.0-1.0 |
 | `brightness(amount)`, `contrast(amount)` | Ajuste RGB de -1.0 a 1.0; zero neutro |
 | `opacity(amount)` | Multiplica alfa, fator 0.0-1.0 |
 | `sepia()`, `threshold(level)` | Matriz sépia RGB ou limiar binário de luminância 0-255 |
 | `pixelate(block)` | Média de blocos ponderada pelo alfa, tamanho 1-256 |
 | `sharpen(amount)` | Nitidez com quatro vizinhos e borda estendida, fator 0.0-4.0 |
 | `tint(rgba,amount)` | Interpola RGB para a cor RGB informada, fator 0.0-1.0; preserva alfa original |
-| `contain(width,height)`, `containWith(width,height,filter,fill)` | Ajusta proporção dentro da tela solicitada; padrão Lanczos3 e fundo transparente centralizado |
-| `cover(width,height)`, `coverWith(width,height,filter)` | Recorta proporcionalmente pelo centro e redimensiona; padrão Lanczos3 |
+| `contain(width,height)`, `contain_with(width,height,filter,fill)` | Ajusta proporção dentro da tela solicitada; padrão Lanczos3 e fundo transparente centralizado |
+| `cover(width,height)`, `cover_with(width,height,filter)` | Recorta proporcionalmente pelo centro e redimensiona; padrão Lanczos3 |
 
-A rotação usa o centro da imagem, expande a tela e preserva cada byte em múltiplos de 90 graus. A interpolação dos demais ângulos e desfoques usa alfa pré-multiplicado para evitar franjas de cor transparente; o desfoque rápido arredonda cada passagem separável para precisão de byte. Resize filtrado também usa alfa pré-multiplicado; vizinho próximo preserva bytes exatos. Posições de composição e máscara podem ser negativas, são recortadas na região sobreposta e não alteram o exterior. Preto na máscara remove alfa; branco opaco preserva. `maskAlpha` ignora RGB. A composição usa alfa source-over real e opacidade definida. Brilho aproxima RGB de branco ou preto; contraste é centrado em 128. Operações de cor preservam alfa, exceto opacidade e máscara explícitas.
+A rotação usa o centro da imagem, expande a tela e preserva cada byte em múltiplos de 90 graus. A interpolação dos demais ângulos e desfoques usa alfa pré-multiplicado para evitar franjas de cor transparente; o desfoque rápido arredonda cada passagem separável para precisão de byte. Resize filtrado também usa alfa pré-multiplicado; vizinho próximo preserva bytes exatos. Posições de composição e máscara podem ser negativas, são recortadas na região sobreposta e não alteram o exterior. Preto na máscara remove alfa; branco opaco preserva. `mask_alpha` ignora RGB. A composição usa alfa source-over real e opacidade definida. Brilho aproxima RGB de branco ou preto; contraste é centrado em 128. Operações de cor preservam alfa, exceto opacidade e máscara explícitas.
 
 `contain` centraliza a imagem ajustada e compõe sobre o fundo escolhido. `cover` recorta pelo centro antes de redimensionar, evitando telas intermediárias gigantes quando as proporções diferem. Toda saída mantém os limites de 4096 pixels por dimensão e memória residente. Parâmetros float devem ser finitos; valores fora da faixa devolvem handle inválido sem alterar o original. O [exemplo avançado](../../examples/native/image_advanced.mika) verifica pixels, alfa, arquivos reais e rejeições na mesma API Image.
 
@@ -115,7 +115,7 @@ A rotação usa o centro da imagem, expande a tela e preserva cada byte em múlt
 
 PNG e WebP lossless preservam RGBA; BMP grava V4 de 32 bits com alfa (outros leitores BMP podem ignorá-lo). JPEG descarta alfa e usa qualidade 1-100. GIF trata uma imagem estática de paleta: ao ler arquivo animado, só usa a primeira imagem; ao gravar, quantiza cor/transparência e não preserva animação. A classe não implementa timeline de animação, perfis de cor, orientação EXIF ou scripts de plugins arbitrários.
 
-- `saveBmp(path)`, `saveWebp(path)` (VP8L lossless), `saveGif(path)` (estático).
+- `save_bmp(path)`, `save_webp(path)` (VP8L lossless), `save_gif(path)` (estático).
 - `Image::open(path)` e `Image::decode(buffer)` reconhecem assinaturas reais PNG, JPEG, BMP, WebP, GIF, TIFF e QOI. Outros formatos devolvem -10.
 - `encode(buffer,format)` usa 0 PNG, 1-100 qualidade JPEG, 101 BMP, 102 WebP lossless, 103 GIF estático. Erro de capacidade não modifica o Buffer.
 
@@ -126,17 +126,17 @@ PNG e WebP lossless preservam RGBA; BMP grava V4 de 32 bits com alfa (outros lei
 ```mika
 import { Image, ImageOptions, ImageInfo, PngFilter, JpegSampling } from @image
 func main() {
-    art = Image::renderSvg("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\"><rect width=\"40\" height=\"40\" fill=\"#2563eb\"/></svg>", 80, 40)
+    art = Image::render_svg("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\"><rect width=\"40\" height=\"40\" fill=\"#2563eb\"/></svg>", 80, 40)
     if art.valid() {
-        println(art.saveWith("art.png", ImageOptions::png(9, PngFilter::paeth(), true)))
-        println(art.saveWith("art.jpg", ImageOptions::jpeg(90, true, JpegSampling::s420())))
-        println(art.saveWith("art.webp", ImageOptions::webpLossless()))
+        println(art.save_with("art.png", ImageOptions::png(9, PngFilter::paeth(), true)))
+        println(art.save_with("art.jpg", ImageOptions::jpeg(90, true, JpegSampling::s420())))
+        println(art.save_with("art.webp", ImageOptions::webp_lossless()))
         info = Image::inspect("art.png")
         if info.ok() {
             println(info.width())
             println(info.height())
-            println(info.hasAlpha())
-            println(info.encodedBytes())
+            println(info.has_alpha())
+            println(info.encoded_bytes())
         }
         art.close()
     }
@@ -146,17 +146,17 @@ func main() {
 | Opções tipadas | Comportamento real |
 | --- | --- |
 | `ImageOptions::png(level, filter, alpha)` | Compressão DEFLATE 0 (sem compressão), 1–9; filtros adaptive, none, sub, up, average e Paeth via `PngFilter`. true fornece RGBA, false descarta o alfa (sem composição). |
-| `ImageOptions::jpeg(quality, progressive, sampling)` | Qualidade 1–100, baseline ou progressivo; `JpegSampling::s444()`, `s422()`, `s420()` selecionam subamostragem cromática real. JPEG descarta alfa; saveJpeg antigo mantém seu encoder original. |
-| `ImageOptions::webpLossless()` | VP8L RGBA sem perda. Qualidade WebP com perda **não está implementada** nesse encoder; não existe opção ignorada. |
+| `ImageOptions::jpeg(quality, progressive, sampling)` | Qualidade 1–100, baseline ou progressivo; `JpegSampling::s444()`, `s422()`, `s420()` selecionam subamostragem cromática real. JPEG descarta alfa; save_jpeg antigo mantém seu encoder original. |
+| `ImageOptions::webp_lossless()` | VP8L RGBA sem perda. Qualidade WebP com perda **não está implementada** nesse encoder; não existe opção ignorada. |
 | `ImageOptions::bmp()`, `gif()`, `tiff()`, `qoi()` | BMP RGBA, GIF estático quantizado, TIFF RGBA e QOI RGBA sem perda. Sem API de GIF animado ou TIFF multipáginas. |
-| `image.saveWith(path, options)` | Codifica antes de gravar; opções inválidas não truncam o destino existente. |
-| `image.encodeWith(buffer, options)` | Buffer da Astra; retorna bytes escritos e trunca apenas no sucesso. |
+| `image.save_with(path, options)` | Codifica antes de gravar; opções inválidas não truncam o destino existente. |
+| `image.encode_with(buffer, options)` | Buffer da Astra; retorna bytes escritos e trunca apenas no sucesso. |
 | `Image::convert(input, output, options)` | Abre um raster real, salva no codec escolhido e fecha a imagem temporária. Para geometria, use resize/crop/contain/cover antes. |
 | `Image::inspect(path)` | Dimensões, formato, alfa, canais, bits por pixel, bytes codificados e tamanho dos metadados ICC/EXIF informados pelo decoder. |
 
-`ImageInfo` fornece `ok()`, `status()`, `width()`, `height()`, `format()`, `hasAlpha()`, `channelCount()`, `bitsPerPixel()`, `encodedBytes()`, `iccBytes()`, `exifBytes()`. Compare o formato com `ImageFormatId::png()`, `jpeg()`, `webp()`, `bmp()`, `gif()`, `svg()`, `tiff()` ou `qoi()`. A inspeção valida dimensões sem materializar RGBA, com entrada limitada; os tamanhos ICC e EXIF dependem do decoder. Não interpreta orientação, não edita metadados e não converte perfis de cor. A recodificação descarta os metadados.
+`ImageInfo` fornece `ok()`, `status()`, `width()`, `height()`, `format()`, `has_alpha()`, `channel_count()`, `bits_per_pixel()`, `encoded_bytes()`, `icc_bytes()`, `exif_bytes()`. Compare o formato com `ImageFormatId::png()`, `jpeg()`, `webp()`, `bmp()`, `gif()`, `svg()`, `tiff()` ou `qoi()`. A inspeção valida dimensões sem materializar RGBA, com entrada limitada; os tamanhos ICC e EXIF dependem do decoder. Não interpreta orientação, não edita metadados e não converte perfis de cor. A recodificação descarta os metadados.
 
-JPEG usa jpeg-encoder 0.7.1; os demais formatos raster usam image-rs 0.25.10. SVG usa resvg/usvg 0.51.0 sem os recursos padrão de imagens raster, texto, fontes do sistema e SVG compactado. `Image::renderSvg(source,width,height)` e `Image::openSvg(path,width,height)` rasterizam um **subconjunto vetorial estático** (geometria, caminhos, preenchimentos, gradientes e clipping) em RGBA centralizado e transparente, preservando a proporção. Não executam navegador, script ou processo externo. Limites do XML: 256 KiB, 4.096 elementos, 48 níveis e 64 atributos por elemento; a saída obedece às dimensões existentes e ao limite adicional de 4.194.304 pixels SVG, no máximo três camadas isoladas aninhadas e 32 clip paths sem aninhamento. DTD, instruções de processamento, scripts, estilos, eventos, href/xlink externo, data URI, imagens externas, fontes/textos, foreignObject, filtros, masks, patterns, use e markers são rejeitados; ambos os resolvedores de recursos retornam vazio. Não é sandbox do sistema operacional nem interpreta SVG ativo arbitrário. `Image::open()` continua para raster; SVG exige renderSvg/openSvg. Sem escrita SVG, DOM ou animações.
+JPEG usa jpeg-encoder 0.7.1; os demais formatos raster usam image-rs 0.25.10. SVG usa resvg/usvg 0.51.0 sem os recursos padrão de imagens raster, texto, fontes do sistema e SVG compactado. `Image::render_svg(source,width,height)` e `Image::open_svg(path,width,height)` rasterizam um **subconjunto vetorial estático** (geometria, caminhos, preenchimentos, gradientes e clipping) em RGBA centralizado e transparente, preservando a proporção. Não executam navegador, script ou processo externo. Limites do XML: 256 KiB, 4.096 elementos, 48 níveis e 64 atributos por elemento; a saída obedece às dimensões existentes e ao limite adicional de 4.194.304 pixels SVG, no máximo três camadas isoladas aninhadas e 32 clip paths sem aninhamento. DTD, instruções de processamento, scripts, estilos, eventos, href/xlink externo, data URI, imagens externas, fontes/textos, foreignObject, filtros, masks, patterns, use e markers são rejeitados; ambos os resolvedores de recursos retornam vazio. Não é sandbox do sistema operacional nem interpreta SVG ativo arbitrário. `Image::open()` continua para raster; SVG exige render_svg/open_svg. Sem escrita SVG, DOM ou animações.
 
 O escritor de codecs limita escrita e seek a 80 MiB antes de crescer o buffer, inclusive TIFF. O limite é da saída codificada; memória transitória do codec não é uma cota do processo. A API portátil de arquivos, opções e SVG usa o mesmo motor na VM, VM owned, JIT, AOT nativo hospedado e Rust gerado. Métodos de Buffer continuam exclusivos da Astra. O [exemplo de codecs](../../examples/native/image_codecs.mika) verifica arquivos reais, alfa, dimensões, conversão, opções inválidas e recusa de SVG externo.
 
@@ -170,12 +170,12 @@ import { Image } from @image
 import { Buffer } from @buffer
 
 func main() {
-    raw = Buffer::fromBytes([255,0,0,255,0,0,255,255])
-    image = Image::fromRgba(2,1,raw)
+    raw = Buffer::from_bytes([255,0,0,255,0,0,255,255])
+    image = Image::from_rgba(2,1,raw)
     png = Buffer::alloc(4096)
     println(image.encode(png,0))
     again = Image::decode(png)
-    println(again.getPixel(1,0))
+    println(again.get_pixel(1,0))
     again.close()
     image.close()
     png.free()
@@ -183,9 +183,9 @@ func main() {
 }
 ```
 
-`fromRgba(width,height,data)` exige exatamente width*height*4 bytes em ordem de linhas. `decode(data)` decodifica PNG/JPEG/BMP/WebP/GIF/TIFF/QOI. `readRgba(output,offset)` e `writeRgba(input,offset)` transferem o tamanho exato do Buffer no deslocamento em bytes da imagem; uma operação fora dos limites falha antes de modificar. `encode(output,format)` usa PNG no formato 0, JPEG com qualidade 1–100, retorna bytes escritos e ajusta o tamanho do Buffer apenas no sucesso. Sem capacidade, o Buffer fica intacto. O pool de Buffer é menor que o limite de imagem; use transferências em blocos ou grave diretamente em disco.
+`from_rgba(width,height,data)` exige exatamente width*height*4 bytes em ordem de linhas. `decode(data)` decodifica PNG/JPEG/BMP/WebP/GIF/TIFF/QOI. `read_rgba(output,offset)` e `write_rgba(input,offset)` transferem o tamanho exato do Buffer no deslocamento em bytes da imagem; uma operação fora dos limites falha antes de modificar. `encode(output,format)` usa PNG no formato 0, JPEG com qualidade 1–100, retorna bytes escritos e ajusta o tamanho do Buffer apenas no sucesso. Sem capacidade, o Buffer fica intacto. O pool de Buffer é menor que o limite de imagem; use transferências em blocos ou grave diretamente em disco.
 
-`openFit(path,side)` abre uma foto de qualquer tamanho usual de câmera, girada como foi tirada e com no máximo `side` de largura e altura.
+`open_fit(path,side)` abre uma foto de qualquer tamanho usual de câmera, girada como foi tirada e com no máximo `side` de largura e altura.
 
 ## Bitmap: pixels raster em memória
 
@@ -196,13 +196,13 @@ import { Bitmap, BitmapFormat, Image, ImageOptions, PngFilter } from @image
 
 func main() {
     canvas = Bitmap::transparent(320, 180)
-    canvas.fillRect(16, 16, 120, 80, 4278190335)
+    canvas.fill_rect(16, 16, 120, 80, 4278190335)
     stamp = Bitmap::new(24, 24, 65535)
     canvas.blit(stamp, 30, 30)
     println(canvas.stride())
-    println(canvas.pixelFormat() == BitmapFormat::rgba8())
-    image = canvas.toImage()
-    println(image.saveWith("bitmap.png", ImageOptions::png(9, PngFilter::adaptive(), true)))
+    println(canvas.pixel_format() == BitmapFormat::rgba8())
+    image = canvas.to_image()
+    println(image.save_with("bitmap.png", ImageOptions::png(9, PngFilter::adaptive(), true)))
     stamp.close()
     canvas.close()
     image.close()
@@ -213,13 +213,13 @@ func main() {
 | --- | --- |
 | `Bitmap::new(width,height,rgba)`, `create(...)`, `transparent(width,height)` | Cria pixels preenchidos ou transparentes. |
 | `Bitmap::open(path)` | Decodifica raster usando o mesmo motor de Image; não se limita a BMP. |
-| `width()`, `height()`, `stride()`, `byteLength()`, `pixelFormat()` | Dimensões, bytes por linha, bytes totais e formato RGBA8. |
-| `getPixel(x,y)`, `setPixel(x,y,rgba)`, `fill(rgba)`, `fillRect(x,y,w,h,rgba)` | Pixels 0-based e retângulos totalmente dentro da superfície; argumentos inválidos são rejeitados antes de modificar. |
-| `blit(source,x,y)`, `blitRect(source,sx,sy,w,h,dx,dy)`, `blitImage(image,x,y)` | Copiam os bytes RGBA, inclusive alfa, sem composição. Origem e destino devem caber integralmente; blits sobre o próprio Bitmap preservam corretamente as regiões sobrepostas. |
-| `composite(other,x,y)`, `compositeWith(other,x,y,opacity)` | Retornam novo Bitmap com composição source-over e recorte nas bordas, sem alterar o original. |
+| `width()`, `height()`, `stride()`, `byte_length()`, `pixel_format()` | Dimensões, bytes por linha, bytes totais e formato RGBA8. |
+| `get_pixel(x,y)`, `set_pixel(x,y,rgba)`, `fill(rgba)`, `fill_rect(x,y,w,h,rgba)` | Pixels 0-based e retângulos totalmente dentro da superfície; argumentos inválidos são rejeitados antes de modificar. |
+| `blit(source,x,y)`, `blit_rect(source,sx,sy,w,h,dx,dy)`, `blit_image(image,x,y)` | Copiam os bytes RGBA, inclusive alfa, sem composição. Origem e destino devem caber integralmente; blits sobre o próprio Bitmap preservam corretamente as regiões sobrepostas. |
+| `composite(other,x,y)`, `composite_with(other,x,y,opacity)` | Retornam novo Bitmap com composição source-over e recorte nas bordas, sem alterar o original. |
 | `copy()`, `crop(x,y,w,h)`, `resize(w,h,filter)` | Retornam outro Bitmap independente. |
-| `Bitmap::fromImage(image)`, `Bitmap.toImage()`, `Image::fromBitmap(bitmap)`, `Image.toBitmap()` | **Copiam pixels** em outro recurso independente; fechar um não invalida o outro. |
-| `saveWith(path,options)`, `savePng(path)`, `saveBmp(path)`, `saveWebp(path)`, `saveJpeg(path,quality)` | Codificam arquivos reais; consulte as opções tipadas. |
+| `Bitmap::from_image(image)`, `Bitmap.to_image()`, `Image::from_bitmap(bitmap)`, `Image.to_bitmap()` | **Copiam pixels** em outro recurso independente; fechar um não invalida o outro. |
+| `save_with(path,options)`, `save_png(path)`, `save_bmp(path)`, `save_webp(path)`, `save_jpeg(path,quality)` | Codificam arquivos reais; consulte as opções tipadas. |
 | `status()`, `valid()`, `close()` | Status 0 quando válido; close invalida o token e suas cópias. |
 
 Copiar a variável Bitmap (atribuição de token) cria um alias, não outra superfície. Para copiar pixels, use `copy()` ou uma conversão Image/Bitmap. Os dois tipos usam os mesmos limites: 4096 pixels por eixo, 128 MiB residentes agregados e 64 recursos vivos por execução. O padding do BMP codificado é independente do stride em memória. A API portátil está implementada na VM, VM owned, JIT, AOT hospedado e Rust gerado.
@@ -231,20 +231,20 @@ import { Bitmap, BitmapFormat } from @image
 import { Buffer } from @buffer
 
 func main() {
-    data = Buffer::fromBytes([0,0,255,128, 0,255,0,255, 0,0,0,0])
-    bitmap = Bitmap::fromBuffer(2,1,12,BitmapFormat::bgra8(),data)
-    println(bitmap.getPixel(0,0))
+    data = Buffer::from_bytes([0,0,255,128, 0,255,0,255, 0,0,0,0])
+    bitmap = Bitmap::from_buffer(2,1,12,BitmapFormat::bgra8(),data)
+    println(bitmap.get_pixel(0,0))
     output = Buffer::alloc(8)
-    println(bitmap.readPixels(output,8,BitmapFormat::rgba8()))
+    println(bitmap.read_pixels(output,8,BitmapFormat::rgba8()))
     bitmap.close()
     data.free()
     output.free()
 }
 ```
 
-Formatos de transferência: `BitmapFormat::rgba8()` (4 bytes/pixel), `bgra8()` (4), `rgb24()` (3, alfa torna-se 255 na importação), `gray8()` (1, luminância inteira (77R+150G+29B)/256, arredondada; alfa 255 na importação). `bytesPerPixel(format)` retorna a quantidade ou -3 se inválido. O stride informado deve ser pelo menos largura × bytes/pixel; o comprimento necessário é stride × altura, verificado contra overflow e 80 MiB. As linhas são top-down; padding de entrada é ignorado, de saída é zerado.
+Formatos de transferência: `BitmapFormat::rgba8()` (4 bytes/pixel), `bgra8()` (4), `rgb24()` (3, alfa torna-se 255 na importação), `gray8()` (1, luminância inteira (77R+150G+29B)/256, arredondada; alfa 255 na importação). `bytes_per_pixel(format)` retorna a quantidade ou -3 se inválido. O stride informado deve ser pelo menos largura × bytes/pixel; o comprimento necessário é stride × altura, verificado contra overflow e 80 MiB. As linhas são top-down; padding de entrada é ignorado, de saída é zerado.
 
-`Bitmap::fromBuffer(w,h,stride,format,input)` e `writePixels(input,stride,format)` exigem exatamente o comprimento necessário. `readPixels(output,stride,format)` exige capacidade suficiente, retorna o total de bytes incluindo padding, preserva bytes além desse total e não altera o tamanho do Buffer. Capacidade insuficiente retorna -6 sem escrita; layout/retângulo inválido retorna -3 sem alteração. `readRgba(buffer,offset)` e `writeRgba(buffer,offset)` transferem partes da representação RGBA8 interna com verificação de limites. O pool Buffer da Astra é menor que o limite total de imagem; use transferências em partes ou o codec de arquivo para imagens grandes. Esses métodos de Buffer são exclusivos da Astra (VM/owned/JIT/AOT hospedado); a API portátil de pixels, retângulos e arquivos também funciona no Rust gerado.
+`Bitmap::from_buffer(w,h,stride,format,input)` e `write_pixels(input,stride,format)` exigem exatamente o comprimento necessário. `read_pixels(output,stride,format)` exige capacidade suficiente, retorna o total de bytes incluindo padding, preserva bytes além desse total e não altera o tamanho do Buffer. Capacidade insuficiente retorna -6 sem escrita; layout/retângulo inválido retorna -3 sem alteração. `read_rgba(buffer,offset)` e `write_rgba(buffer,offset)` transferem partes da representação RGBA8 interna com verificação de limites. O pool Buffer da Astra é menor que o limite total de imagem; use transferências em partes ou o codec de arquivo para imagens grandes. Esses métodos de Buffer são exclusivos da Astra (VM/owned/JIT/AOT hospedado); a API portátil de pixels, retângulos e arquivos também funciona no Rust gerado.
 
 [Exemplo portátil](../../examples/native/image_bitmap.mika) e [exemplo com Buffer](../../examples/native/image_bitmap_buffers.mika).
 
@@ -282,7 +282,7 @@ quando terminar.
 | `image.gamma(gamma)` | Valor finito de 0,1–10,0; mapeia RGB com `round(255 * (canal / 255)^(1/gamma))`. Valores acima de 1 clareiam tons médios. |
 | `image.levels(low,high)` | Limites inteiros de 0–255, low < high. Mapeia linearmente o intervalo para 0–255, saturando valores externos. |
 | `image.channel(channel)` | 0 vermelho, 1 verde, 2 azul, 3 alfa, 4 luma; retorna imagem cinza opaca para inspeção. |
-| `image.equalizeRgb()` | Equalização do histograma de cada canal; canais constantes permanecem iguais, e valores RGB de pixels transparentes participam. |
+| `image.equalize_rgb()` | Equalização do histograma de cada canal; canais constantes permanecem iguais, e valores RGB de pixels transparentes participam. |
 
 Gamma, levels e equalização preservam exatamente o canal alfa. Gamma e levels
 pré-calculam tabelas de 256 entradas; equalização usa três histogramas e tabelas
@@ -298,7 +298,7 @@ func main() {
     if !source.valid() { return }
     corrected = source.gamma(1.4)
     if corrected.valid() {
-        println(corrected.savePng("corrected.png"))
+        println(corrected.save_png("corrected.png"))
         _close = corrected.close()
     }
     _close = source.close()

@@ -8,16 +8,16 @@ Access real stdout and stderr terminals using a small class API. It supports TTY
 import { Terminal } from @terminal
 func main() {
     term = Terminal::stdout()
-    if term.isTTY() {
+    if term.is_tty() {
         println(term.width())
         println(term.height())
     }
     term.styled("Ready",46,-1,1)
-    term.writeLine("")
+    term.write_line("")
     term.rgb("Mikasa",255,90,100,8)
-    term.writeLine("")
+    term.write_line("")
     err = Terminal::stderr()
-    err.writeLine("A diagnostic")
+    err.write_line("A diagnostic")
     return
 }
 ```
@@ -29,16 +29,16 @@ Run through `mikasa run --services main.mika`, explicit VM, or the Rust backend;
 | Method | Behavior |
 | --- | --- |
 | `stdout(), stderr()` (static) | Select output stream. |
-| `isTTY(), supportsColor()` | Actual TTY and color policy (NO_COLOR, TERM=dumb, CLICOLOR=0 respected). |
+| `is_tty(), supports_color()` | Actual TTY and color policy (NO_COLOR, TERM=dumb, CLICOLOR=0 respected). |
 | `width(), height()` | Native console rows/columns; 0 if redirected or unavailable. |
-| `write(text), writeLine(text)` | Safe plain text, optionally newline; quotes control characters other than tab/newline. |
+| `write(text), write_line(text)` | Safe plain text, optionally newline; quotes control characters other than tab/newline. |
 | `styled(text,fg,bg,flags)` | ANSI 256-color foreground/background, -1 default, 0–255 palette. |
 | `rgb(text,r,g,b,flags)` | RGB foreground (0–255 channels). |
-| `clear(), clearLine(), reset()` | Clear display / current line or reset ANSI attributes. |
-| `cursorTo(row,column)` | Absolute position, one-based, 1–65535. |
-| `cursorMove(dx,dy)` | Relative signed movement, positive right/down; ±65535. |
-| `hideCursor(), showCursor()` | Cursor visibility. Pair changes explicitly. |
-| `saveCursor(), restoreCursor()` | Save / restore position where ANSI supported. |
+| `clear(), clear_line(), reset()` | Clear display / current line or reset ANSI attributes. |
+| `cursor_to(row,column)` | Absolute position, one-based, 1–65535. |
+| `cursor_move(dx,dy)` | Relative signed movement, positive right/down; ±65535. |
+| `hide_cursor(), show_cursor()` | Cursor visibility. Pair changes explicitly. |
+| `save_cursor(), restore_cursor()` | Save / restore position where ANSI supported. |
 | `flush()` | Flush selected stream. |
 
 Style flags: 1 bold, 2 dim, 4 italic, 8 underline, 16 reverse, 32 strikethrough; combine by addition. Every styled write resets attributes at the end. RGB maps to the nearest available color on legacy Windows consoles. Cursor/clear operations are no-ops on pipes, dumb terminals and consoles without ANSI cursor support. A pipe never receives escape sequences; styled/rgb retain safe text. Text is limited to 64 KiB per write. Write/control methods return 0 on success or no-op, -1 invalid, -5 host I/O error, -9 length limit.
@@ -53,21 +53,21 @@ func main() {
     background = Color::palette(236)
     style = Style::of(accent,background,1)
     term.paint(" Ready ",style)
-    term.writeLine("")
+    term.write_line("")
     saved = Style::success()
     term.paint("Saved!",saved)
-    term.writeLine("")
-    term.boxText("Mikasa\nNative terminal",24)
+    term.write_line("")
+    term.box_text("Mikasa\nNative terminal",24)
     term.table("Name\tStatus\nMikasa\tReady",28)
     term.progress(7,10,20)
 }
 ```
 
 `Color.rgb(r,g,b)` accepts 0–255 per channel, `Color.palette(index)`
-accepts ANSI colors 0–255, and `Color.defaultColor()` restores the default.
+accepts ANSI colors 0–255, and `Color.default_color()` restores the default.
 Presets: `black()`, `red()`, `green()`, `yellow()`, `blue()`, `magenta()`,
 `cyan()`, `white()`, `gray()`, `orange()`, `pink()`, `purple()`.
-`valid()`, `code()`, `redValue()`, `greenValue()`, `blueValue()` inspect
+`valid()`, `code()`, `red_value()`, `green_value()`, `blue_value()` inspect
 values; channel accessors return -1 for palette/default colors, not simulated RGB.
 `Style.plain()`, `success()`, `warning()`, and `error()` are reusable
 presets. `fg(color)`, `bg(color)`, `bold()`, `dim()`, `italic()`,
@@ -75,7 +75,7 @@ presets. `fg(color)`, `bg(color)`, `bold()`, `dim()`, `italic()`,
 returned style to a new binding. `Style::of(fg,bg,flags)` and `Style::text(color)` offer a one-call shortcut. `paint` supports RGB foreground and background,
 independent 256-color palette and styles without escape leakage.
 
-`boxText(text,width)` fits text lines into a Unicode frame; `table(rows,width)`
+`box_text(text,width)` fits text lines into a Unicode frame; `table(rows,width)`
 takes newline-separated rows and tab-separated columns (first row is header).
 These widgets truncate long cells rather than overflow; display widths account
 for wide characters. `progress(current,total,width)` draws a bounded progress
@@ -87,18 +87,18 @@ bar with its exact integer percentage. Widgets remain readable in pipes.
 import { Terminal, Color, Style, Key } from @terminal
 func main() {
     term = Terminal::stdout()
-    if term.isTTY() {
+    if term.is_tty() {
         index = term.menu("Build\nTest\nQuit",0,30000)
         println(index)
         initial = Color::rgb(90,160,255)
-        selected = term.pickColor(initial,30000)
+        selected = term.pick_color(initial,30000)
         if selected.valid() {
             base = Style::plain()
             style = base.bg(selected)
             term.paint("Selected color",style)
-            term.writeLine("")
+            term.write_line("")
         }
-        key = term.readKey(1000)
+        key = term.read_key(1000)
         println(key == Key::enter())
     }
 }
@@ -111,7 +111,7 @@ cancels. Key events return Unicode code points for characters or the `Key`
 presets `up()`, `down()`, `left()`, `right()`, `enter()`, `escape()`,
 `backspace()`, `tab()`. Timeouts are 1–300000 ms; -6 cancelled,
 -7 terminal unavailable, -8 timeout, -5 I/O, -1 invalid arguments.
-`pickColor` returns an invalid Color on error (inspect its code; -2 invalid
+`pick_color` returns an invalid Color on error (inspect its code; -2 invalid
 arguments). The interactive operations require an actual input and output TTY;
 menus/picker also require ANSI cursor capability. They open a scoped alternate
 screen, restore it and cursor visibility when done, and restore raw input mode
@@ -144,45 +144,45 @@ func main() {
     cyan = Color::rgb(115,212,255)
     muted = Color::rgb(145,165,190)
     green = Color::rgb(111,223,168)
-    default_bg = Color::defaultColor()
+    default_bg = Color::default_color()
     banner = Style::of(white,navy,1)
     accent = Style::of(cyan,default_bg,1)
     subtle = Style::text(muted)
     success = Style::of(green,default_bg,1)
 
     term.paint("  MIKASA  /  RELEASE CONSOLE                                    DEMO  ",banner)
-    term.writeLine("")
+    term.write_line("")
     term.paint("  STATUS  ",subtle)
     term.paint("READY",success)
     term.paint("     PROFILE  ",subtle)
     term.paint("NATIVE TERMINAL",accent)
-    term.writeLine("")
-    term.writeLine("")
+    term.write_line("")
+    term.write_line("")
 
     term.paint("  BUILD PIPELINE",accent)
-    term.writeLine("")
+    term.write_line("")
     term.table(" STAGE\t RESULT\t ELAPSED\n Check\t PASS\t 0.4 s\n Compile\t PASS\t 1.2 s\n Test\t PASS\t 0.8 s\n Package\t QUEUED\t --",70)
-    term.writeLine("")
+    term.write_line("")
     term.paint("  PROGRESS      ",subtle)
     term.progress(3,4,48)
-    term.writeLine("")
-    term.boxText("NEXT ACTION: package release artifact\nDemo values only; no processes are executed.",70)
-    term.writeLine("")
+    term.write_line("")
+    term.box_text("NEXT ACTION: package release artifact\nDemo values only; no processes are executed.",70)
+    term.write_line("")
 
-    if term.isTTY() {
+    if term.is_tty() {
         term.paint("  [ENTER] ",accent)
         term.paint("close preview   ",subtle)
         term.paint("[ESC] ",accent)
         term.paint("cancel",subtle)
-        term.writeLine("")
+        term.write_line("")
         term.flush()
-        key = term.readKey(8000)
+        key = term.read_key(8000)
         if key == Key::enter() { term.paint("  Session complete.",success); }
         else if key == Key::escape() { term.paint("  Session cancelled.",subtle); }
         else { term.paint("  Preview closed.",subtle); }
-        term.writeLine("")
+        term.write_line("")
     } else {
-        term.writeLine("  Preview complete (non-interactive).")
+        term.write_line("  Preview complete (non-interactive).")
     }
     term.flush()
     return
@@ -195,7 +195,7 @@ Validated: `mikasa check`, VM, ownership-checked VM and hosted PE AOT produced i
 
 `Style.valid()` checks colors and flags; `style.has(bit)` checks one
 of flags 1, 2, 4, 8, 16 or 32; `style.without(bit)` removes it from a
-new value without changing the original. `Terminal.paintLine(text,style)`
+new value without changing the original. `Terminal.paint_line(text,style)`
 prints styled text followed by a newline. `Terminal.rule(width,style)`
 prints a 1–240-column ASCII hyphen rule. Invalid styles fail explicitly;
 redirected streams receive no ANSI escapes.

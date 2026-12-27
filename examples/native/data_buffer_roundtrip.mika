@@ -4,14 +4,14 @@ import { Crypto, Binary } from @data
 func main() {
     input = Buffer::from("abc")
     digest = Crypto::sha256(input)
-    text = Binary::hexEncode(digest)
-    println(text.toString())
-    encoded = Binary::base64Encode(input)
+    text = Binary::hex_encode(digest)
+    println(text.to_string())
+    encoded = Binary::base64_encode(input)
     decoded = Buffer::alloc(input.length())
-    n = Binary::base64DecodeInto(encoded,decoded)
+    n = Binary::base64_decode_into(encoded,decoded)
     if n >= 0 {
         decoded.truncate(n)
-        println(decoded.toString() == input.toString())
+        println(decoded.to_string() == input.to_string())
     }
     decoded.free()
     encoded.free()

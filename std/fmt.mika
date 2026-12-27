@@ -47,14 +47,14 @@ func Vec<int> fmt_bool_bytes(value: bool) {
 
 // Advanced integer formatting. sign: 0 negative only, 1 explicit plus,
 // 2 space for nonnegative. Radices 2..36; prefix only 2,8,16.
-// group=0 disables grouping; minDigits supplies leading zeroes.
-func Result<Vec<int>,int> fmt_int_options_bytes(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, minDigits: int) {
-    if !fmt_radix_valid(radix) || sign < 0 || sign > 2 || group < 0 || group > 64 || minDigits < 0 || minDigits > 64 { return Err(1) }
+// group=0 disables grouping; min_digits supplies leading zeroes.
+func Result<Vec<int>,int> fmt_int_options_bytes(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, min_digits: int) {
+    if !fmt_radix_valid(radix) || sign < 0 || sign > 2 || group < 0 || group > 64 || min_digits < 0 || min_digits > 64 { return Err(1) }
     if group > 0 && (separator < 32 || separator > 126) { return Err(1) }
     if prefix && radix != 2 && radix != 8 && radix != 16 { return Err(1) }
-    return Ok(fmt_int_options_core(value,radix,upper,prefix,sign,group,separator,minDigits))
+    return Ok(fmt_int_options_core(value,radix,upper,prefix,sign,group,separator,min_digits))
 }
-func Vec<int> fmt_int_options_core(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, minDigits: int) {
+func Vec<int> fmt_int_options_core(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, min_digits: int) {
     mut n = value
     if n > 0 { n = -n }
     mut reversed: Vec<int> = []
@@ -70,7 +70,7 @@ func Vec<int> fmt_int_options_core(value: int, radix: int, upper: bool, prefix: 
         n = n / radix
         if n == 0 { more = false }
     }
-    while reversed.len() < minDigits as usize { reversed.push(48) }
+    while reversed.len() < min_digits as usize { reversed.push(48) }
     mut out: Vec<int> = []
     if value < 0 { out.push(45) }
     else if sign == 1 { out.push(43) }
@@ -318,8 +318,8 @@ func Vec<int> fmt_round_digits(digits: &Vec<int>, drop: int) {
         for i in 0..digits.len() { out.push(digits[i]) }
         return out
     }
-    digitCount = digits.len()
-    count = digitCount as i64
+    digit_count = digits.len()
+    count = digit_count as i64
     if drop < count {
         for i in (drop as usize)..digits.len() { out.push(digits[i]) }
     }
@@ -369,14 +369,14 @@ func Vec<int> fmt_float_fixed_core(value: f64, precision: int) {
     rounded = fmt_round_digits(&digits,scale-precision)
     mut out: Vec<int> = []
     if bits < 0 { out.push(45) }
-    roundedCount = rounded.len()
-    mut count = roundedCount as i64
+    rounded_count = rounded.len()
+    mut count = rounded_count as i64
     if count <= precision { count=precision+1 }
     mut i = count
     while i > 0 {
         i-=1
         if precision > 0 && i == precision-1 { out.push(46) }
-        if i >= roundedCount as i64 { out.push(48) }
+        if i >= rounded_count as i64 { out.push(48) }
         else { out.push(48+rounded[i as usize]) }
     }
     return out
@@ -395,14 +395,14 @@ func Result<Vec<int>,int> fmt_float_scientific_bytes(value: f64, precision: int,
     if exponent < 0 && magnitude != 0 { scale=0-exponent }
     digits = fmt_float_digits(magnitude)
     sig = precision+1
-    digitCount = digits.len()
-    mut decimalExponent = (digitCount as i64)-1-scale
-    rounded = fmt_round_digits(&digits,(digitCount as i64)-sig)
-    roundedCount = rounded.len()
-    if roundedCount as i64 > sig { decimalExponent += 1 }
+    digit_count = digits.len()
+    mut decimal_exponent = (digit_count as i64)-1-scale
+    rounded = fmt_round_digits(&digits,(digit_count as i64)-sig)
+    rounded_count = rounded.len()
+    if rounded_count as i64 > sig { decimal_exponent += 1 }
     mut out: Vec<int> = []
     if bits < 0 { out.push(45) }
-    mut i = roundedCount as i64
+    mut i = rounded_count as i64
     mut printed = 0
     while printed < sig {
         i-=1
@@ -411,11 +411,11 @@ func Result<Vec<int>,int> fmt_float_scientific_bytes(value: f64, precision: int,
         printed+=1
     }
     if upper { out.push(69) } else { out.push(101) }
-    if decimalExponent < 0 { out.push(45); decimalExponent=0-decimalExponent }
+    if decimal_exponent < 0 { out.push(45); decimal_exponent=0-decimal_exponent }
     else { out.push(43) }
-    if decimalExponent < 10 { out.push(48) }
-    expBytes = fmt_int_bytes(decimalExponent)
-    for j in 0..expBytes.len() { out.push(expBytes[j]) }
+    if decimal_exponent < 10 { out.push(48) }
+    exp_bytes = fmt_int_bytes(decimal_exponent)
+    for j in 0..exp_bytes.len() { out.push(exp_bytes[j]) }
     return Ok(out)
 }
 
@@ -523,5 +523,5 @@ class Fmt {
     static Result<Vec<int>,int> truncate(text: &str, maximum: int, ellipsis: bool) { return fmt_truncate_bytes(text,maximum,ellipsis) }
     static Result<Vec<int>,int> quote(text: &str) { return fmt_quote_bytes(text) }
     static Result<Vec<int>,int> template(template: &str, values: Vec<int>) { return fmt_template_ints_bytes(template,values) }
-    static Result<Vec<int>,int> byteSize(value: int, binary: bool) { return fmt_byte_size_bytes(value,binary) }
+    static Result<Vec<int>,int> byte_size(value: int, binary: bool) { return fmt_byte_size_bytes(value,binary) }
 }

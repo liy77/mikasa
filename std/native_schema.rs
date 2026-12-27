@@ -398,7 +398,7 @@ pub struct Schema {
 }
 #[allow(non_snake_case)]
 impl Schema {
-    pub fn fromSpec(spec: &str) -> Self {
+    pub fn from_spec(spec: &str) -> Self {
         let parsed = parse_document(spec).and_then(|v| {
             check_spec(&v, "", 0, &mut Budget { nodes: 0, bytes: 0 })?;
             Ok(v)
@@ -408,22 +408,22 @@ impl Schema {
         }
     }
     pub fn string() -> Self {
-        Self::fromSpec(r#"{"type":"string"}"#)
+        Self::from_spec(r#"{"type":"string"}"#)
     }
     pub fn number() -> Self {
-        Self::fromSpec(r#"{"type":"number"}"#)
+        Self::from_spec(r#"{"type":"number"}"#)
     }
     pub fn boolean() -> Self {
-        Self::fromSpec(r#"{"type":"boolean"}"#)
+        Self::from_spec(r#"{"type":"boolean"}"#)
     }
     pub fn integer() -> Self {
-        Self::fromSpec(r#"{"type":"integer"}"#)
+        Self::from_spec(r#"{"type":"integer"}"#)
     }
     pub fn object(fields: &str) -> Self {
-        Self::fromSpec(&format!(r#"{{"type":"object","fields":{fields}}}"#))
+        Self::from_spec(&format!(r#"{{"type":"object","fields":{fields}}}"#))
     }
     pub fn array(items: &str) -> Self {
-        Self::fromSpec(&format!(r#"{{"type":"array","items":{items}}}"#))
+        Self::from_spec(&format!(r#"{{"type":"array","items":{items}}}"#))
     }
     pub fn record() -> Self {
         Self::object("{}")
@@ -455,7 +455,7 @@ impl Schema {
         *slot = Some(candidate);
         0
     }
-    pub fn arrayOf(child: Schema) -> Self {
+    pub fn array_of(child: Schema) -> Self {
         let Some(child) = child.spec.borrow().as_ref().cloned() else {
             return Self::empty();
         };
@@ -486,10 +486,10 @@ impl Schema {
             true
         })
     }
-    pub fn minLength(&self, value: i64) -> i64 {
+    pub fn min_length(&self, value: i64) -> i64 {
         self.set_value("minLength", Value::from(value))
     }
-    pub fn maxLength(&self, value: i64) -> i64 {
+    pub fn max_length(&self, value: i64) -> i64 {
         self.set_value("maxLength", Value::from(value))
     }
     pub fn min(&self, value: i64) -> i64 {
@@ -501,7 +501,7 @@ impl Schema {
     pub fn optional(&self) -> i64 {
         self.set_value("optional", Value::Bool(true))
     }
-    pub fn defaultJson(&self, json: &str) -> i64 {
+    pub fn default_json(&self, json: &str) -> i64 {
         match parse_document(json) {
             Ok(v) => self.set_value("default", v),
             Err(_) => -3,
@@ -516,7 +516,7 @@ impl Schema {
     pub fn valid(&self) -> bool {
         self.spec.borrow().is_some()
     }
-    pub fn safeParse(&self, input: &str) -> SchemaResult {
+    pub fn safe_parse(&self, input: &str) -> SchemaResult {
         let spec = self.spec.borrow();
         let Some(spec) = spec.as_ref() else {
             return SchemaResult::error("", "invalid or closed schema");
@@ -538,7 +538,7 @@ impl Schema {
         }
     }
     pub fn parse(&self, input: &str) -> String {
-        self.safeParse(input).data()
+        self.safe_parse(input).data()
     }
     pub fn close(&self) -> i64 {
         if self.spec.borrow_mut().take().is_some() {
@@ -554,52 +554,52 @@ mod tests {
     use super::*;
     #[test]
     fn normalizes_defaults_optional_nested_and_unknown() {
-        let schema = Schema::fromSpec(
+        let schema = Schema::from_spec(
             r#"{"type":"object","fields":{"name":{"type":"string","minLength":2},"score":{"type":"integer","min":0,"default":0},"extra":{"type":"boolean","optional":true},"tags":{"type":"array","items":{"type":"string"}}}}"#,
         );
         assert!(schema.valid());
-        let ok = schema.safeParse(r#"{"name":"é😀","tags":["red"],"hidden":{"a":2}}"#);
+        let ok = schema.safe_parse(r#"{"name":"é😀","tags":["red"],"hidden":{"a":2}}"#);
         assert_eq!(ok.data(), r#"{"name":"é😀","score":0,"tags":["red"]}"#);
         assert_eq!(
-            schema.safeParse(r#"{"name":"é","tags":[]}"#).path(),
+            schema.safe_parse(r#"{"name":"é","tags":[]}"#).path(),
             "/name"
         );
         assert_eq!(
-            schema.safeParse(r#"{"name":"Ana","tags":[1]}"#).path(),
+            schema.safe_parse(r#"{"name":"Ana","tags":[1]}"#).path(),
             "/tags/0"
         );
         assert_eq!(
             schema
-                .safeParse(r#"{"name":"Ana","tags":[],"extra":null}"#)
+                .safe_parse(r#"{"name":"Ana","tags":[],"extra":null}"#)
                 .path(),
             "/extra"
         );
         assert!(!schema
-            .safeParse(r#"{"name":"Ana","tags":[],"hidden":{"x":1,"x":2}}"#)
+            .safe_parse(r#"{"name":"Ana","tags":[],"hidden":{"x":1,"x":2}}"#)
             .ok());
     }
     #[test]
     fn exact_integral_bounds_and_escaped_keys() {
-        let schema = Schema::fromSpec(r#"{"type":"integer","max":9007199254740992}"#);
-        assert!(schema.safeParse("9007199254740992").ok());
-        assert!(!schema.safeParse("9007199254740993").ok());
-        assert!(!schema.safeParse("1.0").ok());
-        let s = Schema::fromSpec(
+        let schema = Schema::from_spec(r#"{"type":"integer","max":9007199254740992}"#);
+        assert!(schema.safe_parse("9007199254740992").ok());
+        assert!(!schema.safe_parse("9007199254740993").ok());
+        assert!(!schema.safe_parse("1.0").ok());
+        let s = Schema::from_spec(
             r#"{"type":"object","unknown":"reject","fields":{"a/~":{"type":"boolean"}}}"#,
         );
-        assert_eq!(s.safeParse(r#"{"a/~":1}"#).path(), "/a~1~0");
-        assert_eq!(s.safeParse(r#"{"a/~":true,"bad":1}"#).path(), "/bad");
-        assert!(!s.safeParse(r#"{"a/~":true,"a/~":false}"#).ok());
+        assert_eq!(s.safe_parse(r#"{"a/~":1}"#).path(), "/a~1~0");
+        assert_eq!(s.safe_parse(r#"{"a/~":true,"bad":1}"#).path(), "/bad");
+        assert!(!s.safe_parse(r#"{"a/~":true,"a/~":false}"#).ok());
     }
     #[test]
     fn checked_mutating_builder_consumes_children_and_rolls_back() {
         let name = Schema::string();
-        assert_eq!(name.minLength(2), 0);
-        assert_eq!(name.maxLength(5), 0);
-        assert_eq!(name.minLength(6), -3);
-        assert_eq!(name.defaultJson(r#""ok""#), 0);
-        assert_eq!(name.defaultJson(r#""x""#), -3);
-        let array = Schema::arrayOf(Schema::boolean());
+        assert_eq!(name.min_length(2), 0);
+        assert_eq!(name.max_length(5), 0);
+        assert_eq!(name.min_length(6), -3);
+        assert_eq!(name.default_json(r#""ok""#), 0);
+        assert_eq!(name.default_json(r#""x""#), -3);
+        let array = Schema::array_of(Schema::boolean());
         assert_eq!(array.optional(), 0);
         let record = Schema::record();
         assert_eq!(record.field("name", name), 0);
@@ -608,26 +608,26 @@ mod tests {
         assert_eq!(record.unknown("unknown"), -3);
         assert_eq!(record.parse("{}"), r#"{"name":"ok"}"#);
         assert_eq!(record.parse(r#"{"unexpected":true}"#), "");
-        assert_eq!(record.safeParse(r#"{"flags":[0]}"#).path(), "/flags/0");
+        assert_eq!(record.safe_parse(r#"{"flags":[0]}"#).path(), "/flags/0");
         assert_eq!(record.min(0), -3);
         assert!(record.valid());
     }
     #[test]
     fn invalid_schema_limits_and_lifecycle() {
-        assert!(!Schema::fromSpec(r#"{"type":"string","typo":1}"#).valid());
-        assert!(!Schema::fromSpec(r#"{"type":"number","default":"bad"}"#).valid());
-        assert!(!Schema::fromSpec(r#"{"type":"object","fields":{},"unknown":"bad"}"#).valid());
+        assert!(!Schema::from_spec(r#"{"type":"string","typo":1}"#).valid());
+        assert!(!Schema::from_spec(r#"{"type":"number","default":"bad"}"#).valid());
+        assert!(!Schema::from_spec(r#"{"type":"object","fields":{},"unknown":"bad"}"#).valid());
         let schema = Schema::number();
-        assert!(!schema.safeParse(&" ".repeat(MAX_INPUT + 1)).ok());
+        assert!(!schema.safe_parse(&" ".repeat(MAX_INPUT + 1)).ok());
         let mut deep = "0".to_owned();
         for _ in 0..40 {
             deep = format!("[{deep}]")
         }
-        assert!(!schema.safeParse(&deep).ok());
-        let result = schema.safeParse("42");
+        assert!(!schema.safe_parse(&deep).ok());
+        let result = schema.safe_parse("42");
         assert!(result.ok() && result.valid());
         assert_eq!(schema.close(), 0);
-        assert!(!schema.safeParse("42").ok());
+        assert!(!schema.safe_parse("42").ok());
         assert_eq!(result.close(), 0);
         assert!(!result.valid());
         assert_eq!(result.close(), -7);

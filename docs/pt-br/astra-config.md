@@ -61,7 +61,7 @@ Unsupported (-11) quando o serviço não é suportado nesse SO.
 No Astra, o editor reconhece o teste direto `if system_abi_id() == 1` (ou
 `!=`), incluindo alias importado, para suprimir avisos em ramos sabidamente
 inativos no SO selecionado. Também reconhece chamadas diretas às consultas
-`System::isWindows()`, `isMacOS()`, `isIOS()`, `isAndroid()`, `isLinux()` e
+`System::is_windows()`, `is_macos()`, `is_ios()`, `is_android()`, `is_linux()` e
 `Win32::supported()` (ou equivalentes das classes de plataforma), incluindo
 negação e alias. Métodos estáticos fora do SO suportado geram aviso de -11
 ou retorno de texto vazio, conforme a API real. Os IDs são Windows=1, macOS=2, iOS=3, Android=4,

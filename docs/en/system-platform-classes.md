@@ -14,12 +14,12 @@ same as verified end-to-end deployment to those platforms.
 ```mika
 import { System, Win32, Linux } from @system
 func main() {
-    println(System::pageSize())
-    if System::isLinux() {
-        println(Linux::effectiveUid())
+    println(System::page_size())
+    if System::is_linux() {
+        println(Linux::effective_uid())
     }
     if Win32::supported() {
-        println(Win32::allocationGranularity())
+        println(Win32::allocation_granularity())
     }
 }
 ```
@@ -28,11 +28,11 @@ func main() {
 
 | Static method | Meaning |
 | --- | --- |
-| `abiId()` | 1 Windows, 2 macOS, 3 iOS, 4 Android, 5 Linux, 0 unknown |
-| `pointerBits()` | Host pointer width |
-| `pageSize()` | OS page size in bytes |
-| `threadId()` | Calling host thread ID, not a guest task ID |
-| `isWindows()`, `isMacOS()`, `isIOS()`, `isAndroid()`, `isLinux()` | Exact host ABI checks |
+| `abi_id()` | 1 Windows, 2 macOS, 3 iOS, 4 Android, 5 Linux, 0 unknown |
+| `pointer_bits()` | Host pointer width |
+| `page_size()` | OS page size in bytes |
+| `thread_id()` | Calling host thread ID, not a guest task ID |
+| `is_windows()`, `is_macos()`, `is_ios()`, `is_android()`, `is_linux()` | Exact host ABI checks |
 
 Each platform class also offers `supported()`, equivalent to its exact
 ABI check. The class being importable is not a claim that it is supported
@@ -40,33 +40,33 @@ on the running OS.
 
 ## Win32
 
-`allocationGranularity()` bytes; `processorArchitecture()` native Windows
-numeric architecture; `tickCountMillis()` system elapsed milliseconds;
-`qpcTicks()` performance counter ticks; `qpcFrequency()` ticks/second;
-`totalPhysicalMemory()` and `availablePhysicalMemory()` bytes.
+`allocation_granularity()` bytes; `processor_architecture()` native Windows
+numeric architecture; `tick_count_millis()` system elapsed milliseconds;
+`qpc_ticks()` performance counter ticks; `qpc_frequency()` ticks/second;
+`total_physical_memory()` and `available_physical_memory()` bytes.
 
 ## Linux
 
-`uid()`, `gid()`, `effectiveUid()`, `effectiveGid()` are numeric host
-process identities; `bootTimeNanos()` is elapsed boot-clock nanoseconds,
-not a Unix timestamp; `load1mMilli()`, `load5mMilli()`, `load15mMilli()`
+`uid()`, `gid()`, `effective_uid()`, `effective_gid()` are numeric host
+process identities; `boot_time_nanos()` is elapsed boot-clock nanoseconds,
+not a Unix timestamp; `load1m_milli()`, `load5m_milli()`, `load15m_milli()`
 are load averages multiplied by 1000, not percent CPU.
 
 ## MacOS and IOS
 
-Both classes expose `machine()`, `machineInto(output: Buffer)`,
-`physicalMemory()`, `logicalCpuCount()`, `physicalCpuCount()`,
-and `uptimeRawNanos()`. The machine string is the bounded machine
+Both classes expose `machine()`, `machine_into(output: Buffer)`,
+`physical_memory()`, `logical_cpu_count()`, `physical_cpu_count()`,
+and `uptime_raw_nanos()`. The machine string is the bounded machine
 architecture identifier from uname, not an Apple marketing device name.
 The latter four use the shared Apple query operations but the class itself
 requires its specific OS: `MacOS` on macOS, `IOS` on iOS.
 
 ## Android
 
-`sdkInt()` is the Android SDK level; `bootTimeNanos()` is elapsed boot
+`sdk_int()` is the Android SDK level; `boot_time_nanos()` is elapsed boot
 clock nanoseconds; `uid()` is the calling process UID; `release()` and
 `abi()` expose bounded OS release and primary ABI strings.
-`releaseInto(output: Buffer)` and `abiInto(output: Buffer)` give explicit
+`release_into(output: Buffer)` and `abi_into(output: Buffer)` give explicit
 status rather than returning an empty string.
 
 ## Errors and text

@@ -12,21 +12,21 @@ func int __uikit_widget(handle: int, kind: int, text: &str, a: int, b: int, c: i
     return result
 }
 
-func int __uikit_element(handle: int, kind: &str, label: &str, propertiesJson: &str, container: int) {
+func int __uikit_element(handle: int, kind: &str, label: &str, properties_json: &str, container: int) {
     if handle < 0 { return handle }
     k = kind.byte_len()
     l = label.byte_len()
-    p = propertiesJson.byte_len()
+    p = properties_json.byte_len()
     if k > 64 || l > 4096 || p > 16384 { return -3 }
-    kindBuf = Buffer::from(kind)
-    labelBuf = Buffer::from(label)
-    propsBuf = Buffer::from(propertiesJson)
-    desc = __mika_buffer_words([__mika_buffer_base(kindBuf,k),k,__mika_buffer_base(labelBuf,l),l,__mika_buffer_base(propsBuf,p),p])
+    kind_buf = Buffer::from(kind)
+    label_buf = Buffer::from(label)
+    props_buf = Buffer::from(properties_json)
+    desc = __mika_buffer_words([__mika_buffer_base(kind_buf,k),k,__mika_buffer_base(label_buf,l),l,__mika_buffer_base(props_buf,p),p])
     result = native_service(1230,handle,__mika_buffer_base(desc,48),container,0)
     desc.free()
-    propsBuf.free()
-    labelBuf.free()
-    kindBuf.free()
+    props_buf.free()
+    label_buf.free()
+    kind_buf.free()
     return result
 }
 
@@ -95,7 +95,7 @@ class Rectangle {
     static Widget anchored(width: int, height: int, color: int, anchor: Anchor) {
         return __uikit_component(2,31,"",width,height,color,__uikit_anchor_code(anchor))
     }
-    static Widget anchoredRounded(width: int, height: int, color: int, radius: int, anchor: Anchor) {
+    static Widget anchored_rounded(width: int, height: int, color: int, radius: int, anchor: Anchor) {
         mut packed = -1
         code = __uikit_anchor_code(anchor)
         if code >= 0 && radius >= 0 && radius <= 256 { packed = radius*4096+code }
@@ -174,20 +174,20 @@ class Spinner {
 }
 class ButtonEvent {
     marker: int
-    static Widget new(label: &str, width: int, height: int, eventId: int) {
-        return __uikit_component(2,4,label,width,height,eventId,0)
+    static Widget new(label: &str, width: int, height: int, event_id: int) {
+        return __uikit_component(2,4,label,width,height,event_id,0)
     }
 }
 class SliderEvent {
     marker: int
-    static Widget new(minimum: int, maximum: int, value: int, eventId: int) {
-        return __uikit_component(2,5,"",minimum,maximum,value,eventId)
+    static Widget new(minimum: int, maximum: int, value: int, event_id: int) {
+        return __uikit_component(2,5,"",minimum,maximum,value,event_id)
     }
 }
 class FlexSpacer {
     marker: int
-    static Widget new(minLength: int) {
-        return __uikit_component(2,11,"",minLength,0,0,0)
+    static Widget new(min_length: int) {
+        return __uikit_component(2,11,"",min_length,0,0,0)
     }
 }
 class StretchDivider {
@@ -235,11 +235,11 @@ class ZStack {
     }
 }
 // Nested layout factories use exactly the same validated renderer
-// convenience routes as Window.beginGrid/Scroll/List/Tabs.
+// convenience routes as Window.begin_grid/Scroll/List/Tabs.
 class Grid {
     marker: int
-    static Layout new(columns: int, gap: int, cellHeight: int) {
-        return Layout { kind: 6, spacing: columns, padding: gap, alignment: cellHeight, height: 0 }
+    static Layout new(columns: int, gap: int, cell_height: int) {
+        return Layout { kind: 6, spacing: columns, padding: gap, alignment: cell_height, height: 0 }
     }
 }
 class Scroll {
@@ -250,14 +250,14 @@ class Scroll {
 }
 class ListView {
     marker: int
-    static Layout new(width: int, height: int, itemHeight: int) {
-        return Layout { kind: 8, spacing: width, padding: height, alignment: itemHeight, height: 0 }
+    static Layout new(width: int, height: int, item_height: int) {
+        return Layout { kind: 8, spacing: width, padding: height, alignment: item_height, height: 0 }
     }
 }
 class TabBar {
     marker: int
-    static Layout new(width: int, height: int, selected: int, eventId: int) {
-        return Layout { kind: 9, spacing: width, padding: height, alignment: selected, height: eventId }
+    static Layout new(width: int, height: int, selected: int, event_id: int) {
+        return Layout { kind: 9, spacing: width, padding: height, alignment: selected, height: event_id }
     }
 }
 class TabItem {
@@ -272,14 +272,14 @@ class Align {
     static int center() { return 1 }
     static int end() { return 2 }
     static int stretch() { return 3 }
-    static int topLeading() { return 4 }
+    static int top_leading() { return 4 }
     static int top() { return 5 }
-    static int topTrailing() { return 6 }
+    static int top_trailing() { return 6 }
     static int leading() { return 7 }
     static int trailing() { return 8 }
-    static int bottomLeading() { return 9 }
+    static int bottom_leading() { return 9 }
     static int bottom() { return 10 }
-    static int bottomTrailing() { return 11 }
+    static int bottom_trailing() { return 11 }
 }
 class Color {
     marker: int
@@ -309,14 +309,14 @@ class Anchor {
     static Anchor bottom(margin: int) { return Anchor { position: 2, margin: margin } }
     static Anchor left(margin: int) { return Anchor { position: 3, margin: margin } }
     static Anchor right(margin: int) { return Anchor { position: 4, margin: margin } }
-    static Anchor topLeft(margin: int) { return Anchor { position: 5, margin: margin } }
-    static Anchor topCenter(margin: int) { return Anchor { position: 6, margin: margin } }
-    static Anchor topRight(margin: int) { return Anchor { position: 7, margin: margin } }
-    static Anchor centerLeft(margin: int) { return Anchor { position: 8, margin: margin } }
-    static Anchor centerRight(margin: int) { return Anchor { position: 9, margin: margin } }
-    static Anchor bottomLeft(margin: int) { return Anchor { position: 10, margin: margin } }
-    static Anchor bottomCenter(margin: int) { return Anchor { position: 11, margin: margin } }
-    static Anchor bottomRight(margin: int) { return Anchor { position: 12, margin: margin } }
+    static Anchor top_left(margin: int) { return Anchor { position: 5, margin: margin } }
+    static Anchor top_center(margin: int) { return Anchor { position: 6, margin: margin } }
+    static Anchor top_right(margin: int) { return Anchor { position: 7, margin: margin } }
+    static Anchor center_left(margin: int) { return Anchor { position: 8, margin: margin } }
+    static Anchor center_right(margin: int) { return Anchor { position: 9, margin: margin } }
+    static Anchor bottom_left(margin: int) { return Anchor { position: 10, margin: margin } }
+    static Anchor bottom_center(margin: int) { return Anchor { position: 11, margin: margin } }
+    static Anchor bottom_right(margin: int) { return Anchor { position: 12, margin: margin } }
 }
 func int __uikit_anchor_code(anchor: Anchor) {
     if anchor.position < 0 || anchor.position > 12 || anchor.margin < 0 || anchor.margin > 256 { return -1 }
@@ -333,7 +333,7 @@ class RadioButton {
 
 class Window {
     handle: int
-    int addScene(scene: Scene3D) {
+    int add_scene(scene: Scene3D) {
         if scene.handle<0 {return scene.handle}
         return native_service(1484,self.handle,scene.handle,0,0)
     }
@@ -355,7 +355,7 @@ class Window {
     int button(text: &str, width: int, height: int) { return __uikit_widget(self.handle,2,text,width,height,0) }
     int input(text: &str, width: int, height: int) { return __uikit_widget(self.handle,3,text,width,height,0) }
     int rectangle(width: int, height: int, color: int) { return __uikit_widget(self.handle,4,"",width,height,color) }
-    int textArea(text: &str, width: int, height: int) { return __uikit_widget(self.handle,5,text,width,height,0) }
+    int text_area(text: &str, width: int, height: int) { return __uikit_widget(self.handle,5,text,width,height,0) }
     int image(path: &str, width: int, height: int) { return __uikit_widget(self.handle,6,path,width,height,0) }
     int counter(text: &str, initial: int) { return __uikit_widget(self.handle,7,text,initial,0,0) }
     int toggle(text: &str, checked: bool) {
@@ -366,12 +366,12 @@ class Window {
     int slider(min: int, max: int, value: int) { return __uikit_widget(self.handle,9,"",min,max,value) }
     int spacer(length: int) { return __uikit_widget(self.handle,10,"",length,0,0) }
     int divider(color: int) { return __uikit_widget(self.handle,11,"",color,0,0) }
-    int beginStack(horizontal: bool, gap: int, padding: int) {
+    int begin_stack(horizontal: bool, gap: int, padding: int) {
         mut dir = 0
         if horizontal { dir = 1 }
         return native_service(832,self.handle,dir,gap,padding)
     }
-    int endStack() { return native_service(833,self.handle,0,0,0) }
+    int end_stack() { return native_service(833,self.handle,0,0,0) }
     int checkbox(label: &str, checked: bool) {
         mut value = 0
         if checked { value = 1 }
@@ -379,17 +379,17 @@ class Window {
     }
     int progress(value: int, max: int, width: int, height: int) { return __uikit_easy(self.handle,2,"",value,max,width,height) }
     int spinner(radius: int, color: int) { return __uikit_easy(self.handle,3,"",radius,color,0,0) }
-    int buttonEvent(label: &str, width: int, height: int, eventId: int) { return __uikit_easy(self.handle,4,label,width,height,eventId,0) }
-    int sliderEvent(min: int, max: int, value: int, eventId: int) { return __uikit_easy(self.handle,5,"",min,max,value,eventId) }
-    int beginGrid(columns: int, gap: int, cellHeight: int) { return __uikit_easy(self.handle,6,"",columns,gap,cellHeight,0) }
-    int beginScroll(width: int, height: int, gap: int) { return __uikit_easy(self.handle,7,"",width,height,gap,0) }
-    int beginList(width: int, height: int, itemHeight: int) { return __uikit_easy(self.handle,8,"",width,height,itemHeight,0) }
-    int beginTabs(width: int, height: int, selected: int, eventId: int) { return __uikit_easy(self.handle,9,"",width,height,selected,eventId) }
+    int button_event(label: &str, width: int, height: int, event_id: int) { return __uikit_easy(self.handle,4,label,width,height,event_id,0) }
+    int slider_event(min: int, max: int, value: int, event_id: int) { return __uikit_easy(self.handle,5,"",min,max,value,event_id) }
+    int begin_grid(columns: int, gap: int, cell_height: int) { return __uikit_easy(self.handle,6,"",columns,gap,cell_height,0) }
+    int begin_scroll(width: int, height: int, gap: int) { return __uikit_easy(self.handle,7,"",width,height,gap,0) }
+    int begin_list(width: int, height: int, item_height: int) { return __uikit_easy(self.handle,8,"",width,height,item_height,0) }
+    int begin_tabs(width: int, height: int, selected: int, event_id: int) { return __uikit_easy(self.handle,9,"",width,height,selected,event_id) }
     int tab(label: &str) { return __uikit_easy(self.handle,10,label,0,0,0,0) }
     int widget(component: Widget) {
         label = Buffer { handle: component.label_handle }
         if !label.valid() { return -7 }
-        text = label.toString()
+        text = label.to_string()
         mut result = -3
         if component.route == 1 && component.kind >= 1 && component.kind <= 11 {
             result = __uikit_widget(self.handle,component.kind,text,component.a,component.b,component.c)
@@ -409,40 +409,40 @@ class Window {
         return __uikit_easy(self.handle,layout.kind+3,"",layout.spacing,layout.padding,layout.alignment,layout.height)
     }
     int end() { return native_service(833,self.handle,0,0,0) }
-    int widgetJson(kind: &str, label: &str, propertiesJson: &str) { return __uikit_element(self.handle,kind,label,propertiesJson,0) }
-    int rootLayout(kind: &str, propertiesJson: &str) { return __uikit_element(self.handle,kind,"",propertiesJson,2) }
-    int beginHStack(propertiesJson: &str) { return __uikit_element(self.handle,"HStack","",propertiesJson,1) }
-    int beginVStack(propertiesJson: &str) { return __uikit_element(self.handle,"VStack","",propertiesJson,1) }
-    int beginZStack(propertiesJson: &str) { return __uikit_element(self.handle,"ZStack","",propertiesJson,1) }
-    int beginStackAligned(horizontal: bool, spacing: int, padding: int, alignment: &str) {
+    int widget_json(kind: &str, label: &str, properties_json: &str) { return __uikit_element(self.handle,kind,label,properties_json,0) }
+    int root_layout(kind: &str, properties_json: &str) { return __uikit_element(self.handle,kind,"",properties_json,2) }
+    int begin_hstack(properties_json: &str) { return __uikit_element(self.handle,"HStack","",properties_json,1) }
+    int begin_vstack(properties_json: &str) { return __uikit_element(self.handle,"VStack","",properties_json,1) }
+    int begin_zstack(properties_json: &str) { return __uikit_element(self.handle,"ZStack","",properties_json,1) }
+    int begin_stack_aligned(horizontal: bool, spacing: int, padding: int, alignment: &str) {
         mut dir = 0
         if horizontal { dir = 1 }
         return __uikit_easy(self.handle,13,alignment,dir,spacing,padding,0)
     }
-    int flexSpacer(minLength: int) { return __uikit_easy(self.handle,11,"",minLength,0,0,0) }
-    int stretchDivider(thickness: int, color: int) { return __uikit_easy(self.handle,12,"",thickness,color,0,0) }
-    int beginContainer(kind: &str, propertiesJson: &str) { return __uikit_element(self.handle,kind,"",propertiesJson,1) }
-    int endContainer() { return native_service(833,self.handle,0,0,0) }
-    int signalSlider(signal: int, minimum: int, maximum: int, value: int) {
+    int flex_spacer(min_length: int) { return __uikit_easy(self.handle,11,"",min_length,0,0,0) }
+    int stretch_divider(thickness: int, color: int) { return __uikit_easy(self.handle,12,"",thickness,color,0,0) }
+    int begin_container(kind: &str, properties_json: &str) { return __uikit_element(self.handle,kind,"",properties_json,1) }
+    int end_container() { return native_service(833,self.handle,0,0,0) }
+    int signal_slider(signal: int, minimum: int, maximum: int, value: int) {
         return __uikit_easy(self.handle,14,"",signal,minimum,maximum,value)
     }
-    int signalInt(signal: int, initial: int) { return __uikit_easy(self.handle,15,"",signal,initial,0,0) }
-    int signalBool(signal: int, initial: bool) {
+    int signal_int(signal: int, initial: int) { return __uikit_easy(self.handle,15,"",signal,initial,0,0) }
+    int signal_bool(signal: int, initial: bool) {
         mut value = 0
         if initial { value = 1 }
         return __uikit_easy(self.handle,15,"",signal,value,0,0)
     }
-    int signalString(signal: int, initial: &str) {
+    int signal_string(signal: int, initial: &str) {
         return __uikit_easy(self.handle,24,initial,signal,0,0,0)
     }
-    int pollEvent(timeout: int) { return native_service(1231,self.handle,timeout,0,0) }
-    int tryPollEvent() { return self.pollEvent(0) }
-    int progressPercent(value: int, width: int, height: int) {
+    int poll_event(timeout: int) { return native_service(1231,self.handle,timeout,0,0) }
+    int try_poll_event() { return self.poll_event(0) }
+    int progress_percent(value: int, width: int, height: int) {
         if value < 0 || value > 100 { return -3 }
         return self.progress(value,100,width,height)
     }
-    int eventValue() { return native_service(1232,self.handle,0,0,0) }
-    int droppedEvents() { return native_service(1233,self.handle,0,0,0) }
+    int event_value() { return native_service(1232,self.handle,0,0,0) }
+    int dropped_events() { return native_service(1233,self.handle,0,0,0) }
     int show() { return native_service(835,self.handle,0,0,0) }
     int wait(timeout: int) { return native_service(836,self.handle,timeout,0,0) }
     int capture(path: &str, timeout: int) {
@@ -548,7 +548,7 @@ class SignalText {
     str text() {
         data = Buffer { handle: self.text_handle }
         if !data.valid() { return "" }
-        return data.toString()
+        return data.to_string()
     }
     int close() {
         data = Buffer { handle: self.text_handle }
@@ -567,23 +567,23 @@ func SignalText __uikit_signal_text(out: Buffer, size: int) {
 }
 
 class SignalBridge {
-    windowHandle: int
+    window_handle: int
     signal: int
     static NamedSignalBridge bind_named(window: Window, name: &str) {
         return NamedSignalBridge::bind(window,name)
     }
     static SignalBridge bind(window: Window, signal: int) {
-        return SignalBridge { windowHandle: window.handle, signal: signal }
+        return SignalBridge { window_handle: window.handle, signal: signal }
     }
     SignalRead get_i32() {
-        raw = native_service(1235,self.windowHandle,self.signal,0,0)
+        raw = native_service(1235,self.window_handle,self.signal,0,0)
         if raw > 0 && raw <= 4294967296 {
             return SignalRead { code: 0, number: raw-2147483649 }
         }
         if raw < 0 { return SignalRead { code: raw, number: 0 } }
         return SignalRead { code: -1, number: 0 }
     }
-    int set_i32(value: int) { return native_service(1236,self.windowHandle,self.signal,value,0) }
+    int set_i32(value: int) { return native_service(1236,self.window_handle,self.signal,value,0) }
     bool get_bool() {
         r = self.get_i32()
         return r.ok() && r.value() != 0
@@ -602,13 +602,13 @@ class SignalBridge {
         if !out.valid() { return -7 }
         cap = __mika_buffer_size(out)
         if cap <= 0 { return -3 }
-        return native_service(1237,self.windowHandle,self.signal,__mika_buffer_base(out,cap),cap)
+        return native_service(1237,self.window_handle,self.signal,__mika_buffer_base(out,cap),cap)
     }
     int set_string(value: &str) {
         n = value.byte_len()
         if n > 4096 { return -3 }
         buf = Buffer::from(value)
-        result = native_service(1238,self.windowHandle,self.signal,__mika_buffer_base(buf,n),n)
+        result = native_service(1238,self.window_handle,self.signal,__mika_buffer_base(buf,n),n)
         buf.free()
         return result
     }
@@ -617,25 +617,25 @@ class SignalBridge {
 
 // Name-bound handle; close releases its owned name buffer, not the window.
 class NamedSignalBridge {
-    windowHandle: int
+    window_handle: int
     name_handle: int
     static NamedSignalBridge bind(window: Window, name: &str) {
         n = name.byte_len()
-        if n == 0 || n > 64 { return NamedSignalBridge { windowHandle: window.handle, name_handle: 0 } }
+        if n == 0 || n > 64 { return NamedSignalBridge { window_handle: window.handle, name_handle: 0 } }
         buf = Buffer::from(name)
-        return NamedSignalBridge { windowHandle: window.handle, name_handle: buf.handle }
+        return NamedSignalBridge { window_handle: window.handle, name_handle: buf.handle }
     }
     SignalRead get_i32() {
         name = Buffer { handle: self.name_handle }
         if !name.valid() { return SignalRead { code: -3, number: 0 } }
-        w = Window { handle: self.windowHandle }
-        return w.get_named_i32(name.toString())
+        w = Window { handle: self.window_handle }
+        return w.get_named_i32(name.to_string())
     }
     int set_i32(value: int) {
         name = Buffer { handle: self.name_handle }
         if !name.valid() { return -3 }
-        w = Window { handle: self.windowHandle }
-        return w.set_named_i32(name.toString(),value)
+        w = Window { handle: self.window_handle }
+        return w.set_named_i32(name.to_string(),value)
     }
     bool get_bool() {
         r = self.get_i32()
@@ -649,14 +649,14 @@ class NamedSignalBridge {
     SignalText get_string() {
         name = Buffer { handle: self.name_handle }
         if !name.valid() { return SignalText { code: -3, text_handle: 0 } }
-        w = Window { handle: self.windowHandle }
-        return w.get_named_string(name.toString())
+        w = Window { handle: self.window_handle }
+        return w.get_named_string(name.to_string())
     }
     int set_string(value: &str) {
         name = Buffer { handle: self.name_handle }
         if !name.valid() { return -3 }
-        w = Window { handle: self.windowHandle }
-        return w.set_named_string(name.toString(),value)
+        w = Window { handle: self.window_handle }
+        return w.set_named_string(name.to_string(),value)
     }
     int close() {
         name = Buffer { handle: self.name_handle }
@@ -697,8 +697,8 @@ class Camera3D {
     yaw: int
     pitch: int
     zoom: int
-    static Camera3D new(x:int,y:int,z:int,yaw:int,pitch:int,zoomPercent:int) {
-        return Camera3D { x:x,y:y,z:z,yaw:yaw,pitch:pitch,zoom:zoomPercent }
+    static Camera3D new(x:int,y:int,z:int,yaw:int,pitch:int,zoom_percent:int) {
+        return Camera3D { x:x,y:y,z:z,yaw:yaw,pitch:pitch,zoom:zoom_percent }
     }
 }
 class Material3D {
@@ -713,10 +713,10 @@ class Material3D {
     static Material3D caster(color:int) {
         return Material3D { color:color,roughness:-1,metallic:-1,opacity:-1,shadows:1 }
     }
-    static Material3D pbr(color:int,roughnessPercent:int,metallicPercent:int,opacityPercent:int,castsShadow:bool) {
+    static Material3D pbr(color:int,roughness_percent:int,metallic_percent:int,opacity_percent:int,casts_shadow:bool) {
         mut shadow=0
-        if castsShadow { shadow=1 }
-        return Material3D { color:color,roughness:roughnessPercent,metallic:metallicPercent,opacity:opacityPercent,shadows:shadow }
+        if casts_shadow { shadow=1 }
+        return Material3D { color:color,roughness:roughness_percent,metallic:metallic_percent,opacity:opacity_percent,shadows:shadow }
     }
 }
 class Shadow3D {
@@ -753,10 +753,10 @@ class Scene3D {
     static Scene3D new(height:int,background:int) {
         return Scene3D { handle:native_service(1480,height,background,0,0) }
     }
-    static Scene3D withShadows(height:int,background:int,mode:int) {
+    static Scene3D with_shadows(height:int,background:int,mode:int) {
         return Scene3D { handle:native_service(1480,height,background,mode,0) }
     }
-    static Scene3D scene25D(height:int,background:int,mode:int) {
+    static Scene3D scene_25d(height:int,background:int,mode:int) {
         return Scene3D { handle:native_service(1480,height,background,mode,1) }
     }
     int status() {
@@ -776,29 +776,29 @@ class Scene3D {
     int model(path:&str,x:int,y:int,z:int,scale:int,material:Material3D) {
         return self.mesh(path,x,y,z,scale,0,0,0,material)
     }
-    int texturedModel(path:&str,albedo:&str,x:int,y:int,z:int,scale:int,material:Material3D) {
+    int textured_model(path:&str,albedo:&str,x:int,y:int,z:int,scale:int,material:Material3D) {
         return __uikit_scene_mesh(self.handle,path,albedo,x,y,z,scale,0,0,0,material)
     }
-    int directionalLight(dxMilli:int,dyMilli:int,dzMilli:int,intensityPercent:int,color:int,castsShadow:bool) {
+    int directional_light(dx_milli:int,dy_milli:int,dz_milli:int,intensity_percent:int,color:int,casts_shadow:bool) {
         mut shadow=0
-        if castsShadow {shadow=1}
-        return __uikit_scene_words(1483,self.handle,[0,0,0,0,dxMilli,dyMilli,dzMilli,0,0,intensityPercent,color,shadow])
+        if casts_shadow {shadow=1}
+        return __uikit_scene_words(1483,self.handle,[0,0,0,0,dx_milli,dy_milli,dz_milli,0,0,intensity_percent,color,shadow])
     }
-    int pointLight(x:int,y:int,z:int,radius:int,intensityPercent:int,color:int,castsShadow:bool) {
+    int point_light(x:int,y:int,z:int,radius:int,intensity_percent:int,color:int,casts_shadow:bool) {
         mut shadow=0
-        if castsShadow {shadow=1}
-        return __uikit_scene_words(1483,self.handle,[1,x,y,z,0,0,0,radius,0,intensityPercent,color,shadow])
+        if casts_shadow {shadow=1}
+        return __uikit_scene_words(1483,self.handle,[1,x,y,z,0,0,0,radius,0,intensity_percent,color,shadow])
     }
-    int spotLight(x:int,y:int,z:int,dxMilli:int,dyMilli:int,dzMilli:int,radius:int,angle:int,intensityPercent:int,color:int,castsShadow:bool) {
+    int spot_light(x:int,y:int,z:int,dx_milli:int,dy_milli:int,dz_milli:int,radius:int,angle:int,intensity_percent:int,color:int,casts_shadow:bool) {
         mut shadow=0
-        if castsShadow {shadow=1}
-        return __uikit_scene_words(1483,self.handle,[2,x,y,z,dxMilli,dyMilli,dzMilli,radius,angle,intensityPercent,color,shadow])
+        if casts_shadow {shadow=1}
+        return __uikit_scene_words(1483,self.handle,[2,x,y,z,dx_milli,dy_milli,dz_milli,radius,angle,intensity_percent,color,shadow])
     }
-    int directionalShadowMap(dxMilli:int,dyMilli:int,dzMilli:int,intensityPercent:int,color:int,size:int,biasMicros:int,radius:int,strengthPercent:int) {
-        return __uikit_scene_words(1488,self.handle,[dxMilli,dyMilli,dzMilli,intensityPercent,color,size,biasMicros,radius,strengthPercent])
+    int directional_shadow_map(dx_milli:int,dy_milli:int,dz_milli:int,intensity_percent:int,color:int,size:int,bias_micros:int,radius:int,strength_percent:int) {
+        return __uikit_scene_words(1488,self.handle,[dx_milli,dy_milli,dz_milli,intensity_percent,color,size,bias_micros,radius,strength_percent])
     }
-    int postProcess(bloom:int,threshold:int,exposure:int,toneMap:int,ssao:int,ssr:int,focus:int,dof:int) {
-        return __uikit_scene_words(1487,self.handle,[bloom,threshold,exposure,toneMap,ssao,ssr,focus,dof])
+    int post_process(bloom:int,threshold:int,exposure:int,tone_map:int,ssao:int,ssr:int,focus:int,dof:int) {
+        return __uikit_scene_words(1487,self.handle,[bloom,threshold,exposure,tone_map,ssao,ssr,focus,dof])
     }
     int close() {return native_service(1485,self.handle,0,0,0)}
 }

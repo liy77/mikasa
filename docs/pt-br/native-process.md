@@ -27,7 +27,7 @@ import { Command } from @command
 func main() {
     cmd = Command::new("git").arg("--version")
     cmd.env("GIT_OPTIONAL_LOCKS","0")
-    cmd.currentDir(".")
+    cmd.current_dir(".")
     cmd.stdin("")
     result = cmd.output(5000)
     println(result.status())
@@ -37,7 +37,7 @@ func main() {
 }
 ```
 
-Cada arg é um argumento literal, inclusive com espaços ou metacaracteres. O ambiente pertence ao filho: envClear remove variáveis herdadas e preserva overrides explícitos do builder. Informe um caminho literal ou nome de executável, procurado somente em entradas absolutas do PATH efetivo. No Windows são aceitos .exe/.com reais (nomes sem extensão podem ganhar esses sufixos); scripts .bat/.cmd não são executados implicitamente. No Unix o arquivo deve ser executável. Caminhos relativos explícitos são resolvidos no diretório do chamador antes de currentDir. Se remover ou limpar PATH, use caminho explícito ou configure PATH no builder.
+Cada arg é um argumento literal, inclusive com espaços ou metacaracteres. O ambiente pertence ao filho: env_clear remove variáveis herdadas e preserva overrides explícitos do builder. Informe um caminho literal ou nome de executável, procurado somente em entradas absolutas do PATH efetivo. No Windows são aceitos .exe/.com reais (nomes sem extensão podem ganhar esses sufixos); scripts .bat/.cmd não são executados implicitamente. No Unix o arquivo deve ser executável. Caminhos relativos explícitos são resolvidos no diretório do chamador antes de current_dir. Se remover ou limpar PATH, use caminho explícito ou configure PATH no builder.
 
 ## Ciclo de vida assíncrono
 
@@ -67,11 +67,11 @@ spawn cria o processo imediatamente e o monitora num worker host. Seu timeout ob
 | --- | --- |
 | `new(program)` (estático) | Builder independente. |
 | `arg(value)` | Adiciona um argumento literal; retorna builder encadeável. |
-| `currentDir(path)` | Diretório de trabalho do filho. |
-| `env(key,value), envRemove(key), envClear()` | Altera ambiente somente do filho. |
-| `stdin(text), stdinBytes(Vec<int>)` | Texto UTF-8 ou bytes 0–255, até 64 KiB; stdin fechado por padrão. |
+| `current_dir(path)` | Diretório de trabalho do filho. |
+| `env(key,value), env_remove(key), env_clear()` | Altera ambiente somente do filho. |
+| `stdin(text), stdin_bytes(Vec<int>)` | Texto UTF-8 ou bytes 0–255, até 64 KiB; stdin fechado por padrão. |
 | `valid(), status()` | Validade, 0 em sucesso; erro de mutação fica registrado. |
-| `spawn(timeoutMs), output(timeoutMs)` | Processo monitorado ou captura concluída; 1–60000 ms. |
+| `spawn(timeout_ms), output(timeout_ms)` | Processo monitorado ou captura concluída; 1–60000 ms. |
 | `close()` | Libera builder, independentemente dos filhos. |
 
 | Método Child | Resultado |
@@ -80,9 +80,9 @@ spawn cria o processo imediatamente e o monitora num worker host. Seu timeout ob
 | `status()` | Código de saída ou erro/status negativo; -7 pendente. |
 | `wait(ms)` | Código de saída, erro negativo ou -8 timeout de espera (0–60000 ms); não cancela. |
 | `kill()` | Solicita encerramento apenas do próprio filho direto. |
-| `stdoutLen(), stderrLen()` | Tamanho capturado em bytes após término. |
+| `stdout_len(), stderr_len()` | Tamanho capturado em bytes após término. |
 | `stdout(), stderr()` | Texto UTF-8 completo de até 64 KiB; vazio se indisponível, inválido ou maior. |
-| `stdoutChunk(offset,count), stderrChunk(offset,count)` | Vetor de bytes binários, até 64 KiB por bloco. |
+| `stdout_chunk(offset,count), stderr_chunk(offset,count)` | Vetor de bytes binários, até 64 KiB por bloco. |
 | `close()` | Libera saída e coleta o filho. |
 
 Códigos: -1 entrada inválida, -2 executável/caminho ausente, -3 permissão, -4 colisão de pasta de captura, -5 I/O/sistema, -6 handle inválido, -7 rodando, -8 timeout, -9 limite de capacidade/saída, -10 caminho de executável não UTF-8 e -256 sinal sem código numérico. Um código de saída normal (mesmo não zero) não é erro de lançamento. Consulte done() para distinguir timeout de espera de prazo de vida expirado.
@@ -93,7 +93,7 @@ Não é uma sandbox nem shell. A API anterior de manifesto separado por NUL cont
 
 ### Captura binária completa com limite explícito
 
-`child.stdoutCapture(limit)` e `child.stderrCapture(limit)` devolvem um
+`child.stdout_capture(limit)` e `child.stderr_capture(limit)` devolvem um
 `ProcessCapture` independente do filho. O limite solicitado aceita de zero
 até 8 MiB, respeitando o limite combinado existente de captura do processo.
 `status` vale zero se a captura está disponível, −9 se exceder o limite,

@@ -101,7 +101,7 @@ fn requests_share_one_connection() {
     for _ in 0..5 {
         let mut q = HttpRequest::post(&format!("{at}/echo"));
         assert_eq!(q.header("X-Two", "a:b"), 0);
-        assert_eq!(q.bodyText("{}"), 0);
+        assert_eq!(q.body_text("{}"), 0);
         let r = q.send();
         assert!(r.ok(), "{}", r.status());
         assert_eq!(r.header("x-kind"), Some("Echo"));
@@ -118,7 +118,7 @@ fn split_responses_reuse_the_direct_connection() {
     for _ in 0..6 {
         let response = q.send();
         assert_eq!(response.status(), 200);
-        assert_eq!(response.bodyLength(), 900_000);
+        assert_eq!(response.body_length(), 900_000);
     }
     assert_eq!(taken.load(Ordering::SeqCst), 1);
 }
@@ -126,7 +126,7 @@ fn split_responses_reuse_the_direct_connection() {
 #[test]
 fn a_connection_made_ahead_is_used() {
     let (at, taken) = server();
-    HttpRequest::get(&format!("{at}/v1/chat?key=1")).connectAhead();
+    HttpRequest::get(&format!("{at}/v1/chat?key=1")).connect_ahead();
     let start = Instant::now();
     while taken.load(Ordering::SeqCst) == 0 && start.elapsed() < Duration::from_secs(5) {
         std::thread::sleep(Duration::from_millis(5));
@@ -146,12 +146,12 @@ fn refusals_are_answers_and_redirects_are_opt_in() {
     assert_eq!(away.send().status(), 302);
     assert_eq!(away.redirects(2), 0);
     let r = away.send();
-    assert!(r.ok() && r.finalUrl().ends_with("/echo"));
+    assert!(r.ok() && r.final_url().ends_with("/echo"));
     let mut big = HttpRequest::get(&format!("{at}/big"));
     big.limit(1000);
     assert_eq!(big.send().status(), TOO_LARGE);
     assert_eq!(
-        HttpRequest::get(&format!("{at}/big")).send().bodyLength(),
+        HttpRequest::get(&format!("{at}/big")).send().body_length(),
         900_000
     );
 }
@@ -178,7 +178,7 @@ fn lines_arrive_one_by_one() {
     });
     let never = AtomicBool::new(false);
     let mut seen = Vec::new();
-    let r = HttpRequest::get(&format!("{at}/lines")).sendLines(&never, |l| {
+    let r = HttpRequest::get(&format!("{at}/lines")).send_lines(&never, |l| {
         if !l.is_empty() {
             seen.push(l.to_owned());
             ack.send(()).unwrap();
@@ -189,9 +189,9 @@ fn lines_arrive_one_by_one() {
     assert!(r.ok());
     assert_eq!(seen, ["data: 0", "data: 1", "data: 2"]);
     let (at, _) = server();
-    let r = HttpRequest::get(&format!("{at}/bad")).sendLines(&never, |_| true);
+    let r = HttpRequest::get(&format!("{at}/bad")).send_lines(&never, |_| true);
     assert_eq!((r.status(), r.text().as_str()), (429, "{\"error\":1}"));
-    let r = HttpRequest::get(&format!("{at}/lines")).sendLines(&never, |_| false);
+    let r = HttpRequest::get(&format!("{at}/lines")).send_lines(&never, |_| false);
     assert_eq!(r.status(), CANCELLED);
 }
 
@@ -206,7 +206,7 @@ fn a_silent_server_can_be_cancelled_and_times_out() {
     });
     let mut q = HttpRequest::get(&format!("{at}/silent"));
     let start = Instant::now();
-    assert_eq!(q.sendLines(&cancel, |_| true).status(), CANCELLED);
+    assert_eq!(q.send_lines(&cancel, |_| true).status(), CANCELLED);
     assert!(start.elapsed() < Duration::from_millis(400));
     q.timeout(200);
     assert_eq!(q.send().status(), TIMEOUT);
@@ -246,7 +246,7 @@ fn many_answers_arrive_side_by_side() {
     assert!(start.elapsed() < Duration::from_millis(200));
     for stream in &mut open {
         assert_eq!(stream.status(), 200);
-        assert_eq!(stream.nextLine().as_deref(), Some("data: 0"));
+        assert_eq!(stream.next_line().as_deref(), Some("data: 0"));
     }
     for stream in open {
         assert_eq!(stream.finish().text(), "\ndata: 1\r\n\ndata: 2\r\n\n");
@@ -259,7 +259,7 @@ fn many_answers_arrive_side_by_side() {
     while stream.wait(1000) < 2 {}
     let (mut room, mut all) = (vec![0; 70_000], 0);
     loop {
-        match stream.readInto(&mut room) {
+        match stream.read_into(&mut room) {
             0 => break,
             n if n > 0 => all += n,
             n => panic!("{n}"),
@@ -274,24 +274,24 @@ fn large_bodies_files_forms_and_parts() {
     let url = format!("{at}/echo");
     let mut q = HttpRequest::post(&url);
     for _ in 0..30 {
-        assert_eq!(q.appendBody(&[b'x'; 100_000]), 0);
+        assert_eq!(q.append_body(&[b'x'; 100_000]), 0);
     }
     let r = q.send();
-    assert!(r.bodyLength() > 3_000_000 && r.text().contains("content-length: 3000000"));
+    assert!(r.body_length() > 3_000_000 && r.text().contains("content-length: 3000000"));
 
     let path = std::env::temp_dir().join(format!("mikasa-http-up-{}", std::process::id()));
     std::fs::write(&path, vec![b'y'; 700_000]).unwrap();
-    assert_eq!(q.bodyFile(&path), 0);
+    assert_eq!(q.body_file(&path), 0);
     for _ in 0..2 {
         let r = q.send();
         assert!(r.text().contains("content-length: 700000") && r.text().ends_with("yyy"));
     }
     std::fs::remove_file(&path).unwrap();
-    assert!(q.bodyFile(&path) < 0);
+    assert!(q.body_file(&path) < 0);
 
     let mut q = HttpRequest::post(&url);
-    assert_eq!(q.formField("a b", "1&2"), 0);
-    assert_eq!(q.formField("c", "\u{e9}"), 0);
+    assert_eq!(q.form_field("a b", "1&2"), 0);
+    assert_eq!(q.form_field("c", "\u{e9}"), 0);
     let said = q.send().text();
     assert!(said.contains("content-type: application/x-www-form-urlencoded"));
     assert!(said.ends_with("a+b=1%262&c=%C3%A9"));
@@ -314,7 +314,7 @@ fn large_bodies_files_forms_and_parts() {
 
     let mut q = HttpRequest::get(&format!("{at}/none"));
     assert_eq!(q.query("q", "a b&c"), 0);
-    assert!(q.send().finalUrl().ends_with("/none?q=a+b%26c"));
+    assert!(q.send().final_url().ends_with("/none?q=a+b%26c"));
 }
 
 #[test]
@@ -325,7 +325,7 @@ fn direct_reads_keep_limits_and_updated_queries() {
     assert!(q.send().ok());
     assert_eq!(q.query("term", "a b"), 0);
     let reply = q.send();
-    assert!(reply.finalUrl().ends_with("/echo?term=a+b"));
+    assert!(reply.final_url().ends_with("/echo?term=a+b"));
     assert_eq!(reply.status(), 404);
     assert_eq!(taken.load(Ordering::SeqCst), 1);
     let mut q = HttpRequest::get(&format!("{at}/lines"));
@@ -357,7 +357,7 @@ fn direct_driver_excludes_custom_policies_and_nested_runtimes() {
     q.proxy("");
     assert!(!direct::eligible(&q));
     let mut q = HttpRequest::get(&at);
-    q.bodyText("payload");
+    q.body_text("payload");
     assert!(!direct::eligible(&q));
 }
 
@@ -390,7 +390,7 @@ fn secure_protocols_check_trust_and_report_the_negotiated_version() {
         assert_eq!(request.timeout(5000), 0);
         assert_eq!(request.protocol(protocol), 0);
         assert!(request.send().status() < 0);
-        assert_eq!(request.addRoot(root), 0);
+        assert_eq!(request.add_root(root), 0);
         let client = std::thread::spawn(move || request.send());
         let incoming = server
             .accept(Instant::now() + Duration::from_secs(5))
@@ -410,7 +410,7 @@ fn secure_protocols_check_trust_and_report_the_negotiated_version() {
 
 #[test]
 fn protocol_validation_does_not_fall_back_to_plaintext() {
-    let mut request = HttpRequest::queryRequest("http://127.0.0.1/");
+    let mut request = HttpRequest::query_request("http://127.0.0.1/");
     assert_eq!(request.protocol(3), INVALID);
     assert_eq!(request.protocol(4), INVALID);
     let mut request = HttpRequest::get("https://127.0.0.1/");

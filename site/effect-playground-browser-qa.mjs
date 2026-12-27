@@ -82,7 +82,7 @@ try {
    assert.equal(await js('document.querySelector("[data-effect-sound]").getAttribute("aria-pressed")'),'true');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("role")'),'combobox');
    await js('document.querySelector(".effect-picker-button").focus()');
-   assert.equal(await js('(()=>{const input=document.querySelector(".effect-library input");input.value="allPure";input.dispatchEvent(new Event("input"));return document.querySelectorAll(".effect-matches button").length})()'),1);
+   assert.equal(await js('(()=>{const input=document.querySelector(".effect-library input");input.value="all_pure";input.dispatchEvent(new Event("input"));return document.querySelectorAll(".effect-matches button").length})()'),1);
    await js('(()=>{const input=document.querySelector(".effect-library input");input.value="";input.dispatchEvent(new Event("input"))})()');
    const press=async key=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40})[key]});await call('Input.dispatchKeyEvent',{type:'keyUp',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40})[key]});};
    await press('Enter');
@@ -92,7 +92,7 @@ try {
    assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),47);
    assert.ok(await js('document.querySelector(".effect-picker-list").scrollHeight>document.querySelector(".effect-picker-list").clientHeight'));
    assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));
-   for(const name of ['Effect::die','Effect::succeed','Effect::promise','Effect::sleep','Effect::sync','Effect::all','Effect::allPure','Effect::tryPromise','map','flatMap','orElse']){
+   for(const name of ['Effect::die','Effect::succeed','Effect::promise','Effect::sleep','Effect::sync','Effect::all','Effect::all_pure','Effect::try_promise','map','flat_map','or_else']){
      assert.ok(await js('Array.from(document.querySelectorAll(".effect-picker-option")).some(e=>e.textContent.startsWith('+JSON.stringify(name)+'))'),name);
    }
    await press('Home');await press('Escape');
@@ -101,7 +101,7 @@ try {
    // Actual trusted keyboard event executes original rendered audio media.
    await press('Enter');await press('Home');for(let i=0;i<4;i++)await press('ArrowDown');await press('Enter');
    assert.deepEqual(await outcome(),[7,0,0,0]);
-   assert.equal(await js('document.querySelector(".effect-picker-button").textContent'),'andThen');
+   assert.equal(await js('document.querySelector(".effect-picker-button").textContent'),'and_then');
    assert.match(await js('window.effectPlayed.at(-1)'),/effect-ui-failure\.wav/);
    await eventually(()=>js('window.effectMedia.at(-1).played'),'trusted failure sample decoded');
    assert.equal(await js('window.effectMedia.at(-1).volume'),.78);
@@ -169,7 +169,7 @@ try {
    await change('operation',3);await change('right',0);assert.deepEqual(await outcome(),[-2,0,0,0]);
    await change('operation',0);await change('right',2);
    await change('mode',15);assert.deepEqual(await outcome(),[0,23,42,2,0,0]);
-   assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Effect::allPure/);
+   assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Effect::all_pure/);
    // The actual browser executes live host timers/Promises; UI remains
    // responsive and no synthetic or precomputed result is displayed.
    await click('.effect-picker-button');await click('.effect-picker-option[data-operation="16"]');
@@ -217,7 +217,7 @@ try {
    assert.equal(await js('document.querySelectorAll(".effect-values").length'),0);
    assert.match(await js('document.querySelector("[data-effect-output]").textContent'),/mikasa run --services main.mika/);
    await change('mode',44);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/list\.at\(0\)/);
-   await change('mode',47);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/batch\.valueAt\(0\)/);
+   await change('mode',47);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/batch\.value_at\(0\)/);
    assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),true);
    await change('status',7);
    await change('mode',1);assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),false);assert.deepEqual(await outcome(),[7,0,0,0]);
@@ -237,7 +237,7 @@ try {
    await change('attempts',0);
    assert.equal(await js('document.querySelectorAll(".effect-retry-table tbody tr").length'),1);
    await hearRun('failure');
-   await select('deadline');await change('mode',62);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/println\(deadline\.remainingMs\(\)\)/);await change('duration',800);const deadlineCueStart=await js('window.effectMedia.length');await click('[data-effect-run]');
+   await select('deadline');await change('mode',62);assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/println\(deadline\.remaining_ms\(\)\)/);await change('duration',800);const deadlineCueStart=await js('window.effectMedia.length');await click('[data-effect-run]');
    const first=await js('window.deadlineNode=document.querySelector(".effect-deadline");window.deadlineText=deadlineNode.querySelector("strong");window.deadlineProgress=deadlineNode.querySelector("progress");window.deadlineAnimation=deadlineNode.getAnimations()[0];Number(deadlineProgress.value)');
    await sleep(180);
    assert.ok(await js('window.deadlineNode===document.querySelector(".effect-deadline")&&window.deadlineText===deadlineNode.querySelector("strong")&&window.deadlineProgress===deadlineNode.querySelector("progress")&&window.deadlineAnimation===deadlineNode.getAnimations()[0]'));
@@ -293,5 +293,5 @@ try {
  }
  assert.deepEqual(exceptions.filter(x=>x.includes('effect-playground')),[]);
 }finally{
- if(socket)socket.close();browser.kill();server.close();await sleep(100);try{await fs.rm(profile,{recursive:true,force:true,maxRetries:3,retryDelay:100});}catch{}
+ if(socket)socket.close();browser.kill();server.close();await sleep(100);try{await fs.rm(profile,{recursive:true,force:true,max_retries:3,retryDelay:100});}catch{}
 }

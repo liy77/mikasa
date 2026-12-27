@@ -13,7 +13,7 @@ pub func string environment(name: string) {
     mut value = ""
     if n >= 0 {
         data.truncate(n)
-        if data.isUtf8() { value = data.toString() }
+        if data.is_utf8() { value = data.to_string() }
     }
     data.free()
     return value
@@ -22,8 +22,8 @@ pub func string environment(name: string) {
 // Only compare a complete checksum record, never any path or diagnostic text.
 func bool checksum_output(text: Buffer, digest: string, windows: bool) {
     d = Buffer::from(digest)
-    bytes = text.toBytes()
-    expected = d.toBytes()
+    bytes = text.to_bytes()
+    expected = d.to_bytes()
     d.free()
     if expected.len() != 64 { return false }
     if !windows {
@@ -53,13 +53,13 @@ func bool checksum_output(text: Buffer, digest: string, windows: bool) {
 
 func bool digest_matches(path: string, size: int, digest: string) {
     info = Fs::stat(path)
-    if !info.isFile() || info.size != size { return false }
+    if !info.is_file() || info.size != size { return false }
     if size <= 262144 {
-        data = Fs::readBytes(path,262144)
+        data = Fs::read_bytes(path,262144)
         if !data.valid() { return false }
         hash = Crypto::sha256(data)
-        encoded = Binary::hexEncode(hash)
-        matched = encoded.toString() == digest
+        encoded = Binary::hex_encode(hash)
+        matched = encoded.to_string() == digest
         encoded.free()
         hash.free()
         data.free()
@@ -78,11 +78,11 @@ func bool digest_matches(path: string, size: int, digest: string) {
     child = cmd.output(60000)
     mut matched = false
     if child.valid() {
-        if child.status() == 0 && child.stdoutLen() > 0 && child.stdoutLen() <= 65536 {
+        if child.status() == 0 && child.stdout_len() > 0 && child.stdout_len() <= 65536 {
             // certutil's filename/heading may use a Windows console code
             // page. Compare the ASCII digest record as raw bytes instead
             // of assuming the surrounding output is UTF-8.
-            raw = Buffer::fromBytes(child.stdoutChunk(0,child.stdoutLen()))
+            raw = Buffer::from_bytes(child.stdout_chunk(0,child.stdout_len()))
             matched = checksum_output(raw,digest,windows)
             raw.free()
         }
@@ -154,11 +154,11 @@ pub func bool prepare_destination(destination: string) {
 // The package itself does not contain a receipt. A verified installation
 // creates one exclusively in its new root; uninstall requires that receipt.
 pub func bool write_receipt(destination: string, id: string) {
-    file = File::openExclusive(destination + "/.mikasa-install-receipt")
+    file = File::open_exclusive(destination + "/.mikasa-install-receipt")
     if !file.valid() { return false }
     data = Buffer::from(id)
     size = data.length()
-    n = file.writeFrom(data)
+    n = file.write_from(data)
     synced = file.sync() == 0
     closed = file.close() == 0
     data.free()
@@ -168,11 +168,11 @@ pub func bool write_receipt(destination: string, id: string) {
 pub func bool receipt_matches(destination: string, id: string) {
     path = destination + "/.mikasa-install-receipt"
     info = Fs::stat(path)
-    if !info.isFile() || info.size != 64 { return false }
-    data = Fs::readBytes(path,64)
+    if !info.is_file() || info.size != 64 { return false }
+    data = Fs::read_bytes(path,64)
     if !data.valid() { return false }
     mut ok = false
-    if data.isUtf8() { ok = data.toString() == id }
+    if data.is_utf8() { ok = data.to_string() == id }
     data.free()
     return ok
 }
@@ -180,18 +180,18 @@ pub func bool receipt_matches(destination: string, id: string) {
 // Verify directory shape before following any manifest member path. A
 // redirected component (symlink/reparse point) is not a regular directory.
 pub func bool verify_directory(path: string, count: int) {
-    if !Fs::stat(path).isDirectory() {
+    if !Fs::stat(path).is_directory() {
         eprintln("Not a regular directory: " + path)
         return false
     }
     data = Buffer::alloc(65536)
-    n = Fs::listInto(path,data)
+    n = Fs::list_into(path,data)
     if n < 0 {
         data.free()
         return false
     }
     data.truncate(n)
-    bytes = data.toBytes()
+    bytes = data.to_bytes()
     data.free()
     mut entries = 0
     for i in 0..bytes.len() { if bytes[i] == 0 { entries += 1 } }
@@ -207,7 +207,7 @@ pub func bool verify_directory(path: string, count: int) {
 // away symlinks before a potentially destructive operation.
 pub func bool valid_destination(path: string) {
     data = Buffer::from(path)
-    bytes = data.toBytes()
+    bytes = data.to_bytes()
     windows = System::platform() == "windows"
     n = bytes.len()
     mut start = 1
@@ -258,8 +258,8 @@ pub func bool valid_destination(path: string) {
                         break
                     }
                     prefix = data.slice(0,i)
-                    info = Fs::stat(prefix.toString())
-                    regular = info.isDirectory()
+                    info = Fs::stat(prefix.to_string())
+                    regular = info.is_directory()
                     prefix.free()
                     if !regular {
                         ok = false

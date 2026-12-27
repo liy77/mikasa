@@ -18,9 +18,9 @@ Enumere com `gpu_refresh(backend)` ou `GpuAdapter::refresh(backend)`; 0 escolhe 
 
 ## Classes gerenciadas (recomendado)
 
-- **GpuAdapter**: estáticos `refresh(backend:int)->int`, `count()->int`, `at(index:int)->GpuAdapter`. Métodos `valid()->bool`, `name(output:Buffer)->int`, `driver(output:Buffer)->int`, `vendor()->int`, `deviceId()->int`, `backend()->int`, `kind()->int`, `maxBufferBytes()->int`, `maxStorageBindingBytes()->int`, `maxWorkgroups()->int`, `maxInvocations()->int`, `open()->GpuDevice`. Nome/driver grava bytes UTF-8 em um Buffer alocado pelo usuário e retorna a quantidade de bytes (sem terminador).
+- **GpuAdapter**: estáticos `refresh(backend:int)->int`, `count()->int`, `at(index:int)->GpuAdapter`. Métodos `valid()->bool`, `name(output:Buffer)->int`, `driver(output:Buffer)->int`, `vendor()->int`, `device_id()->int`, `backend()->int`, `kind()->int`, `max_buffer_bytes()->int`, `max_storage_binding_bytes()->int`, `max_workgroups()->int`, `max_invocations()->int`, `open()->GpuDevice`. Nome/driver grava bytes UTF-8 em um Buffer alocado pelo usuário e retorna a quantidade de bytes (sem terminador).
 - **GpuDevice**: estático `open(index:int)->GpuDevice` ou abertura pelo adaptador; `status()->int`, `valid()->bool`, `adapter()->GpuAdapter`, `alloc(bytes:int)->GpuBuffer`, `wait(timeout_ms:int)->int`, `close()->int`. O contexto pertence ao adaptador escolhido. Verifique status/valid antes de alocar.
-- **GpuBuffer**: `status()->int`, `valid()->bool`, `length()->int` em bytes, `upload(data:Buffer,offset:int)->int`, `download(output:Buffer,offset:int)->int`, `copyTo(target:GpuBuffer,bytes:int)->int`, `addF32`, `mulF32`, `subF32`, `divF32` todos com `(other:GpuBuffer,output:GpuBuffer,count:int)->int`, `matmulF32(other:GpuBuffer,output:GpuBuffer,rows:int,inner:int,cols:int)->int`, `free()->int`. Comprimentos dos Buffers do host de entrada/saída são os comprimentos da transferência. Alocações GPU são memória separada do dispositivo, não referências à memória de Buffer do host.
+- **GpuBuffer**: `status()->int`, `valid()->bool`, `length()->int` em bytes, `upload(data:Buffer,offset:int)->int`, `download(output:Buffer,offset:int)->int`, `copy_to(target:GpuBuffer,bytes:int)->int`, `add_f32`, `mul_f32`, `sub_f32`, `div_f32` todos com `(other:GpuBuffer,output:GpuBuffer,count:int)->int`, `matmul_f32(other:GpuBuffer,output:GpuBuffer,rows:int,inner:int,cols:int)->int`, `free()->int`. Comprimentos dos Buffers do host de entrada/saída são os comprimentos da transferência. Alocações GPU são memória separada do dispositivo, não referências à memória de Buffer do host.
 
 As funções práticas `gpu_name_into(index:int,output:Buffer)`, `gpu_driver_into(index:int,output:Buffer)`, `gpu_upload_from(handle:int,gpu_offset:int,data:Buffer)`, `gpu_download_into(handle:int,gpu_offset:int,output:Buffer)` e `gpu_matmul_buffers(left:int,right:int,output:int,rows:int,inner:int,cols:int)` retornam os mesmos status/tamanhos inteiros sem construir classes. Use o [guia de Buffer](native_services_buffer.md) para alocações do host e o [guia de matemática](native-math.md) para criar dados f32 no host.
 
@@ -59,7 +59,7 @@ func main() {
     set_f32(x,0,p)
     set_f32(y,0,q)
     if a.upload(x,0) == 4 && b.upload(y,0) == 4 {
-        if a.addF32(b,result,1) == 1 {
+        if a.add_f32(b,result,1) == 1 {
             if result.download(z,0) == 4 { println(get_f32(z,0) == expected) }
         }
     }

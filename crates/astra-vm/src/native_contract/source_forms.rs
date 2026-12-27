@@ -2346,15 +2346,51 @@ fn closure_stmt_walk(stmt: &mut Stmt) -> Check<()> {
 
 fn lower_control_forms(program: &mut Program) -> Check<()> {
     for item in &mut program.items {
-        if let Item::Function { body, .. } = item {
-            annotate_vector_lets(body, &mut HashSet::new());
+        if let Item::Function {
+            body, return_type, ..
+        } = item
+        {
+            let mut returned = HashMap::new();
+            if let Some(ty @ Type::Vec(_)) = return_type {
+                returned_names(body, ty, &mut returned);
+            }
+            annotate_vector_lets(body, &mut HashSet::new(), &returned);
             control_block(body)?;
         }
     }
     Ok(())
 }
 
-fn annotate_vector_lets(block: &mut Block, seen: &mut HashSet<String>) {
+/// The names that `return name` hands to the caller, with the type the function declares.
+fn returned_names(block: &Block, ty: &Type, names: &mut HashMap<String, Type>) {
+    for stmt in &block.stmts {
+        match stmt {
+            Stmt::Return { value: Some(e), .. } => {
+                if let E::Ident(name) = &e.kind {
+                    names.insert(name.clone(), ty.clone());
+                }
+            }
+            Stmt::If { then, els, .. } => {
+                returned_names(then, ty, names);
+                if let Some(Stmt::BlockStmt(body)) = els.as_deref() {
+                    returned_names(body, ty, names);
+                }
+            }
+            Stmt::While { body, .. }
+            | Stmt::Loop { body, .. }
+            | Stmt::For { body, .. }
+            | Stmt::BlockStmt(body)
+            | Stmt::Guard { els: body, .. } => returned_names(body, ty, names),
+            _ => {}
+        }
+    }
+}
+
+fn annotate_vector_lets(
+    block: &mut Block,
+    seen: &mut HashSet<String>,
+    returned: &HashMap<String, Type>,
+) {
     for stmt in &mut block.stmts {
         if let Stmt::Let {
             name,
@@ -2376,15 +2412,18 @@ fn annotate_vector_lets(block: &mut Block, seen: &mut HashSet<String>) {
                         .all(|item| matches!(item.kind, E::Literal(Literal::Bool(_))))
                     {
                         *ty = Some(Type::Vec(Box::new(Type::Bool)));
+                    } else if let Some(declared) = returned.get(name) {
+                        // `[a, 0]` says less than `[1, 0]`; the function says the rest.
+                        *ty = Some(declared.clone());
                     }
                 }
             }
         }
         match stmt {
             Stmt::If { then, els, .. } => {
-                annotate_vector_lets(then, seen);
+                annotate_vector_lets(then, seen, returned);
                 if let Some(Stmt::BlockStmt(body)) = els.as_deref_mut() {
-                    annotate_vector_lets(body, seen);
+                    annotate_vector_lets(body, seen, returned);
                 }
             }
             Stmt::While { body, .. }
@@ -2392,7 +2431,7 @@ fn annotate_vector_lets(block: &mut Block, seen: &mut HashSet<String>) {
             | Stmt::For { body, .. }
             | Stmt::BlockStmt(body)
             | Stmt::Defer { body, .. }
-            | Stmt::Guard { els: body, .. } => annotate_vector_lets(body, seen),
+            | Stmt::Guard { els: body, .. } => annotate_vector_lets(body, seen, returned),
             _ => {}
         }
     }

@@ -10,7 +10,7 @@ The same API is available in the VM, ownership-checked VM, optional JIT and brok
 
 ## Event-driven connections and messages
 
-`WebSocketServer.on("connection")` subscribes to successful handshakes. Drive I/O with `poll(timeout_ms)` (equivalent to `accept`); each accepted connection is independently owned. `WebSocket::fromEvent(event)` retrieves the existing accepted socket (alias, not a second connection).
+`WebSocketServer.on("connection")` subscribes to successful handshakes. Drive I/O with `poll(timeout_ms)` (equivalent to `accept`); each accepted connection is independently owned. `WebSocket::from_event(event)` retrieves the existing accepted socket (alias, not a second connection).
 
 ```mika
 import { WebSocketServer, WebSocket, EventSubscription, Event } from @ws
@@ -21,16 +21,16 @@ func main() {
     connections = server.on("connection")
     peer = server.poll(10000)
     buffer = Buffer::alloc(0)
-    connection = connections.receiveInto(buffer)
+    connection = connections.receive_into(buffer)
     if connection.status >= 0 {
-        socket = WebSocket::fromEvent(connection)
+        socket = WebSocket::from_event(connection)
         messages = socket.on("message")
         frame = Buffer::alloc(4096)
         polled = socket.poll(frame,10000)
         data = Buffer::alloc(4096)
-        received = messages.receiveInto(data)
+        received = messages.receive_into(data)
         if polled.status >= 0 && received.status >= 0 && received.code == 1 {
-            println(data.toString())
+            println(data.to_string())
         }
         messages.close()
         frame.free()
@@ -55,7 +55,7 @@ Both WebSocket classes expose `events()` (an instance-local EventEmitter), `on(n
 | dispose | empty | disposed listener/socket / 0 |
 | error | empty | listener/socket / negative I/O error (not timeout/capacity) |
 
-A wildcard subscription sees both the generic "message" and its specific "text"/"binary" event. Local `send` transmits frames; `socket.events().emitText(...)` emits a local application notification only. The event emitter is detached on dispose/close of the underlying resource; pending subscriptions may be drained and closed afterward, and the emitter is reclaimed when the last is closed. A close frame alone does not dispose the socket. For more details and queue limits see [Events](native-events.md).
+A wildcard subscription sees both the generic "message" and its specific "text"/"binary" event. Local `send` transmits frames; `socket.events().emit_text(...)` emits a local application notification only. The event emitter is detached on dispose/close of the underlying resource; pending subscriptions may be drained and closed afterward, and the emitter is reclaimed when the last is closed. A close frame alone does not dispose the socket. For more details and queue limits see [Events](native-events.md).
 
 
 ## Recommended API: WebSocketServer and WebSocket classes
@@ -67,7 +67,7 @@ import { WebSocketServer, WebSocket, WsMessage } from @ws
 import { Buffer } from @buffer
 ```
 
-Start with `WebSocketServer::listen` (or `listenSecure` for WSS). Check `valid()` before accepting. `accept(timeout_ms)` returns an independent `WebSocket`, even when other servers coexist. To initiate a client, use `WebSocket::connect(url, timeout_ms)` or `connectCA` to add a trusted DER CA. Use `connectWith(url, timeout_ms, headers)` when the server requires headers such as `Origin`.
+Start with `WebSocketServer::listen` (or `listen_secure` for WSS). Check `valid()` before accepting. `accept(timeout_ms)` returns an independent `WebSocket`, even when other servers coexist. To initiate a client, use `WebSocket::connect(url, timeout_ms)` or `connect_ca` to add a trusted DER CA. Use `connect_with(url, timeout_ms, headers)` when the server requires headers such as `Origin`.
 
 ### Example server
 
@@ -84,7 +84,7 @@ func main() {
     request = Buffer::alloc(128)
     message = connection.receive(request)
     if message.status >= 0 && message.kind == 1 {
-        println(request.toString())
+        println(request.to_string())
         println(connection.send("hello"))
     }
     closing = Buffer::alloc(128)
@@ -111,7 +111,7 @@ func main() {
     data = Buffer::alloc(128)
     message = socket.receive(data)
     if message.status >= 0 && message.kind == 1 {
-        println(data.toString())
+        println(data.to_string())
     }
     closing = Buffer::alloc(128)
     println(socket.close(1000,"done") == 0)
@@ -162,11 +162,11 @@ The two addresses are distinct, and closing the first does not affect the second
 | Method | Result |
 | --- | --- |
 | `WebSocketServer::listen(address: &str) -> WebSocketServer` | Open a plain WS listener. |
-| `WebSocketServer::listenSecure(address: &str, chain: Buffer, private_key: Buffer) -> WebSocketServer` | Open a WSS listener using DER chain and key. |
+| `WebSocketServer::listen_secure(address: &str, chain: Buffer, private_key: Buffer) -> WebSocketServer` | Open a WSS listener using DER chain and key. |
 | `server.valid() -> bool` | True while listener exists. |
 | `server.status() -> int` | 0 active or negative error (including failed bind/closed). |
 | `server.address() -> str` | Actual bound host:port; empty on failure. |
-| `server.addressInto(output: Buffer) -> int` | Address byte count or negative error. |
+| `server.address_into(output: Buffer) -> int` | Address byte count or negative error. |
 | `server.accept(timeout_ms: int) -> WebSocket` | Independent handshaken connection object. |
 | `server.close() -> int` | 0; closes only this listener. |
 
@@ -175,34 +175,34 @@ The two addresses are distinct, and closing the first does not affect the second
 | Method | Result |
 | --- | --- |
 | `WebSocket::connect(url: &str, timeout_ms: int) -> WebSocket` | Connect WS/WSS with public roots. |
-| `WebSocket::connectCA(url: &str, timeout_ms: int, ca: Buffer) -> WebSocket` | Connect WSS with an added DER CA. |
-| `WebSocket::connectWith(url: &str, timeout_ms: int, headers: &str) -> WebSocket` | Connect with extra request headers, one `Name: value` per line (for example `Origin`). Handshake headers (`Host`, `Upgrade`, `Connection`, `Sec-WebSocket-*`) are refused with -3. |
+| `WebSocket::connect_ca(url: &str, timeout_ms: int, ca: Buffer) -> WebSocket` | Connect WSS with an added DER CA. |
+| `WebSocket::connect_with(url: &str, timeout_ms: int, headers: &str) -> WebSocket` | Connect with extra request headers, one `Name: value` per line (for example `Origin`). Handshake headers (`Host`, `Upgrade`, `Connection`, `Sec-WebSocket-*`) are refused with -3. |
 | `connection.valid() -> bool` | True when handle exists and open/closing; false when unusable. |
 | `connection.status() -> int` | 0 open, 1 closing, 2 unusable, negative failure. |
 | `connection.send(text: &str) -> int` | UTF-8 payload byte count. |
-| `connection.sendBinary(data: Buffer) -> int` | Binary payload byte count. |
+| `connection.send_binary(data: Buffer) -> int` | Binary payload byte count. |
 | `connection.receive(data: Buffer) -> WsMessage` | One complete message with status/kind/close_code. |
-| `connection.pendingLength() -> int` | Bytes in retained message, or 0 if none. |
-| `connection.receivePart(buffer) -> int` | Moves the next part of a retained message (one that returned -6) into `buffer` and returns its length; 0 once the whole message is taken. Use it for messages larger than the 31 MiB Buffer pool. |
+| `connection.pending_length() -> int` | Bytes in retained message, or 0 if none. |
+| `connection.receive_part(buffer) -> int` | Moves the next part of a retained message (one that returned -6) into `buffer` and returns its length; 0 once the whole message is taken. Use it for messages larger than the 31 MiB Buffer pool. |
 | `connection.ping(data: Buffer) -> int` | Ping payload byte count (≤125). |
 | `connection.pong(data: Buffer) -> int` | Pong payload byte count (≤125). |
-| `connection.pingEmpty() / pongEmpty() -> int` | 0 on successful empty control frame. |
-| `connection.readTimeout(ms: int) -> int` | 0; configure read deadline. |
-| `connection.writeTimeout(ms: int) -> int` | 0; configure write deadline. |
+| `connection.ping_empty() / pong_empty() -> int` | 0 on successful empty control frame. |
+| `connection.read_timeout(ms: int) -> int` | 0; configure read deadline. |
+| `connection.write_timeout(ms: int) -> int` | 0; configure write deadline. |
 | `connection.timeout(ms: int) -> int` | 0; configure both deadlines. |
 | `connection.flush() -> int` | Flush queued control output. |
 | `connection.address() -> str` | Actual local numeric address; empty on failure. |
-| `connection.peerAddress() -> str` | Actual peer address; empty on failure. |
+| `connection.peer_address() -> str` | Actual peer address; empty on failure. |
 | `connection.path() -> str` | HTTP upgrade path/query (up to 4096 bytes); empty on failure. |
-| `connection.addressInto(output: Buffer) / peerAddressInto(output: Buffer) / pathInto(output: Buffer) -> int` | Byte count or negative error. |
+| `connection.address_into(output: Buffer) / peer_address_into(output: Buffer) / path_into(output: Buffer) -> int` | Byte count or negative error. |
 | `connection.close(code: int, reason: &str) -> int` | Start RFC 6455 closing handshake (0 on success). |
 | `connection.dispose() -> int` | 0; immediately releases this connection. |
 
-Each `.receive(buffer)` returns `WsMessage { status: int, kind: int, close_code: int }`. Status is the byte count on success or a negative error; `kind` uses 1 text, 2 binary, 3 ping, 4 pong, 5 close. Receive shrinks the Buffer to the received size **only on success**. Allocate another Buffer if the next message may be larger. On -6 the message is retained and the Buffer stays unchanged; `pendingLength()` gives the required capacity. Zero bytes is a valid message.
+Each `.receive(buffer)` returns `WsMessage { status: int, kind: int, close_code: int }`. Status is the byte count on success or a negative error; `kind` uses 1 text, 2 binary, 3 ping, 4 pong, 5 close. Receive shrinks the Buffer to the received size **only on success**. Allocate another Buffer if the next message may be larger. On -6 the message is retained and the Buffer stays unchanged; `pending_length()` gives the required capacity. Zero bytes is a valid message.
 
 Address/path methods returning `str` return an empty string on failure; use the `Into` variants for error codes, then `output.truncate(n)` using successful size `n`. `close(code,reason)` initiates the handshake; keep reading the peer close and `flush()`. `dispose()` actually releases the connection without waiting for a handshake. Each object wraps a handle; copying it does not duplicate the socket. Closing or disposing an alias invalidates its aliases, but not other servers or connections. Release is explicit, not an RAII destructor.
 
-`listenSecure` takes a DER chain encoded as repeated `[u32 little-endian length, DER bytes]` (leaf first) and the DER private key in separate Buffers. `connectCA` takes an additional DER CA and verifies chain, validity dates and DNS/IP identity; it does not disable verification. See WSS and certificates below for details.
+`listen_secure` takes a DER chain encoded as repeated `[u32 little-endian length, DER bytes]` (leaf first) and the DER private key in separate Buffers. `connect_ca` takes an additional DER CA and verifies chain, validity dates and DNS/IP identity; it does not disable verification. See WSS and certificates below for details.
 
 ## Functional and low-level API (compatibility)
 

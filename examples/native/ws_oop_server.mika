@@ -11,7 +11,7 @@ func main() {
     request = Buffer::alloc(128)
     message = connection.receive(request)
     if message.status >= 0 && message.kind == 1 {
-        println(request.toString())
+        println(request.to_string())
         println(connection.send("hello"))
     }
     closing = Buffer::alloc(128)

@@ -5,21 +5,21 @@ import { TlsConfig, TlsStream } from @tls
 import { Buffer } from @buffer
 
 func main() {
-    file = File::openRead("ca.der")
+    file = File::open_read("ca.der")
     if !file.valid() { println(file.status()) return }
     ca = Buffer::alloc(65536)
     mut total = 0
     mut count = 1
     while count > 0 && total < ca.length() {
-        count = file.readIntoAt(ca,total,ca.length()-total)
+        count = file.read_into_at(ca,total,ca.length()-total)
         if count > 0 { total += count }
     }
     file.close()
     if total <= 0 || count < 0 { println(count); ca.free(); return }
     ca.truncate(total)
-    config = TlsConfig::privateClient()
+    config = TlsConfig::private_client()
     if !config.valid() { println(config.status()); ca.free(); return }
-    added = config.addRoot(ca)
+    added = config.add_root(ca)
     ca.free()
     if added != 0 { println(added); config.close(); return }
 

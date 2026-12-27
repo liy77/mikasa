@@ -21,7 +21,7 @@ enum Hint {
 const INTEGER: &[&str] = &[
     "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
 ];
-const RESERVED_METHODS: &[&str] = &["reprSize", "reprAlign", "reprOffset", "reprBytes"];
+const RESERVED_METHODS: &[&str] = &["repr_size", "repr_align", "repr_offset", "repr_bytes"];
 
 pub fn is_repr(attribute: &str) -> bool {
     attribute
@@ -391,7 +391,7 @@ fn layout(req: &Request, program: &Program) -> Result<Layout, ProgramError> {
         } = item
         {
             if target==&req.owner && items.iter().any(|i|matches!(i,Item::Function{name,..}|Item::GenericFunction{name,..} if RESERVED_METHODS.contains(&name.as_str()))){
-                return Err(req.fail("reprSize, reprAlign, reprOffset and reprBytes are reserved generated methods on portable repr structs"));
+                return Err(req.fail("repr_size, repr_align, repr_offset and repr_bytes are reserved generated methods on portable repr structs"));
             }
         }
     }
@@ -405,7 +405,7 @@ fn layout(req: &Request, program: &Program) -> Result<Layout, ProgramError> {
 
 impl Layout {
     fn methods(&self) -> String {
-        let mut out=format!("\nimpl {} {{\n    func int reprSize() {{ return {} }}\n    func int reprAlign() {{ return {} }}\n    func int reprOffset(field: &str) {{\n",self.owner,self.size,self.align);
+        let mut out=format!("\nimpl {} {{\n    func int repr_size() {{ return {} }}\n    func int repr_align() {{ return {} }}\n    func int repr_offset(field: &str) {{\n",self.owner,self.size,self.align);
         for f in &self.fields {
             writeln!(
                 &mut out,
@@ -414,7 +414,7 @@ impl Layout {
             )
             .unwrap();
         }
-        out.push_str("        return -1\n    }\n    func Vec<int> reprBytes(self) {\n        mut bytes: Vec<int> = []\n");
+        out.push_str("        return -1\n    }\n    func Vec<int> repr_bytes(self) {\n        mut bytes: Vec<int> = []\n");
         let mut previous = 0;
         for (i, f) in self.fields.iter().enumerate() {
             let padding = f.offset - previous;
@@ -453,7 +453,7 @@ impl Layout {
         out
     }
     fn rust_methods(&self) -> String {
-        let mut out=format!("\n#[allow(non_snake_case, dead_code)]\nimpl {} {{\n    pub fn reprSize() -> i64 {{ ::core::mem::size_of::<Self>() as i64 }}\n    pub fn reprAlign() -> i64 {{ ::core::mem::align_of::<Self>() as i64 }}\n    pub fn reprOffset(field: &str) -> i64 {{\n        match field {{\n",self.owner);
+        let mut out=format!("\n#[allow(non_snake_case, dead_code)]\nimpl {} {{\n    pub fn repr_size() -> i64 {{ ::core::mem::size_of::<Self>() as i64 }}\n    pub fn repr_align() -> i64 {{ ::core::mem::align_of::<Self>() as i64 }}\n    pub fn repr_offset(field: &str) -> i64 {{\n        match field {{\n",self.owner);
         for f in &self.fields {
             writeln!(
                 &mut out,
@@ -462,7 +462,7 @@ impl Layout {
             )
             .unwrap();
         }
-        out.push_str("            _ => -1,\n        }\n    }\n    pub fn reprBytes(&self) -> Vec<i64> {\n        let mut bytes = vec![0i64; ::core::mem::size_of::<Self>()];\n");
+        out.push_str("            _ => -1,\n        }\n    }\n    pub fn repr_bytes(&self) -> Vec<i64> {\n        let mut bytes = vec![0i64; ::core::mem::size_of::<Self>()];\n");
         for (i, f) in self.fields.iter().enumerate() {
             // Copy fields by value, including packed fields; never create an
             // unaligned reference. The returned padding is always zero.

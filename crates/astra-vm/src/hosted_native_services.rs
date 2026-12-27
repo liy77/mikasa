@@ -68,13 +68,17 @@ fn broker<R: Read>(
 ) -> Result<(), String> {
     let mut from_guest = io::BufReader::with_capacity(1 << 16, from_guest);
     let is_shared = shared.is_some();
-    let hello = mail.map_or(if is_shared { HELLO_SHARED } else { HELLO }, Mailbox::hello);
+    let hello = if is_shared {
+        HELLO_SHARED
+    } else {
+        mail.map_or(HELLO, Mailbox::hello)
+    };
     send(&mut to_guest, &hello)?;
     to_guest.flush().map_err(|e| e.to_string())?;
     let ack = read_magic(&mut from_guest)?;
     if ack == Some(ACK) {
         mail = None;
-    } else if mail.is_none() || ack != Some(ACK_MAIL) {
+    } else if ack != Some(ACK_MAIL) || !mail.is_some_and(Mailbox::connect) {
         return Err("missing or incorrect native service guest handshake".into());
     }
     let mut private = Vec::new();
@@ -124,7 +128,7 @@ fn broker<R: Read>(
             }
             CALL => {
                 let op = match packet {
-                    Some([op, ..]) if scalar_only(op) => op,
+                    Some([op, ..]) if is_shared || scalar_only(op) => op,
                     Some(_) => return Err("unexpected bank call in scalar mailbox".into()),
                     None => word(&mut from_guest)?,
                 };
@@ -197,7 +201,8 @@ fn broker<R: Read>(
                 head[16..24].copy_from_slice(&(at as u64).to_le_bytes());
                 head[24..32].copy_from_slice(&(following as u64).to_le_bytes());
                 head[32..].copy_from_slice(&(ask as u64).to_le_bytes());
-                if scalar_only(op) {
+                // A call that carries bytes needs a bank both sides see.
+                if is_shared || scalar_only(op) {
                     if let Some(slot) = mail {
                         if op == 655 && value > 0 {
                             slot.offer_close(value);
@@ -256,8 +261,9 @@ mod shared_bank {
     }
 
     /// Marks the zero-filled section of a guest image as shared and returns
-    /// the bank's address relative to the image; None for an unexpected image.
-    pub(super) fn mark(image: &mut [u8]) -> Option<usize> {
+    /// the bank's address relative to the image with the size of the section; None for
+    /// an unexpected image.
+    pub(super) fn mark(image: &mut [u8]) -> Option<(usize, usize)> {
         let word = |image: &[u8], at: usize| {
             Some(u32::from_le_bytes(image.get(at..at + 4)?.try_into().ok()?))
         };
@@ -267,14 +273,15 @@ mod shared_bank {
         let sections = pe + 24 + (sizes & 0xffff) as usize;
         for at in (0..count).map(|i| sections + i * 40) {
             if image.get(at..at + 5)? == b".bss\0" {
-                if (word(image, at + 8)? as usize) < BANK_LEN {
+                let size = word(image, at + 8)? as usize;
+                if size < BANK_LEN + usize::from(crate::native::SERVICE_BANK) {
                     return None;
                 }
                 let flags = word(image, at + 36)? | IMAGE_SCN_MEM_SHARED;
                 image[at + 36..at + 40].copy_from_slice(&flags.to_le_bytes());
                 // The service stream is the first thing in the section.
                 let start = word(image, at + 12)? as usize;
-                return Some(start + usize::from(crate::native::SERVICE_BANK));
+                return Some((start + usize::from(crate::native::SERVICE_BANK), size));
             }
         }
         None
@@ -283,11 +290,12 @@ mod shared_bank {
     pub(super) struct Bank {
         view: *mut c_void,
         bank: *mut u8,
+        section: usize,
     }
     // SAFETY: the mapping is plain memory owned by this value.
     unsafe impl Send for Bank {}
     impl Bank {
-        pub(super) fn map(image: &Path, offset: usize) -> Option<Self> {
+        pub(super) fn map(image: &Path, (offset, section): (usize, usize)) -> Option<Self> {
             let file = fs::File::open(image).ok()?;
             // SAFETY: the handle is open; the view keeps the section alive after
             // both handles close.
@@ -308,7 +316,16 @@ mod shared_bank {
                 (!view.is_null()).then(|| Self {
                     view,
                     bank: view.cast::<u8>().add(offset),
+                    section,
                 })
+            }
+        }
+        /// The mailbox of the guest, which lies outside the bank. It must not outlive `self`.
+        pub(super) fn mailbox(&self) -> super::Mailbox {
+            // SAFETY: the bank starts SERVICE_BANK bytes into the section, whose size `mark` read.
+            unsafe {
+                let start = self.bank.sub(usize::from(crate::native::SERVICE_BANK));
+                super::Mailbox::in_section(std::ptr::NonNull::new_unchecked(start), self.section)
             }
         }
         pub(super) fn bytes(&mut self) -> &mut [u8] {
@@ -469,6 +486,9 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
     // Without a mapping the bank simply travels over the pipe, as on Linux.
     #[cfg(windows)]
     let mut shared = bank_at.and_then(|at| shared_bank::Bank::map(&image, at));
+    #[cfg(windows)]
+    let mail = shared.as_ref().map(shared_bank::Bank::mailbox);
+    #[cfg(not(windows))]
     let mail = Mailbox::new();
     let mut guest = child(&image, wsl, timeout, mail.as_ref())?;
     let input = guest

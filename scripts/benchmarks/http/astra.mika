@@ -7,7 +7,7 @@ func main() {
     while i < 1101 {
         answer = request.send()
         if answer.status() != 200 { println(answer.status()) return }
-        total = total + answer.bodyLength()
+        total = total + answer.body_length()
         answer.close()
         i = i + 1
     }

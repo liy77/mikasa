@@ -6,20 +6,20 @@ pub struct FileInfo {
     pub code: i64,
     pub kind: i64,
     pub size: i64,
-    pub modifiedNs: i64,
+    pub modified_ns: i64,
 }
 #[allow(non_snake_case)]
 impl FileInfo {
     pub fn valid(&self) -> bool {
         self.code == 0
     }
-    pub fn isFile(&self) -> bool {
+    pub fn is_file(&self) -> bool {
         self.valid() && self.kind == 1
     }
-    pub fn isDirectory(&self) -> bool {
+    pub fn is_directory(&self) -> bool {
         self.valid() && self.kind == 2
     }
-    pub fn isSymlink(&self) -> bool {
+    pub fn is_symlink(&self) -> bool {
         self.valid() && self.kind == 3
     }
 }
@@ -45,7 +45,7 @@ impl Fs {
             code,
             kind: 0,
             size: 0,
-            modifiedNs: 0,
+            modified_ns: 0,
         };
         if !fs_path_valid(path) {
             return err(-1);
@@ -91,7 +91,7 @@ impl Fs {
             code: 0,
             kind,
             size,
-            modifiedNs: modified,
+            modified_ns: modified,
         }
     }
     pub fn exists(path: &str) -> bool {
@@ -107,14 +107,14 @@ impl Fs {
             fs::create_dir(path)
         })
     }
-    pub fn removeDir(path: &str) -> i64 {
+    pub fn remove_dir(path: &str) -> i64 {
         if !fs_path_valid(path) {
             -1
         } else {
             fs_unit(fs::remove_dir(path))
         }
     }
-    pub fn removeFile(path: &str) -> i64 {
+    pub fn remove_file(path: &str) -> i64 {
         if !fs_path_valid(path) {
             -1
         } else {
@@ -136,7 +136,7 @@ impl Fs {
             Err(e) => fs_status(e),
         }
     }
-    fn write_text(path: &str, text: &str, append: bool) -> i64 {
+    fn store_text(path: &str, text: &str, append: bool) -> i64 {
         if text.len() > 262144 {
             return -9;
         }
@@ -152,10 +152,10 @@ impl Fs {
             .and_then(|mut file| file.write_all(text.as_bytes()));
         result.map(|_| text.len() as i64).unwrap_or_else(fs_status)
     }
-    pub fn writeText(path: &str, text: &str) -> i64 {
-        Self::write_text(path, text, false)
+    pub fn write_text(path: &str, text: &str) -> i64 {
+        Self::store_text(path, text, false)
     }
-    pub fn appendText(path: &str, text: &str) -> i64 {
-        Self::write_text(path, text, true)
+    pub fn append_text(path: &str, text: &str) -> i64 {
+        Self::store_text(path, text, true)
     }
 }

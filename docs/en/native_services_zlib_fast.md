@@ -13,17 +13,17 @@ import { Buffer } from @buffer
 import { Zlib } from @zlib_fast
 
 func main() {
-    codec = Zlib::withLevel(9)
+    codec = Zlib::with_level(9)
     input = Buffer::from("Mikasa Mikasa Mikasa")
     packed = Buffer::alloc(128)
-    n = codec.compressInto(input,packed)
+    n = codec.compress_into(input,packed)
     if n > 0 {
         packed.truncate(n)
         decoded = Buffer::alloc(input.length())
-        size = codec.decompressInto(packed,decoded)
+        size = codec.decompress_into(packed,decoded)
         if size >= 0 {
             decoded.truncate(size)
-            println(decoded.toString())
+            println(decoded.to_string())
         }
         decoded.free()
     }
@@ -36,12 +36,12 @@ Expected: the original string. For raw DEFLATE, import `Deflate` and use the sam
 
 | Factory / method (both classes) | Contract |
 | --- | --- |
-| `new(level: int)`, `withLevel(level: int)` | configuration holding a requested level |
+| `new(level: int)`, `with_level(level: int)` | configuration holding a requested level |
 | `fast()`, `best()` | configurations for levels 1 and 12 respectively |
 | `level() -> int` | configured compression level |
 | `valid() -> bool` | true if the level is 0–12 |
-| `compressInto(input: Buffer, output: Buffer) -> int` | byte count or existing negative status; uses configured level |
-| `decompressInto(input: Buffer, output: Buffer) -> int` | exact byte count or existing negative status; validates config, level does not affect decoding |
+| `compress_into(input: Buffer, output: Buffer) -> int` | byte count or existing negative status; uses configured level |
+| `decompress_into(input: Buffer, output: Buffer) -> int` | exact byte count or existing negative status; validates config, level does not affect decoding |
 
 An invalid configuration returns -4 from either transform. Buffers are caller-owned and output length remains capacity until truncate after success. Changing configuration means creating another value (no global mutable level). The shared runtime reuses its codec internally where possible. See the [class integration fixture](../../examples/native/compression_archive_classes.mika) for independent Zlib/Deflate configurations.
 
@@ -63,7 +63,7 @@ func main() {
         size = zlib_fast_decompress_into(packed,decoded)
         if size >= 0 {
             decoded.truncate(size)
-            println(decoded.toString())
+            println(decoded.to_string())
         }
         decoded.free()
     }
@@ -72,7 +72,7 @@ func main() {
 }
 ```
 
-Expected: the original string. For arbitrary binary data use Buffer.get / Buffer.toBytes instead of interpreting it as text. Free each caller-owned buffer once when done. No wrapper frees your input/output; temporary descriptors are released internally. A Buffer's current length is its usable capacity; `truncate(n)` cannot grow it, so allocate a fresh buffer to increase capacity. Allocation or stale handle errors are diagnostics, separate from codec status values.
+Expected: the original string. For arbitrary binary data use Buffer.get / Buffer.to_bytes instead of interpreting it as text. Free each caller-owned buffer once when done. No wrapper frees your input/output; temporary descriptors are released internally. A Buffer's current length is its usable capacity; `truncate(n)` cannot grow it, so allocate a fresh buffer to increase capacity. Allocation or stale handle errors are diagnostics, separate from codec status values.
 
 | Function | Meaning / success |
 | --- | --- |
@@ -94,19 +94,19 @@ import { Buffer } from @buffer
 import { Zlib } from @zlib_fast
 
 func main() {
-    codec = Zlib::withLevel(9)
+    codec = Zlib::with_level(9)
     input = Buffer::from("Mikasa Mikasa Mikasa Mikasa")
     packed = Buffer::alloc(128)
-    n = codec.compressInto(input,packed)
+    n = codec.compress_into(input,packed)
     println(n > 0)
     if n > 0 {
         packed.truncate(n)
         decoded = Buffer::alloc(input.length())
-        size = codec.decompressInto(packed,decoded)
+        size = codec.decompress_into(packed,decoded)
         println(size == input.length())
         if size >= 0 {
             decoded.truncate(size)
-            println(decoded.toString() == input.toString())
+            println(decoded.to_string() == input.to_string())
         }
         decoded.free()
     }

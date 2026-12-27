@@ -160,10 +160,10 @@ impl EventEmitter {
     pub fn once(&self, name: impl AsRef<str>) -> EventSubscription {
         self.subscribe(name.as_ref(), 1)
     }
-    pub fn emitText(&self, name: impl AsRef<str>, payload: impl AsRef<str>) -> i64 {
-        self.emit_bytes(name.as_ref(), payload.as_ref().as_bytes())
+    pub fn emit_text(&self, name: impl AsRef<str>, payload: impl AsRef<str>) -> i64 {
+        self.emit_raw(name.as_ref(), payload.as_ref().as_bytes())
     }
-    pub fn emitBytes(&self, name: impl AsRef<str>, payload: Vec<i64>) -> i64 {
+    pub fn emit_bytes(&self, name: impl AsRef<str>, payload: Vec<i64>) -> i64 {
         let status = self.status();
         if status < 0 {
             return status;
@@ -178,9 +178,9 @@ impl EventEmitter {
         else {
             return -3;
         };
-        self.emit_bytes(name.as_ref(), &bytes)
+        self.emit_raw(name.as_ref(), &bytes)
     }
-    fn emit_bytes(&self, name: &str, payload: &[u8]) -> i64 {
+    fn emit_raw(&self, name: &str, payload: &[u8]) -> i64 {
         let s = self.status();
         if s < 0 {
             return s;
@@ -196,8 +196,8 @@ impl EventEmitter {
         bank[offset..].copy_from_slice(payload);
         call(902, [self.handle, 16, name.len() as i64, 0], &mut bank)
     }
-    pub fn emitEmpty(&self, name: impl AsRef<str>) -> i64 {
-        self.emitText(name, "")
+    pub fn emit_empty(&self, name: impl AsRef<str>) -> i64 {
+        self.emit_text(name, "")
     }
     pub fn off(&self, sub: EventSubscription) -> i64 {
         call(905, [self.handle, sub.handle, 0, 0], &mut [])
@@ -221,7 +221,7 @@ impl EventSubscription {
     pub fn pending(&self) -> i64 {
         call(904, [self.handle, 0, 0, 0], &mut [])
     }
-    pub fn pendingLength(&self) -> i64 {
+    pub fn pending_length(&self) -> i64 {
         call(910, [self.handle, 0, 0, 0], &mut [])
     }
     pub fn dropped(&self) -> i64 {
@@ -230,7 +230,7 @@ impl EventSubscription {
     pub fn close(&self) -> i64 {
         call(906, [self.handle, 0, 0, 0], &mut [])
     }
-    pub fn receiveText(&self) -> EventText {
+    pub fn receive_text(&self) -> EventText {
         let status = self.status();
         if status < 0 {
             return EventText::error(status, 0, 0, 0);
@@ -282,7 +282,7 @@ impl EventSubscription {
             _ => EventText::error(-13, source, code, name_length),
         }
     }
-    pub fn receiveBytes(&self) -> EventBinary {
+    pub fn receive_bytes(&self) -> EventBinary {
         let status = self.status();
         if status < 0 {
             return EventBinary::error(status);
@@ -340,10 +340,10 @@ impl EventSubscription {
         }
     }
     pub fn next(&self) -> EventText {
-        self.receiveText()
+        self.receive_text()
     }
-    pub fn nextText(&self) -> String {
-        let event = self.receiveText();
+    pub fn next_text(&self) -> String {
+        let event = self.receive_text();
         let text = event.text();
         event.close();
         text

@@ -9,7 +9,7 @@ export async function verifyUIKitReference({base,metrics,navigate,js,eventually}
     const article=document.querySelector('article.prose'), ids=[...document.querySelectorAll('[id]')].map(n=>n.id);
     const local=[...article.querySelectorAll('a[href^="#"]')];
     const tableScroll=[...article.querySelectorAll('.table-scroll')];
-    return {title:article.querySelector('h1').textContent,anchors:local.length,valid:local.every(a=>document.getElementById(decodeURIComponent(a.hash.slice(1)))),unique:ids.length===new Set(ids).size,fit:document.documentElement.scrollWidth<=innerWidth+1,tables:tableScroll.length,tableFit:tableScroll.every(el=>el.getBoundingClientRect().width<=innerWidth+1),methods:['Window::new','capture(','sliderEvent(','beginContainer(','SignalBridge','desktop_glass'].every(x=>article.textContent.includes(x))};
+    return {title:article.querySelector('h1').textContent,anchors:local.length,valid:local.every(a=>document.getElementById(decodeURIComponent(a.hash.slice(1)))),unique:ids.length===new Set(ids).size,fit:document.documentElement.scrollWidth<=innerWidth+1,tables:tableScroll.length,tableFit:tableScroll.every(el=>el.getBoundingClientRect().width<=innerWidth+1),methods:['Window::new','capture(','slider_event(','begin_container(','SignalBridge','desktop_glass'].every(x=>article.textContent.includes(x))};
    })()`);
    assert.ok(page.title.includes('@uikit')&&page.anchors>=9&&page.valid&&page.unique&&page.fit&&page.tableFit&&page.tables>=6&&page.methods,JSON.stringify({locale,width,...page}));
    await js('document.querySelector("article.prose .doc-screenshot").scrollIntoView()');

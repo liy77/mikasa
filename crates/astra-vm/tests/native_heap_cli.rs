@@ -228,7 +228,7 @@ fn windows_pe_vectors_have_bounded_rw_state_and_optional_kernel_thunks() {
     };
     assert_eq!(calls_to(3), 3); // grow commit, initial reserve, initial commit
     assert_eq!(calls_to(4), 1); // release of full reservation
-    let budget_rva = data_rva + n32(&image, idata + 8) as usize - 8;
+    let budget_rva = data_rva + n32(&image, idata + 8) as usize - 32;
     assert_eq!(budget_rva % 8, 0);
     assert_eq!(n64(&image, raw(budget_rva)), 0);
     assert!(

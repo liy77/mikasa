@@ -13,12 +13,12 @@ Import `@mqtt` (also available as `mqtt`) for real MQTT 3.1.1 messaging over TCP
 | `status() -> int` | 1 last-known connected, 0 disconnected, negative constructor/handle error |
 | `valid() -> bool` | True for an existing session, even disconnected |
 | `connected() -> bool` | Last-known connected state (not a network probe) |
-| `endpointHost() -> str` / `endpointPort() -> int` | Configured broker host and port, not resolved socket endpoints; host is empty if construction failed or session closed |
+| `endpoint_host() -> str` / `endpoint_port() -> int` | Configured broker host and port, not resolved socket endpoints; host is empty if construction failed or session closed |
 | `subscribe(topic: &str, qos: int) -> int` | 1 after SUBACK |
 | `unsubscribe(topic: &str) -> int` | 1 after UNSUBACK |
 | `publish(topic: &str, text: &str, qos: int, retain: bool) -> int` | 1 after QoS-dependent completion |
-| `publishBuffer(topic: &str, payload: Buffer, qos: int, retain: bool) -> int` | Same with binary payload |
-| `receiveInto(output: Buffer, timeout_ms: int) -> MqttReceived` | Positive total packet bytes, 0 idle, negative error |
+| `publish_buffer(topic: &str, payload: Buffer, qos: int, retain: bool) -> int` | Same with binary payload |
+| `receive_into(output: Buffer, timeout_ms: int) -> MqttReceived` | Positive total packet bytes, 0 idle, negative error |
 | `ping() -> int` | 1 after PINGRESP |
 | `disconnect() -> int` | 1; keeps handle for reconnect |
 | `reconnect() -> int` | 1; reconnects and restores acknowledged subscriptions |
@@ -143,7 +143,7 @@ Invalid opcodes outside 300 to 309 are runtime errors. The protocol operations u
 
 ## Runnable local example with MqttClient and Buffer
 
-Start a trusted local Mosquitto test broker, allowing anonymous connections only on loopback `127.0.0.1:18883`. The example creates two clients with distinct IDs, subscribes at QoS 1, publishes bytes with `Buffer::fromBytes`, and receives into `Buffer::alloc`. Extract the payload with `slice` using the length reported by `MqttReceived`, never raw bank offsets.
+Start a trusted local Mosquitto test broker, allowing anonymous connections only on loopback `127.0.0.1:18883`. The example creates two clients with distinct IDs, subscribes at QoS 1, publishes bytes with `Buffer::from_bytes`, and receives into `Buffer::alloc`. Extract the payload with `slice` using the length reported by `MqttReceived`, never raw bank offsets.
 
 ```mika
 // Trusted local MQTT broker only: 127.0.0.1:18883.
@@ -163,10 +163,10 @@ func main() {
     println(subscriber.subscribe("mikasa/buffer/demo",1) == 1)
 
     // Text and arbitrary bytes use the same managed Buffer API.
-    data = Buffer::fromBytes([0,255,65])
-    println(publisher.publishBuffer("mikasa/buffer/demo",data,1,false) == 1)
+    data = Buffer::from_bytes([0,255,65])
+    println(publisher.publish_buffer("mikasa/buffer/demo",data,1,false) == 1)
     packet = Buffer::alloc(256)
-    received = subscriber.receiveInto(packet,5000)
+    received = subscriber.receive_into(packet,5000)
     if received.status > 0 {
         payload = packet.slice(received.status - received.payload_len,received.status)
         println(payload.length() == 3 && payload.get(0) == 0 && payload.get(1) == 255 && payload.get(2) == 65)

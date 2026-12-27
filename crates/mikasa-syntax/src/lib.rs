@@ -39,6 +39,7 @@ pub mod lexicon;
 pub mod link;
 pub mod macros;
 pub mod named_imports;
+pub mod old_names;
 pub mod portable_data;
 pub mod portable_std;
 pub mod program;

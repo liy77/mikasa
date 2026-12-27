@@ -92,14 +92,14 @@ func main() {
     request.close()
     if !response.valid() { println(response.status()) return }
     println(response.status())
-    println(response.bodyLength())
+    println(response.body_length())
     chunk = Buffer::alloc(4096)
-    mut count = response.readInto(chunk)
+    mut count = response.read_into(chunk)
     while count > 0 {
         piece = chunk.slice(0,count)
-        println(piece.toString())
+        println(piece.to_string())
         piece.free()
-        count = response.readInto(chunk)
+        count = response.read_into(chunk)
     }
     if count < 0 { println(count) }
     chunk.free()
@@ -122,7 +122,7 @@ A requisição inteira tem 30 segundos por padrão, com conexão, redirecionamen
 
 Para GET e HEAD síncronos em HTTP/1.1 sem corpo e com as opções padrão, o cliente pode usar Hyper diretamente na thread que fez a chamada. O cliente mantém até oito conexões ociosas nesse caminho. HTTPS (HTTP/1.1, HTTP/2), proxy, gzip, uploads e redirecionamentos habilitados usam reqwest. Após uma transferência em fluxo ou uma pré-conexão, as leituras da mesma origem dão preferência à conexão compartilhada. O prazo de reutilização ociosa é de 55 segundos.
 
-Em rajadas de GET ou HEAD síncronos, o transporte direto pode consultar o socket por até 96 µs antes de suspender a thread. Isso reduz a latência ao custo de CPU adicional. Só ocorre quando a última resposta chegou em menos de 250 µs e a conexão foi usada há menos de 1 ms. O AOT nativo com serviços transmite apenas os argumentos numéricos nas operações que dispensam o banco de bytes, inclusive a operação 679 de `HttpRequest.sendChecked`.
+Em rajadas de GET ou HEAD síncronos, o transporte direto pode consultar o socket por até 96 µs antes de suspender a thread. Isso reduz a latência ao custo de CPU adicional. Só ocorre quando a última resposta chegou em menos de 250 µs e a conexão foi usada há menos de 1 ms. O AOT nativo com serviços transmite apenas os argumentos numéricos nas operações que dispensam o banco de bytes, inclusive a operação 679 de `HttpRequest.send_checked`.
 
 `http_send` espera a resposta inteira. `http_start` retorna na hora, e quantas respostas você quiser podem chegar juntas: consulte com `http_wait`, leia com `http_body_read` (espera ao menos um byte) ou `http_read_line` (server-sent events, NDJSON). `http_status` espera o status; é negativo quando a requisição falhou. `http_close` cancela uma resposta que ainda está chegando. A rede pausa quando há 4 MiB de uma resposta esperando leitura. Veja o [exemplo de streaming](../../examples/native/http_streaming.mika).
 

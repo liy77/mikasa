@@ -3,13 +3,13 @@ import { File } from @io
 import { Buffer } from @buffer
 
 func main() {
-    file = File::openExclusive("buffer-example.bin")
+    file = File::open_exclusive("buffer-example.bin")
     if !file.valid() { println(file.status()) return }
-    data = Buffer::fromBytes([0,255,65,66])
-    println(file.writeFrom(data) == data.length())
+    data = Buffer::from_bytes([0,255,65,66])
+    println(file.write_from(data) == data.length())
     println(file.seek(0,0) == 0)
     received = Buffer::alloc(data.length())
-    println(file.readInto(received) == 4 && received.get(1) == 255)
+    println(file.read_into(received) == 4 && received.get(1) == 255)
     data.free()
     received.free()
     println(file.close() == 0)

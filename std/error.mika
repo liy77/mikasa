@@ -25,8 +25,8 @@ class ErrorInfo {
     static ErrorInfo new(code: int, domain: int, detail: int) {
         return ErrorInfo { code: code, domain: domain, detail: detail }
     }
-    bool isError() { return self.code != 0 }
-    bool isSuccess() { return self.code == 0 }
+    bool is_error() { return self.code != 0 }
+    bool is_success() { return self.code == 0 }
     int kind() {
         if self.code < 0 { return -1 }
         if self.code > 0 { return 1 }

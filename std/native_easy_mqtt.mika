@@ -100,13 +100,13 @@ class MqttClient {
 
     bool connected() { return self.status() == 1 }
 
-    str endpointHost() {
+    str endpoint_host() {
         if self.status() < 0 || self.host_handle <= 0 { return "" }
         host_data = Buffer { handle: self.host_handle }
-        return host_data.toString()
+        return host_data.to_string()
     }
 
-    int endpointPort() { return self.port }
+    int endpoint_port() { return self.port }
 
     int subscribe(topic: &str, qos: int) {
         if self.handle <= 0 { return __mika_mqtt_invalid(self.handle) }
@@ -129,13 +129,13 @@ class MqttClient {
         return result
     }
 
-    int publishBuffer(topic: &str, payload: Buffer, qos: int, retain: bool) {
+    int publish_buffer(topic: &str, payload: Buffer, qos: int, retain: bool) {
         if self.handle <= 0 { return __mika_mqtt_invalid(self.handle) }
         if topic.byte_len() > 65535 { return -1 }
         return mqtt_publish_buffer(self.handle,topic,payload,qos,retain)
     }
 
-    MqttReceived receiveInto(output: Buffer, timeout_ms: int) {
+    MqttReceived receive_into(output: Buffer, timeout_ms: int) {
         if self.handle <= 0 {
             return MqttReceived { status: __mika_mqtt_invalid(self.handle), topic_len: 0, payload_len: 0, qos: 0, retained: false }
         }
@@ -143,10 +143,10 @@ class MqttClient {
         if n <= 0 {
             return MqttReceived { status: n, topic_len: 0, payload_len: 0, qos: 0, retained: false }
         }
-        topic_len = output.readInt64LE(0)
-        payload_len = output.readInt64LE(8)
-        qos = output.readInt64LE(16)
-        retained = output.readInt64LE(24) == 1
+        topic_len = output.read_int64_le(0)
+        payload_len = output.read_int64_le(8)
+        qos = output.read_int64_le(16)
+        retained = output.read_int64_le(24) == 1
         _truncated = native_service(754,output.handle,n,0,0)
         return MqttReceived { status: n, topic_len: topic_len, payload_len: payload_len, qos: qos, retained: retained }
     }

@@ -128,7 +128,7 @@ class QuaternionF64 {
     }
     // Uses already-computed sine/cosine of the half-angle. Normalize the
     // pair and the axis to avoid carrying scale into the rotation.
-    static QuaternionF64 fromAxisHalfAngle(axis:Vec3F64,sine:f64,cosine:f64) {
+    static QuaternionF64 from_axis_half_angle(axis:Vec3F64,sine:f64,cosine:f64) {
         n=axis.normalized()
         if !n.valid() || !__geo_finite(sine) || !__geo_finite(cosine) { return QuaternionF64::invalid() }
         scale=__geo_max(__geo_abs(sine),__geo_abs(cosine))

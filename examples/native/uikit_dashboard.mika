@@ -2,7 +2,7 @@ import { Window, Text, Checkbox, RadioButton, Input, ProgressBar, SliderEvent, B
 
 func renderSummary(app: Window) {
     app.widget(Text::bold("Dashboard", 26, Color::white()))
-    app.beginGrid(2, 12, 36)
+    app.begin_grid(2, 12, 36)
     app.widget(Checkbox::new("Notifications", true))
     app.widget(RadioButton::new("Local", 1, true))
     app.widget(Checkbox::new("Auto update", false))
@@ -19,12 +19,12 @@ func main() {
     app.widget(Text::new("Storage usage", 18, Color::white()))
     app.widget(ProgressBar::new(64, 100, 580, 14))
     app.widget(SliderEvent::new(0, 100, 45, 10))
-    app.beginTabs(580, 52, 1, 11)
+    app.begin_tabs(580, 52, 1, 11)
     app.tab("Overview")
     app.tab("Settings")
     app.tab("Logs")
     app.end()
-    app.beginScroll(580, 120, 8)
+    app.begin_scroll(580, 120, 8)
     app.widget(Text::new("Mocida native scrolling container", 16, Color::white()))
     app.widget(Text::new("Each entry is a real widget", 16, Color::white()))
     app.widget(Text::new("With a real scrollbar", 16, Color::white()))
@@ -34,7 +34,7 @@ func main() {
     app.end()
     app.widget(ButtonEvent::new("Apply changes", 580, 44, 42))
     if app.show() == 0 {
-        event = app.pollEvent(30000)
+        event = app.poll_event(30000)
         if event == 42 { println("Applied") }
     }
     _closed = app.close()

@@ -40,8 +40,11 @@ function lex(source){
   }
   out.push({type:'end',value:'<end>',line,column});return out;
 }
-const componentMethods=Object.freeze({Text:'text',Button:'button',Input:'input',Rectangle:'rectangle',TextArea:'textArea',Image:'image',Counter:'counter',Toggle:'toggle',Slider:'slider',Spacer:'spacer',Divider:'divider',Checkbox:'checkbox',ProgressBar:'progress',Spinner:'spinner',ButtonEvent:'buttonEvent',SliderEvent:'sliderEvent',FlexSpacer:'flexSpacer',StretchDivider:'stretchDivider'});
+const componentMethods=Object.freeze({Text:'text',Button:'button',Input:'input',Rectangle:'rectangle',TextArea:'text_area',Image:'image',Counter:'counter',Toggle:'toggle',Slider:'slider',Spacer:'spacer',Divider:'divider',Checkbox:'checkbox',ProgressBar:'progress',Spinner:'spinner',ButtonEvent:'button_event',SliderEvent:'slider_event',FlexSpacer:'flex_spacer',StretchDivider:'stretch_divider'});
+// Names from before the library moved to snake_case still work.
+const current=name=>name.replace(/([HVZ])Stack/,'$1stack').replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 const alignmentNames=['start','center','end','stretch','topLeading','top','topTrailing','leading','trailing','bottomLeading','bottom','bottomTrailing'];
+const alignmentIndex=name=>alignmentNames.findIndex(n=>current(n)===current(name));
 const colorNames={black:0,white:16777215,red:16711680,green:65280,blue:255,gray:8421504,cyan:65535,orange:16753920,purple:8388736,yellow:16776960,pink:16738740};
 const layoutTypes=['HStack','VStack','ZStack'];
 class Parser{
@@ -54,7 +57,7 @@ class Parser{
   literal(){const t=this.t;if(t.type==='str'||t.type==='num'){this.i++;return t.value}if(t.type==='id'&&['true','false'].includes(t.value)){this.i++;return t.value==='true'}
     if(!this.helper&&t.type==='id'&&['Color','Align'].includes(t.value)&&this.imports?.has(t.value)){
       this.i++;this.expect('::');const method=this.identifier();this.helper=true;const args=this.args();this.helper=false;
-      if(t.value==='Align'&&alignmentNames.includes(method)&&args.length===0)return alignmentNames.indexOf(method);
+      if(t.value==='Align'&&alignmentIndex(method)>=0&&args.length===0)return alignmentIndex(method);
       if(t.value==='Color'){
         if(own(colorNames,method)&&args.length===0)return colorNames[method];
         if(method==='rgb'&&args.length===3&&args.every(n=>Number.isSafeInteger(n)&&n>=0&&n<=255))return args[0]*65536+args[1]*256+args[2];
@@ -71,13 +74,13 @@ class Parser{
     while(!this.take('}')){
       const at=this.t;
       if(this.identifier()!==receiver)this.error('receiverOnly',receiver,at);
-      this.expect('.');let name=this.identifier(),args;
+      this.expect('.');let name=current(this.identifier()),args;
       if(name==='widget'){
         this.expect('(');const type=this.identifier();if(!imports.has(type)||!own(componentMethods,type))this.error('unsupportedWidget',type);this.expect('::');const method=this.identifier();args=this.args();this.expect(')');
         if(method==='new')name=componentMethods[type];
-        else if(type==='Text'&&method==='bold')name='boldText';
-        else if(type==='Text'&&method==='centered')name='centeredText';
-        else if(type==='Rectangle'&&method==='rounded')name='roundedRectangle';
+        else if(type==='Text'&&method==='bold')name='bold_text';
+        else if(type==='Text'&&method==='centered')name='centered_text';
+        else if(type==='Rectangle'&&method==='rounded')name='rounded_rectangle';
         else this.error('unsupportedMethod',type+'::'+method);
       }else if(name==='layout'||name==='begin'){
         this.expect('(');const type=this.identifier();if(!imports.has(type)||!layoutTypes.includes(type))this.error('unsupportedWidget',type);this.expect('::');const method=this.identifier();if(method!=='new'&&!(method==='fill'&&name==='layout'&&type!=='ZStack'))this.error('unsupportedMethod',type+'::'+method);args=this.args();this.expect(')');args=[type,...args];name=name==='layout'?'typedRoot':'typedContainer';
@@ -228,39 +231,39 @@ export function compileUIKit(input){
         }else appendGroup(kind,layoutProps(kind,p,false,fail),fail);
         break;
       }
-      case 'rootLayout':
+      case 'root_layout':
         countArgs(a,2,fail);if(entryCount!==0||stack.length!==1)fail('rootFirst');
         if(!['Stack','VStack'].includes(a[0]))fail('unsupportedRoot',String(a[0]));
         root.props=layoutProps('VStack',object(a[1],fail),true,fail);break;
-      case 'beginHStack':typedStack('HStack',a,fail);break;
-      case 'beginVStack':typedStack('VStack',a,fail);break;
-      case 'beginZStack':typedStack('ZStack',a,fail);break;
-      case 'beginContainer':
+      case 'begin_hstack':typedStack('HStack',a,fail);break;
+      case 'begin_vstack':typedStack('VStack',a,fail);break;
+      case 'begin_zstack':typedStack('ZStack',a,fail);break;
+      case 'begin_container':
         countArgs(a,2,fail);if(!['HStack','VStack','ZStack'].includes(a[0]))fail('unsupportedWidget',String(a[0]));
         typedStack(a[0],a.slice(1),fail);break;
-      case 'beginStack':
-      case 'beginStackAligned':{
-        countArgs(a,call.name==='beginStack'?3:4,fail);
+      case 'begin_stack':
+      case 'begin_stack_aligned':{
+        countArgs(a,call.name==='begin_stack'?3:4,fail);
         const kind=bool(a[0],fail,'horizontal')?'HStack':'VStack';
         const p={spacing:a[1],padding:a[2],alignment:a[3]??(kind==='VStack'?'stretch':'center')};
         appendGroup(kind,layoutProps(kind,p,false,fail),fail);break;
       }
-      case 'end':case 'endContainer':case 'endStack':{
+      case 'end':case 'end_container':case 'end_stack':{
         countArgs(a,0,fail);if(stack.length===1)fail('unbalanced');
         const done=stack.pop();if(!done.body.length)fail('emptyGroup');
         stack.at(-1).body.push(group(done.kind,done.props,done.body));break;
       }
-      case 'widgetJson':countArgs(a,3,fail);widget(a[0],a[1],a[2],fail);break;
-      case 'centeredText':
+      case 'widget_json':countArgs(a,3,fail);widget(a[0],a[1],a[2],fail);break;
+      case 'centered_text':
         countArgs(a,5,fail);appendLeaf('Text',str(a[0],512,fail,'text'),{size:int(a[1],8,64,fail,'size'),color:color(a[2],fail),width:int(a[3],1,width-32,fail,'width'),height:int(a[4],1,height-16,fail,'height'),align:'center'},fail);break;
-      case 'roundedRectangle':
+      case 'rounded_rectangle':
         countArgs(a,4,fail);appendLeaf('Rectangle',undefined,{width:int(a[0],1,width-32,fail,'width'),height:int(a[1],1,height-16,fail,'height'),background:color(a[2],fail),radius:int(a[3],0,128,fail,'radius')},fail);break;
-      case 'boldText':countArgs(a,3,fail);appendLeaf('Text',str(a[0],512,fail,'text'),{size:int(a[1],8,64,fail,'size'),color:color(a[2],fail),weight:'bold'},fail);break;
+      case 'bold_text':countArgs(a,3,fail);appendLeaf('Text',str(a[0],512,fail,'text'),{size:int(a[1],8,64,fail,'size'),color:color(a[2],fail),weight:'bold'},fail);break;
       case 'text':
         countArgs(a,3,fail);appendLeaf('Text',str(a[0],512,fail,'text'),{size:int(a[1],8,64,fail,'size'),color:color(a[2],fail)},fail);break;
       case 'button':countArgs(a,3,fail);button(a[0],a[1],a[2],undefined,fail);break;
-      case 'buttonEvent':countArgs(a,4,fail);button(...a,fail);break;
-      case 'input':case 'textArea':{
+      case 'button_event':countArgs(a,4,fail);button(...a,fail);break;
+      case 'input':case 'text_area':{
         countArgs(a,3,fail);const label=str(a[0],512,fail,'text'),isInput=call.name==='input',sig=addSignal(isInput?'':label);
         const p={value:sig,onChange:'{ |v| '+sig+' = v }',width:int(a[1],32,width-32,fail,'width'),height:int(a[2],isInput?36:48,240,fail,'height')};
         if(isInput)p.placeholder=quote(label);
@@ -280,9 +283,9 @@ export function compileUIKit(input){
         for(let i=0;i<=row.length;i++)checkEntry(fail);
         stack.at(-1).body.push(group('HStack',{alignment:'center',spacing:6},row));break;
       }
-      case 'slider':case 'sliderEvent':{
+      case 'slider':case 'slider_event':{
         countArgs(a,call.name==='slider'?3:4,fail);const min=int(a[0],-1000000,1000000,fail,'min'),max=int(a[1],min+1,1000000,fail,'max'),initial=int(a[2],min,max,fail,'value'),sig=addSignal(initial);
-        if(call.name==='sliderEvent')event(a[3],sig,'slider',initial,fail);
+        if(call.name==='slider_event')event(a[3],sig,'slider',initial,fail);
         appendLeaf('Slider',undefined,{min,max,bind:sig,height:36},fail);break;
       }
       case 'spinner':countArgs(a,2,fail);appendLeaf('Spinner',undefined,{radius:int(a[0],4,64,fail,'radius'),color:color(a[1],fail)},fail);break;
@@ -294,9 +297,9 @@ export function compileUIKit(input){
         countArgs(a,1,fail);
         // A fixed spacer maps to a real fixed-size Spacer on the flow axis.
         appendLeaf('Spacer',undefined,stack.at(-1).kind==='HStack'?{width:int(a[0],1,128,fail,'length')}:{height:int(a[0],1,128,fail,'length')},fail);break;
-      case 'flexSpacer':
+      case 'flex_spacer':
         countArgs(a,1,fail);appendLeaf('Spacer',undefined,{minLength:int(a[0],0,128,fail,'minLength')},fail);break;
-      case 'divider':case 'stretchDivider':
+      case 'divider':case 'stretch_divider':
         countArgs(a,call.name==='divider'?1:2,fail);appendLeaf('Divider',undefined,call.name==='divider'?{width:240,height:1,color:color(a[0],fail)}:{thickness:int(a[0],1,16,fail,'thickness'),color:color(a[1],fail)},fail);break;
       case 'show':countArgs(a,0,fail);if(stack.length!==1)fail('unbalanced');ended=true;break;
       case 'wait':countArgs(a,1,fail);if(!ended)fail('showFirst');int(a[0],0,120000,fail,'timeout');break;
@@ -349,7 +352,7 @@ func main() {
 func main() {
     app = Window::new("${pt?'Camadas':'Layers'}", 480, 340)
     app.widget(Text::new("ZStack", 28, Color::white()))
-    app.begin(ZStack::new(180, Align::bottomTrailing(), 12))
+    app.begin(ZStack::new(180, Align::bottom_trailing(), 12))
     app.widget(Rectangle::rounded(160, 80, Color::rgb(37,99,235), 16))
     app.widget(Text::centered("${pt?'Camada':'Layer'}", 18, Color::white(), 112, 38))
     app.end()

@@ -1940,19 +1940,27 @@ impl Interpreter {
                         field,
                         optional,
                     } => {
-                        // `stdin().read_line(&mut buf)` needs the raw arg expr to
-                        // find the binding to mutate — handle before the receiver
-                        // (a stdin handle we don't otherwise need) is evaluated.
-                        if field == "read_line" {
-                            if self.guarded_http.is_some() {
-                                return Err(RuntimeError::new(
-                                    "input denied in guarded run",
-                                    expr.span,
-                                ));
+                        // Standard input fills the binding of its argument, so it takes
+                        // the expression. A class with a `read_line` keeps its own.
+                        let recv = if field == "read_line" {
+                            let recv = if reads_stdin(base) {
+                                None
+                            } else {
+                                Some(self.eval_expr(base, env)?)
+                            };
+                            match recv {
+                                Some(recv) if self.declares(&recv, field) => recv,
+                                _ if self.guarded_http.is_some() => {
+                                    return Err(RuntimeError::new(
+                                        "input denied in guarded run",
+                                        expr.span,
+                                    ));
+                                }
+                                _ => return self.intrinsic_read_line(args, env),
                             }
-                            return self.intrinsic_read_line(args, env);
-                        }
-                        let recv = self.eval_expr(base, env)?;
+                        } else {
+                            self.eval_expr(base, env)?
+                        };
                         // `recv?.method()` on None → None.
                         if *optional {
                             if let Value::Enum { variant, .. } = &recv {
@@ -2327,7 +2335,13 @@ impl Interpreter {
         self.eval_expr(&cl.body, &scope)
     }
 
-    /// `recv.method(args)` — tries built-in methods first, then user-defined methods.
+    /// Whether the class of a value declares the method.
+    fn declares(&self, recv: &Value, method: &str) -> bool {
+        matches!(recv, Value::Struct { name, .. }
+            if self.methods.get(name).is_some_and(|m| m.contains_key(method)))
+    }
+
+    /// `recv.method(args)` — the methods of the class first, then the built-in ones.
     fn call_method(
         &mut self,
         recv: Value,
@@ -2492,13 +2506,11 @@ impl Interpreter {
                 }
             }
         }
-        // A declared clone method can implement a real resource copy. The
-        // fallback value clone remains available when no method is declared.
-        if name == "clone" {
-            if let Value::Struct { name: ty, .. } = &recv {
-                if let Some(def) = self.methods.get(ty).and_then(|m| m.get(name)).cloned() {
-                    return self.invoke(&def, Some(recv), args, span);
-                }
+        // What the class declares comes before what every value has: a `clone` that copies a
+        // resource, a `to_string` that reads one.
+        if let Value::Struct { name: ty, .. } = &recv {
+            if let Some(def) = self.methods.get(ty).and_then(|m| m.get(name)).cloned() {
+                return self.invoke(&def, Some(recv), args, span);
             }
         }
         if let Some(res) = builtin_method(&recv, name, &args, span) {
@@ -2521,11 +2533,6 @@ impl Interpreter {
             self.test_services.as_ref(),
         ) {
             return res;
-        }
-        if let Value::Struct { name: ty, .. } = &recv {
-            if let Some(def) = self.methods.get(ty).and_then(|m| m.get(name)).cloned() {
-                return self.invoke(&def, Some(recv), args, span);
-            }
         }
         Err(RuntimeError::new(
             format!("method `{name}` not found on {}", recv.type_name()),
@@ -3111,6 +3118,16 @@ impl Interpreter {
                 span,
             )),
         }
+    }
+}
+
+/// Whether an expression starts from `std::io::stdin()`.
+fn reads_stdin(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Path { segments } => segments.last().is_some_and(|name| name == "stdin"),
+        ExprKind::Call { callee, .. } => reads_stdin(callee),
+        ExprKind::Member { base, .. } => reads_stdin(base),
+        _ => false,
     }
 }
 

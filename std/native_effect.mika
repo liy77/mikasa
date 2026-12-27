@@ -2,43 +2,43 @@
 class EffectResult {
     status: int
     value: int
-    cleanupStatus: int
+    cleanup_status: int
     defect: int
-    bool ok() { return self.status == 0 && self.cleanupStatus == 0 && self.defect == 0 }
-    bool isDefect() { return self.defect != 0 }
-    bool isFailure() { return self.status != 0 && self.defect == 0 }
-    EffectResult andThen(next: EffectResult) {
+    bool ok() { return self.status == 0 && self.cleanup_status == 0 && self.defect == 0 }
+    bool is_defect() { return self.defect != 0 }
+    bool is_failure() { return self.status != 0 && self.defect == 0 }
+    EffectResult and_then(next: EffectResult) {
         if !self.ok() { return self }
         return next
     }
-    EffectResult flatMap(next: EffectResult) { return self.andThen(next) }
+    EffectResult flat_map(next: EffectResult) { return self.and_then(next) }
     EffectResult tap(next: EffectResult) {
         if !self.ok() { return self }
         if !next.ok() { return next }
         return self
     }
     EffectResult recover(fallback: EffectResult) {
-        if !self.isFailure() || self.cleanupStatus != 0 { return self }
+        if !self.is_failure() || self.cleanup_status != 0 { return self }
         return fallback
     }
-    EffectResult catchAll(fallback: EffectResult) { return self.recover(fallback) }
-    EffectResult orElse(fallback: EffectResult) { return self.recover(fallback) }
+    EffectResult catch_all(fallback: EffectResult) { return self.recover(fallback) }
+    EffectResult or_else(fallback: EffectResult) { return self.recover(fallback) }
     EffectResult map(op: int,operand: int) { if !self.ok() { return self } if op < 0 || op > 3 { return Effect::die(-3) } return __effect_compute(op,self.value,operand) }
-    EffectResult asValue(value: int) {
+    EffectResult as_value(value: int) {
         if !self.ok() { return self }
         return Effect::succeed(value)
     }
-    EffectResult mapAdd(delta: int) {
+    EffectResult map_add(delta: int) {
         if !self.ok() { return self }
         return __effect_compute(0,self.value,delta)
     }
-    EffectResult mapMultiply(factor: int) {
+    EffectResult map_multiply(factor: int) {
         if !self.ok() { return self }
         return __effect_compute(2,self.value,factor)
     }
-    EffectResult withCleanup(status: int) {
-        if self.cleanupStatus != 0 { return self }
-        return EffectResult { status: self.status, value: self.value, cleanupStatus: status, defect: self.defect }
+    EffectResult with_cleanup(status: int) {
+        if self.cleanup_status != 0 { return self }
+        return EffectResult { status: self.status, value: self.value, cleanup_status: status, defect: self.defect }
     }
 }
 func bool __effect_mul_overflows(a: int,b: int) {
@@ -99,7 +99,7 @@ class EffectPlan {
     a: int
     b: int
     c: int
-    EffectResult runPure() {
+    EffectResult run_pure() {
         if self.operation >= 0 && self.operation <= 4 { return __effect_compute(self.operation,self.a,self.b) }
         if self.operation == 20 { return Effect::succeed(self.a) }
         if self.operation == 21 { return Effect::fail(self.a) }
@@ -119,8 +119,8 @@ class EffectPlan {
             if code == 1 { code = 0 }
             // A delayed waiter can observe success after both timers elapsed.
             // A sleep longer than its budget could never have finished in time.
-            if result.status == 1 && self.a > ms { return Effect::fail(-8).withCleanup(code) }
-            return __effect_task_result(result.status,result.value).withCleanup(code)
+            if result.status == 1 && self.a > ms { return Effect::fail(-8).with_cleanup(code) }
+            return __effect_task_result(result.status,result.value).with_cleanup(code)
         }
         if self.operation == 11 || self.operation == 12 {
             if self.b < 0 || self.b > 60000 { return Effect::fail(-3) }
@@ -132,7 +132,7 @@ class EffectPlan {
             return __effect_task_result(result.status,result.value)
         }
         start = native_service(1147,0,0,0,0)
-        result = self.runPure()
+        result = self.run_pure()
         elapsed = native_service(1147,0,0,0,0)-start
         if result.ok() && elapsed > ms { return Effect::fail(-8) }
         return result
@@ -141,24 +141,24 @@ class EffectPlan {
         if !policy.valid() { return Effect::fail(-3) }
         for attempt in 1..65 {
             result = self.run()
-            if !policy.shouldRetry(attempt,result) { return result }
-            delay = Effect::sleep(policy.delayMs(attempt)).run()
+            if !policy.should_retry(attempt,result) { return result }
+            delay = Effect::sleep(policy.delay_ms(attempt)).run()
             if !delay.ok() { return delay }
         }
         return Effect::die(-3)
     }
     // A single monotonic budget for all attempts and retry delays.
-    EffectResult retryWithin(policy: RetryPolicy, budgetMs: int) {
-        if !policy.valid() || budgetMs < 0 || budgetMs > 60000 { return Effect::fail(-3) }
-        deadline = Deadline::after(budgetMs)
+    EffectResult retry_within(policy: RetryPolicy, budget_ms: int) {
+        if !policy.valid() || budget_ms < 0 || budget_ms > 60000 { return Effect::fail(-3) }
+        deadline = Deadline::after(budget_ms)
         if !deadline.valid() { return Effect::fail(-3) }
         for attempt in 1..65 {
-            remaining = deadline.remainingMs()
+            remaining = deadline.remaining_ms()
             if remaining <= 0 { return Effect::fail(-8) }
             result = self.timeout(remaining)
-            if !policy.shouldRetry(attempt,result) { return result }
-            delay = policy.delayMs(attempt)
-            next_budget = deadline.remainingMs()
+            if !policy.should_retry(attempt,result) { return result }
+            delay = policy.delay_ms(attempt)
+            next_budget = deadline.remaining_ms()
             if next_budget <= 0 || delay >= next_budget { return Effect::fail(-8) }
             if delay > 0 {
                 waited = Effect::sleep(delay).timeout(next_budget)
@@ -170,30 +170,30 @@ class EffectPlan {
     EffectResult ensuring(cleanup: EffectPlan) {
         result = self.run()
         done = cleanup.run()
-        if done.cleanupStatus != 0 { return result.withCleanup(done.cleanupStatus) }
-        return result.withCleanup(done.status)
+        if done.cleanup_status != 0 { return result.with_cleanup(done.cleanup_status) }
+        return result.with_cleanup(done.status)
     }
 }
 class EffectPair {
     status: int
     defect: int
-    cleanupStatus: int
+    cleanup_status: int
     first: int
     second: int
     count: int
-    bool ok() { return self.status == 0 && self.defect == 0 && self.cleanupStatus == 0 }
+    bool ok() { return self.status == 0 && self.defect == 0 && self.cleanup_status == 0 }
 }
 func EffectPair __effect_pair(first: EffectResult,second: EffectResult) {
-    if !first.ok() { return EffectPair { status: first.status, defect: first.defect, cleanupStatus: first.cleanupStatus, first: 0, second: 0, count: 0 } }
-    if !second.ok() { return EffectPair { status: second.status, defect: second.defect, cleanupStatus: second.cleanupStatus, first: first.value, second: 0, count: 1 } }
-    return EffectPair { status: 0, defect: 0, cleanupStatus: 0, first: first.value, second: second.value, count: 2 }
+    if !first.ok() { return EffectPair { status: first.status, defect: first.defect, cleanup_status: first.cleanup_status, first: 0, second: 0, count: 0 } }
+    if !second.ok() { return EffectPair { status: second.status, defect: second.defect, cleanup_status: second.cleanup_status, first: first.value, second: 0, count: 1 } }
+    return EffectPair { status: 0, defect: 0, cleanup_status: 0, first: first.value, second: second.value, count: 2 }
 }
 class EffectList {
     handle: int
     static EffectList create() {
         b = Buffer::alloc(2056)
         if !b.valid() { return EffectList { handle: -9 } }
-        b.writeInt64LE(0,0)
+        b.write_int64_le(0,0)
         return EffectList { handle: b.handle }
     }
     bool valid() {
@@ -204,7 +204,7 @@ class EffectList {
     int count() {
         if !self.valid() { return -2 }
         b = Buffer { handle: self.handle }
-        n = b.readInt64LE(0)
+        n = b.read_int64_le(0)
         if n < 0 || n > 64 { return -3 }
         return n
     }
@@ -214,65 +214,65 @@ class EffectList {
         if n >= 64 { return -11 }
         b = Buffer { handle: self.handle }
         at = 8+n*32
-        b.writeInt64LE(at,plan.operation)
-        b.writeInt64LE(at+8,plan.a)
-        b.writeInt64LE(at+16,plan.b)
-        b.writeInt64LE(at+24,plan.c)
-        b.writeInt64LE(0,n+1)
+        b.write_int64_le(at,plan.operation)
+        b.write_int64_le(at+8,plan.a)
+        b.write_int64_le(at+16,plan.b)
+        b.write_int64_le(at+24,plan.c)
+        b.write_int64_le(0,n+1)
         return 0
     }
     EffectPlan at(index: int) {
         n = self.count()
-        if index < 0 || index >= n { return Effect::diePlan(-3) }
+        if index < 0 || index >= n { return Effect::die_plan(-3) }
         b = Buffer { handle: self.handle }
         at = 8+index*32
-        return EffectPlan { operation: b.readInt64LE(at), a: b.readInt64LE(at+8), b: b.readInt64LE(at+16), c: b.readInt64LE(at+24) }
+        return EffectPlan { operation: b.read_int64_le(at), a: b.read_int64_le(at+8), b: b.read_int64_le(at+16), c: b.read_int64_le(at+24) }
     }
     int close() { if !self.valid() { return -2 } return native_service(753,self.handle,0,0,0) }
 }
 class EffectBatch {
     status: int
     defect: int
-    cleanupStatus: int
+    cleanup_status: int
     count: int
     handle: int
-    bool ok() { return self.status == 0 && self.defect == 0 && self.cleanupStatus == 0 }
-    EffectResult valueAt(index: int) {
+    bool ok() { return self.status == 0 && self.defect == 0 && self.cleanup_status == 0 }
+    EffectResult value_at(index: int) {
         if index < 0 || index >= self.count { return Effect::fail(-3) }
         b = Buffer { handle: self.handle }
         if !b.valid() { return Effect::fail(-2) }
         if b.length() != 512 || index >= 64 { return Effect::fail(-3) }
-        return Effect::succeed(b.readInt64LE(index*8))
+        return Effect::succeed(b.read_int64_le(index*8))
     }
     int close() { b = Buffer { handle: self.handle } if !b.valid() { return -2 } if b.length() != 512 { return -3 } return native_service(753,self.handle,0,0,0) }
 }
 class Effect {
     marker: int
-    static EffectResult succeed(value: int) { return EffectResult { status: 0, value: value, cleanupStatus: 0, defect: 0 } }
+    static EffectResult succeed(value: int) { return EffectResult { status: 0, value: value, cleanup_status: 0, defect: 0 } }
     static EffectResult fail(status: int) {
-        if status == 0 { return EffectResult { status: -1, value: 0, cleanupStatus: 0, defect: 0 } }
-        return EffectResult { status: status, value: 0, cleanupStatus: 0, defect: 0 }
+        if status == 0 { return EffectResult { status: -1, value: 0, cleanup_status: 0, defect: 0 } }
+        return EffectResult { status: status, value: 0, cleanup_status: 0, defect: 0 }
     }
     static EffectResult die(code: int) {
-        if code == 0 { return EffectResult { status: -1, value: 0, cleanupStatus: 0, defect: -1 } }
-        return EffectResult { status: code, value: 0, cleanupStatus: 0, defect: code }
+        if code == 0 { return EffectResult { status: -1, value: 0, cleanup_status: 0, defect: -1 } }
+        return EffectResult { status: code, value: 0, cleanup_status: 0, defect: code }
     }
-    static EffectResult fromStatus(status: int,value: int) {
+    static EffectResult from_status(status: int,value: int) {
         if status != 0 { return Effect::fail(status) }
         return Effect::succeed(value)
     }
-    static EffectPlan sync(op: int,a: int,b: int) { if op < 0 || op > 4 { return Effect::diePlan(-3) } return EffectPlan { operation: op, a: a, b: b, c: 0 } }
-    static EffectPlan succeedPlan(value: int) { return EffectPlan { operation: 20, a: value, b: 0, c: 0 } }
-    static EffectPlan failPlan(code: int) { return EffectPlan { operation: 21, a: code, b: 0, c: 0 } }
-    static EffectPlan diePlan(code: int) { return EffectPlan { operation: 22, a: code, b: 0, c: 0 } }
-    static EffectPlan trySync(op: int,a: int,b: int) { return Effect::sync(op,a,b) }
+    static EffectPlan sync(op: int,a: int,b: int) { if op < 0 || op > 4 { return Effect::die_plan(-3) } return EffectPlan { operation: op, a: a, b: b, c: 0 } }
+    static EffectPlan succeed_plan(value: int) { return EffectPlan { operation: 20, a: value, b: 0, c: 0 } }
+    static EffectPlan fail_plan(code: int) { return EffectPlan { operation: 21, a: code, b: 0, c: 0 } }
+    static EffectPlan die_plan(code: int) { return EffectPlan { operation: 22, a: code, b: 0, c: 0 } }
+    static EffectPlan try_sync(op: int,a: int,b: int) { return Effect::sync(op,a,b) }
     static EffectPlan sleep(ms: int) { return EffectPlan { operation: 10, a: ms, b: 0, c: 0 } }
     static EffectPlan promise(task: Task,timeout_ms: int) { return EffectPlan { operation: 11, a: task.handle, b: timeout_ms, c: 0 } }
-    static EffectPlan tryPromise(task: Task,timeout_ms: int) { return EffectPlan { operation: 12, a: task.handle, b: timeout_ms, c: 0 } }
-    static EffectPair allPure(first: EffectPlan,second: EffectPlan) {
-        a = first.runPure()
+    static EffectPlan try_promise(task: Task,timeout_ms: int) { return EffectPlan { operation: 12, a: task.handle, b: timeout_ms, c: 0 } }
+    static EffectPair all_pure(first: EffectPlan,second: EffectPlan) {
+        a = first.run_pure()
         if !a.ok() { return __effect_pair(a,Effect::succeed(0)) }
-        return __effect_pair(a,second.runPure())
+        return __effect_pair(a,second.run_pure())
     }
     static EffectPair all2(first: EffectPlan,second: EffectPlan) {
         a = first.run()
@@ -281,16 +281,16 @@ class Effect {
     }
     static EffectBatch all(list: EffectList) {
         n = list.count()
-        if n < 0 { return EffectBatch { status: n, defect: 0, cleanupStatus: 0, count: 0, handle: n } }
+        if n < 0 { return EffectBatch { status: n, defect: 0, cleanup_status: 0, count: 0, handle: n } }
         output = Buffer::alloc(512)
-        if !output.valid() { return EffectBatch { status: -9, defect: 0, cleanupStatus: 0, count: 0, handle: -9 } }
+        if !output.valid() { return EffectBatch { status: -9, defect: 0, cleanup_status: 0, count: 0, handle: -9 } }
         for i in 0..n {
             plan = list.at(i)
             result = plan.run()
-            if !result.ok() { return EffectBatch { status: result.status, defect: result.defect, cleanupStatus: result.cleanupStatus, count: i, handle: output.handle } }
-            output.writeInt64LE(i*8,result.value)
+            if !result.ok() { return EffectBatch { status: result.status, defect: result.defect, cleanup_status: result.cleanup_status, count: i, handle: output.handle } }
+            output.write_int64_le(i*8,result.value)
         }
-        return EffectBatch { status: 0, defect: 0, cleanupStatus: 0, count: n, handle: output.handle }
+        return EffectBatch { status: 0, defect: 0, cleanup_status: 0, count: n, handle: output.handle }
     }
 }
 class RetryPolicy {
@@ -303,17 +303,17 @@ class RetryPolicy {
         }
         return RetryPolicy { attempts: attempts, initial: initial_ms, maximum: max_ms }
     }
-    static RetryPolicy fixed(attempts: int, delayMs: int) {
-        return RetryPolicy::exponential(attempts,delayMs,delayMs)
+    static RetryPolicy fixed(attempts: int, delay_ms: int) {
+        return RetryPolicy::exponential(attempts,delay_ms,delay_ms)
     }
     static RetryPolicy immediate(attempts: int) {
         return RetryPolicy::exponential(attempts,0,0)
     }
     bool valid() { return self.attempts > 0 }
-    bool shouldRetry(attempt: int, result: EffectResult) {
-        return self.valid() && attempt >= 1 && attempt < self.attempts && result.isFailure() && result.cleanupStatus == 0
+    bool should_retry(attempt: int, result: EffectResult) {
+        return self.valid() && attempt >= 1 && attempt < self.attempts && result.is_failure() && result.cleanup_status == 0
     }
-    int delayMs(attempt: int) {
+    int delay_ms(attempt: int) {
         if !self.valid() || attempt < 1 || attempt >= self.attempts { return -1 }
         mut delay = self.initial
         for i in 1..attempt {
@@ -332,7 +332,7 @@ class Deadline {
         return Deadline { expires: now+ms }
     }
     bool valid() { return self.expires >= 0 }
-    int remainingMs() {
+    int remaining_ms() {
         if !self.valid() { return -1 }
         now = native_service(1147,0,0,0,0)
         if now < 0 { return -1 }
@@ -341,5 +341,5 @@ class Deadline {
         if remaining < 0 { return 0 }
         return remaining
     }
-    bool expired() { return self.valid() && self.remainingMs() == 0 }
+    bool expired() { return self.valid() && self.remaining_ms() == 0 }
 }

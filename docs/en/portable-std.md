@@ -17,15 +17,15 @@ import { Array } from @array
 import { IntVec } from @vec
 func main() {
     values = Array::repeat(7,3)
-    println(IntVec::getOr(&values,2,0))
+    println(IntVec::get_or(&values,2,0))
 }
 ```
 
-This prints 7. Array::repeat and Array::repeatBool enforce length
+This prints 7. Array::repeat and Array::repeat_bool enforce length
 0–65,536 before allocation; invalid length terminates the checked execution.
-Use array_repeat_int for recoverable errors. IntVec::getOr,
-firstOr and lastOr use explicit caller defaults on missing values.
-BoolVec::getOr, any, all, countTrue cover boolean vectors.
+Use array_repeat_int for recoverable errors. IntVec::get_or,
+first_or and last_or use explicit caller defaults on missing values.
+BoolVec::get_or, any, all, count_true cover boolean vectors.
 The classes are ordinary Mikasa source, usable via VM, owned VM,
 generated Rust and standalone native AOT. They do not alter Precise Rust's
 standard library.
@@ -157,7 +157,7 @@ The result is standalone machine code, not a Rust-generated program.
 | Need | API |
 | --- | --- |
 | Short common forms | `Fmt::integer`, `Fmt::boolean`, `Fmt::hex`, `Fmt::binary`, `Fmt::octal`, `Fmt::grouped`, `Fmt::decimal` (two fractional digits) |
-| Custom integer | `fmt_int_options_bytes(value,radix,upper,prefix,sign,group,separator,minDigits)`: radix 2–36, prefix only for 2/8/16, sign 0 negative only / 1 explicit plus / 2 space for nonnegative, group 0 off or 1–64, ASCII separator 32–126 when grouping, minimum digits 0–64 |
+| Custom integer | `fmt_int_options_bytes(value,radix,upper,prefix,sign,group,separator,min_digits)`: radix 2–36, prefix only for 2/8/16, sign 0 negative only / 1 explicit plus / 2 space for nonnegative, group 0 off or 1–64, ASCII separator 32–126 when grouping, minimum digits 0–64 |
 | Standalone integer helpers | Existing `fmt_int_bytes`, `fmt_int_radix_bytes`, `fmt_radix_valid`, `fmt_bool_bytes` plus `fmt_hex_bytes`, `fmt_binary_bytes`, `fmt_octal_bytes`, `fmt_grouped_bytes`; signed magnitude even for i64.MIN |
 | Floating point | `fmt_float_fixed_bytes(value,precision)`, `fmt_float_scientific_bytes(value,precision,upper)`; 0–18 fractional digits, IEEE binary64 exact conversion with nearest-even decimal rounding, signed zero preserved, `inf`, `-inf`, `nan`; exponent sign and at least two digits |
 | Padding | `fmt_align_bytes(text,width,fill,direction)` with 0 left/1 right/2 center (odd extra on right), or `fmt_pad_left_bytes`, `fmt_pad_right_bytes`, `fmt_center_bytes`; Unicode fill is scalar integer |
@@ -211,7 +211,7 @@ For portable integer template formatting, `Fmt::template("jobs: {}", [42])`
 returns checked UTF-8 bytes. `{}` consumes one integer, `{{` and `}}` emit
 literal braces. Every supplied value must be consumed; malformed braces or
 incorrect arity return error 1. More than 65,536 output bytes returns error 2,
-without partial output. `Fmt::byteSize(1536,true)` returns `1.5 KiB`; false uses
+without partial output. `Fmt::byte_size(1536,true)` returns `1.5 KiB`; false uses
 decimal units (`kB`, `MB`, etc.). Nonnegative values through i64::MAX are rounded
 to one decimal using exact integer arithmetic, promoting across unit boundaries.
 The low-level alternatives are `fmt_template_ints_bytes` and
@@ -219,7 +219,7 @@ The low-level alternatives are `fmt_template_ints_bytes` and
 `quote` expose the existing checked operations through the typed class.
 
 `ErrorInfo::new(code,domain,detail)` keeps application-defined numeric status,
-domain and detail. Check `isError()`, `isSuccess()`, `kind()` or
+domain and detail. Check `is_error()`, `is_success()`, `kind()` or
 `matches(domain,code)`. `error_first(primary,cleanup)` preserves the first
 nonzero status; `error_require_int(condition,value,code)` returns an explicit
 Result. Dynamic message fields are not claimed for standalone records yet.

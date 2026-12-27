@@ -383,7 +383,7 @@ func Buffer fft_f32(input: Buffer, inverse: int) {
 }
 
 // Class facade keeps only checked scalar record fields. Buffer conversion
-// deliberately aliases a managed allocation; copyFrom and copy allocate anew.
+// deliberately aliases a managed allocation; copy_from and copy allocate anew.
 func Buffer __mika_math_copy_buffer(data: Buffer, width: int) {
     n = __mika_math_length(data,width)
     size = __mika_math_bytes(n,width)
@@ -407,12 +407,12 @@ class VectorF64 {
         return VectorF64 { handle: data.handle }
     }
 
-    static VectorF64 fromBuffer(data: Buffer) {
+    static VectorF64 from_buffer(data: Buffer) {
         _length = length_f64(data)
         return VectorF64 { handle: data.handle }
     }
 
-    static VectorF64 copyFrom(data: Buffer) {
+    static VectorF64 copy_from(data: Buffer) {
         out = __mika_math_copy_buffer(data,8)
         return VectorF64 { handle: out.handle }
     }
@@ -459,7 +459,7 @@ class VectorF64 {
         return variance_f64(data)
     }
 
-    f64 sampleVariance() {
+    f64 sample_variance() {
         data = Buffer { handle: self.handle }
         return sample_variance_f64(data)
     }
@@ -496,7 +496,7 @@ class VectorF64 {
         return distance_f64(data,rhs)
     }
 
-    f64 cosineSimilarity(other: VectorF64) {
+    f64 cosine_similarity(other: VectorF64) {
         data = Buffer { handle: self.handle }
         rhs = Buffer { handle: other.handle }
         return cosine_similarity_f64(data,rhs)
@@ -561,124 +561,124 @@ class VectorF64 {
 
 class MatrixF64 {
     handle: int
-    rowCount: int
-    colCount: int
+    row_count: int
+    col_count: int
 
     static MatrixF64 alloc(rows: int, cols: int) {
         size = __mika_math_product(rows,cols,8)
         data = alloc_f64(size)
-        return MatrixF64 { handle: data.handle, rowCount: rows, colCount: cols }
+        return MatrixF64 { handle: data.handle, row_count: rows, col_count: cols }
     }
 
-    static MatrixF64 fromBuffer(data: Buffer, rows: int, cols: int) {
+    static MatrixF64 from_buffer(data: Buffer, rows: int, cols: int) {
         _base = __mika_math_matrix_base(data,rows,cols,8)
-        return MatrixF64 { handle: data.handle, rowCount: rows, colCount: cols }
+        return MatrixF64 { handle: data.handle, row_count: rows, col_count: cols }
     }
 
-    static MatrixF64 copyFrom(data: Buffer, rows: int, cols: int) {
+    static MatrixF64 copy_from(data: Buffer, rows: int, cols: int) {
         _base = __mika_math_matrix_base(data,rows,cols,8)
         out = __mika_math_copy_buffer(data,8)
-        return MatrixF64 { handle: out.handle, rowCount: rows, colCount: cols }
+        return MatrixF64 { handle: out.handle, row_count: rows, col_count: cols }
     }
 
     Buffer buffer() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
         return data
     }
 
     MatrixF64 copy() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
         out = __mika_math_copy_buffer(data,8)
-        return MatrixF64 { handle: out.handle, rowCount: self.rowCount, colCount: self.colCount }
+        return MatrixF64 { handle: out.handle, row_count: self.row_count, col_count: self.col_count }
     }
 
     int rows() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
-        return self.rowCount
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
+        return self.row_count
     }
 
     int cols() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
-        return self.colCount
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
+        return self.col_count
     }
 
     int length() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
-        return self.rowCount*self.colCount
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
+        return self.row_count*self.col_count
     }
 
     f64 get(row: int, col: int) {
         data = Buffer { handle: self.handle }
-        index = __mika_math_class_matrix_index(data,self.rowCount,self.colCount,row,col,8)
+        index = __mika_math_class_matrix_index(data,self.row_count,self.col_count,row,col,8)
         return get_f64(data,index)
     }
 
     void set(row: int, col: int, value: f64) {
         data = Buffer { handle: self.handle }
-        index = __mika_math_class_matrix_index(data,self.rowCount,self.colCount,row,col,8)
+        index = __mika_math_class_matrix_index(data,self.row_count,self.col_count,row,col,8)
         set_f64(data,index,value)
     }
 
     MatrixF64 multiply(other: MatrixF64) {
         data = Buffer { handle: self.handle }
         rhs = Buffer { handle: other.handle }
-        _left = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
-        _right = __mika_math_matrix_base(rhs,other.rowCount,other.colCount,8)
-        if self.colCount != other.rowCount { __mika_math_invalid() }
-        out = matmul_f64(data,rhs,self.rowCount,self.colCount,other.colCount)
-        return MatrixF64 { handle: out.handle, rowCount: self.rowCount, colCount: other.colCount }
+        _left = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
+        _right = __mika_math_matrix_base(rhs,other.row_count,other.col_count,8)
+        if self.col_count != other.row_count { __mika_math_invalid() }
+        out = matmul_f64(data,rhs,self.row_count,self.col_count,other.col_count)
+        return MatrixF64 { handle: out.handle, row_count: self.row_count, col_count: other.col_count }
     }
 
-    VectorF64 multiplyVector(other: VectorF64) {
+    VectorF64 multiply_vector(other: VectorF64) {
         data = Buffer { handle: self.handle }
         rhs = Buffer { handle: other.handle }
-        _left = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
-        if length_f64(rhs) != self.colCount { __mika_math_invalid() }
-        out = matmul_f64(data,rhs,self.rowCount,self.colCount,1)
+        _left = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
+        if length_f64(rhs) != self.col_count { __mika_math_invalid() }
+        out = matmul_f64(data,rhs,self.row_count,self.col_count,1)
         return VectorF64 { handle: out.handle }
     }
 
     MatrixF64 transpose() {
         data = Buffer { handle: self.handle }
-        out = transpose_f64(data,self.rowCount,self.colCount)
-        return MatrixF64 { handle: out.handle, rowCount: self.colCount, colCount: self.rowCount }
+        out = transpose_f64(data,self.row_count,self.col_count)
+        return MatrixF64 { handle: out.handle, row_count: self.col_count, col_count: self.row_count }
     }
 
     MatrixF64 scale(value: f64) {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
         out = vector_scale_f64(data,value)
-        return MatrixF64 { handle: out.handle, rowCount: self.rowCount, colCount: self.colCount }
+        return MatrixF64 { handle: out.handle, row_count: self.row_count, col_count: self.col_count }
     }
 
     MatrixF64 add(other: MatrixF64) {
         data = Buffer { handle: self.handle }
         rhs = Buffer { handle: other.handle }
-        _left = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
-        _right = __mika_math_matrix_base(rhs,other.rowCount,other.colCount,8)
-        if self.rowCount != other.rowCount || self.colCount != other.colCount { __mika_math_invalid() }
+        _left = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
+        _right = __mika_math_matrix_base(rhs,other.row_count,other.col_count,8)
+        if self.row_count != other.row_count || self.col_count != other.col_count { __mika_math_invalid() }
         out = vector_add_f64(data,rhs)
-        return MatrixF64 { handle: out.handle, rowCount: self.rowCount, colCount: self.colCount }
+        return MatrixF64 { handle: out.handle, row_count: self.row_count, col_count: self.col_count }
     }
 
     MatrixF64 sub(other: MatrixF64) {
         data = Buffer { handle: self.handle }
         rhs = Buffer { handle: other.handle }
-        _left = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
-        _right = __mika_math_matrix_base(rhs,other.rowCount,other.colCount,8)
-        if self.rowCount != other.rowCount || self.colCount != other.colCount { __mika_math_invalid() }
+        _left = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
+        _right = __mika_math_matrix_base(rhs,other.row_count,other.col_count,8)
+        if self.row_count != other.row_count || self.col_count != other.col_count { __mika_math_invalid() }
         out = vector_sub_f64(data,rhs)
-        return MatrixF64 { handle: out.handle, rowCount: self.rowCount, colCount: self.colCount }
+        return MatrixF64 { handle: out.handle, row_count: self.row_count, col_count: self.col_count }
     }
 
     f64 norm() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,8)
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,8)
         return norm_f64(data)
     }
 
@@ -695,12 +695,12 @@ class VectorF32 {
         return VectorF32 { handle: data.handle }
     }
 
-    static VectorF32 fromBuffer(data: Buffer) {
+    static VectorF32 from_buffer(data: Buffer) {
         _length = length_f32(data)
         return VectorF32 { handle: data.handle }
     }
 
-    static VectorF32 copyFrom(data: Buffer) {
+    static VectorF32 copy_from(data: Buffer) {
         out = __mika_math_copy_buffer(data,4)
         return VectorF32 { handle: out.handle }
     }
@@ -747,7 +747,7 @@ class VectorF32 {
         return variance_f32(data)
     }
 
-    f32 sampleVariance() {
+    f32 sample_variance() {
         data = Buffer { handle: self.handle }
         return sample_variance_f32(data)
     }
@@ -784,7 +784,7 @@ class VectorF32 {
         return distance_f32(data,rhs)
     }
 
-    f32 cosineSimilarity(other: VectorF32) {
+    f32 cosine_similarity(other: VectorF32) {
         data = Buffer { handle: self.handle }
         rhs = Buffer { handle: other.handle }
         return cosine_similarity_f32(data,rhs)
@@ -849,124 +849,124 @@ class VectorF32 {
 
 class MatrixF32 {
     handle: int
-    rowCount: int
-    colCount: int
+    row_count: int
+    col_count: int
 
     static MatrixF32 alloc(rows: int, cols: int) {
         size = __mika_math_product(rows,cols,4)
         data = alloc_f32(size)
-        return MatrixF32 { handle: data.handle, rowCount: rows, colCount: cols }
+        return MatrixF32 { handle: data.handle, row_count: rows, col_count: cols }
     }
 
-    static MatrixF32 fromBuffer(data: Buffer, rows: int, cols: int) {
+    static MatrixF32 from_buffer(data: Buffer, rows: int, cols: int) {
         _base = __mika_math_matrix_base(data,rows,cols,4)
-        return MatrixF32 { handle: data.handle, rowCount: rows, colCount: cols }
+        return MatrixF32 { handle: data.handle, row_count: rows, col_count: cols }
     }
 
-    static MatrixF32 copyFrom(data: Buffer, rows: int, cols: int) {
+    static MatrixF32 copy_from(data: Buffer, rows: int, cols: int) {
         _base = __mika_math_matrix_base(data,rows,cols,4)
         out = __mika_math_copy_buffer(data,4)
-        return MatrixF32 { handle: out.handle, rowCount: rows, colCount: cols }
+        return MatrixF32 { handle: out.handle, row_count: rows, col_count: cols }
     }
 
     Buffer buffer() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
         return data
     }
 
     MatrixF32 copy() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
         out = __mika_math_copy_buffer(data,4)
-        return MatrixF32 { handle: out.handle, rowCount: self.rowCount, colCount: self.colCount }
+        return MatrixF32 { handle: out.handle, row_count: self.row_count, col_count: self.col_count }
     }
 
     int rows() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
-        return self.rowCount
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
+        return self.row_count
     }
 
     int cols() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
-        return self.colCount
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
+        return self.col_count
     }
 
     int length() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
-        return self.rowCount*self.colCount
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
+        return self.row_count*self.col_count
     }
 
     f32 get(row: int, col: int) {
         data = Buffer { handle: self.handle }
-        index = __mika_math_class_matrix_index(data,self.rowCount,self.colCount,row,col,4)
+        index = __mika_math_class_matrix_index(data,self.row_count,self.col_count,row,col,4)
         return get_f32(data,index)
     }
 
     void set(row: int, col: int, value: f32) {
         data = Buffer { handle: self.handle }
-        index = __mika_math_class_matrix_index(data,self.rowCount,self.colCount,row,col,4)
+        index = __mika_math_class_matrix_index(data,self.row_count,self.col_count,row,col,4)
         set_f32(data,index,value)
     }
 
     MatrixF32 multiply(other: MatrixF32) {
         data = Buffer { handle: self.handle }
         rhs = Buffer { handle: other.handle }
-        _left = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
-        _right = __mika_math_matrix_base(rhs,other.rowCount,other.colCount,4)
-        if self.colCount != other.rowCount { __mika_math_invalid() }
-        out = matmul_f32(data,rhs,self.rowCount,self.colCount,other.colCount)
-        return MatrixF32 { handle: out.handle, rowCount: self.rowCount, colCount: other.colCount }
+        _left = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
+        _right = __mika_math_matrix_base(rhs,other.row_count,other.col_count,4)
+        if self.col_count != other.row_count { __mika_math_invalid() }
+        out = matmul_f32(data,rhs,self.row_count,self.col_count,other.col_count)
+        return MatrixF32 { handle: out.handle, row_count: self.row_count, col_count: other.col_count }
     }
 
-    VectorF32 multiplyVector(other: VectorF32) {
+    VectorF32 multiply_vector(other: VectorF32) {
         data = Buffer { handle: self.handle }
         rhs = Buffer { handle: other.handle }
-        _left = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
-        if length_f32(rhs) != self.colCount { __mika_math_invalid() }
-        out = matmul_f32(data,rhs,self.rowCount,self.colCount,1)
+        _left = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
+        if length_f32(rhs) != self.col_count { __mika_math_invalid() }
+        out = matmul_f32(data,rhs,self.row_count,self.col_count,1)
         return VectorF32 { handle: out.handle }
     }
 
     MatrixF32 transpose() {
         data = Buffer { handle: self.handle }
-        out = transpose_f32(data,self.rowCount,self.colCount)
-        return MatrixF32 { handle: out.handle, rowCount: self.colCount, colCount: self.rowCount }
+        out = transpose_f32(data,self.row_count,self.col_count)
+        return MatrixF32 { handle: out.handle, row_count: self.col_count, col_count: self.row_count }
     }
 
     MatrixF32 scale(value: f32) {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
         out = vector_scale_f32(data,value)
-        return MatrixF32 { handle: out.handle, rowCount: self.rowCount, colCount: self.colCount }
+        return MatrixF32 { handle: out.handle, row_count: self.row_count, col_count: self.col_count }
     }
 
     MatrixF32 add(other: MatrixF32) {
         data = Buffer { handle: self.handle }
         rhs = Buffer { handle: other.handle }
-        _left = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
-        _right = __mika_math_matrix_base(rhs,other.rowCount,other.colCount,4)
-        if self.rowCount != other.rowCount || self.colCount != other.colCount { __mika_math_invalid() }
+        _left = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
+        _right = __mika_math_matrix_base(rhs,other.row_count,other.col_count,4)
+        if self.row_count != other.row_count || self.col_count != other.col_count { __mika_math_invalid() }
         out = vector_add_f32(data,rhs)
-        return MatrixF32 { handle: out.handle, rowCount: self.rowCount, colCount: self.colCount }
+        return MatrixF32 { handle: out.handle, row_count: self.row_count, col_count: self.col_count }
     }
 
     MatrixF32 sub(other: MatrixF32) {
         data = Buffer { handle: self.handle }
         rhs = Buffer { handle: other.handle }
-        _left = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
-        _right = __mika_math_matrix_base(rhs,other.rowCount,other.colCount,4)
-        if self.rowCount != other.rowCount || self.colCount != other.colCount { __mika_math_invalid() }
+        _left = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
+        _right = __mika_math_matrix_base(rhs,other.row_count,other.col_count,4)
+        if self.row_count != other.row_count || self.col_count != other.col_count { __mika_math_invalid() }
         out = vector_sub_f32(data,rhs)
-        return MatrixF32 { handle: out.handle, rowCount: self.rowCount, colCount: self.colCount }
+        return MatrixF32 { handle: out.handle, row_count: self.row_count, col_count: self.col_count }
     }
 
     f32 norm() {
         data = Buffer { handle: self.handle }
-        _base = __mika_math_matrix_base(data,self.rowCount,self.colCount,4)
+        _base = __mika_math_matrix_base(data,self.row_count,self.col_count,4)
         return norm_f32(data)
     }
 

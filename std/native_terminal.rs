@@ -621,7 +621,7 @@ impl Color {
             },
         }
     }
-    pub fn defaultColor() -> Self {
+    pub fn default_color() -> Self {
         Self { value: -1 }
     }
     pub fn black() -> Self {
@@ -666,21 +666,21 @@ impl Color {
     pub fn code(&self) -> i64 {
         self.value
     }
-    pub fn redValue(&self) -> i64 {
+    pub fn red_value(&self) -> i64 {
         if self.value >= RGB && self.value <= RGB + 0xffffff {
             ((self.value - RGB) >> 16) & 255
         } else {
             BAD
         }
     }
-    pub fn greenValue(&self) -> i64 {
+    pub fn green_value(&self) -> i64 {
         if self.value >= RGB && self.value <= RGB + 0xffffff {
             ((self.value - RGB) >> 8) & 255
         } else {
             BAD
         }
     }
-    pub fn blueValue(&self) -> i64 {
+    pub fn blue_value(&self) -> i64 {
         if self.value >= RGB && self.value <= RGB + 0xffffff {
             (self.value - RGB) & 255
         } else {
@@ -823,10 +823,10 @@ impl Terminal {
     pub fn stderr() -> Self {
         Self { stream: 2 }
     }
-    pub fn isTTY(&self) -> bool {
+    pub fn is_tty(&self) -> bool {
         terminal_is_tty(self.stream) == 1
     }
-    pub fn supportsColor(&self) -> bool {
+    pub fn supports_color(&self) -> bool {
         terminal_colors(self.stream) == 1
     }
     pub fn width(&self) -> i64 {
@@ -838,7 +838,7 @@ impl Terminal {
     pub fn write(&self, text: &str) -> i64 {
         terminal_write(self.stream, text, false)
     }
-    pub fn writeLine(&self, text: &str) -> i64 {
+    pub fn write_line(&self, text: &str) -> i64 {
         terminal_write(self.stream, text, true)
     }
     pub fn styled(&self, text: &str, fg: i64, bg: i64, flags: i64) -> i64 {
@@ -850,28 +850,28 @@ impl Terminal {
     pub fn clear(&self) -> i64 {
         terminal_action(self.stream, 0)
     }
-    pub fn clearLine(&self) -> i64 {
+    pub fn clear_line(&self) -> i64 {
         terminal_action(self.stream, 1)
     }
     pub fn reset(&self) -> i64 {
         terminal_action(self.stream, 2)
     }
-    pub fn hideCursor(&self) -> i64 {
+    pub fn hide_cursor(&self) -> i64 {
         terminal_action(self.stream, 3)
     }
-    pub fn showCursor(&self) -> i64 {
+    pub fn show_cursor(&self) -> i64 {
         terminal_action(self.stream, 4)
     }
-    pub fn saveCursor(&self) -> i64 {
+    pub fn save_cursor(&self) -> i64 {
         terminal_action(self.stream, 5)
     }
-    pub fn restoreCursor(&self) -> i64 {
+    pub fn restore_cursor(&self) -> i64 {
         terminal_action(self.stream, 6)
     }
-    pub fn cursorTo(&self, row: i64, column: i64) -> i64 {
+    pub fn cursor_to(&self, row: i64, column: i64) -> i64 {
         terminal_cursor_to(self.stream, row, column)
     }
-    pub fn cursorMove(&self, dx: i64, dy: i64) -> i64 {
+    pub fn cursor_move(&self, dx: i64, dy: i64) -> i64 {
         terminal_cursor_move(self.stream, dx, dy)
     }
     pub fn flush(&self) -> i64 {
@@ -886,7 +886,7 @@ impl Terminal {
             style.flags,
         )
     }
-    pub fn paintLine(&self, text: &str, style: Style) -> i64 {
+    pub fn paint_line(&self, text: &str, style: Style) -> i64 {
         if !style.valid() {
             return BAD;
         }
@@ -894,15 +894,15 @@ impl Terminal {
         if code != 0 {
             return code;
         }
-        self.writeLine("")
+        self.write_line("")
     }
     pub fn rule(&self, width: i64, style: Style) -> i64 {
         if !(1..=240).contains(&width) || !style.valid() {
             return BAD;
         }
-        self.paintLine(&"-".repeat(width as usize), style)
+        self.paint_line(&"-".repeat(width as usize), style)
     }
-    pub fn boxText(&self, text: &str, width: i64) -> i64 {
+    pub fn box_text(&self, text: &str, width: i64) -> i64 {
         terminal_widget(self.stream, 0, text, width, 0)
     }
     pub fn table(&self, rows: &str, width: i64) -> i64 {
@@ -911,13 +911,13 @@ impl Terminal {
     pub fn progress(&self, current: i64, total: i64, width: i64) -> i64 {
         terminal_progress(self.stream, current, total, width)
     }
-    pub fn readKey(&self, timeout_ms: i64) -> i64 {
+    pub fn read_key(&self, timeout_ms: i64) -> i64 {
         terminal_key(self.stream, timeout_ms)
     }
     pub fn menu(&self, items: &str, selected: i64, timeout_ms: i64) -> i64 {
         terminal_menu(self.stream, items, selected, timeout_ms)
     }
-    pub fn pickColor(&self, initial: Color, timeout_ms: i64) -> Color {
+    pub fn pick_color(&self, initial: Color, timeout_ms: i64) -> Color {
         let value = terminal_picker(self.stream, initial.value, timeout_ms);
         Color {
             value: if value == BAD { -2 } else { value },

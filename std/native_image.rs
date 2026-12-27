@@ -150,7 +150,7 @@ impl BitmapFormat {
         4
     }
     #[allow(non_snake_case)]
-    pub fn bytesPerPixel(format: i64) -> i64 {
+    pub fn bytes_per_pixel(format: i64) -> i64 {
         bitmap_bpp(format).map_or(INVALID, |n| n as i64)
     }
 }
@@ -319,7 +319,7 @@ impl ImageOptions {
         }
     }
     #[allow(non_snake_case)]
-    pub fn webpLossless() -> Self {
+    pub fn webp_lossless() -> Self {
         Self {
             format: 3,
             a: 0,
@@ -655,22 +655,22 @@ impl ImageInfo {
     pub fn format(&self) -> i64 {
         self.format
     }
-    pub fn hasAlpha(&self) -> bool {
+    pub fn has_alpha(&self) -> bool {
         self.alpha != 0
     }
-    pub fn channelCount(&self) -> i64 {
+    pub fn channel_count(&self) -> i64 {
         self.channels
     }
-    pub fn bitsPerPixel(&self) -> i64 {
+    pub fn bits_per_pixel(&self) -> i64 {
         self.depth
     }
-    pub fn encodedBytes(&self) -> i64 {
+    pub fn encoded_bytes(&self) -> i64 {
         self.encoded
     }
-    pub fn iccBytes(&self) -> i64 {
+    pub fn icc_bytes(&self) -> i64 {
         self.icc
     }
-    pub fn exifBytes(&self) -> i64 {
+    pub fn exif_bytes(&self) -> i64 {
         self.exif
     }
     pub(crate) fn words(&self) -> [i64; 9] {
@@ -1942,7 +1942,7 @@ impl Image {
     pub fn open(path: impl AsRef<Path>) -> Self {
         Self::from_handle(access(|s| s.open(path.as_ref())))
     }
-    pub fn openFit(path: impl AsRef<Path>, side: i64) -> Self {
+    pub fn open_fit(path: impl AsRef<Path>, side: i64) -> Self {
         Self::from_handle(access(|s| s.open_fit(path.as_ref(), side)))
     }
     pub fn status(&self) -> i64 {
@@ -1957,13 +1957,13 @@ impl Image {
     pub fn height(&self) -> i64 {
         access(|s| s.height(self.handle))
     }
-    pub fn byteLength(&self) -> i64 {
+    pub fn byte_length(&self) -> i64 {
         access(|s| s.length(self.handle))
     }
-    pub fn getPixel(&self, x: i64, y: i64) -> i64 {
+    pub fn get_pixel(&self, x: i64, y: i64) -> i64 {
         access(|s| s.pixel(self.handle, x, y))
     }
-    pub fn setPixel(&self, x: i64, y: i64, rgba: i64) -> i64 {
+    pub fn set_pixel(&self, x: i64, y: i64, rgba: i64) -> i64 {
         access(|s| s.set_pixel(self.handle, x, y, rgba))
     }
     pub fn fill(&self, rgba: i64) -> i64 {
@@ -1981,10 +1981,10 @@ impl Image {
     fn transform(&self, op: i64) -> Self {
         Self::from_handle(access(|s| s.transform(self.handle, op)))
     }
-    pub fn flipHorizontal(&self) -> Self {
+    pub fn flip_horizontal(&self) -> Self {
         self.transform(0)
     }
-    pub fn flipVertical(&self) -> Self {
+    pub fn flip_vertical(&self) -> Self {
         self.transform(1)
     }
     pub fn rotate90(&self) -> Self {
@@ -2009,29 +2009,29 @@ impl Image {
         Self::from_handle(access(|s| s.gaussian(self.handle, sigma)))
     }
     pub fn rotate(&self, degrees: f64) -> Self {
-        self.rotateWith(degrees, 1, 0)
+        self.rotate_with(degrees, 1, 0)
     }
-    pub fn rotateWith(&self, degrees: f64, filter: i64, fill: i64) -> Self {
+    pub fn rotate_with(&self, degrees: f64, filter: i64, fill: i64) -> Self {
         Self::from_handle(access(|s| s.rotate(self.handle, degrees, filter, fill)))
     }
     pub fn composite(&self, other: Self, x: i64, y: i64) -> Self {
-        self.compositeWith(other, x, y, 1.0)
+        self.composite_with(other, x, y, 1.0)
     }
-    pub fn compositeWith(&self, other: Self, x: i64, y: i64, opacity: f64) -> Self {
+    pub fn composite_with(&self, other: Self, x: i64, y: i64, opacity: f64) -> Self {
         Self::from_handle(access(|s| {
             s.composite(self.handle, other.handle, x, y, opacity)
         }))
     }
     pub fn mask(&self, other: Self) -> Self {
-        self.maskAt(other, 0, 0)
+        self.mask_at(other, 0, 0)
     }
-    pub fn maskAt(&self, other: Self, x: i64, y: i64) -> Self {
+    pub fn mask_at(&self, other: Self, x: i64, y: i64) -> Self {
         Self::from_handle(access(|s| s.mask(self.handle, other.handle, x, y, false)))
     }
-    pub fn maskAlpha(&self, other: Self) -> Self {
-        self.maskAlphaAt(other, 0, 0)
+    pub fn mask_alpha(&self, other: Self) -> Self {
+        self.mask_alpha_at(other, 0, 0)
     }
-    pub fn maskAlphaAt(&self, other: Self, x: i64, y: i64) -> Self {
+    pub fn mask_alpha_at(&self, other: Self, x: i64, y: i64) -> Self {
         Self::from_handle(access(|s| s.mask(self.handle, other.handle, x, y, true)))
     }
     pub fn brightness(&self, amount: f64) -> Self {
@@ -2052,7 +2052,7 @@ impl Image {
     pub fn channel(&self, channel: i64) -> Self {
         Self::from_handle(access(|s| s.channel(self.handle, channel)))
     }
-    pub fn equalizeRgb(&self) -> Self {
+    pub fn equalize_rgb(&self) -> Self {
         Self::from_handle(access(|s| s.equalize_rgb(self.handle)))
     }
     pub fn sepia(&self) -> Self {
@@ -2071,33 +2071,33 @@ impl Image {
         Self::from_handle(access(|s| s.tint(self.handle, rgba, amount)))
     }
     pub fn contain(&self, width: i64, height: i64) -> Self {
-        self.containWith(width, height, 4, 0)
+        self.contain_with(width, height, 4, 0)
     }
-    pub fn containWith(&self, width: i64, height: i64, filter: i64, fill: i64) -> Self {
+    pub fn contain_with(&self, width: i64, height: i64, filter: i64, fill: i64) -> Self {
         Self::from_handle(access(|s| {
             s.contain(self.handle, width, height, filter, fill)
         }))
     }
     pub fn cover(&self, width: i64, height: i64) -> Self {
-        self.coverWith(width, height, 4)
+        self.cover_with(width, height, 4)
     }
-    pub fn coverWith(&self, width: i64, height: i64, filter: i64) -> Self {
+    pub fn cover_with(&self, width: i64, height: i64, filter: i64) -> Self {
         Self::from_handle(access(|s| s.cover(self.handle, width, height, filter)))
     }
-    pub fn saveBmp(&self, path: impl AsRef<Path>) -> i64 {
+    pub fn save_bmp(&self, path: impl AsRef<Path>) -> i64 {
         access(|s| s.save(self.handle, path.as_ref(), 101))
     }
-    pub fn saveWebp(&self, path: impl AsRef<Path>) -> i64 {
+    pub fn save_webp(&self, path: impl AsRef<Path>) -> i64 {
         access(|s| s.save(self.handle, path.as_ref(), 102))
     }
-    pub fn saveGif(&self, path: impl AsRef<Path>) -> i64 {
+    pub fn save_gif(&self, path: impl AsRef<Path>) -> i64 {
         access(|s| s.save(self.handle, path.as_ref(), 103))
     }
 
-    pub fn savePng(&self, path: impl AsRef<Path>) -> i64 {
+    pub fn save_png(&self, path: impl AsRef<Path>) -> i64 {
         access(|s| s.save(self.handle, path.as_ref(), 0))
     }
-    pub fn saveJpeg(&self, path: impl AsRef<Path>, quality: i64) -> i64 {
+    pub fn save_jpeg(&self, path: impl AsRef<Path>, quality: i64) -> i64 {
         if !(1..=100).contains(&quality) {
             return INVALID;
         }
@@ -2107,13 +2107,13 @@ impl Image {
     pub fn inspect(path: impl AsRef<Path>) -> ImageInfo {
         inspect_path(path.as_ref()).unwrap_or_else(ImageInfo::failed)
     }
-    pub fn renderSvg(source: impl AsRef<str>, width: i64, height: i64) -> Self {
+    pub fn render_svg(source: impl AsRef<str>, width: i64, height: i64) -> Self {
         Self::from_handle(access(|s| s.render_svg(source.as_ref(), width, height)))
     }
-    pub fn openSvg(path: impl AsRef<Path>, width: i64, height: i64) -> Self {
+    pub fn open_svg(path: impl AsRef<Path>, width: i64, height: i64) -> Self {
         Self::from_handle(access(|s| s.open_svg(path.as_ref(), width, height)))
     }
-    pub fn saveWith(&self, path: impl AsRef<Path>, options: ImageOptions) -> i64 {
+    pub fn save_with(&self, path: impl AsRef<Path>, options: ImageOptions) -> i64 {
         access(|s| s.save_with(self.handle, path.as_ref(), options))
     }
     pub fn convert(
@@ -2126,14 +2126,14 @@ impl Image {
         if status != 0 {
             return status;
         }
-        let result = input.saveWith(destination, options);
+        let result = input.save_with(destination, options);
         input.close();
         result
     }
-    pub fn fromBitmap(bitmap: Bitmap) -> Self {
+    pub fn from_bitmap(bitmap: Bitmap) -> Self {
         Self::from_handle(access(|s| s.copy(bitmap.handle)))
     }
-    pub fn toBitmap(&self) -> Bitmap {
+    pub fn to_bitmap(&self) -> Bitmap {
         Bitmap::from_handle(access(|s| s.copy(self.handle)))
     }
     pub fn close(&self) -> i64 {
@@ -2164,10 +2164,10 @@ impl Bitmap {
     pub fn open(path: impl AsRef<Path>) -> Self {
         Self::from_handle(access(|s| s.open(path.as_ref())))
     }
-    pub fn fromImage(image: Image) -> Self {
+    pub fn from_image(image: Image) -> Self {
         Self::from_handle(access(|s| s.copy(image.handle)))
     }
-    pub fn toImage(&self) -> Image {
+    pub fn to_image(&self) -> Image {
         Image::from_handle(access(|s| s.copy(self.handle)))
     }
     pub fn status(&self) -> i64 {
@@ -2190,7 +2190,7 @@ impl Bitmap {
             w * 4
         }
     }
-    pub fn pixelFormat(&self) -> i64 {
+    pub fn pixel_format(&self) -> i64 {
         let status = self.status();
         if status < 0 {
             status
@@ -2198,19 +2198,19 @@ impl Bitmap {
             BitmapFormat::rgba8()
         }
     }
-    pub fn byteLength(&self) -> i64 {
+    pub fn byte_length(&self) -> i64 {
         access(|s| s.length(self.handle))
     }
-    pub fn getPixel(&self, x: i64, y: i64) -> i64 {
+    pub fn get_pixel(&self, x: i64, y: i64) -> i64 {
         access(|s| s.pixel(self.handle, x, y))
     }
-    pub fn setPixel(&self, x: i64, y: i64, rgba: i64) -> i64 {
+    pub fn set_pixel(&self, x: i64, y: i64, rgba: i64) -> i64 {
         access(|s| s.set_pixel(self.handle, x, y, rgba))
     }
     pub fn fill(&self, rgba: i64) -> i64 {
         access(|s| s.fill(self.handle, rgba))
     }
-    pub fn fillRect(&self, x: i64, y: i64, w: i64, h: i64, rgba: i64) -> i64 {
+    pub fn fill_rect(&self, x: i64, y: i64, w: i64, h: i64, rgba: i64) -> i64 {
         access(|s| s.bitmap_fill_rect(self.handle, x, y, w, h, rgba))
     }
     pub fn blit(&self, source: Bitmap, x: i64, y: i64) -> i64 {
@@ -2220,7 +2220,7 @@ impl Bitmap {
         })
     }
     #[allow(clippy::too_many_arguments)]
-    pub fn blitRect(
+    pub fn blit_rect(
         &self,
         source: Bitmap,
         sx: i64,
@@ -2232,7 +2232,7 @@ impl Bitmap {
     ) -> i64 {
         access(|s| s.bitmap_blit_rect(self.handle, source.handle, [sx, sy, w, h, dx, dy]))
     }
-    pub fn blitImage(&self, source: Image, x: i64, y: i64) -> i64 {
+    pub fn blit_image(&self, source: Image, x: i64, y: i64) -> i64 {
         access(|s| {
             let (w, h) = (s.width(source.handle)?, s.height(source.handle)?);
             s.bitmap_blit_rect(self.handle, source.handle, [0, 0, w, h, x, y])
@@ -2248,26 +2248,26 @@ impl Bitmap {
         Self::from_handle(access(|s| s.resize(self.handle, width, height, filter)))
     }
     pub fn composite(&self, other: Bitmap, x: i64, y: i64) -> Self {
-        self.compositeWith(other, x, y, 1.0)
+        self.composite_with(other, x, y, 1.0)
     }
-    pub fn compositeWith(&self, other: Bitmap, x: i64, y: i64, opacity: f64) -> Self {
+    pub fn composite_with(&self, other: Bitmap, x: i64, y: i64, opacity: f64) -> Self {
         Self::from_handle(access(|s| {
             s.composite(self.handle, other.handle, x, y, opacity)
         }))
     }
-    pub fn saveWith(&self, path: impl AsRef<Path>, options: ImageOptions) -> i64 {
+    pub fn save_with(&self, path: impl AsRef<Path>, options: ImageOptions) -> i64 {
         access(|s| s.save_with(self.handle, path.as_ref(), options))
     }
-    pub fn savePng(&self, path: impl AsRef<Path>) -> i64 {
+    pub fn save_png(&self, path: impl AsRef<Path>) -> i64 {
         access(|s| s.save(self.handle, path.as_ref(), 0))
     }
-    pub fn saveBmp(&self, path: impl AsRef<Path>) -> i64 {
+    pub fn save_bmp(&self, path: impl AsRef<Path>) -> i64 {
         access(|s| s.save(self.handle, path.as_ref(), 101))
     }
-    pub fn saveWebp(&self, path: impl AsRef<Path>) -> i64 {
+    pub fn save_webp(&self, path: impl AsRef<Path>) -> i64 {
         access(|s| s.save(self.handle, path.as_ref(), 102))
     }
-    pub fn saveJpeg(&self, path: impl AsRef<Path>, quality: i64) -> i64 {
+    pub fn save_jpeg(&self, path: impl AsRef<Path>, quality: i64) -> i64 {
         if !(1..=100).contains(&quality) {
             return INVALID;
         }
@@ -2329,16 +2329,16 @@ mod bitmap_tests {
         assert_eq!(images.pixel(dst, 0, 0), Ok(1));
         assert_eq!(images.pixel(dst, 2, 1), Ok(7));
         let original = Image::create(2, 2, 0xff0000ff);
-        let bitmap = original.toBitmap();
+        let bitmap = original.to_bitmap();
         assert_eq!(bitmap.stride(), 8);
-        assert_eq!(bitmap.pixelFormat(), BitmapFormat::rgba8());
-        assert_eq!(bitmap.setPixel(0, 0, 0x0000ffff), 0);
-        assert_eq!(original.getPixel(0, 0), 0xff0000ff);
-        let restored = Image::fromBitmap(bitmap);
+        assert_eq!(bitmap.pixel_format(), BitmapFormat::rgba8());
+        assert_eq!(bitmap.set_pixel(0, 0, 0x0000ffff), 0);
+        assert_eq!(original.get_pixel(0, 0), 0xff0000ff);
+        let restored = Image::from_bitmap(bitmap);
         let alias = bitmap;
         assert_eq!(bitmap.close(), 0);
         assert_eq!(alias.status(), BAD_HANDLE);
-        assert_eq!(restored.getPixel(0, 0), 0x0000ffff);
+        assert_eq!(restored.get_pixel(0, 0), 0x0000ffff);
         assert_eq!(original.close(), 0);
         assert_eq!(restored.close(), 0);
     }

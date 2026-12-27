@@ -3640,10 +3640,10 @@ mod system_target_tests {
         let source = concat!(
             "import { System as Host, Win32 as Win, MacOS as Mac, IOS, Linux, Android } from @system\n",
             "func main() {\n",
-            "  if Host::isWindows() { println(Win::qpcTicks()) }\n",
+            "  if Host::is_windows() { println(Win::qpc_ticks()) }\n",
             "  if !Win::supported() { println(Linux::uid()) }\n",
-            "  if Host::abiId() != 2 { println(Mac::machine()) }\n",
-            "  println(IOS::physicalMemory())\n",
+            "  if Host::abi_id() != 2 { println(Mac::machine()) }\n",
+            "  println(IOS::physical_memory())\n",
             "  println(Android::release())\n",
             "}\n"
         );
@@ -3666,7 +3666,7 @@ mod system_target_tests {
         assert!(wrong[1].1.contains("Unsupported (-11)"));
         assert!(wrong[2].1.contains("empty string"));
         let items = static_members_of(&doc, "Win", linux).expect("Win32 alias class");
-        let qpc = items.iter().find(|item| item.label == "qpcTicks").unwrap();
+        let qpc = items.iter().find(|item| item.label == "qpc_ticks").unwrap();
         assert!(qpc
             .detail
             .as_ref()

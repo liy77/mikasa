@@ -329,7 +329,7 @@ impl Command {
         process_registry(|r| r.arg(self.handle, value));
         *self
     }
-    pub fn currentDir(&self, value: &str) -> Self {
+    pub fn current_dir(&self, value: &str) -> Self {
         process_registry(|r| r.cwd(self.handle, value));
         *self
     }
@@ -337,11 +337,11 @@ impl Command {
         process_registry(|r| r.env(self.handle, key, Some(value)));
         *self
     }
-    pub fn envRemove(&self, key: &str) -> Self {
+    pub fn env_remove(&self, key: &str) -> Self {
         process_registry(|r| r.env(self.handle, key, None));
         *self
     }
-    pub fn envClear(&self) -> Self {
+    pub fn env_clear(&self) -> Self {
         process_registry(|r| r.clear_env(self.handle, true));
         *self
     }
@@ -349,7 +349,7 @@ impl Command {
         process_registry(|r| r.input(self.handle, value.as_bytes()));
         *self
     }
-    pub fn stdinBytes(&self, value: Vec<i64>) -> Self {
+    pub fn stdin_bytes(&self, value: Vec<i64>) -> Self {
         process_registry(|r| {
             if value.len() > 65536 {
                 return r.fail(self.handle, LIMIT);
@@ -407,22 +407,22 @@ impl Child {
     pub fn kill(&self) -> i64 {
         process_registry(|r| r.child_kill(self.handle))
     }
-    pub fn stdoutLen(&self) -> i64 {
+    pub fn stdout_len(&self) -> i64 {
         process_registry(|r| r.output_len(self.handle, 0))
     }
-    pub fn stderrLen(&self) -> i64 {
+    pub fn stderr_len(&self) -> i64 {
         process_registry(|r| r.output_len(self.handle, 1))
     }
-    pub fn stdoutChunk(&self, offset: i64, count: i64) -> Vec<i64> {
+    pub fn stdout_chunk(&self, offset: i64, count: i64) -> Vec<i64> {
         process_registry(|r| r.output_chunk(self.handle, 0, offset, count))
     }
-    pub fn stderrChunk(&self, offset: i64, count: i64) -> Vec<i64> {
+    pub fn stderr_chunk(&self, offset: i64, count: i64) -> Vec<i64> {
         process_registry(|r| r.output_chunk(self.handle, 1, offset, count))
     }
-    pub fn stdoutCapture(&self, limit: i64) -> ProcessCapture {
+    pub fn stdout_capture(&self, limit: i64) -> ProcessCapture {
         process_registry(|r| r.output_capture(self.handle, 0, limit))
     }
-    pub fn stderrCapture(&self, limit: i64) -> ProcessCapture {
+    pub fn stderr_capture(&self, limit: i64) -> ProcessCapture {
         process_registry(|r| r.output_capture(self.handle, 1, limit))
     }
     pub fn stdout(&self) -> String {

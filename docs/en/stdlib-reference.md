@@ -674,7 +674,7 @@ File import. Use portable_json_locate for a bounded JSON Pointer query. Internal
 
 Fixed-length checked operations over portable vectors, not Rust const-generic arrays. Bool repeat requires length 0–65,536.
 
-Short class constructors: Array::repeat(value, length) and Array::repeatBool(value, length) return vectors directly and require length 0–65,536. Invalid length fails the checked execution; use array_repeat_int if you need a recoverable Result.
+Short class constructors: Array::repeat(value, length) and Array::repeat_bool(value, length) return vectors directly and require length 0–65,536. Invalid length fails the checked execution; use array_repeat_int if you need a recoverable Result.
 
 - [`func Result<Vec<int>,int> array_repeat_int(value: int, length: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L4)
 - [`func Result<Vec<int>,int> array_copy_exact_ints(values: &Vec<int>, length: int)`](https://github.com/liy77/mikasa/blob/main/std/array.mika#L12)
@@ -686,7 +686,7 @@ Short class constructors: Array::repeat(value, length) and Array::repeatBool(val
 
 Checked owned vector transformations and borrowed bool/int queries. Output cap 65,536 elements.
 
-Use IntVec::getOr(&values,index,fallback), firstOr, lastOr for explicit fallback reads. BoolVec::getOr, any, all, countTrue cover boolean queries. These are checked, read-only methods; fallback is deliberately chosen by the caller.
+Use IntVec::get_or(&values,index,fallback), first_or, last_or for explicit fallback reads. BoolVec::get_or, any, all, count_true cover boolean queries. These are checked, read-only methods; fallback is deliberately chosen by the caller.
 
 - [`func Result<int,int> vec_get_int(values: &Vec<int>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L3)
 - [`func Result<bool,int> vec_get_bool(values: &Vec<bool>, index: int)`](https://github.com/liy77/mikasa/blob/main/std/vec.mika#L7)
@@ -745,7 +745,7 @@ Native integer, binary64 floating-point, Unicode scalar alignment/truncation, da
 - [`func Vec<int> fmt_int_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L29)
 - [`func bool fmt_radix_valid(radix: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L30)
 - [`func Vec<int> fmt_bool_bytes(value: bool)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L31)
-- [`func Result<Vec<int>,int> fmt_int_options_bytes(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, minDigits: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L51)
+- [`func Result<Vec<int>,int> fmt_int_options_bytes(value: int, radix: int, upper: bool, prefix: bool, sign: int, group: int, separator: int, min_digits: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L51)
 - [`func Vec<int> fmt_hex_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L94)
 - [`func Vec<int> fmt_binary_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L95)
 - [`func Vec<int> fmt_octal_bytes(value: int)`](https://github.com/liy77/mikasa/blob/main/std/fmt.mika#L96)

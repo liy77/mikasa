@@ -2,7 +2,7 @@ import { Document } from @kson
 import { Buffer } from @buffer
 
 func main() {
-    doc = Document::parseKSON("blob = b\"00ff\"\n")
+    doc = Document::parse_kson("blob = b\"00ff\"\n")
     if doc.valid() {
         blob = doc.get("/blob")
         if blob.valid() {

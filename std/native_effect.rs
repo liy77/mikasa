@@ -13,29 +13,29 @@ pub fn effect_now() -> i64 {
 pub struct EffectResult {
     pub status: i64,
     pub value: i64,
-    pub cleanupStatus: i64,
+    pub cleanup_status: i64,
     pub defect: i64,
 }
 #[allow(non_snake_case)]
 impl EffectResult {
     pub fn ok(&self) -> bool {
-        self.status == 0 && self.cleanupStatus == 0 && self.defect == 0
+        self.status == 0 && self.cleanup_status == 0 && self.defect == 0
     }
-    pub fn isDefect(&self) -> bool {
+    pub fn is_defect(&self) -> bool {
         self.defect != 0
     }
-    pub fn isFailure(&self) -> bool {
+    pub fn is_failure(&self) -> bool {
         self.status != 0 && self.defect == 0
     }
-    pub fn andThen(&self, next: Self) -> Self {
+    pub fn and_then(&self, next: Self) -> Self {
         if self.ok() {
             next
         } else {
             *self
         }
     }
-    pub fn flatMap(&self, next: Self) -> Self {
-        self.andThen(next)
+    pub fn flat_map(&self, next: Self) -> Self {
+        self.and_then(next)
     }
     pub fn tap(&self, next: Self) -> Self {
         if !self.ok() {
@@ -47,16 +47,16 @@ impl EffectResult {
         }
     }
     pub fn recover(&self, fallback: Self) -> Self {
-        if self.isFailure() && self.cleanupStatus == 0 {
+        if self.is_failure() && self.cleanup_status == 0 {
             fallback
         } else {
             *self
         }
     }
-    pub fn catchAll(&self, fallback: Self) -> Self {
+    pub fn catch_all(&self, fallback: Self) -> Self {
         self.recover(fallback)
     }
-    pub fn orElse(&self, fallback: Self) -> Self {
+    pub fn or_else(&self, fallback: Self) -> Self {
         self.recover(fallback)
     }
     pub fn map(&self, op: i64, operand: i64) -> Self {
@@ -68,33 +68,33 @@ impl EffectResult {
         }
         effect_compute(op, self.value, operand)
     }
-    pub fn asValue(&self, value: i64) -> Self {
+    pub fn as_value(&self, value: i64) -> Self {
         if self.ok() {
             Effect::succeed(value)
         } else {
             *self
         }
     }
-    pub fn mapAdd(&self, delta: i64) -> Self {
+    pub fn map_add(&self, delta: i64) -> Self {
         if self.ok() {
             effect_compute(0, self.value, delta)
         } else {
             *self
         }
     }
-    pub fn mapMultiply(&self, factor: i64) -> Self {
+    pub fn map_multiply(&self, factor: i64) -> Self {
         if self.ok() {
             effect_compute(2, self.value, factor)
         } else {
             *self
         }
     }
-    pub fn withCleanup(&self, status: i64) -> Self {
-        if self.cleanupStatus != 0 {
+    pub fn with_cleanup(&self, status: i64) -> Self {
+        if self.cleanup_status != 0 {
             *self
         } else {
             Self {
-                cleanupStatus: status,
+                cleanup_status: status,
                 ..*self
             }
         }
@@ -145,7 +145,7 @@ pub struct EffectPlan {
 }
 #[allow(non_snake_case)]
 impl EffectPlan {
-    pub fn runPure(&self) -> EffectResult {
+    pub fn run_pure(&self) -> EffectResult {
         match self.operation {
             0..=4 => effect_compute(self.operation, self.a, self.b),
             20 => Effect::succeed(self.a),
@@ -160,14 +160,14 @@ impl EffectPlan {
 pub struct EffectPair {
     pub status: i64,
     pub defect: i64,
-    pub cleanupStatus: i64,
+    pub cleanup_status: i64,
     pub first: i64,
     pub second: i64,
     pub count: i64,
 }
 impl EffectPair {
     pub fn ok(&self) -> bool {
-        self.status == 0 && self.defect == 0 && self.cleanupStatus == 0
+        self.status == 0 && self.defect == 0 && self.cleanup_status == 0
     }
 }
 fn effect_pair(a: EffectResult, b: EffectResult) -> EffectPair {
@@ -175,7 +175,7 @@ fn effect_pair(a: EffectResult, b: EffectResult) -> EffectPair {
         return EffectPair {
             status: a.status,
             defect: a.defect,
-            cleanupStatus: a.cleanupStatus,
+            cleanup_status: a.cleanup_status,
             first: 0,
             second: 0,
             count: 0,
@@ -185,7 +185,7 @@ fn effect_pair(a: EffectResult, b: EffectResult) -> EffectPair {
         return EffectPair {
             status: b.status,
             defect: b.defect,
-            cleanupStatus: b.cleanupStatus,
+            cleanup_status: b.cleanup_status,
             first: a.value,
             second: 0,
             count: 1,
@@ -194,7 +194,7 @@ fn effect_pair(a: EffectResult, b: EffectResult) -> EffectPair {
     EffectPair {
         status: 0,
         defect: 0,
-        cleanupStatus: 0,
+        cleanup_status: 0,
         first: a.value,
         second: b.value,
         count: 2,
@@ -207,7 +207,7 @@ impl Effect {
         EffectResult {
             status: 0,
             value,
-            cleanupStatus: 0,
+            cleanup_status: 0,
             defect: 0,
         }
     }
@@ -215,7 +215,7 @@ impl Effect {
         EffectResult {
             status: if status == 0 { -1 } else { status },
             value: 0,
-            cleanupStatus: 0,
+            cleanup_status: 0,
             defect: 0,
         }
     }
@@ -224,11 +224,11 @@ impl Effect {
         EffectResult {
             status: code,
             value: 0,
-            cleanupStatus: 0,
+            cleanup_status: 0,
             defect: code,
         }
     }
-    pub fn fromStatus(status: i64, value: i64) -> EffectResult {
+    pub fn from_status(status: i64, value: i64) -> EffectResult {
         if status == 0 {
             Self::succeed(value)
         } else {
@@ -237,7 +237,7 @@ impl Effect {
     }
     pub fn sync(op: i64, a: i64, b: i64) -> EffectPlan {
         if !(0..=4).contains(&op) {
-            return Self::diePlan(-3);
+            return Self::die_plan(-3);
         }
         EffectPlan {
             operation: op,
@@ -246,7 +246,7 @@ impl Effect {
             c: 0,
         }
     }
-    pub fn succeedPlan(value: i64) -> EffectPlan {
+    pub fn succeed_plan(value: i64) -> EffectPlan {
         EffectPlan {
             operation: 20,
             a: value,
@@ -254,7 +254,7 @@ impl Effect {
             c: 0,
         }
     }
-    pub fn failPlan(code: i64) -> EffectPlan {
+    pub fn fail_plan(code: i64) -> EffectPlan {
         EffectPlan {
             operation: 21,
             a: code,
@@ -262,7 +262,7 @@ impl Effect {
             c: 0,
         }
     }
-    pub fn diePlan(code: i64) -> EffectPlan {
+    pub fn die_plan(code: i64) -> EffectPlan {
         EffectPlan {
             operation: 22,
             a: code,
@@ -270,7 +270,7 @@ impl Effect {
             c: 0,
         }
     }
-    pub fn trySync(op: i64, a: i64, b: i64) -> EffectPlan {
+    pub fn try_sync(op: i64, a: i64, b: i64) -> EffectPlan {
         Self::sync(op, a, b)
     }
     pub fn sleep(ms: i64) -> EffectPlan {
@@ -281,12 +281,12 @@ impl Effect {
             c: 0,
         }
     }
-    pub fn allPure(first: EffectPlan, second: EffectPlan) -> EffectPair {
-        let a = first.runPure();
+    pub fn all_pure(first: EffectPlan, second: EffectPlan) -> EffectPair {
+        let a = first.run_pure();
         if !a.ok() {
             return effect_pair(a, Self::succeed(0));
         }
-        effect_pair(a, second.runPure())
+        effect_pair(a, second.run_pure())
     }
 }
 #[derive(Clone, Copy)]
@@ -321,14 +321,14 @@ impl RetryPolicy {
     pub fn valid(&self) -> bool {
         self.attempts > 0
     }
-    pub fn shouldRetry(&self, attempt: i64, result: EffectResult) -> bool {
+    pub fn should_retry(&self, attempt: i64, result: EffectResult) -> bool {
         self.valid()
             && attempt >= 1
             && attempt < self.attempts
-            && result.isFailure()
-            && result.cleanupStatus == 0
+            && result.is_failure()
+            && result.cleanup_status == 0
     }
-    pub fn delayMs(&self, attempt: i64) -> i64 {
+    pub fn delay_ms(&self, attempt: i64) -> i64 {
         if !self.valid() || attempt < 1 || attempt >= self.attempts {
             return -1;
         }
@@ -376,7 +376,7 @@ impl Deadline {
     pub(crate) fn expired_at(&self, now: i64) -> bool {
         self.valid() && self.remaining_at(now) == 0
     }
-    pub fn remainingMs(&self) -> i64 {
+    pub fn remaining_ms(&self) -> i64 {
         if self.valid() {
             self.remaining_at(effect_now())
         } else {
@@ -395,16 +395,16 @@ mod tests {
     fn outcomes_retry_and_deadline() {
         let failed = Effect::fail(7);
         let ok = Effect::succeed(42);
-        assert_eq!(failed.andThen(ok).status, 7);
+        assert_eq!(failed.and_then(ok).status, 7);
         assert_eq!(failed.recover(ok).value, 42);
-        let cleanup = ok.withCleanup(-5);
+        let cleanup = ok.with_cleanup(-5);
         assert!(!cleanup.recover(ok).ok());
-        assert_eq!(cleanup.withCleanup(-6).cleanupStatus, -5);
+        assert_eq!(cleanup.with_cleanup(-6).cleanup_status, -5);
         let p = RetryPolicy::exponential(4, 10, 25);
-        assert!(p.shouldRetry(1, failed));
-        assert_eq!(p.delayMs(3), 25);
-        assert!(!p.shouldRetry(4, failed));
-        assert!(!p.shouldRetry(1, cleanup));
+        assert!(p.should_retry(1, failed));
+        assert_eq!(p.delay_ms(3), 25);
+        assert!(!p.should_retry(4, failed));
+        assert!(!p.should_retry(1, cleanup));
         assert!(!RetryPolicy::exponential(0, 0, 1).valid());
         assert!(Deadline::after(0).expired());
         assert!(!Deadline::after(-1).valid());

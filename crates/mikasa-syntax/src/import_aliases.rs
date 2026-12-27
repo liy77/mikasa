@@ -230,6 +230,7 @@ pub fn lower_flat(program: &mut Program) {
     }
     let mut walker = Walker {
         aliases: &aliases,
+        members: None,
         errors: Vec::new(),
     };
     let mut global_scope = BTreeSet::new();
@@ -248,6 +249,7 @@ pub fn lower_module_privates(program: &mut Program, names: &BTreeMap<String, Str
     }
     let mut walker = Walker {
         aliases: names,
+        members: None,
         errors: Vec::new(),
     };
     let mut globals = BTreeSet::new();
@@ -273,12 +275,36 @@ pub fn lower_module_privates(program: &mut Program, names: &BTreeMap<String, Str
     program.errors.extend(walker.errors);
 }
 
+/// Give members, fields of literals and the last part of paths the name `rename` answers.
+pub(crate) fn rename_members<'a>(
+    program: &mut Program,
+    rename: &'a dyn Fn(&str) -> Option<&'static str>,
+) {
+    let aliases = BTreeMap::new();
+    let mut walker = Walker {
+        aliases: &aliases,
+        members: Some(rename),
+        errors: Vec::new(),
+    };
+    let mut globals = BTreeSet::new();
+    for item in &mut program.items {
+        walker.item(item, &mut globals);
+    }
+}
+
 type Scope = BTreeSet<String>;
+type Rename<'a> = &'a dyn Fn(&str) -> Option<&'static str>;
 struct Walker<'a> {
     aliases: &'a BTreeMap<String, String>,
+    members: Option<Rename<'a>>,
     errors: Vec<ProgramError>,
 }
 impl Walker<'_> {
+    fn member(&self, name: &mut String) {
+        if let Some(new) = self.members.and_then(|rename| rename(name)) {
+            *name = new.to_owned();
+        }
+    }
     fn rename(&mut self, name: &mut String, scope: &Scope, span: Span) {
         if scope.contains(name) {
             return;
@@ -619,6 +645,9 @@ impl Walker<'_> {
                 if let Some(first) = segments.first_mut() {
                     self.rename(first, scope, e.span);
                 }
+                if let [_, .., last] = segments.as_mut_slice() {
+                    self.member(last);
+                }
             }
             ExprKind::Literal(Literal::Str(template)) => {
                 for part in &mut template.parts {
@@ -628,7 +657,10 @@ impl Walker<'_> {
                 }
             }
             ExprKind::Literal(_) => {}
-            ExprKind::Member { base, .. } => self.expr(base, scope),
+            ExprKind::Member { base, field, .. } => {
+                self.member(field);
+                self.expr(base, scope);
+            }
             ExprKind::Call {
                 callee,
                 args,
@@ -688,7 +720,8 @@ impl Walker<'_> {
                 spread,
             } => {
                 self.type_name(name);
-                for (_, value) in fields {
+                for (field, value) in fields {
+                    self.member(field);
                     self.expr(value, scope);
                 }
                 if let Some(spread) = spread {

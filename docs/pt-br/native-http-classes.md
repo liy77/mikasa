@@ -26,38 +26,38 @@ Os métodos de configuração e fechamento retornam 0 em caso de sucesso. Um res
 | HttpRequest::options(url: &str) | [HttpRequest](#httprequest) | OPTIONS consulta as opções de comunicação disponíveis. |
 | HttpRequest::trace(url: &str) | [HttpRequest](#httprequest) | TRACE solicita um diagnóstico de eco. Evite enviar dados sensíveis. |
 | HttpRequest::connect(url: &str) | [HttpRequest](#httprequest) | Cria um pedido CONNECT. A API de respostas não expõe túneis. |
-| HttpRequest::queryRequest(url: &str) | [HttpRequest](#httprequest) | QUERY envia uma consulta no corpo. Defina o Content-Type esperado pelo servidor. |
+| HttpRequest::query_request(url: &str) | [HttpRequest](#httprequest) | QUERY envia uma consulta no corpo. Defina o Content-Type esperado pelo servidor. |
 | protocol(version: int) | int | Seleciona 0 (automático), 1, 2 ou 3. Retorna 0 ou -3 para uma seleção inválida. |
 | status() | int | Retorna 0 para uma requisição aberta, o erro de criação em caso de falha ou -2 após close. |
 | valid() | bool | Verifica se status() é 0 sem se conectar ao servidor. |
 | header(name: &str, value: &str) | int | Adiciona um cabeçalho de texto e preserva repetições. Host, Content-Length e outros campos de transporte são reservados. |
-| headerBytes(name: &str, value: [Buffer](native_services_buffer.md)) | int | Copia o valor em bytes. Nomes inválidos e caracteres de controle proibidos retornam -3. |
+| header_bytes(name: &str, value: [Buffer](native_services_buffer.md)) | int | Copia o valor em bytes. Nomes inválidos e caracteres de controle proibidos retornam -3. |
 | body(data: [Buffer](native_services_buffer.md)) | int | Substitui o corpo por uma cópia dos bytes. A entrada pode ser liberada após a chamada. |
-| bodyFile(path: &str) | int | Verifica o arquivo e o reabre a cada envio para leitura em blocos. Mantenha-o acessível até o fim da transferência. |
-| bodyText(text: &str) | int | Substitui o corpo pelos bytes UTF-8 do texto. Defina o tipo de conteúdo em separado. |
+| body_file(path: &str) | int | Verifica o arquivo e o reabre a cada envio para leitura em blocos. Mantenha-o acessível até o fim da transferência. |
+| body_text(text: &str) | int | Substitui o corpo pelos bytes UTF-8 do texto. Defina o tipo de conteúdo em separado. |
 | timeout(milliseconds: int) | int | Define o prazo total, incluindo o corpo. O padrão é 30.000 ms. Zero desativa o prazo e valores negativos retornam -3. |
 | redirects(limit: int) | int | Segue até esse número de redirecionamentos na mesma origem. O padrão é zero. Valores negativos retornam -3. |
-| addRoot(certificate: [Buffer](native_services_buffer.md)) | int | Adiciona um certificado de autoridade em DER. DER inválido retorna -12. A verificação permanece ativa. |
-| appendBody(data: [Buffer](native_services_buffer.md)) | int | Acrescenta uma cópia dos bytes ao corpo em memória. Retorna -3 se o corpo vier de arquivo. |
+| add_root(certificate: [Buffer](native_services_buffer.md)) | int | Adiciona um certificado de autoridade em DER. DER inválido retorna -12. A verificação permanece ativa. |
+| append_body(data: [Buffer](native_services_buffer.md)) | int | Acrescenta uma cópia dos bytes ao corpo em memória. Retorna -3 se o corpo vier de arquivo. |
 | json(text: &str) | int | Substitui o corpo pelo texto e adiciona Content-Type application/json. A função não valida o JSON. |
 | bearer(key: &str) | int | Adiciona o cabeçalho Authorization com o esquema Bearer. Passe apenas o token. |
 | query(name: &str, value: &str) | int | Codifica e acrescenta um par à consulta da URL, preservando os pares anteriores. |
-| formField(name: &str, value: &str) | int | Inicia ou amplia um corpo application/x-www-form-urlencoded. O primeiro campo substitui o corpo de outro formato. |
-| part(name: &str, fileName: &str, mediaType: &str, data: [Buffer](native_services_buffer.md)) | int | Adiciona uma parte multipart/form-data. Use texto vazio para omitir o nome do arquivo ou o tipo de mídia. |
-| crossOrigin() | int | Permite mudar de origem se redirects estiver ativo. Cabeçalhos personalizados podem ser encaminhados. Evite segredos nesses campos. |
-| systemRoots() | int | Inclui os certificados de confiança do sistema junto às raízes da biblioteca. |
+| form_field(name: &str, value: &str) | int | Inicia ou amplia um corpo application/x-www-form-urlencoded. O primeiro campo substitui o corpo de outro formato. |
+| part(name: &str, file_name: &str, media_type: &str, data: [Buffer](native_services_buffer.md)) | int | Adiciona uma parte multipart/form-data. Use texto vazio para omitir o nome do arquivo ou o tipo de mídia. |
+| cross_origin() | int | Permite mudar de origem se redirects estiver ativo. Cabeçalhos personalizados podem ser encaminhados. Evite segredos nesses campos. |
+| system_roots() | int | Inclui os certificados de confiança do sistema junto às raízes da biblioteca. |
 | limit(bytes: int) | int | Limita a resposta descomprimida em bytes. Zero remove o limite. Uma resposta maior falha com -6. |
 | compressed() | int | Negocia gzip e descomprime a resposta. Os tamanhos conhecidos se referem aos bytes descomprimidos. |
 | proxy(url: &str) | int | Define a URL do proxy. Texto vazio usa as configurações do sistema. Por padrão a conexão é direta. |
-| connectAhead() | int | Agenda um HEAD em segundo plano para a raiz da origem, sem caminho original, consulta, cabeçalhos ou corpo. O retorno não garante conexão. |
-| start() | [HttpResponse](#httpresponse) | Inicia o envio e devolve a resposta em fluxo. Use wait e readInto ou readLine. Fechar a resposta cancela o trabalho pendente. |
-| download(path: &str) | [HttpResponse](#httpresponse) | Grava o corpo 2xx no caminho e informa os bytes em bodyLength. Remove o arquivo incompleto. Para preservar um arquivo anterior, use sendToFile. |
-| sendToFile(path: &str, limit: int) | [HttpResponse](#httpresponse) | Grava o corpo 2xx em arquivo temporário e substitui o destino após concluir dentro do limite de bytes. Outros status mantêm o corpo em memória. |
-| sendChecked(expectedStatus: int) | int | Envia e armazena o corpo inteiro, confere o status e descarta a resposta. Retorna o tamanho em bytes, -13 se o status divergir ou -3 para um valor esperado fora de 100–599. Propaga erros de transporte. |
+| connect_ahead() | int | Agenda um HEAD em segundo plano para a raiz da origem, sem caminho original, consulta, cabeçalhos ou corpo. O retorno não garante conexão. |
+| start() | [HttpResponse](#httpresponse) | Inicia o envio e devolve a resposta em fluxo. Use wait e read_into ou read_line. Fechar a resposta cancela o trabalho pendente. |
+| download(path: &str) | [HttpResponse](#httpresponse) | Grava o corpo 2xx no caminho e informa os bytes em body_length. Remove o arquivo incompleto. Para preservar um arquivo anterior, use send_to_file. |
+| send_to_file(path: &str, limit: int) | [HttpResponse](#httpresponse) | Grava o corpo 2xx em arquivo temporário e substitui o destino após concluir dentro do limite de bytes. Outros status mantêm o corpo em memória. |
+| send_checked(expected_status: int) | int | Envia e armazena o corpo inteiro, confere o status e descarta a resposta. Retorna o tamanho em bytes, -13 se o status divergir ou -3 para um valor esperado fora de 100–599. Propaga erros de transporte. |
 | send() | [HttpResponse](#httpresponse) | Aguarda a resposta inteira. Cada envio cria uma resposta independente. Consulte status inclusive em 4xx e 5xx. |
 | close() | int | Libera a requisição e invalida suas cópias. Respostas já obtidas continuam disponíveis. |
 
-Use `request.sendChecked(200)` para medir uma resposta sem guardar seu identificador. Zero é uma resposta válida com corpo vazio. Reutilize a requisição e feche-a no fim. Para consultar o status recebido, os cabeçalhos ou o corpo, use `send()`. O método `sendChecked` está disponível na VM e no AOT com serviços.
+Use `request.send_checked(200)` para medir uma resposta sem guardar seu identificador. Zero é uma resposta válida com corpo vazio. Reutilize a requisição e feche-a no fim. Para consultar o status recebido, os cabeçalhos ou o corpo, use `send()`. O método `send_checked` está disponível na VM e no AOT com serviços.
 
 ## HttpResponse
 
@@ -68,17 +68,17 @@ Use `request.sendChecked(200)` para medir uma resposta sem guardar seu identific
 | status() | int | Retorna o código HTTP ou um erro negativo. Em fluxos pode aguardar os cabeçalhos. |
 | ok() | bool | Retorna verdadeiro para status HTTP de 200 a 299. |
 | wait(milliseconds: int) | int | Aguarda o fluxo. Retorna 0 se pendente, 1 com cabeçalhos e 2 se houver bytes ou fim do corpo. Uma resposta em memória retorna 2. |
-| readLine(data: [Buffer](native_services_buffer.md)) | int | Lê a próxima linha do fluxo sem CR/LF. Zero indica linha vazia e -15 indica fim. Com -6, tente de novo com mais espaço. |
-| bodyLength() | int | Retorna os bytes armazenados ou salvos, independentemente do cursor. Em fluxo de tamanho desconhecido retorna -15. |
+| read_line(data: [Buffer](native_services_buffer.md)) | int | Lê a próxima linha do fluxo sem CR/LF. Zero indica linha vazia e -15 indica fim. Com -6, tente de novo com mais espaço. |
+| body_length() | int | Retorna os bytes armazenados ou salvos, independentemente do cursor. Em fluxo de tamanho desconhecido retorna -15. |
 | receive(data: [Buffer](native_services_buffer.md)) | int | Lê o próximo bloco e reduz o destino aos bytes copiados. Com destino não vazio, zero indica fim. |
-| readInto(data: [Buffer](native_services_buffer.md)) | int | Lê o próximo bloco sem redimensionar. Reutilize a mesma alocação e consuma apenas os bytes indicados pelo retorno. |
-| finalUrl(data: [Buffer](native_services_buffer.md)) | int | Copia a URL após os redirecionamentos, ajusta o tamanho do destino e retorna a quantidade de bytes. |
+| read_into(data: [Buffer](native_services_buffer.md)) | int | Lê o próximo bloco sem redimensionar. Reutilize a mesma alocação e consuma apenas os bytes indicados pelo retorno. |
+| final_url(data: [Buffer](native_services_buffer.md)) | int | Copia a URL após os redirecionamentos, ajusta o tamanho do destino e retorna a quantidade de bytes. |
 | headers(data: [Buffer](native_services_buffer.md)) | int | Copia todos os registros, inclusive repetições, no formato binário descrito na ABI. Retorna os bytes copiados. |
 | header(name: &str, data: [Buffer](native_services_buffer.md)) | int | Copia a primeira ocorrência sem diferenciar maiúsculas. Retorna o tamanho ou -15 se ausente. |
-| headerAt(name: &str, occurrence: int, data: [Buffer](native_services_buffer.md)) | int | Copia a ocorrência pelo índice a partir de zero. Índices negativos retornam -3 e ausentes retornam -15. |
+| header_at(name: &str, occurrence: int, data: [Buffer](native_services_buffer.md)) | int | Copia a ocorrência pelo índice a partir de zero. Índices negativos retornam -3 e ausentes retornam -15. |
 | close() | int | Libera a resposta e cancela leituras pendentes. Todas as cópias ficam inválidas. |
 
-Para ler um corpo grande, aloque um [Buffer](native_services_buffer.md) de tamanho fixo e repita readInto enquanto o retorno for positivo. O cursor avança a cada leitura. Em caso de erro, o tamanho do destino permanece igual. Para cabeçalhos ou linhas, -6 indica espaço insuficiente.
+Para ler um corpo grande, aloque um [Buffer](native_services_buffer.md) de tamanho fixo e repita read_into enquanto o retorno for positivo. O cursor avança a cada leitura. Em caso de erro, o tamanho do destino permanece igual. Para cabeçalhos ou linhas, -6 indica espaço insuficiente.
 
 ## Exemplo: GET HTTP local com [Buffer](native_services_buffer.md) gerenciado
 
@@ -100,14 +100,14 @@ func main() {
     request.close()
     if !response.valid() { println(response.status()) return }
     println(response.status())
-    println(response.bodyLength())
+    println(response.body_length())
     chunk = Buffer::alloc(4096)
-    mut count = response.readInto(chunk)
+    mut count = response.read_into(chunk)
     while count > 0 {
         piece = chunk.slice(0,count)
-        println(piece.toString())
+        println(piece.to_string())
         piece.free()
-        count = response.readInto(chunk)
+        count = response.read_into(chunk)
     }
     if count < 0 { println(count) }
     chunk.free()
@@ -134,7 +134,7 @@ Em Precise, use fatias de bytes no lugar de [Buffer](native_services_buffer.md).
 | HttpResponse.bytes() | Empresta o corpo inteiro sem avançar o cursor. |
 | HttpResponse.intoBytes() | Consome a resposta e devolve um vetor de bytes. |
 | HttpResponse.text() | Decodifica UTF-8 com substituição de sequências inválidas. |
-| HttpResponse.headerBytes(name, occurrence) | Obtém os bytes originais da ocorrência indicada, a partir de zero. |
+| HttpResponse.header_bytes(name, occurrence) | Obtém os bytes originais da ocorrência indicada, a partir de zero. |
 | HttpResponse.headerRecords() | Devolve um vetor com todos os registros binários de cabeçalho. |
 
 ### HttpStream
@@ -147,13 +147,13 @@ Em Precise, start() devolve um HttpStream. Descartá-lo cancela o trabalho pende
 | protocol() | Informa a versão recebida ou o erro da transferência. |
 | status() | Aguarda o código HTTP ou erro de transporte. |
 | ok() | Verifica se o status está entre 200 e 299. |
-| readInto(output) | Lê um bloco na fatia de saída e retorna o número de bytes. |
+| read_into(output) | Lê um bloco na fatia de saída e retorna o número de bytes. |
 | nextLine() | Devolve a próxima linha sem terminador ou None no fim. |
 | length() | Devolve o tamanho anunciado ou None. |
 | header(name) | Obtém a primeira ocorrência em UTF-8 válido, se houver. |
-| headerBytes(name, occurrence) | Obtém os bytes da ocorrência indicada, a partir de zero. |
+| header_bytes(name, occurrence) | Obtém os bytes da ocorrência indicada, a partir de zero. |
 | headerRecords() | Serializa todos os cabeçalhos inclusive os duplicados. |
-| finalUrl() | Aguarda os cabeçalhos e retorna a URL efetiva. |
+| final_url() | Aguarda os cabeçalhos e retorna a URL efetiva. |
 | finish() | Consome o fluxo e reúne os bytes ainda não lidos numa resposta. |
 
 ## Servidor HTTP/1.1 (Native AOT com serviços)
@@ -166,7 +166,7 @@ func main() {
     req = server.accept(10000)
     if req.valid() {
         println(req.target())
-        status = req.respondText(200,"text/plain","Hello",1000)
+        status = req.respond_text(200,"text/plain","Hello",1000)
         println(status)
     }
     _closed = server.close()
@@ -183,12 +183,12 @@ habilitado; Rust gerado e Precise não implementam essas classes.
 | Método | Retorno | Comportamento |
 |---|---|---|
 | HttpServer::listen(address: &str) | [HttpServer](#httpserver) | Escuta em IPv4 ou IPv6 numérico com porta. Use 127.0.0.1:0 para obter uma porta local livre. |
-| HttpServer::listenHttps(address: &str, config: TlsConfig) | [HttpServer](#httpserver) | Abre HTTPS em TCP com ALPN h2 e http/1.1. A configuração pode ser fechada depois. |
-| HttpServer::listenHttp3(address: &str, config: TlsConfig) | [HttpServer](#httpserver) | Abre HTTP/3 sobre UDP com QUIC e TLS 1.3. Requer uma configuração de servidor. |
+| HttpServer::listen_https(address: &str, config: TlsConfig) | [HttpServer](#httpserver) | Abre HTTPS em TCP com ALPN h2 e http/1.1. A configuração pode ser fechada depois. |
+| HttpServer::listen_http3(address: &str, config: TlsConfig) | [HttpServer](#httpserver) | Abre HTTP/3 sobre UDP com QUIC e TLS 1.3. Requer uma configuração de servidor. |
 | status() | int | Retorna 0 se o servidor estiver aberto ou um erro negativo de abertura ou de identificador. |
 | valid() | bool | Verifica se o servidor está aberto antes de aceitar conexões. |
 | address() | str | Retorna o endereço efetivo, incluindo a porta atribuída. |
-| accept(timeoutMs: int) | [ServerRequest](#serverrequest) | Aguarda a requisição completa. O prazo inclui conexão, cabeçalhos e corpo. Verifique se status() retornou -4 por tempo esgotado. |
+| accept(timeout_ms: int) | [ServerRequest](#serverrequest) | Aguarda a requisição completa. O prazo inclui conexão, cabeçalhos e corpo. Verifique se status() retornou -4 por tempo esgotado. |
 | close() | int | Para de aceitar conexões e libera o servidor. Feche separadamente as requisições aceitas. |
 
 ## ServerRequest
@@ -200,11 +200,11 @@ habilitado; Rust gerado e Precise não implementam essas classes.
 | protocol() | int | Versão recebida pelo servidor, 1, 2 ou 3. Retorna -2 após responder ou fechar. |
 | method() | str | Retorna o verbo HTTP, como GET ou POST. |
 | target() | str | Retorna o caminho e a consulta opcional, como /items?page=2. |
-| bodyLength() | int | Retorna o tamanho do corpo recebido em bytes. Use-o para dimensionar o destino. |
-| bodyInto(output: [Buffer](native_services_buffer.md)) | int | Copia o corpo inteiro e ajusta o destino. Retorna os bytes copiados ou -6 sem escrita parcial. |
-| headerInto(name: &str, occurrence: int, output: [Buffer](native_services_buffer.md)) | int | Copia um cabeçalho sem diferenciar maiúsculas, com índice a partir de zero. Retorna o tamanho, -15 se ausente ou -6 se faltar espaço. |
-| respond(status: int, contentType: &str, body: [Buffer](native_services_buffer.md), timeoutMs: int) | int | Envia bytes e encerra a troca. Aceita status de 200 a 599. Use corpo vazio para 204, 205 e 304. HEAD omite o corpo. |
-| respondText(status: int, contentType: &str, body: &str, timeoutMs: int) | int | Envia texto UTF-8 com as mesmas regras de respond. O tipo de mídia deve conter de 1 a 256 bytes ASCII imprimíveis. |
+| body_length() | int | Retorna o tamanho do corpo recebido em bytes. Use-o para dimensionar o destino. |
+| body_into(output: [Buffer](native_services_buffer.md)) | int | Copia o corpo inteiro e ajusta o destino. Retorna os bytes copiados ou -6 sem escrita parcial. |
+| header_into(name: &str, occurrence: int, output: [Buffer](native_services_buffer.md)) | int | Copia um cabeçalho sem diferenciar maiúsculas, com índice a partir de zero. Retorna o tamanho, -15 se ausente ou -6 se faltar espaço. |
+| respond(status: int, content_type: &str, body: [Buffer](native_services_buffer.md), timeout_ms: int) | int | Envia bytes e encerra a troca. Aceita status de 200 a 599. Use corpo vazio para 204, 205 e 304. HEAD omite o corpo. |
+| respond_text(status: int, content_type: &str, body: &str, timeout_ms: int) | int | Envia texto UTF-8 com as mesmas regras de respond. O tipo de mídia deve conter de 1 a 256 bytes ASCII imprimíveis. |
 | close() | int | Descarta uma requisição sem resposta e libera a conexão. Fechar de novo retorna -2. |
 
 ### Limites do servidor
@@ -223,12 +223,12 @@ Erros de validação antes do envio deixam a requisição aberta. Uma tentativa 
 
 Use `protocol(0)` para negociação automática de HTTP/1.1 ou HTTP/2 em HTTPS. Use `1` para HTTP/1.1, `2` para exigir HTTP/2 (conhecimento prévio no HTTP sem TLS) ou `3` para HTTP/3 com QUIC, TLS 1.3 e ALPN h3. Verifique o retorno antes de enviar. Uma seleção inválida preserva a configuração anterior. A resposta informa a versão recebida. Em HTTP/3, use uma URL https com porta UDP acessível. Cada transferência abre uma conexão QUIC. Proxy, gzip, CONNECT e redirecionamentos automáticos ficam indisponíveis nesse modo e retornam -3.
 
-O método [QUERY](https://www.rfc-editor.org/rfc/rfc10008.html) aceita uma consulta no corpo. O servidor define o formato e pode anunciá-lo em Accept-Query. Use `queryRequest` para o verbo e `query` para adicionar um parâmetro à URL. O exemplo requer uma API que aceite JSON e um certificado confiável.
+O método [QUERY](https://www.rfc-editor.org/rfc/rfc10008.html) aceita uma consulta no corpo. O servidor define o formato e pode anunciá-lo em Accept-Query. Use `query_request` para o verbo e `query` para adicionar um parâmetro à URL. O exemplo requer uma API que aceite JSON e um certificado confiável.
 
 ```mika
 import { HttpRequest, HttpResponse } from @http
 func main() {
-    req = HttpRequest::queryRequest("https://api.example.com/search")
+    req = HttpRequest::query_request("https://api.example.com/search")
     if req.protocol(2) != 0 { req.close(); return }
     req.query("lang","pt")
     req.json("{\"active\":true}")
@@ -257,12 +257,12 @@ import { File } from @io
 
 func Buffer loadBytes(path: &str) {
     data = Buffer::alloc(65536)
-    file = File::openRead(path)
+    file = File::open_read(path)
     if !file.valid() { data.free(); return data }
     mut used = 0
     mut n = 1
     while n > 0 && used < data.length() {
-        n = file.readIntoAt(data,used,data.length()-used)
+        n = file.read_into_at(data,used,data.length()-used)
         if n > 0 { used += n }
     }
     file.close()
@@ -275,12 +275,12 @@ func main() {
     chain = loadBytes("chain.pem")
     key = loadBytes("key.pem")
     if !chain.valid() || !key.valid() { println("Cannot read TLS files"); return }
-    config = TlsConfig::serverPem(chain,key)
+    config = TlsConfig::server_pem(chain,key)
     key.fill(0)
     key.free()
     chain.free()
     if !config.valid() { println(config.status()); return }
-    server = HttpServer::listenHttps("127.0.0.1:8443",config)
+    server = HttpServer::listen_https("127.0.0.1:8443",config)
     config.close()
     if !server.valid() { println(server.status()); return }
     println(server.address())
@@ -292,9 +292,9 @@ func main() {
             println(req.method())
             println(req.protocol())
             if req.target() == "/hello" {
-                _sent = req.respondText(200,"text/plain","Hello, Mikasa!",5000)
+                _sent = req.respond_text(200,"text/plain","Hello, Mikasa!",5000)
             } else {
-                _missing = req.respondText(404,"text/plain","Unknown path",5000)
+                _missing = req.respond_text(404,"text/plain","Unknown path",5000)
             }
         }
     }
@@ -309,6 +309,6 @@ curl --http2 --cacert chain.pem https://127.0.0.1:8443/hello
 curl --http1.1 --head --cacert chain.pem https://127.0.0.1:8443/hello
 ```
 
-Para HTTP/3, substitua `listenHttps` por `listenHttp3`, reinicie o programa e execute `curl --http3-only --cacert chain.pem https://127.0.0.1:8443/hello`. TCP e UDP podem usar o mesmo número de porta em servidores distintos. O exemplo imprime o método e o protocolo de cada requisição. A resposta a HEAD omite o corpo. Em produção, use uma cadeia assinada para o nome real do serviço.
+Para HTTP/3, substitua `listen_https` por `listen_http3`, reinicie o programa e execute `curl --http3-only --cacert chain.pem https://127.0.0.1:8443/hello`. TCP e UDP podem usar o mesmo número de porta em servidores distintos. O exemplo imprime o método e o protocolo de cada requisição. A resposta a HEAD omite o corpo. Em produção, use uma cadeia assinada para o nome real do serviço.
 
 Os dois listeners seguros aceitam até 32 conexões simultâneas por servidor e até 32 requisições na fila. A conexão expira após 60 segundos. A aplicação recebe uma requisição por chamada de accept. O envio entrega a resposta ao transporte assíncrono e consome o identificador. O retorno zero confirma a entrega à fila local. O cliente pode se desconectar antes de ler os dados.

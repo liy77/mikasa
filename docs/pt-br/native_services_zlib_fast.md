@@ -13,17 +13,17 @@ import { Buffer } from @buffer
 import { Zlib } from @zlib_fast
 
 func main() {
-    codec = Zlib::withLevel(9)
+    codec = Zlib::with_level(9)
     input = Buffer::from("Mikasa Mikasa Mikasa")
     packed = Buffer::alloc(128)
-    n = codec.compressInto(input,packed)
+    n = codec.compress_into(input,packed)
     if n > 0 {
         packed.truncate(n)
         decoded = Buffer::alloc(input.length())
-        size = codec.decompressInto(packed,decoded)
+        size = codec.decompress_into(packed,decoded)
         if size >= 0 {
             decoded.truncate(size)
-            println(decoded.toString())
+            println(decoded.to_string())
         }
         decoded.free()
     }
@@ -36,12 +36,12 @@ Saída esperada: a string original. Para DEFLATE bruto, importe `Deflate` e use 
 
 | Fábrica / método (ambas as classes) | Contrato |
 | --- | --- |
-| `new(level: int)`, `withLevel(level: int)` | configuração contendo o nível solicitado |
+| `new(level: int)`, `with_level(level: int)` | configuração contendo o nível solicitado |
 | `fast()`, `best()` | configurações para níveis 1 e 12 respectivamente |
 | `level() -> int` | nível de compressão configurado |
 | `valid() -> bool` | true se o nível estiver entre 0 e 12 |
-| `compressInto(input: Buffer, output: Buffer) -> int` | quantidade de bytes ou status negativo existente; usa o nível configurado |
-| `decompressInto(input: Buffer, output: Buffer) -> int` | quantidade exata ou status negativo existente; valida configuração, o nível não afeta a descompressão |
+| `compress_into(input: Buffer, output: Buffer) -> int` | quantidade de bytes ou status negativo existente; usa o nível configurado |
+| `decompress_into(input: Buffer, output: Buffer) -> int` | quantidade exata ou status negativo existente; valida configuração, o nível não afeta a descompressão |
 
 Uma configuração inválida retorna -4 em qualquer transformação. Buffers pertencem ao chamador e o comprimento da saída mantém a capacidade até truncate após sucesso. Alterar configuração significa criar outro valor (não há nível global mutável). O runtime compartilhado reutiliza seu codec internamente quando possível. Veja o [exemplo integrado de classes](../../examples/native/compression_archive_classes.mika) para configurações Zlib/Deflate independentes.
 
@@ -63,7 +63,7 @@ func main() {
         size = zlib_fast_decompress_into(packed,decoded)
         if size >= 0 {
             decoded.truncate(size)
-            println(decoded.toString())
+            println(decoded.to_string())
         }
         decoded.free()
     }
@@ -72,7 +72,7 @@ func main() {
 }
 ```
 
-Saída esperada: a string original. Para dados binários arbitrários use Buffer.get / Buffer.toBytes, não os interprete como texto. Libere cada buffer de sua responsabilidade uma vez ao terminar. Nenhum wrapper libera a entrada/saída do chamador; os descritores temporários são liberados internamente. O comprimento atual de Buffer é sua capacidade utilizável; `truncate(n)` não pode aumentá-lo, portanto aloque outro buffer se precisar de mais espaço. Erros de alocação ou handle já liberado são diagnósticos, separados dos status do codec.
+Saída esperada: a string original. Para dados binários arbitrários use Buffer.get / Buffer.to_bytes, não os interprete como texto. Libere cada buffer de sua responsabilidade uma vez ao terminar. Nenhum wrapper libera a entrada/saída do chamador; os descritores temporários são liberados internamente. O comprimento atual de Buffer é sua capacidade utilizável; `truncate(n)` não pode aumentá-lo, portanto aloque outro buffer se precisar de mais espaço. Erros de alocação ou handle já liberado são diagnósticos, separados dos status do codec.
 
 | Função | Significado / sucesso |
 | --- | --- |
@@ -94,19 +94,19 @@ import { Buffer } from @buffer
 import { Zlib } from @zlib_fast
 
 func main() {
-    codec = Zlib::withLevel(9)
+    codec = Zlib::with_level(9)
     input = Buffer::from("Mikasa Mikasa Mikasa Mikasa")
     packed = Buffer::alloc(128)
-    n = codec.compressInto(input,packed)
+    n = codec.compress_into(input,packed)
     println(n > 0)
     if n > 0 {
         packed.truncate(n)
         decoded = Buffer::alloc(input.length())
-        size = codec.decompressInto(packed,decoded)
+        size = codec.decompress_into(packed,decoded)
         println(size == input.length())
         if size >= 0 {
             decoded.truncate(size)
-            println(decoded.toString() == input.toString())
+            println(decoded.to_string() == input.to_string())
         }
         decoded.free()
     }

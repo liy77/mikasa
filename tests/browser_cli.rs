@@ -184,13 +184,13 @@ fn run(dir: &Path, args: &[&str]) -> String {
 const SOURCE: &str = r##"
 import { Browser, Page, Locator, BrowserValue } from @browser
 func main() {
-    browser = Browser::launchWithOptions(__EXEC__,true,30000)
+    browser = Browser::launch_with_options(__EXEC__,true,30000)
     println(browser.valid())
     if !browser.valid() {
         println(browser.error())
         return
     }
-    page = browser.newPage(15000)
+    page = browser.new_page(15000)
     if !page.valid() { println(browser.error()) }
     println(page.valid())
     nav = page.navigate(__URL__,15000)
@@ -200,7 +200,7 @@ func main() {
     if !title.valid() { println(title.error()) }
     println(title.valid() && title.text()=="Mikasa browser QA")
     title.close()
-    wait = page.waitForSelector("#later",10000)
+    wait = page.wait_for_selector("#later",10000)
     if wait != 0 { println(page.error()) }
     println(wait==0)
     button = page.locator("#btn")
@@ -209,23 +209,23 @@ func main() {
     println(status.valid() && status.text()=="clicked")
     status.close()
     input = page.locator("#input")
-    println(button.scrollIntoView(5000)==0 && button.hover(5000)==0 && input.focus(5000)==0)
+    println(button.scroll_into_view(5000)==0 && button.hover(5000)==0 && input.focus(5000)==0)
     total = page.count("input",5000)
-    visible = button.isVisible(5000)
-    texts = page.allTextContents("#status",5000)
+    visible = button.is_visible(5000)
+    texts = page.all_text_contents("#status",5000)
     println(total.json()=="2" && visible.json()=="true" && texts.json()=="[\"clicked\"]")
     total.close()
     visible.close()
     texts.close()
     println(input.fill("Mikasa",5000)==0)
-    current = input.inputValue(5000)
+    current = input.input_value(5000)
     println(current.text()=="Mikasa")
     current.close()
     filled = page.text("#out",5000)
     if !filled.valid() || filled.text()!="Mikasa" { println(filled.text()); println(filled.error()) }
     println(filled.valid() && filled.text()=="Mikasa")
     filled.close()
-    println(input.typeText("!",5000)==0)
+    println(input.type_text("!",5000)==0)
     result = page.text("#out",5000)
     if !result.valid() || result.text()!="Mikasa!" { println(result.text()); println(result.error()) }
     println(result.valid() && result.text()=="Mikasa!")
@@ -236,7 +236,7 @@ func main() {
     caret = page.evaluate("(document.querySelector('#input').setSelectionRange(2,4), true)",5000)
     println(caret.valid() && caret.json()=="true")
     caret.close()
-    println(input.typeText("XX",5000)==0)
+    println(input.type_text("XX",5000)==0)
     inserted = page.text("#out",5000)
     println(inserted.valid() && inserted.text()=="MiXXsa!")
     inserted.close()
@@ -245,13 +245,13 @@ func main() {
     println(empty.valid() && empty.text()=="")
     empty.close()
     area = page.locator("#area")
-    println(area.fill("text",5000)==0 && area.typeText("!",5000)==0)
+    println(area.fill("text",5000)==0 && area.type_text("!",5000)==0)
     areaValue = page.evaluate("document.querySelector('#area').value",5000)
     println(areaValue.valid() && areaValue.text()=="text!")
     areaValue.close()
     area.close()
     edit = page.locator("#editable")
-    println(edit.fill("hello",5000)==0 && edit.typeText("!",5000)==0)
+    println(edit.fill("hello",5000)==0 && edit.type_text("!",5000)==0)
     editValue = page.text("#editable",5000)
     println(editValue.valid() && editValue.text()=="hello!")
     editValue.close()
@@ -265,7 +265,7 @@ func main() {
     value = page.evaluate("({sum:40+2})",5000)
     println(value.valid() && value.json()=="{\"sum\":42}")
     value.close()
-    println(page.waitForSelector("#nonexistent",100)==-8)
+    println(page.wait_for_selector("#nonexistent",100)==-8)
     println(page.screenshot(__PNG__,5000)==0)
     println(page.screenshot(__PNG__,5000)<0)
     println(button.close()==0 && input.close()==0)
@@ -371,7 +371,7 @@ fn browser_startup_reports_bounded_stderr_and_the_failed_stage() {
         let source=r#"
 import { Browser } from @browser
 func main() {
-    browser = Browser::launchWithOptions(__EXEC__,true,__TIMEOUT__)
+    browser = Browser::launch_with_options(__EXEC__,true,__TIMEOUT__)
     println(browser.valid())
     println(browser.status())
     println(browser.error())

@@ -22,9 +22,9 @@ mod x64;
 mod win_stdio_tests;
 
 use crate::native_contract::{
-    NATIVE_CSV_FROM_BYTES, NATIVE_FS_HOST_WINDOWS, NATIVE_FS_LIST, NATIVE_FS_NAMES_GET,
-    NATIVE_FS_NAMES_LEN, NATIVE_FS_READ, NATIVE_FS_STATUS, NATIVE_FS_WRITE, NATIVE_TEXT_FROM_BYTES,
-    NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK,
+    BROKEN_CONTRACT, NATIVE_CSV_FROM_BYTES, NATIVE_FS_HOST_WINDOWS, NATIVE_FS_LIST,
+    NATIVE_FS_NAMES_GET, NATIVE_FS_NAMES_LEN, NATIVE_FS_READ, NATIVE_FS_STATUS, NATIVE_FS_WRITE,
+    NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK,
 };
 use crate::native_ir::{compound, fold_integers, vector::VecOp, Layout, Output, Scalar as Ty};
 use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
@@ -134,8 +134,10 @@ struct Frame<'ast> {
     value_depth: usize,
     loops: Vec<Loop>,
     result: Option<Ty>,
-    /// Text arena position at entry, restored on return.
+    /// Text arena mark at entry, restored on return.
     text_mark: Option<Slot>,
+    /// The function hands text back: only what it packed is forgotten on return.
+    text_result: bool,
     /// The function hands vectors back, so packed text may outlive it.
     text_kept: bool,
 }
@@ -151,6 +153,7 @@ impl<'ast> Frame<'ast> {
         self.value_depth = 0;
         self.result = Some(result);
         self.text_mark = None;
+        self.text_result = false;
         self.text_kept = false;
     }
 
@@ -213,6 +216,8 @@ struct Compiler<'ast> {
     atomic_bank: Option<Label>,
     threads: Option<threads::Threads>,
     frame: Frame<'ast>,
+    /// The function being compiled, for its messages.
+    function: &'ast str,
 }
 
 impl<'ast> Compiler<'ast> {
@@ -228,6 +233,7 @@ impl<'ast> Compiler<'ast> {
             atomic_bank: None,
             threads: None,
             frame: Frame::default(),
+            function: "main",
         }
     }
 
@@ -253,6 +259,7 @@ impl<'ast> Compiler<'ast> {
             let def = &self.layout.functions[i];
             let (name, params, body, arg_start, result) =
                 (def.name, def.params, def.body, def.arg_start, def.result);
+            self.function = name;
             self.function(self.entries[i], params, body, arg_start, result)
                 .map_err(|e| format!("in `{name}`: {e}"))?;
         }
@@ -332,14 +339,17 @@ impl<'ast> Compiler<'ast> {
             self.frame.define(&p.name, ty, false, slot);
         }
         // Text made during a call that cannot return it is unreachable afterwards,
-        // unless it was packed into a vector the caller can still see.
+        // unless it was packed into a vector the caller can still see. Only a function that
+        // returns nothing may change a vector it was lent.
         self.frame.text_kept = result.is_vec()
-            || (0..params.len()).any(|i| self.layout.arg_types[arg_start + i].is_vec());
-        if result != Ty::Str {
-            let slot = self.frame.slot()?;
-            self.text_mark(slot);
-            self.frame.text_mark = Some(slot);
-        }
+            || result == Ty::Unit
+                && (0..params.len()).any(|i| self.layout.arg_types[arg_start + i].is_vec());
+        // Text it returns stays, but a Result it opened on the way must not hold back every
+        // later release of its caller.
+        self.frame.text_result = result == Ty::Str;
+        let slot = self.frame.slot()?;
+        self.text_mark(slot);
+        self.frame.text_mark = Some(slot);
         let (tail, exits) = self.block_as(body, Some(result))?;
         if !exits {
             tail.expect(result, "function tail")?;
@@ -697,7 +707,12 @@ impl<'ast> Compiler<'ast> {
     fn return_releasing_text(&mut self) {
         if let Some(slot) = self.frame.text_mark {
             self.code.emit(&[0x50]); // push rax (the result)
-            self.text_release(slot, self.frame.text_kept);
+            if self.frame.text_result {
+                self.code.load(slot);
+                self.code.call(self.rt.text_unpin);
+            } else {
+                self.text_release(slot, self.frame.text_kept);
+            }
             self.code.emit(&[0x58]); // pop rax
         }
         self.code.ret();
@@ -1176,6 +1191,10 @@ impl<'ast> Compiler<'ast> {
             if let Some((ty, value)) = fold_integers(op, a, b) {
                 match value {
                     Some(value) => self.code.constant(value),
+                    None if a == BROKEN_CONTRACT => {
+                        let stop = self.rt.contract_error(&mut self.code, self.function);
+                        self.code.jump(stop);
+                    }
                     // Preserve a runtime trap at the original evaluation point.
                     None => self.code.jump(self.rt.arithmetic_error),
                 }

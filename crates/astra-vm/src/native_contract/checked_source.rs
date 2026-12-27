@@ -2204,6 +2204,10 @@ fn negate(cond: Expr) -> Expr {
     )
 }
 
+/// What a broken contract divides by zero: every backend stops there, and the native one tells it
+/// from the program's own arithmetic by this number.
+pub(crate) const BROKEN_CONTRACT: i64 = 0x4d49_4b41_434f_4e54;
+
 fn trap_unless(cond: Expr, at: Span) -> Stmt {
     Stmt::If {
         cond: negate(cond),
@@ -2212,7 +2216,7 @@ fn trap_unless(cond: Expr, at: Span) -> Stmt {
             stmts: vec![Stmt::Expr(Expr::new(
                 E::Binary {
                     op: BinOp::Div,
-                    lhs: Box::new(Expr::new(E::Literal(Literal::Int(1)), at)),
+                    lhs: Box::new(Expr::new(E::Literal(Literal::Int(BROKEN_CONTRACT)), at)),
                     rhs: Box::new(Expr::new(E::Literal(Literal::Int(0)), at)),
                 },
                 at,

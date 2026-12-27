@@ -44,7 +44,7 @@ impl ContainerResult {
     pub fn status(&self) -> i64 {
         lock(&self.inner).status
     }
-    pub fn stdoutLen(&self) -> i64 {
+    pub fn stdout_len(&self) -> i64 {
         let s = lock(&self.inner);
         if s.valid {
             s.stdout.len() as i64
@@ -52,7 +52,7 @@ impl ContainerResult {
             s.status
         }
     }
-    pub fn stderrLen(&self) -> i64 {
+    pub fn stderr_len(&self) -> i64 {
         let s = lock(&self.inner);
         if s.valid {
             s.stderr.len() as i64
@@ -77,10 +77,10 @@ impl ContainerResult {
             .map(|&b| i64::from(b))
             .collect()
     }
-    pub fn stdoutChunk(&self, offset: i64, count: i64) -> Vec<i64> {
+    pub fn stdout_chunk(&self, offset: i64, count: i64) -> Vec<i64> {
         self.chunk(false, offset, count)
     }
-    pub fn stderrChunk(&self, offset: i64, count: i64) -> Vec<i64> {
+    pub fn stderr_chunk(&self, offset: i64, count: i64) -> Vec<i64> {
         self.chunk(true, offset, count)
     }
     fn text(&self, stderr: bool) -> String {
@@ -94,10 +94,10 @@ impl ContainerResult {
         }
         String::from_utf8(data.clone()).unwrap_or_default()
     }
-    pub fn stdoutText(&self) -> String {
+    pub fn stdout_text(&self) -> String {
         self.text(false)
     }
-    pub fn stderrText(&self) -> String {
+    pub fn stderr_text(&self) -> String {
         self.text(true)
     }
     pub fn close(&self) -> i64 {
@@ -205,10 +205,10 @@ impl ContainerStats {
         let code = result.status();
         let decoded = if !result.valid() || code != 0 {
             Err(code)
-        } else if result.stdoutLen() > 65536 {
+        } else if result.stdout_len() > 65536 {
             Err(LIMIT)
         } else {
-            shared_container_metrics::stats(&result.stdoutText())
+            shared_container_metrics::stats(&result.stdout_text())
         };
         result.close();
         match decoded {
@@ -222,31 +222,31 @@ impl ContainerStats {
     pub fn status(&self) -> i64 {
         self.code
     }
-    pub fn memoryUsedBytes(&self) -> i64 {
+    pub fn memory_used_bytes(&self) -> i64 {
         self.values[0]
     }
-    pub fn memoryLimitBytes(&self) -> i64 {
+    pub fn memory_limit_bytes(&self) -> i64 {
         self.values[1]
     }
-    pub fn cpuMilliPercent(&self) -> i64 {
+    pub fn cpu_milli_percent(&self) -> i64 {
         self.values[2]
     }
-    pub fn memoryMilliPercent(&self) -> i64 {
+    pub fn memory_milli_percent(&self) -> i64 {
         self.values[3]
     }
     pub fn pids(&self) -> i64 {
         self.values[4]
     }
-    pub fn networkReceivedBytes(&self) -> i64 {
+    pub fn network_received_bytes(&self) -> i64 {
         self.values[5]
     }
-    pub fn networkSentBytes(&self) -> i64 {
+    pub fn network_sent_bytes(&self) -> i64 {
         self.values[6]
     }
-    pub fn blockReadBytes(&self) -> i64 {
+    pub fn block_read_bytes(&self) -> i64 {
         self.values[7]
     }
-    pub fn blockWrittenBytes(&self) -> i64 {
+    pub fn block_written_bytes(&self) -> i64 {
         self.values[8]
     }
 }
@@ -267,10 +267,10 @@ impl ContainerInspect {
         let code = result.status();
         let decoded = if !result.valid() || code != 0 {
             Err(code)
-        } else if result.stdoutLen() > 65536 {
+        } else if result.stdout_len() > 65536 {
             Err(LIMIT)
         } else {
-            shared_container_metrics::inspect(&result.stdoutText())
+            shared_container_metrics::inspect(&result.stdout_text())
         };
         result.close();
         match decoded {
@@ -284,31 +284,31 @@ impl ContainerInspect {
     pub fn status(&self) -> i64 {
         self.code
     }
-    pub fn memoryLimitBytes(&self) -> i64 {
+    pub fn memory_limit_bytes(&self) -> i64 {
         self.values[0]
     }
-    pub fn memorySwapLimitBytes(&self) -> i64 {
+    pub fn memory_swap_limit_bytes(&self) -> i64 {
         self.values[1]
     }
-    pub fn cpuMilli(&self) -> i64 {
+    pub fn cpu_milli(&self) -> i64 {
         self.values[2]
     }
-    pub fn pidsLimit(&self) -> i64 {
+    pub fn pids_limit(&self) -> i64 {
         self.values[3]
     }
-    pub fn runningState(&self) -> i64 {
+    pub fn running_state(&self) -> i64 {
         self.values[4]
     }
     pub fn pid(&self) -> i64 {
         self.values[5]
     }
-    pub fn exitCode(&self) -> i64 {
+    pub fn exit_code(&self) -> i64 {
         self.values[6]
     }
-    pub fn restartMode(&self) -> i64 {
+    pub fn restart_mode(&self) -> i64 {
         self.values[7]
     }
-    pub fn restartMaxRetries(&self) -> i64 {
+    pub fn restart_max_retries(&self) -> i64 {
         self.values[8]
     }
 }
@@ -366,7 +366,7 @@ impl ContainerEngine {
     pub fn containers(&self, timeout_ms: i64) -> ContainerResult {
         self.simple("ps", timeout_ms)
     }
-    pub fn allContainers(&self, timeout_ms: i64) -> ContainerResult {
+    pub fn all_containers(&self, timeout_ms: i64) -> ContainerResult {
         let command = self.command("ps");
         command.arg("--all");
         let result = command.run(timeout_ms);
@@ -382,7 +382,7 @@ impl ContainerEngine {
     pub fn logs(&self, name: &str, timeout_ms: i64) -> ContainerResult {
         self.subject("logs", name, timeout_ms)
     }
-    pub fn logsTail(&self, name: &str, lines: i64, timeout_ms: i64) -> ContainerResult {
+    pub fn logs_tail(&self, name: &str, lines: i64, timeout_ms: i64) -> ContainerResult {
         if name.is_empty() || !(0..=10_000).contains(&lines) {
             return ContainerResult::failed(INVALID);
         }
@@ -418,7 +418,7 @@ impl ContainerEngine {
         cmd.close();
         ContainerStats::decode(result)
     }
-    pub fn inspectResources(&self, name: &str, timeout_ms: i64) -> ContainerInspect {
+    pub fn inspect_resources(&self, name: &str, timeout_ms: i64) -> ContainerInspect {
         if !container_name(name) {
             return ContainerInspect::failed(INVALID);
         }
@@ -430,41 +430,41 @@ impl ContainerEngine {
         cmd.close();
         ContainerInspect::decode(result)
     }
-    pub fn updateResources(
+    pub fn update_resources(
         &self,
         name: &str,
-        cpuMilli: i64,
-        memoryMiB: i64,
-        swapTotalMiB: i64,
+        cpu_milli: i64,
+        memory_mib: i64,
+        swap_total_mib: i64,
         pids: i64,
-        timeoutMs: i64,
+        timeout_ms: i64,
     ) -> ContainerResult {
         if !container_name(name)
-            || (cpuMilli != 0 && !(100..=64000).contains(&cpuMilli))
+            || (cpu_milli != 0 && !(100..=64000).contains(&cpu_milli))
             || (pids != 0 && !(16..=4096).contains(&pids))
-            || (memoryMiB == 0 && swapTotalMiB != 0)
-            || (memoryMiB != 0
-                && (!(16..=1048576).contains(&memoryMiB)
-                    || !(memoryMiB..=1048576).contains(&swapTotalMiB)))
-            || (cpuMilli == 0 && memoryMiB == 0 && pids == 0)
+            || (memory_mib == 0 && swap_total_mib != 0)
+            || (memory_mib != 0
+                && (!(16..=1048576).contains(&memory_mib)
+                    || !(memory_mib..=1048576).contains(&swap_total_mib)))
+            || (cpu_milli == 0 && memory_mib == 0 && pids == 0)
         {
             return ContainerResult::failed(INVALID);
         }
         let cmd = self.command("update");
-        if cpuMilli != 0 {
+        if cpu_milli != 0 {
             for arg in [
                 "--cpus",
-                &format!("{}.{:03}", cpuMilli / 1000, cpuMilli % 1000),
+                &format!("{}.{:03}", cpu_milli / 1000, cpu_milli % 1000),
             ] {
                 cmd.arg(arg);
             }
         }
-        if memoryMiB != 0 {
+        if memory_mib != 0 {
             for arg in [
                 "--memory",
-                &(memoryMiB * 1048576).to_string(),
+                &(memory_mib * 1048576).to_string(),
                 "--memory-swap",
-                &(swapTotalMiB * 1048576).to_string(),
+                &(swap_total_mib * 1048576).to_string(),
             ] {
                 cmd.arg(arg);
             }
@@ -476,34 +476,34 @@ impl ContainerEngine {
         }
         cmd.arg("--");
         cmd.arg(name);
-        let result = cmd.run(timeoutMs);
+        let result = cmd.run(timeout_ms);
         cmd.close();
         result
     }
-    pub fn setRestartPolicy(
+    pub fn set_restart_policy(
         &self,
         name: &str,
         policy: &str,
-        maxRetries: i64,
-        timeoutMs: i64,
+        max_retries: i64,
+        timeout_ms: i64,
     ) -> ContainerResult {
         if !container_name(name)
-            || !(0..=1000).contains(&maxRetries)
+            || !(0..=1000).contains(&max_retries)
             || !matches!(policy, "no" | "always" | "unless-stopped" | "on-failure")
-            || (policy != "on-failure" && maxRetries != 0)
+            || (policy != "on-failure" && max_retries != 0)
         {
             return ContainerResult::failed(INVALID);
         }
-        let arg = if maxRetries == 0 {
+        let arg = if max_retries == 0 {
             policy.to_owned()
         } else {
-            format!("{policy}:{maxRetries}")
+            format!("{policy}:{max_retries}")
         };
         let cmd = self.command("update");
         for a in ["--restart", &arg, "--", name] {
             cmd.arg(a);
         }
-        let result = cmd.run(timeoutMs);
+        let result = cmd.run(timeout_ms);
         cmd.close();
         result
     }
@@ -544,7 +544,7 @@ impl ContainerEngine {
     pub fn pull(&self, image: &str, timeout_ms: i64) -> ContainerResult {
         self.subject("pull", image, timeout_ms)
     }
-    pub fn runDetached(&self, image: &str, name: &str, timeout_ms: i64) -> ContainerResult {
+    pub fn run_detached(&self, image: &str, name: &str, timeout_ms: i64) -> ContainerResult {
         if image.is_empty() || name.is_empty() {
             return ContainerResult::failed(INVALID);
         }
@@ -588,7 +588,7 @@ impl ContainerPlan {
     pub fn linux(image: &str, name: &str) -> Self {
         Self::new(shared_container_plan::Spec::new(image, name))
     }
-    pub fn fromJson(text: &str) -> Self {
+    pub fn from_json(text: &str) -> Self {
         Self::new(shared_container_plan::Spec::from_json(text))
     }
     pub fn status(&self) -> i64 {
@@ -611,16 +611,16 @@ impl ContainerPlan {
             .as_mut()
             .map_or(self.error, |p| p.pair(field, a, b))
     }
-    pub fn memoryMiB(&self, value: i64) -> i64 {
+    pub fn memory_mib(&self, value: i64) -> i64 {
         self.number(0, value, 0)
     }
-    pub fn cpuMilli(&self, value: i64) -> i64 {
+    pub fn cpu_milli(&self, value: i64) -> i64 {
         self.number(1, value, 0)
     }
-    pub fn tmpMiB(&self, value: i64) -> i64 {
+    pub fn tmp_mib(&self, value: i64) -> i64 {
         self.number(2, value, 0)
     }
-    pub fn pidsLimit(&self, value: i64) -> i64 {
+    pub fn pids_limit(&self, value: i64) -> i64 {
         self.number(3, value, 0)
     }
     pub fn user(&self, uid: i64, gid: i64) -> i64 {
@@ -629,42 +629,42 @@ impl ContainerPlan {
     pub fn detached(&self, value: bool) -> i64 {
         self.number(5, i64::from(value), 0)
     }
-    pub fn autoRemove(&self, value: bool) -> i64 {
+    pub fn auto_remove(&self, value: bool) -> i64 {
         self.number(6, i64::from(value), 0)
     }
     pub fn network(&self, value: &str) -> i64 {
         self.text(0, value)
     }
-    pub fn pullPolicy(&self, value: &str) -> i64 {
+    pub fn pull_policy(&self, value: &str) -> i64 {
         self.text(1, value)
     }
-    pub fn commandArg(&self, value: &str) -> i64 {
+    pub fn command_arg(&self, value: &str) -> i64 {
         self.text(2, value)
     }
     pub fn env(&self, key: &str, value: &str) -> i64 {
         self.pair(0, key, value)
     }
-    pub fn bindReadOnly(&self, host: &str, target: &str) -> i64 {
+    pub fn bind_read_only(&self, host: &str, target: &str) -> i64 {
         self.pair(1, host, target)
     }
-    pub fn bindReadWrite(&self, host: &str, target: &str) -> i64 {
+    pub fn bind_read_write(&self, host: &str, target: &str) -> i64 {
         self.pair(2, host, target)
     }
-    pub fn volumeReadOnly(&self, volume: &str, target: &str) -> i64 {
+    pub fn volume_read_only(&self, volume: &str, target: &str) -> i64 {
         self.pair(3, volume, target)
     }
-    pub fn volumeReadWrite(&self, volume: &str, target: &str) -> i64 {
+    pub fn volume_read_write(&self, volume: &str, target: &str) -> i64 {
         self.pair(4, volume, target)
     }
     fn argv(&self) -> Result<Vec<String>, i64> {
         lock(&self.inner).as_ref().ok_or(self.error)?.argv()
     }
-    pub fn argCount(&self) -> i64 {
+    pub fn arg_count(&self) -> i64 {
         self.argv()
             .map(|args| args.len() as i64)
             .unwrap_or_else(|e| e)
     }
-    pub fn argAt(&self, index: i64) -> String {
+    pub fn arg_at(&self, index: i64) -> String {
         let Ok(index) = usize::try_from(index) else {
             return String::new();
         };
@@ -696,9 +696,9 @@ impl ContainerPlan {
             })),
         }
     }
-    pub fn run(&self, executable: &str, timeoutMs: i64) -> ContainerResult {
+    pub fn run(&self, executable: &str, timeout_ms: i64) -> ContainerResult {
         let cmd = self.command(executable);
-        let result = cmd.run(timeoutMs);
+        let result = cmd.run(timeout_ms);
         cmd.close();
         result
     }

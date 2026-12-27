@@ -18,11 +18,11 @@ import { IntBorrow } from @borrow
 func main() {
     a = RcInt::new(7)
     b = a.retain()
-    println(b.strongCount())
+    println(b.strong_count())
     a.close()
     b.close()
     cell = RefCellInt::new(1)
-    w = cell.borrowMut()
+    w = cell.borrow_mut()
     w.set(10)
     w.close()
     r = cell.borrow()
@@ -41,9 +41,9 @@ A token is a positive integer internally, never an address.
 
 | Class | Operations |
 | --- | --- |
-| RcInt | new(value), retain(), strongCount(), read(), close() |
+| RcInt | new(value), retain(), strong_count(), read(), close() |
 | CellInt | new(value), read(), set(value), replace(value), close() |
-| RefCellInt | new(value), borrow(), borrowMut(), close() |
+| RefCellInt | new(value), borrow(), borrow_mut(), close() |
 | IntBorrow | read(), set(value) (unique mutable lease only), close() |
 | IntAccess | status and value; value is meaningful only for status == 0 |
 
@@ -71,7 +71,7 @@ See [example](../examples/native/shared_int_example.mika).
 ## Weak owners
 
 RcInt.downgrade() returns WeakInt, a non-owning token. Its retain()
-creates another weak token; strongCount() returns zero after the last
+creates another weak token; strong_count() returns zero after the last
 strong owner closes, alive() is false, and upgrade() fails with an RcInt
 whose status is -2. While the value lives, upgrade() creates a distinct
 strong owner. WeakInt.valid() concerns the token itself, not the value.

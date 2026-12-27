@@ -224,7 +224,7 @@ func main() {
     addr = Buffer::alloc(64)
     n = socket_local_into(listener,addr)
     addr.truncate(n)
-    println(addr.toString())
+    println(addr.to_string())
     addr.free()
     status = socket_close(listener)
 }

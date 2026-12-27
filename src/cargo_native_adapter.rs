@@ -59,10 +59,10 @@ fn wrappers(exports: &[Export], library: &str) -> Result<String, String> {
             ));
         }
         let (bind, ty) = match e.lane.as_str() {
-            "i32" => ("I32", "int"),
-            "i64" => ("I64", "int"),
-            "f32" => ("F32", "f32"),
-            "f64" => ("F64", "f64"),
+            "i32" => ("i32", "int"),
+            "i64" => ("i64", "int"),
+            "f32" => ("f32", "f32"),
+            "f64" => ("f64", "f64"),
             _ => {
                 return Err(format!(
                     "unsupported lane {:?}; use i32/i64/f32/f64",
@@ -78,7 +78,7 @@ fn wrappers(exports: &[Export], library: &str) -> Result<String, String> {
             .map(|n| format!("a{n}"))
             .collect::<Vec<_>>()
             .join(", ");
-        source.push_str(&format!("pub func {ty} {}({args}) {{\n lib = CLibrary::openVerifiedLinked(\"{library}\")\n binding = lib.bindLinked{bind}(\"{}\", {})\n return binding.call{}({values})\n}}\n",e.name,e.symbol,e.arity,e.arity));
+        source.push_str(&format!("pub func {ty} {}({args}) {{\n lib = CLibrary::open_verified_linked(\"{library}\")\n binding = lib.bind_linked_{bind}(\"{}\", {})\n return binding.call{}({values})\n}}\n",e.name,e.symbol,e.arity,e.arity));
     }
     // Verify the ordinary Mikasa grammar, not merely interpolated identifiers.
     let parsed = mikasa_syntax::program::parse_program(&source);

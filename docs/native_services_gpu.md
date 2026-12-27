@@ -18,9 +18,9 @@ Enumerate with `gpu_refresh(backend)` or `GpuAdapter::refresh(backend)`; 0 choos
 
 ## Managed classes (recommended)
 
-- **GpuAdapter**: static `refresh(backend:int)->int`, `count()->int`, `at(index:int)->GpuAdapter`. Methods `valid()->bool`, `name(output:Buffer)->int`, `driver(output:Buffer)->int`, `vendor()->int`, `deviceId()->int`, `backend()->int`, `kind()->int`, `maxBufferBytes()->int`, `maxStorageBindingBytes()->int`, `maxWorkgroups()->int`, `maxInvocations()->int`, `open()->GpuDevice`. Name/driver writes UTF-8 bytes into a user-allocated Buffer and returns byte count (no terminator).
+- **GpuAdapter**: static `refresh(backend:int)->int`, `count()->int`, `at(index:int)->GpuAdapter`. Methods `valid()->bool`, `name(output:Buffer)->int`, `driver(output:Buffer)->int`, `vendor()->int`, `device_id()->int`, `backend()->int`, `kind()->int`, `max_buffer_bytes()->int`, `max_storage_binding_bytes()->int`, `max_workgroups()->int`, `max_invocations()->int`, `open()->GpuDevice`. Name/driver writes UTF-8 bytes into a user-allocated Buffer and returns byte count (no terminator).
 - **GpuDevice**: static `open(index:int)->GpuDevice` or open from an adapter; `status()->int`, `valid()->bool`, `adapter()->GpuAdapter`, `alloc(bytes:int)->GpuBuffer`, `wait(timeout_ms:int)->int`, `close()->int`. Context belongs to the chosen adapter. Check status/valid before allocating.
-- **GpuBuffer**: `status()->int`, `valid()->bool`, `length()->int` in bytes, `upload(data:Buffer,offset:int)->int`, `download(output:Buffer,offset:int)->int`, `copyTo(target:GpuBuffer,bytes:int)->int`, `addF32`, `mulF32`, `subF32`, `divF32` all with `(other:GpuBuffer,output:GpuBuffer,count:int)->int`, `matmulF32(other:GpuBuffer,output:GpuBuffer,rows:int,inner:int,cols:int)->int`, `free()->int`. Input/output host Buffer lengths are the transfer lengths. GPU allocations are separate device memory, not aliases of host Buffer memory.
+- **GpuBuffer**: `status()->int`, `valid()->bool`, `length()->int` in bytes, `upload(data:Buffer,offset:int)->int`, `download(output:Buffer,offset:int)->int`, `copy_to(target:GpuBuffer,bytes:int)->int`, `add_f32`, `mul_f32`, `sub_f32`, `div_f32` all with `(other:GpuBuffer,output:GpuBuffer,count:int)->int`, `matmul_f32(other:GpuBuffer,output:GpuBuffer,rows:int,inner:int,cols:int)->int`, `free()->int`. Input/output host Buffer lengths are the transfer lengths. GPU allocations are separate device memory, not aliases of host Buffer memory.
 
 The easy functions `gpu_name_into(index:int,output:Buffer)`, `gpu_driver_into(index:int,output:Buffer)`, `gpu_upload_from(handle:int,gpu_offset:int,data:Buffer)`, `gpu_download_into(handle:int,gpu_offset:int,output:Buffer)` and `gpu_matmul_buffers(left:int,right:int,output:int,rows:int,inner:int,cols:int)` return the same integer status/size without constructing classes. Use the [Buffer guide](native_services_buffer.md) for host allocations and the [math guide](native-math.md) for creating f32 host data.
 
@@ -59,7 +59,7 @@ func main() {
     set_f32(x,0,p)
     set_f32(y,0,q)
     if a.upload(x,0) == 4 && b.upload(y,0) == 4 {
-        if a.addF32(b,result,1) == 1 {
+        if a.add_f32(b,result,1) == 1 {
             if result.download(z,0) == 4 { println(get_f32(z,0) == expected) }
         }
     }

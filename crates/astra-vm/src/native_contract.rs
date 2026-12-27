@@ -16,6 +16,7 @@
 #![forbid(unsafe_code)]
 
 mod checked_source;
+pub(crate) use checked_source::BROKEN_CONTRACT;
 mod liveness;
 mod named_adt;
 pub(crate) mod owned_heap;

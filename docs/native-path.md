@@ -9,7 +9,7 @@ symlinks, consult the current directory, or grant filesystem access.
 import { Path } from @path
 func main() {
     file = Path::join("assets", "café.png")
-    println(Path::fileName(&file)) // café.png
+    println(Path::file_name(&file)) // café.png
     println(Path::extension(&file)) // png
 }
 ```
@@ -23,14 +23,14 @@ checked native-service gateway, not freestanding AOT or a VM fallback.
 | `join(base, child)` | Join with host semantics; an absolute child replaces the base |
 | `normalize(path)` | Remove redundant separators/trailing separators and interior `.` components; **preserves `..`** |
 | `parent(path)` | Parent, empty when absent |
-| `basename(path)` / `fileName(path)` | Last normal filename, empty when absent |
+| `basename(path)` / `file_name(path)` | Last normal filename, empty when absent |
 | `stem(path)` | Filename without its last extension |
 | `extension(path)` | Extension without dot; empty when absent |
-| `isAbsolute(path)` / `isRelative(path)` | Host lexical classifier |
+| `is_absolute(path)` / `is_relative(path)` | Host lexical classifier |
 | `separator()` | Host separator |
 
-`joinInto(base,child,output)`, `normalizeInto(path,output)`,
-`parentInto`, `basenameInto`, `stemInto`, `extensionInto` write to
+`join_into(base,child,output)`, `normalize_into(path,output)`,
+`parent_into`, `basename_into`, `stem_into`, `extension_into` write to
 a caller-managed `Buffer` and return byte count or status. Inputs and
 outputs are capped at 32,768 UTF-8 bytes. Errors: -1 invalid arguments or
 embedded NUL; -6 insufficient capacity; -9 limit; -10 invalid UTF-8.
@@ -82,7 +82,7 @@ func main() {
 - Mutations: `push(child)`, `clear()`, `set_file_name(name)`,
   `set_extension(ext)` return 0 or negative status. `pop()` returns false
   when no parent exists or the handle is invalid. Failure does not change the value.
-- Queries: `toString()`, `as_path()` (UTF-8 string snapshot, not a Rust
+- Queries: `to_string()`, `as_path()` (UTF-8 string snapshot, not a Rust
   borrowed Path), `file_name()`, `file_stem()`, `extension()`, `normalize()`,
   `is_absolute()`, `is_relative()`, `has_root()`, `starts_with(prefix)`,
   `ends_with(suffix)`, `component_count()`, `component_at(index)`.

@@ -48,55 +48,55 @@ func int deflate_compress_level_into(input: Buffer, output: Buffer, level: int) 
 // Stateless configuration values; no stream/OS handle or extra allocation.
 // The host codec may reuse its internal compressor; these values are independent.
 class Zlib {
-    compressionLevel: int
+    compression_level: int
 
     static Zlib new(level: int) {
-        return Zlib { compressionLevel: level }
+        return Zlib { compression_level: level }
     }
     static Zlib fast() {
-        return Zlib { compressionLevel: 1 }
+        return Zlib { compression_level: 1 }
     }
     static Zlib best() {
-        return Zlib { compressionLevel: 12 }
+        return Zlib { compression_level: 12 }
     }
-    static Zlib withLevel(level: int) {
-        return Zlib { compressionLevel: level }
+    static Zlib with_level(level: int) {
+        return Zlib { compression_level: level }
     }
-    int level() { return self.compressionLevel }
-    bool valid() { return self.compressionLevel >= 0 && self.compressionLevel <= 12 }
-    int compressInto(input: Buffer, output: Buffer) {
-        if self.compressionLevel < 0 || self.compressionLevel > 12 { return -4 }
-        return zlib_fast_compress_level_into(input,output,self.compressionLevel)
+    int level() { return self.compression_level }
+    bool valid() { return self.compression_level >= 0 && self.compression_level <= 12 }
+    int compress_into(input: Buffer, output: Buffer) {
+        if self.compression_level < 0 || self.compression_level > 12 { return -4 }
+        return zlib_fast_compress_level_into(input,output,self.compression_level)
     }
-    int decompressInto(input: Buffer, output: Buffer) {
-        if self.compressionLevel < 0 || self.compressionLevel > 12 { return -4 }
+    int decompress_into(input: Buffer, output: Buffer) {
+        if self.compression_level < 0 || self.compression_level > 12 { return -4 }
         return zlib_fast_decompress_into(input,output)
     }
 }
 
 class Deflate {
-    compressionLevel: int
+    compression_level: int
 
     static Deflate new(level: int) {
-        return Deflate { compressionLevel: level }
+        return Deflate { compression_level: level }
     }
     static Deflate fast() {
-        return Deflate { compressionLevel: 1 }
+        return Deflate { compression_level: 1 }
     }
     static Deflate best() {
-        return Deflate { compressionLevel: 12 }
+        return Deflate { compression_level: 12 }
     }
-    static Deflate withLevel(level: int) {
-        return Deflate { compressionLevel: level }
+    static Deflate with_level(level: int) {
+        return Deflate { compression_level: level }
     }
-    int level() { return self.compressionLevel }
-    bool valid() { return self.compressionLevel >= 0 && self.compressionLevel <= 12 }
-    int compressInto(input: Buffer, output: Buffer) {
-        if self.compressionLevel < 0 || self.compressionLevel > 12 { return -4 }
-        return deflate_compress_level_into(input,output,self.compressionLevel)
+    int level() { return self.compression_level }
+    bool valid() { return self.compression_level >= 0 && self.compression_level <= 12 }
+    int compress_into(input: Buffer, output: Buffer) {
+        if self.compression_level < 0 || self.compression_level > 12 { return -4 }
+        return deflate_compress_level_into(input,output,self.compression_level)
     }
-    int decompressInto(input: Buffer, output: Buffer) {
-        if self.compressionLevel < 0 || self.compressionLevel > 12 { return -4 }
+    int decompress_into(input: Buffer, output: Buffer) {
+        if self.compression_level < 0 || self.compression_level > 12 { return -4 }
         return deflate_decompress_into(input,output)
     }
 }

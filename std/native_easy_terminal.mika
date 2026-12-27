@@ -38,7 +38,7 @@ class Color {
         if index < 0 || index > 255 { return Color { value: -2 } }
         return Color { value: index }
     }
-    static Color defaultColor() { return Color { value: -1 } }
+    static Color default_color() { return Color { value: -1 } }
     static Color black() { return Color { value: 0 } }
     static Color red() { return Color { value: 9 } }
     static Color green() { return Color { value: 10 } }
@@ -53,9 +53,9 @@ class Color {
     static Color purple() { return Color::rgb(128,0,128) }
     bool valid() { return (self.value >= -1 && self.value <= 255) || (self.value >= 16777216 && self.value <= 33554431) }
     int code() { return self.value }
-    int redValue() { if self.value < 16777216 || self.value > 33554431 { return -1 }; return (self.value-16777216)/65536 }
-    int greenValue() { if self.value < 16777216 || self.value > 33554431 { return -1 }; return ((self.value-16777216)/256)%256 }
-    int blueValue() { if self.value < 16777216 || self.value > 33554431 { return -1 }; return (self.value-16777216)%256 }
+    int red_value() { if self.value < 16777216 || self.value > 33554431 { return -1 }; return (self.value-16777216)/65536 }
+    int green_value() { if self.value < 16777216 || self.value > 33554431 { return -1 }; return ((self.value-16777216)/256)%256 }
+    int blue_value() { if self.value < 16777216 || self.value > 33554431 { return -1 }; return (self.value-16777216)%256 }
 }
 class Style {
     foreground: int
@@ -112,47 +112,47 @@ class Terminal {
     stream: int
     static Terminal stdout() { return Terminal { stream: 1 } }
     static Terminal stderr() { return Terminal { stream: 2 } }
-    bool isTTY() { return native_service(1100,self.stream,0,0,0) == 1 }
-    bool supportsColor() { return native_service(1101,self.stream,0,0,0) == 1 }
+    bool is_tty() { return native_service(1100,self.stream,0,0,0) == 1 }
+    bool supports_color() { return native_service(1101,self.stream,0,0,0) == 1 }
     int width() { return native_service(1102,self.stream,0,0,0) }
     int height() { return native_service(1102,self.stream,1,0,0) }
     int write(text: &str) { return __terminal_text(self.stream,text,0) }
-    int writeLine(text: &str) { return __terminal_text(self.stream,text,1) }
+    int write_line(text: &str) { return __terminal_text(self.stream,text,1) }
     int styled(text: &str, foreground: int, background: int, flags: int) { return __terminal_style(1104,self.stream,text,[foreground,background,flags]) }
     int rgb(text: &str,r: int,g: int,b: int,flags: int) { return __terminal_style(1105,self.stream,text,[r,g,b,flags]) }
     int clear() { return native_service(1106,self.stream,0,0,0) }
-    int clearLine() { return native_service(1106,self.stream,1,0,0) }
+    int clear_line() { return native_service(1106,self.stream,1,0,0) }
     int reset() { return native_service(1106,self.stream,2,0,0) }
-    int hideCursor() { return native_service(1106,self.stream,3,0,0) }
-    int showCursor() { return native_service(1106,self.stream,4,0,0) }
-    int saveCursor() { return native_service(1106,self.stream,5,0,0) }
-    int restoreCursor() { return native_service(1106,self.stream,6,0,0) }
-    int cursorTo(row: int,column: int) { return native_service(1107,self.stream,row,column,0) }
-    int cursorMove(dx: int,dy: int) { return native_service(1108,self.stream,dx,dy,0) }
+    int hide_cursor() { return native_service(1106,self.stream,3,0,0) }
+    int show_cursor() { return native_service(1106,self.stream,4,0,0) }
+    int save_cursor() { return native_service(1106,self.stream,5,0,0) }
+    int restore_cursor() { return native_service(1106,self.stream,6,0,0) }
+    int cursor_to(row: int,column: int) { return native_service(1107,self.stream,row,column,0) }
+    int cursor_move(dx: int,dy: int) { return native_service(1108,self.stream,dx,dy,0) }
     int flush() { return native_service(1109,self.stream,0,0,0) }
     int paint(text: &str,style: Style) { return __terminal_style(1240,self.stream,text,[style.foreground,style.background,style.flags]) }
-    int paintLine(text: &str, style: Style) {
+    int paint_line(text: &str, style: Style) {
         if !style.valid() { return -1 }
         code = self.paint(text,style)
         if code != 0 { return code }
-        return self.writeLine("")
+        return self.write_line("")
     }
     int rule(width: int, style: Style) {
         if width < 1 || width > 240 || !style.valid() { return -1 }
         data = Buffer::alloc(width)
         if !data.valid() { return -9 }
         data.fill(45)
-        text = data.toString()
+        text = data.to_string()
         data.free()
-        return self.paintLine(text,style)
+        return self.paint_line(text,style)
     }
-    int boxText(text: &str,width: int) { return __terminal_widget(1241,self.stream,text,width) }
+    int box_text(text: &str,width: int) { return __terminal_widget(1241,self.stream,text,width) }
     int table(rows: &str,width: int) { return __terminal_widget(1242,self.stream,rows,width) }
     int progress(current: int,total: int,width: int) { return native_service(1243,self.stream,current,total,width) }
-    int readKey(timeoutMs: int) { return native_service(1244,self.stream,timeoutMs,0,0) }
-    int menu(items: &str,selected: int,timeoutMs: int) { return __terminal_style(1245,self.stream,items,[selected,timeoutMs]) }
-    Color pickColor(initial: Color,timeoutMs: int) {
-        value = native_service(1246,self.stream,initial.value,timeoutMs,0)
+    int read_key(timeout_ms: int) { return native_service(1244,self.stream,timeout_ms,0,0) }
+    int menu(items: &str,selected: int,timeout_ms: int) { return __terminal_style(1245,self.stream,items,[selected,timeout_ms]) }
+    Color pick_color(initial: Color,timeout_ms: int) {
+        value = native_service(1246,self.stream,initial.value,timeout_ms,0)
         if value == -1 { return Color { value: -2 } }
         return Color { value: value }
     }

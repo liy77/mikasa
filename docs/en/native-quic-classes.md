@@ -12,15 +12,15 @@ plaintext/insecure mode. See [complete raw QUIC ABI](native_services_quic.md).
 | Method | Result |
 |---|---|
 | QuicEndpoint::client(address, alpn) | Bind client using public WebPKI trust |
-| QuicEndpoint::clientWithRoot(address, alpn, certificate: Buffer) | Use one private trusted DER CA |
-| QuicEndpoint::clientWithRoots(address, alpn, roots: Buffer) | Length-prefixed DER CA list; empty selects public trust |
-| QuicEndpoint::server(address, alpn, certificate: Buffer, privateKey: Buffer) | Bind verified QUIC server using leaf and DER key |
-| QuicEndpoint::serverChain(address, alpn, chain: Buffer, privateKey: Buffer) | Server with leaf-first DER chain list |
+| QuicEndpoint::client_with_root(address, alpn, certificate: Buffer) | Use one private trusted DER CA |
+| QuicEndpoint::client_with_roots(address, alpn, roots: Buffer) | Length-prefixed DER CA list; empty selects public trust |
+| QuicEndpoint::server(address, alpn, certificate: Buffer, private_key: Buffer) | Bind verified QUIC server using leaf and DER key |
+| QuicEndpoint::server_chain(address, alpn, chain: Buffer, private_key: Buffer) | Server with leaf-first DER chain list |
 | status(), valid() | Registered endpoint status and bool |
-| localAddress(output: Buffer) | Actual bind address |
-| connect(address, verifiedName, timeout_ms) | Verified connection |
+| local_address(output: Buffer) | Actual bind address |
+| connect(address, verified_name, timeout_ms) | Verified connection |
 | accept(timeout_ms) | Incoming authenticated-TLS connection |
-| close(), closeWith(errorCode, reason) | Close endpoint and its descendants |
+| close(), close_with(error_code, reason) | Close endpoint and its descendants |
 
 Both sides must agree on ALPN 1–255 bytes. Socket addresses are numeric and
 separate from verified name; a bind port of 0 is ephemeral. Client root list
@@ -33,29 +33,29 @@ packing for you. There is no mTLS.
 | Method | Result |
 |---|---|
 | status(), valid() | Registered connection (not evidence of peer availability) |
-| peerAddress(output: Buffer) | Peer numeric address |
-| openBidi(timeout_ms), acceptBidi(timeout_ms) | Bidirectional stream |
-| openUni(timeout_ms), acceptUni(timeout_ms) | Writable/readable unidirectional stream |
-| maxDatagram() | Negotiated maximum datagram bytes or 0 unsupported |
-| sendDatagram(data: Buffer, timeout_ms) | Send unreliable datagram |
-| receiveDatagram(data: Buffer, timeout_ms) | Receive one complete datagram |
-| close(), closeWith(errorCode, reason) | Close connection and its streams |
+| peer_address(output: Buffer) | Peer numeric address |
+| open_bidi(timeout_ms), accept_bidi(timeout_ms) | Bidirectional stream |
+| open_uni(timeout_ms), accept_uni(timeout_ms) | Writable/readable unidirectional stream |
+| max_datagram() | Negotiated maximum datagram bytes or 0 unsupported |
+| send_datagram(data: Buffer, timeout_ms) | Send unreliable datagram |
+| receive_datagram(data: Buffer, timeout_ms) | Receive one complete datagram |
+| close(), close_with(error_code, reason) | Close connection and its streams |
 
 ## QuicStream
 
 | Method | Result |
 |---|---|
 | status(), valid() | Registered stream (not evidence both halves remain open) |
-| receive(data: Buffer, timeout_ms), readInto(data: Buffer, timeout_ms) | Read chunk, 0 EOF |
-| write(data: Buffer, timeout_ms), writeAll(data: Buffer, timeout_ms) | Partial or repeated write |
+| receive(data: Buffer, timeout_ms), read_into(data: Buffer, timeout_ms) | Read chunk, 0 EOF |
+| write(data: Buffer, timeout_ms), write_all(data: Buffer, timeout_ms) | Partial or repeated write |
 | finish() | FIN writable half |
-| reset(errorCode), stop(errorCode) | Abort send or receive half |
+| reset(error_code), stop(error_code) | Abort send or receive half |
 | close() | Release stream |
 
 Read/receive methods require a Buffer with enough capacity; receive, address,
-and datagram output truncate on successful copy, readInto preserves capacity.
-writeAll repeats partial writes, with the timeout applying to each native
-write. Close reason uses UTF-8 up to 1024 bytes and errorCode must fit QUIC
+and datagram output truncate on successful copy, read_into preserves capacity.
+write_all repeats partial writes, with the timeout applying to each native
+write. Close reason uses UTF-8 up to 1024 bytes and error_code must fit QUIC
 VarInt (0–2^62−1). All timeout values are 1–60,000 ms. Invalid local wrapper
 arguments return -3; stale or wrong-kind class handles return -2. Raw transport,
 TLS verification, timeouts and incompatible stream half errors retain the
@@ -84,7 +84,7 @@ func main() {
     endpoint = QuicEndpoint::client("127.0.0.1:0","mika-quic/1")
     if endpoint.valid() {
         addr = Buffer::alloc(128)
-        if endpoint.localAddress(addr) > 0 { println(addr.toString()) }
+        if endpoint.local_address(addr) > 0 { println(addr.to_string()) }
         addr.free()
         endpoint.close()
     } else { println(endpoint.status()) }

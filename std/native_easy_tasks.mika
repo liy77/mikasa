@@ -12,7 +12,7 @@ func TaskResult __mika_task_wait(handle: int, timeout_ms: int) {
     at = __mika_buffer_base(output,8)
     status = native_service(964,handle,timeout_ms,at,0)
     mut value = 0
-    if status == 1 || status == 3 { value = output.readInt64LE(0) }
+    if status == 1 || status == 3 { value = output.read_int64_le(0) }
     _released = native_service(753,output.handle,0,0,0)
     return TaskResult { status: status, value: value }
 }
@@ -65,20 +65,20 @@ class Task {
         return __mika_task_pair(968,first.handle,second.handle,timeout_ms)
     }
 
-    static int raceMany(handles: Vec<int>, timeout_ms: int) {
+    static int race_many(handles: Vec<int>, timeout_ms: int) {
         return __mika_task_many(967,handles,timeout_ms)
     }
 
-    static int allMany(handles: Vec<int>, timeout_ms: int) {
+    static int all_many(handles: Vec<int>, timeout_ms: int) {
         return __mika_task_many(968,handles,timeout_ms)
     }
 
     int id() { return self.handle }
 
-    static int setWorkerLimit(limit: int) { return native_service(971,limit,0,0,0) }
-    static int activeWorkers() { return native_service(972,0,0,0,0) }
-    static int workerLimit() { return native_service(973,0,0,0,0) }
-    static int liveCount() { return native_service(974,0,0,0,0) }
+    static int set_worker_limit(limit: int) { return native_service(971,limit,0,0,0) }
+    static int active_workers() { return native_service(972,0,0,0,0) }
+    static int worker_limit() { return native_service(973,0,0,0,0) }
+    static int live_count() { return native_service(974,0,0,0,0) }
 
     int status() {
         if self.handle <= 0 { return __mika_task_invalid(self.handle) }

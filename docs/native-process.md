@@ -27,7 +27,7 @@ import { Command } from @command
 func main() {
     cmd = Command::new("git").arg("--version")
     cmd.env("GIT_OPTIONAL_LOCKS","0")
-    cmd.currentDir(".")
+    cmd.current_dir(".")
     cmd.stdin("")
     result = cmd.output(5000)
     println(result.status())
@@ -37,7 +37,7 @@ func main() {
 }
 ```
 
-Every arg is one literal argument, even if it contains spaces or shell metacharacters. The environment is private to the child; envClear removes inherited variables while preserving explicit builder overrides. Use a literal executable path or an executable name searched only in absolute effective PATH entries. On Windows, only real .exe/.com executables are accepted (bare names may acquire these suffixes); .bat and .cmd scripts are not run implicitly. On Unix, the file must be executable. Explicit relative paths are resolved against the caller before applying currentDir. If PATH has been removed or cleared, named commands need an explicit PATH override or explicit executable path.
+Every arg is one literal argument, even if it contains spaces or shell metacharacters. The environment is private to the child; env_clear removes inherited variables while preserving explicit builder overrides. Use a literal executable path or an executable name searched only in absolute effective PATH entries. On Windows, only real .exe/.com executables are accepted (bare names may acquire these suffixes); .bat and .cmd scripts are not run implicitly. On Unix, the file must be executable. Explicit relative paths are resolved against the caller before applying current_dir. If PATH has been removed or cleared, named commands need an explicit PATH override or explicit executable path.
 
 ## Asynchronous child lifecycle
 
@@ -67,11 +67,11 @@ spawn creates the child immediately and monitors it in a host worker. Its mandat
 | --- | --- |
 | `new(program)` (static) | Independent builder. |
 | `arg(value)` | Append one literal argument; returns builder for chaining. |
-| `currentDir(path)` | Set child working directory. |
-| `env(key,value), envRemove(key), envClear()` | Set / remove / clear inherited variables for this child only. |
-| `stdin(text), stdinBytes(Vec<int>)` | Supply UTF-8 text or raw bytes (0–255); max 64 KiB. Default stdin is closed. |
+| `current_dir(path)` | Set child working directory. |
+| `env(key,value), env_remove(key), env_clear()` | Set / remove / clear inherited variables for this child only. |
+| `stdin(text), stdin_bytes(Vec<int>)` | Supply UTF-8 text or raw bytes (0–255); max 64 KiB. Default stdin is closed. |
 | `valid(), status()` | Builder validity; 0 means valid. Invalid mutations latch an error. |
-| `spawn(timeoutMs), output(timeoutMs)` | Start a monitored child or return completed capture; 1–60000 ms. |
+| `spawn(timeout_ms), output(timeout_ms)` | Start a monitored child or return completed capture; 1–60000 ms. |
 | `close()` | Release builder independently of its children. |
 
 | Child method | Result |
@@ -80,9 +80,9 @@ spawn creates the child immediately and monitors it in a host worker. Its mandat
 | `status()` | Exit code or negative state/error; -7 pending. |
 | `wait(ms)` | Exit code, negative failure or -8 wait deadline (0–60000 ms); does not cancel. |
 | `kill()` | Request termination of its own direct child only. |
-| `stdoutLen(), stderrLen()` | Captured byte counts after completion. |
+| `stdout_len(), stderr_len()` | Captured byte counts after completion. |
 | `stdout(), stderr()` | Complete UTF-8 text up to 64 KiB; empty if unavailable, invalid UTF-8 or larger. |
-| `stdoutChunk(offset,count), stderrChunk(offset,count)` | Return binary byte vector (max 64 KiB per chunk). |
+| `stdout_chunk(offset,count), stderr_chunk(offset,count)` | Return binary byte vector (max 64 KiB per chunk). |
 | `close()` | Release output and reap owned child. |
 
 Status: -1 invalid input, -2 executable/path not found, -3 permission denied, -4 capture path collision, -5 I/O/OS failure, -6 invalid handle, -7 still running, -8 timeout, -9 capacity/output limit, -10 non-UTF-8 executable path and -256 signaled exit without a numeric status. A normal child exit code (including nonzero) is not a launch error. Check done() to distinguish a wait timeout from a completed lifetime timeout.
@@ -93,7 +93,7 @@ This replaces neither a sandbox nor a terminal shell. For the older bounded NUL-
 
 ### Complete binary output with an explicit limit
 
-`child.stdoutCapture(limit)` and `child.stderrCapture(limit)` return an
+`child.stdout_capture(limit)` and `child.stderr_capture(limit)` return an
 independent `ProcessCapture`. The caller limit ranges from zero to 8 MiB,
 subject to the existing combined child capture limit. `status` is zero
 for available output, −9 if it exceeds the limit, or another error code;

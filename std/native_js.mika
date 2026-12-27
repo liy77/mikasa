@@ -16,7 +16,7 @@ func str __mika_js_text(id: int, field: int) {
     at = __mika_buffer_base(out,n)
     copied = native_service(1070,id,field,at,n)
     if copied != n { out.free(); return "" }
-    value = out.toString()
+    value = out.to_string()
     out.free()
     return value
 }
@@ -42,7 +42,7 @@ func Result<Vec<int>,str> __mika_js_read(id: int, stream: int, offset: int, maxi
     desc.free()
     if copied < 0 || copied > maximum { out.free(); return Err("js: output read failed") }
     out.truncate(copied)
-    bytes = out.toBytes()
+    bytes = out.to_bytes()
     out.free()
     return Ok(bytes)
 }
@@ -92,8 +92,8 @@ func str __mika_js_read_text(id: int, stream: int, n: int) {
     if n < 0 || n > 32768 { return "" }
     bytes = __mika_js_read(id,stream,0,n).unwrap()
     if !__mika_js_valid_utf8(&bytes) { return "" }
-    out = Buffer::fromBytes(bytes)
-    value = out.toString()
+    out = Buffer::from_bytes(bytes)
+    value = out.to_string()
     out.free()
     return value
 }
@@ -103,14 +103,14 @@ class JsResult {
     bool valid() { return native_service(1063,self.handle,1,0,0) == 1 }
     int status() { return native_service(1063,self.handle,0,0,0) }
     bool ok() { return self.valid() && self.status() == 0 }
-    int stdoutLen() { return native_service(1063,self.handle,2,0,0) }
-    int stderrLen() { return native_service(1063,self.handle,3,0,0) }
-    Result<Vec<int>,str> stdoutBytes(offset: int, maximum: int) { return __mika_js_read(self.handle,0,offset,maximum) }
-    Result<Vec<int>,str> stderrBytes(offset: int, maximum: int) { return __mika_js_read(self.handle,1,offset,maximum) }
-    int stdoutTextStatus() { return __mika_js_text_status(self.handle,0,self.stdoutLen()) }
-    int stderrTextStatus() { return __mika_js_text_status(self.handle,1,self.stderrLen()) }
-    str stdoutText() { return __mika_js_read_text(self.handle,0,self.stdoutLen()) }
-    str stderrText() { return __mika_js_read_text(self.handle,1,self.stderrLen()) }
+    int stdout_len() { return native_service(1063,self.handle,2,0,0) }
+    int stderr_len() { return native_service(1063,self.handle,3,0,0) }
+    Result<Vec<int>,str> stdout_bytes(offset: int, maximum: int) { return __mika_js_read(self.handle,0,offset,maximum) }
+    Result<Vec<int>,str> stderr_bytes(offset: int, maximum: int) { return __mika_js_read(self.handle,1,offset,maximum) }
+    int stdout_text_status() { return __mika_js_text_status(self.handle,0,self.stdout_len()) }
+    int stderr_text_status() { return __mika_js_text_status(self.handle,1,self.stderr_len()) }
+    str stdout_text() { return __mika_js_read_text(self.handle,0,self.stdout_len()) }
+    str stderr_text() { return __mika_js_read_text(self.handle,1,self.stderr_len()) }
     int close() { return native_service(1065,self.handle,1,0,0) }
 }
 
@@ -119,31 +119,31 @@ class JsValue {
     bool valid() { return self.status() == 0 }
     int status() { return native_service(1069,self.handle,0,0,0) }
     int kind() { return native_service(1069,self.handle,1,0,0) }
-    bool isUndefined() { return self.valid() && self.kind() == 0 }
-    bool isNull() { return self.valid() && self.kind() == 1 }
-    bool isBool() { return self.valid() && self.kind() == 2 }
-    bool isNumber() { return self.valid() && (self.kind() == 3 || self.kind() == 4) }
-    bool isString() { return self.valid() && self.kind() == 5 }
-    bool isArray() { return self.valid() && self.kind() == 6 }
-    bool isObject() { return self.valid() && self.kind() == 7 }
-    bool isBigInt() { return self.valid() && self.kind() == 8 }
-    bool isBytes() { return self.valid() && self.kind() == 9 }
-    bool fitsInt() { return self.valid() && native_service(1069,self.handle,5,0,0) == 1 }
+    bool is_undefined() { return self.valid() && self.kind() == 0 }
+    bool is_null() { return self.valid() && self.kind() == 1 }
+    bool is_bool() { return self.valid() && self.kind() == 2 }
+    bool is_number() { return self.valid() && (self.kind() == 3 || self.kind() == 4) }
+    bool is_string() { return self.valid() && self.kind() == 5 }
+    bool is_array() { return self.valid() && self.kind() == 6 }
+    bool is_object() { return self.valid() && self.kind() == 7 }
+    bool is_big_int() { return self.valid() && self.kind() == 8 }
+    bool is_bytes() { return self.valid() && self.kind() == 9 }
+    bool fits_int() { return self.valid() && native_service(1069,self.handle,5,0,0) == 1 }
     str json() { return __mika_js_text(self.handle,0) }
-    str asString() {
+    str as_string() {
         if !self.valid() { return "" }
         if self.kind() != 5 && self.kind() != 8 { return "" }
         return __mika_js_text(self.handle,1)
     }
-    Result<int,str> asInt() {
+    Result<int,str> as_int() {
         if native_service(1069,self.handle,5,0,0) != 1 { return Err("js: value is not an i64 integer") }
         return Ok(native_service(1069,self.handle,2,0,0))
     }
-    Result<bool,str> asBool() {
+    Result<bool,str> as_bool() {
         if !self.valid() || self.kind() != 2 { return Err("js: value is not a boolean") }
         return Ok(native_service(1069,self.handle,3,0,0) == 1)
     }
-    f64 asFloat() {
+    f64 as_float() {
         return native_math_from_bits64(native_service(1069,self.handle,4,0,0))
     }
     str error() { return __mika_js_text(self.handle,2) }
@@ -175,33 +175,33 @@ class JsModule {
     handle: int
     bool valid() { return native_service(1067,self.handle,1,0,0) == 1 }
     int status() { return native_service(1067,self.handle,0,0,0) }
-    str runtimeName() { return __mika_js_text(self.handle,6) }
+    str runtime_name() { return __mika_js_text(self.handle,6) }
     str error() { return __mika_js_text(self.handle,3) }
     JsValue call(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,-1) }
-    JsValue callInt(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,3) }
-    JsValue callNumber(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,4) }
-    JsValue callBool(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,2) }
-    JsValue callString(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,5) }
+    JsValue call_int(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,3) }
+    JsValue call_number(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,4) }
+    JsValue call_bool(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,2) }
+    JsValue call_string(name: &str,args_json: &str,timeout_ms: int) { return __mika_js_request(self.handle,0,name,args_json,timeout_ms,5) }
     JsValue call0(name: &str,timeout_ms: int) { return self.call(name,"[]",timeout_ms) }
-    JsValue call0Int(name: &str,timeout_ms: int) { return self.callInt(name,"[]",timeout_ms) }
+    JsValue call0_int(name: &str,timeout_ms: int) { return self.call_int(name,"[]",timeout_ms) }
     JsValue get(name: &str, timeout_ms: int) { return __mika_js_request(self.handle,1,name,"",timeout_ms,-1) }
     JsValue exports(timeout_ms: int) { return __mika_js_request(self.handle,2,"","",timeout_ms,6) }
-    JsValue setJson(name: &str,value: &str,timeout_ms: int) { return __mika_js_request(self.handle,3,name,value,timeout_ms,2) }
+    JsValue set_json(name: &str,value: &str,timeout_ms: int) { return __mika_js_request(self.handle,3,name,value,timeout_ms,2) }
     int close() { return native_service(1065,self.handle,2,0,0) }
 }
 
 func JsModule require(path: &str) { return JsModule {handle:__mika_js_load(0,path,5000)} }
-func JsModule requireWithTimeout(path: &str,timeout_ms: int) { return JsModule {handle:__mika_js_load(0,path,timeout_ms)} }
+func JsModule require_with_timeout(path: &str,timeout_ms: int) { return JsModule {handle:__mika_js_load(0,path,timeout_ms)} }
 
 class JavaScript {
     handle: int
-    static JavaScript node() { return JavaScript::withRuntime("node","node") }
-    static JavaScript bun() { return JavaScript::withRuntime("bun","bun") }
-    static JavaScript deno() { return JavaScript::withRuntime("deno","deno") }
-    static JavaScript withExecutable(spec: &str) {
+    static JavaScript node() { return JavaScript::with_runtime("node","node") }
+    static JavaScript bun() { return JavaScript::with_runtime("bun","bun") }
+    static JavaScript deno() { return JavaScript::with_runtime("deno","deno") }
+    static JavaScript with_executable(spec: &str) {
         return JavaScript {handle:__mika_js_runtime(spec,-1)}
     }
-    static JavaScript withRuntime(kind: &str, executable: &str) {
+    static JavaScript with_runtime(kind: &str, executable: &str) {
         mut code = -2
         if kind == "node" { code = 0 }
         if kind == "bun" { code = 1 }
@@ -214,8 +214,8 @@ class JavaScript {
         if !self.valid() {return -7}
         return 0
     }
-    str executablePath() { return __mika_js_text(self.handle,4) }
-    str runtimeName() { return __mika_js_text(self.handle,5) }
+    str executable_path() { return __mika_js_text(self.handle,4) }
+    str runtime_name() { return __mika_js_text(self.handle,5) }
     JsModule require(path: &str, timeout_ms: int) { return JsModule {handle:__mika_js_load(self.handle,path,timeout_ms)} }
     JsResult eval(script: &str, timeout_ms: int) {
         input = Buffer::alloc(0)
@@ -223,31 +223,31 @@ class JavaScript {
         input.free()
         return JsResult {handle:id}
     }
-    JsResult evalWithArg(script: &str,arg: &str,timeout_ms: int) {
+    JsResult eval_with_arg(script: &str,arg: &str,timeout_ms: int) {
         input = Buffer::alloc(0)
         id = __mika_js_execute(self.handle,1,script,arg,input,timeout_ms)
         input.free()
         return JsResult {handle:id}
     }
-    JsResult runFile(path: &str,arg: &str,timeout_ms: int) {
+    JsResult run_file(path: &str,arg: &str,timeout_ms: int) {
         input = Buffer::alloc(0)
         id = __mika_js_execute(self.handle,2,path,arg,input,timeout_ms)
         input.free()
         return JsResult {handle:id}
     }
-    JsResult evalJson(expression: &str,input_json: &str,timeout_ms: int) {
+    JsResult eval_json(expression: &str,input_json: &str,timeout_ms: int) {
         if expression.byte_len() > 32000 || input_json.byte_len() > 65536 {return JsResult {handle:-9}}
         input = Buffer::from(input_json)
         id = __mika_js_execute(self.handle,3,expression,"",input,timeout_ms)
         input.free()
         return JsResult {handle:id}
     }
-    JsResult evalBytes(script: &str,bytes: Vec<int>,timeout_ms: int) {
+    JsResult eval_bytes(script: &str,bytes: Vec<int>,timeout_ms: int) {
         if bytes.len() > 65536 {return JsResult {handle:-9}}
         for i in 0..bytes.len() {
             if bytes[i] < 0 || bytes[i] > 255 {return JsResult {handle:-1}}
         }
-        input = Buffer::fromBytes(bytes)
+        input = Buffer::from_bytes(bytes)
         id = __mika_js_execute(self.handle,4,script,"",input,timeout_ms)
         input.free()
         return JsResult {handle:id}

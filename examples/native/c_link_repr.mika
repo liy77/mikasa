@@ -9,7 +9,7 @@ struct Header { active: bool, value: int }
 
 func main() {
     h = Header { active: true, value: add(20,22) }
-    println(Header::reprSize() == 16 && Header::reprOffset("value") == 8)
-    bytes = h.reprBytes()
+    println(Header::repr_size() == 16 && Header::repr_offset("value") == 8)
+    bytes = h.repr_bytes()
     println(bytes[0] == 1 && bytes[7] == 0 && bytes[8] == 42 && bytes[15] == 0)
 }

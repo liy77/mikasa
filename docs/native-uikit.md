@@ -60,16 +60,16 @@ Native AOT with services is the primary route. Complementary routes can be selec
 | `text(text: &str, size: int, color: int) -> int` | Text; font size 1–128 and RGB. |
 | `button(text: &str, width: int, height: int) -> int` | Button without an event delivered to Mikasa. |
 | `input(text: &str, width: int, height: int) -> int` | Single-line input with placeholder. |
-| `textArea(text: &str, width: int, height: int) -> int` | Editable multiline text area. |
+| `text_area(text: &str, width: int, height: int) -> int` | Editable multiline text area. |
 | `rectangle(width: int, height: int, color: int) -> int` | Colored rounded rectangle. |
 | `image(path: &str, width: int, height: int) -> int` | Resolve an existing local image. |
 | `counter(text: &str, initial: int) -> int` | Local reactive counter: initial -1000000–1000000. |
 | `toggle(text: &str, checked: bool) -> int` | Local switch. |
 | `slider(min: int, max: int, value: int) -> int` | Local slider, min < max and min <= value <= max. |
-| `signalInt(signal: int, initial: int) -> int` | Declare an integer signal and live label; dedicated native renderer. |
-| `signalBool(signal: int, initial: bool) -> int` | Declares a 0/1 signal and live label; compatible renderer. |
-| `signalString(signal: int, initial: &str) -> int` | Declares a UTF-8 signal, limited to 4096 bytes; requires the renderer string protocol. |
-| `signalSlider(signal: int, min: int, max: int, value: int) -> int` | Declare a slider and label bound to one live native integer signal. |
+| `signal_int(signal: int, initial: int) -> int` | Declare an integer signal and live label; dedicated native renderer. |
+| `signal_bool(signal: int, initial: bool) -> int` | Declares a 0/1 signal and live label; compatible renderer. |
+| `signal_string(signal: int, initial: &str) -> int` | Declares a UTF-8 signal, limited to 4096 bytes; requires the renderer string protocol. |
+| `signal_slider(signal: int, min: int, max: int, value: int) -> int` | Declare a slider and label bound to one live native integer signal. |
 | `checkbox(label: &str, checked: bool) -> int` | Checkbox with initial boolean value. |
 | `progress(value: int, max: int, width: int, height: int) -> int` | Progress indicator; max > 0, value in 0..max. |
 | `spinner(radius: int, color: int) -> int` | Indeterminate spinner, radius 0–256 and RGB. |
@@ -93,7 +93,7 @@ func main() {
 }
 ```
 
-`Widget` is a one-shot managed descriptor: `widget()` consumes it, even when the renderer rejects the arguments. Call `close()` if a descriptor is discarded instead. The previous three-argument API is now named `widgetJson(kind, label, propertiesJson)`; update existing call sites. Advanced layout/style props, custom containers and native-only controls still use the explicitly named escape hatch. Existing direct methods such as `app.text()` remain unchanged.
+`Widget` is a one-shot managed descriptor: `widget()` consumes it, even when the renderer rejects the arguments. Call `close()` if a descriptor is discarded instead. The previous three-argument API is now named `widget_json(kind, label, properties_json)`; update existing call sites. Advanced layout/style props, custom containers and native-only controls still use the explicitly named escape hatch. Existing direct methods such as `app.text()` remain unchanged.
 
 | Constructor | Equivalent |
 | --- | --- |
@@ -101,7 +101,7 @@ func main() {
 | `Button::new(label: &str, width: int, height: int)` | `app.button(...)` |
 | `Input::new(label: &str, width: int, height: int)` | `app.input(...)` |
 | `Rectangle::new(width: int, height: int, color: int)` | `app.rectangle(...)` |
-| `TextArea::new(label: &str, width: int, height: int)` | `app.textArea(...)` |
+| `TextArea::new(label: &str, width: int, height: int)` | `app.text_area(...)` |
 | `Image::new(path: &str, width: int, height: int)` | `app.image(...)` |
 | `Counter::new(label: &str, initial: int)` | `app.counter(...)` |
 | `Toggle::new(label: &str, checked: bool)` | `app.toggle(...)` |
@@ -112,10 +112,10 @@ func main() {
 | `Checkbox::new(label: &str, checked: bool)` | `app.checkbox(...)` |
 | `ProgressBar::new(value: int, maximum: int, width: int, height: int)` | `app.progress(...)` |
 | `Spinner::new(radius: int, color: int)` | `app.spinner(...)` |
-| `ButtonEvent::new(label: &str, width: int, height: int, eventId: int)` | `app.buttonEvent(...)` |
-| `SliderEvent::new(minimum: int, maximum: int, value: int, eventId: int)` | `app.sliderEvent(...)` |
-| `FlexSpacer::new(length: int)` | `app.flexSpacer(...)` |
-| `StretchDivider::new(color: int)` | `app.stretchDivider(...)` |
+| `ButtonEvent::new(label: &str, width: int, height: int, event_id: int)` | `app.button_event(...)` |
+| `SliderEvent::new(minimum: int, maximum: int, value: int, event_id: int)` | `app.slider_event(...)` |
+| `FlexSpacer::new(length: int)` | `app.flex_spacer(...)` |
+| `StretchDivider::new(color: int)` | `app.stretch_divider(...)` |
 
 ## Typed layouts and colors
 
@@ -126,7 +126,7 @@ import { Window, Text, Rectangle, ZStack, Align, Color } from @uikit
 func main() {
     app = Window::new("Layers", 480, 340)
     app.widget(Text::new("ZStack", 28, Color::white()))
-    app.begin(ZStack::new(180, Align::bottomTrailing(), 12))
+    app.begin(ZStack::new(180, Align::bottom_trailing(), 12))
     app.widget(Rectangle::rounded(160, 80, Color::rgb(37,99,235), 16))
     app.widget(Text::centered("Layer", 18, Color::white(), 112, 38))
     app.end()
@@ -137,8 +137,8 @@ func main() {
 ```
 
 - `Color::rgb(red, green, blue)` accepts channels from 0 to 255; invalid channels produce -1 and are rejected when applied to a widget. Named helpers: `white()`, `black()`, `gray()`, `red()`, `green()`, `blue()`, `cyan()`, `orange()`, `purple()`, `yellow()`, `pink()`.
-- `Align::start()`, `center()`, `end()`, `stretch()` for HStack/VStack. ZStack supports `center()`, `topLeading()`, `top()`, `topTrailing()`, `leading()`, `trailing()`, `bottomLeading()`, `bottom()`, `bottomTrailing()`.
-- `Text::centered(label, size, color, width, height)` and `Rectangle::rounded(width, height, color, radius)` provide explicit sizing for layers. Use `Text::anchored` and `Rectangle::anchored`/`anchoredRounded` for native individual leaf anchors. Advanced renderer props beyond these factories still require `widgetJson`.
+- `Align::start()`, `center()`, `end()`, `stretch()` for HStack/VStack. ZStack supports `center()`, `top_leading()`, `top()`, `top_trailing()`, `leading()`, `trailing()`, `bottom_leading()`, `bottom()`, `bottom_trailing()`.
+- `Text::centered(label, size, color, width, height)` and `Rectangle::rounded(width, height, color, radius)` provide explicit sizing for layers. Use `Text::anchored` and `Rectangle::anchored`/`anchored_rounded` for native individual leaf anchors. Advanced renderer props beyond these factories still require `widget_json`.
 
 Widget fields remain low-level accessible in current Mikasa; construct descriptors only using these factories. One-shot ownership is an API convention enforced on genuine allocated descriptors, not an isolation or anti-forgery boundary.
 
@@ -149,39 +149,39 @@ Widget fields remain low-level accessible in current Mikasa; construct descripto
 | `begin(layout: Layout) -> int` | Opens a typed layout. |
 | `layout(layout: Layout) -> int` | Sets the typed root before controls. |
 | `end() -> int` | Closes the current layout. |
-| `beginStack(horizontal: bool, gap: int, padding: int) -> int` | Horizontal if true, otherwise vertical; gap/padding 0–256. |
-| `rootLayout(kind: &str, propertiesJson: &str) -> int` | Configure root before adding entries; Stack, HStack, VStack, ZStack. |
-| `beginHStack(propertiesJson: &str) -> int` | Open a real HStack; use alignment/spacing/padding. |
-| `beginVStack(propertiesJson: &str) -> int` | Open a real VStack. |
-| `beginZStack(propertiesJson: &str) -> int` | Open overlapping layers, with alignment and anchors. |
-| `beginStackAligned(horizontal: bool, spacing: int, padding: int, alignment: &str) -> int` | HStack or VStack with checked alignment. |
-| `flexSpacer(minLength: int) -> int` | Flexible Spacer fills remaining stack axis. |
-| `stretchDivider(thickness: int, color: int) -> int` | Divider fills the stack cross-axis. |
-| `endStack() -> int` | Close the current container. |
-| `beginGrid(columns: int, gap: int, cellHeight: int) -> int` | Grid; columns 1–64. |
-| `beginScroll(width: int, height: int, gap: int) -> int` | Scrollable container. |
-| `beginList(width: int, height: int, itemHeight: int) -> int` | ListView container. |
-| `beginTabs(width: int, height: int, selected: int, eventId: int) -> int` | TabBar, initial index 0–63; event ID required. |
+| `begin_stack(horizontal: bool, gap: int, padding: int) -> int` | Horizontal if true, otherwise vertical; gap/padding 0–256. |
+| `root_layout(kind: &str, properties_json: &str) -> int` | Configure root before adding entries; Stack, HStack, VStack, ZStack. |
+| `begin_hstack(properties_json: &str) -> int` | Open a real HStack; use alignment/spacing/padding. |
+| `begin_vstack(properties_json: &str) -> int` | Open a real VStack. |
+| `begin_zstack(properties_json: &str) -> int` | Open overlapping layers, with alignment and anchors. |
+| `begin_stack_aligned(horizontal: bool, spacing: int, padding: int, alignment: &str) -> int` | HStack or VStack with checked alignment. |
+| `flex_spacer(min_length: int) -> int` | Flexible Spacer fills remaining stack axis. |
+| `stretch_divider(thickness: int, color: int) -> int` | Divider fills the stack cross-axis. |
+| `end_stack() -> int` | Close the current container. |
+| `begin_grid(columns: int, gap: int, cell_height: int) -> int` | Grid; columns 1–64. |
+| `begin_scroll(width: int, height: int, gap: int) -> int` | Scrollable container. |
+| `begin_list(width: int, height: int, item_height: int) -> int` | ListView container. |
+| `begin_tabs(width: int, height: int, selected: int, event_id: int) -> int` | TabBar, initial index 0–63; event ID required. |
 | `tab(label: &str) -> int` | Add a TabItem to a TabBar. |
-| `widgetJson(kind: &str, label: &str, propertiesJson: &str) -> int` | Validated leaf control (see property tables). |
-| `beginContainer(kind: &str, propertiesJson: &str) -> int` | Validated container (see property tables). |
-| `endContainer() -> int` | Close the current container (same as endStack). |
+| `widget_json(kind: &str, label: &str, properties_json: &str) -> int` | Validated leaf control (see property tables). |
+| `begin_container(kind: &str, properties_json: &str) -> int` | Validated container (see property tables). |
+| `end_container() -> int` | Close the current container (same as end_stack). |
 
 ## Anchors and positioning
 
 Mocida stacks have three independent concepts. `alignment` in HStack/VStack aligns children along the cross-axis; `align` can also override the child's own position; `justify` distributes children along the main axis. `anchor` positions relative to the parent's edges, particularly in ZStack/layers or free layout. Anchors are resolved by the renderer, not hardcoded coordinates or inter-widget constraints.
 
 - HStack is a row, VStack a column, ZStack overlays layers.
-- `rootLayout` must run before adding entries. Omitting it preserves the historical vertical Stack.
+- `root_layout` must run before adding entries. Omitting it preserves the historical vertical Stack.
 - `anchor`: center, top, bottom, left, right, topLeft, topCenter, topRight, centerLeft, centerRight, bottomLeft, bottomCenter, bottomRight. A single-axis anchor leaves the other axis at its start edge.
 - ZStack `alignment` also accepts topLeading, topTrailing, bottomLeading, bottomTrailing, leading and trailing.
 - `freeLayout: true` and `position: "absolute"`/fixed/sticky are full Mocida renderer options. Use anchors in overlays or explicit placements; a regular stack flows its children.
-- `flexSpacer(minLength)` and `stretchDivider(thickness, color)` emit real Spacer and Divider widgets without changing the previous fixed spacer/divider methods.
+- `flex_spacer(min_length)` and `stretch_divider(thickness, color)` emit real Spacer and Divider widgets without changing the previous fixed spacer/divider methods.
 - `width: "Window.width"` and `height: "Window.height"` are the two whitelisted window sizing expression tokens, not arbitrary code strings. The builder cannot evaluate custom expressions.
 - `margin` and stack padding accept numbers and lists of 1–4 numbers (CSS-style); marginX/Y, paddingX/Y and edge properties override the base through Mocida layout.
 - `minWidth`, `maxWidth`, `minHeight`, `maxHeight`, `aspectRatio`, `flexGrow`, `flexShrink`, `colSpan`/rowSpan are real constraint/flex/grid properties. There is no direct cross-widget C pointer anchor.
 
-Use `VStack::fill(spacing, padding, alignment)` or `HStack::fill(...)` with `app.layout` to fill the window. `ZStack::sized(width, height, alignment, padding)` sets explicit bounds. `Anchor::topLeft(margin)` (or any of the 13 positions below) accepts a uniform margin from 0 to 256. `Text::anchored(label,size,color,anchor)`, `Rectangle::anchored(width,height,color,anchor)`, and `Rectangle::anchoredRounded(width,height,color,radius,anchor)` emit native anchor properties; the simple web playground does not execute individual leaf anchors.
+Use `VStack::fill(spacing, padding, alignment)` or `HStack::fill(...)` with `app.layout` to fill the window. `ZStack::sized(width, height, alignment, padding)` sets explicit bounds. `Anchor::top_left(margin)` (or any of the 13 positions below) accepts a uniform margin from 0 to 256. `Text::anchored(label,size,color,anchor)`, `Rectangle::anchored(width,height,color,anchor)`, and `Rectangle::anchored_rounded(width,height,color,radius,anchor)` emit native anchor properties; the simple web playground does not execute individual leaf anchors.
 
 ```mikasa
 import { Window, VStack, HStack, ZStack, Text, Rectangle, Button, FlexSpacer, StretchDivider, Align, Anchor, Color } from @uikit
@@ -195,8 +195,8 @@ func main() {
     app.end()
     app.widget(StretchDivider::new(1, Color::gray()))
     app.begin(ZStack::sized(600, 240, Align::center(), 0))
-    app.widget(Text::anchored("Top left", 16, Color::white(), Anchor::topLeft(8)))
-    app.widget(Rectangle::anchoredRounded(120, 60, Color::rgb(68,136,247), 12, Anchor::bottomRight(8)))
+    app.widget(Text::anchored("Top left", 16, Color::white(), Anchor::top_left(8)))
+    app.widget(Rectangle::anchored_rounded(120, 60, Color::rgb(68,136,247), 12, Anchor::bottom_right(8)))
     app.end()
     if app.show() == 0 { app.wait(60000) }
     app.close()
@@ -210,15 +210,15 @@ The same builder API is available through hosted services (VM/AOT and generated 
 
 | Signature | Description |
 | --- | --- |
-| `buttonEvent(label: &str, width: int, height: int, eventId: int) -> int` | Button delivering ID and value 1 on click. |
-| `sliderEvent(min: int, max: int, value: int, eventId: int) -> int` | Slider delivering an integer value on change. |
-| `pollEvent(timeout: int) -> int` | Next ID; 0 for no event; timeout 0–120000 ms. |
-| `eventValue() -> int` | Last received event value, initialized to 0. |
-| `droppedEvents() -> int` | Count of queue overflow since launch. |
+| `button_event(label: &str, width: int, height: int, event_id: int) -> int` | Button delivering ID and value 1 on click. |
+| `slider_event(min: int, max: int, value: int, event_id: int) -> int` | Slider delivering an integer value on change. |
+| `poll_event(timeout: int) -> int` | Next ID; 0 for no event; timeout 0–120000 ms. |
+| `event_value() -> int` | Last received event value, initialized to 0. |
+| `dropped_events() -> int` | Count of queue overflow since launch. |
 
 ### Actual host events
 
-A positive, unique `eventId` enables a button click or integer slider/tab/segmented selection change. `pollEvent(timeoutMs)` returns its ID (0 if no event); `eventValue()` returns the last event value (1 for a click, current integer for slider, selected zero-based index for tabs/segments). Value changes are coalesced using a real MUI signal timer at 50 ms. Each window owns a separate bounded 256-event queue; `droppedEvents()` reports overflow. No callback closures cross the renderer process. The host is the authority: input widgets work locally, but arbitrary text readback, live external changes, and arbitrary callback closures are not implemented. Render failures still surface through `status()`/`wait()` and `capture()`.
+A positive, unique `eventId` enables a button click or integer slider/tab/segmented selection change. `poll_event(timeout_ms)` returns its ID (0 if no event); `event_value()` returns the last event value (1 for a click, current integer for slider, selected zero-based index for tabs/segments). Value changes are coalesced using a real MUI signal timer at 50 ms. Each window owns a separate bounded 256-event queue; `dropped_events()` reports overflow. No callback closures cross the renderer process. The host is the authority: input widgets work locally, but arbitrary text readback, live external changes, and arbitrary callback closures are not implemented. Render failures still surface through `status()`/`wait()` and `capture()`.
 
 ### Typed preferences
 
@@ -226,14 +226,14 @@ A positive, unique `eventId` enables a button click or integer slider/tab/segmen
 import { Window, Checkbox, RadioButton, ProgressBar, ButtonEvent } from @uikit
 func main() {
     app = Window::new("Preferences", 480, 380)
-    app.beginGrid(2, 10, 40)
+    app.begin_grid(2, 10, 40)
     app.widget(Checkbox::new("Notifications", true))
     app.widget(RadioButton::new("Local", 1, true))
     app.end()
     app.widget(ProgressBar::new(64, 100, 400, 12))
     app.widget(ButtonEvent::new("Save", 400, 44, 42))
     if app.show() == 0 {
-        event = app.pollEvent(30000)
+        event = app.poll_event(30000)
         if event == 42 { println("Saved") }
     }
     app.close()
@@ -242,7 +242,7 @@ func main() {
 
 ## JSON properties
 
-Use `widgetJson` for advanced leaves and `beginContainer` for containers, always closing with `endContainer()`. JSON is validated data, not source code. Every property listed below is accepted by the builder; visual support depends on the compatible renderer.
+Use `widget_json` for advanced leaves and `begin_container` for containers, always closing with `end_container()`. JSON is validated data, not source code. Every property listed below is accepted by the builder; visual support depends on the compatible renderer.
 
 
 
@@ -507,12 +507,12 @@ import { Window, Scene3D, Camera3D, Material3D, Shadow3D, Color } from @uikit
 
 func main() {
     window = Window::new("Native light",640,480)
-    scene = Scene3D::withShadows(320,Color::rgb(20,27,42),Shadow3D::planar())
+    scene = Scene3D::with_shadows(320,Color::rgb(20,27,42),Shadow3D::planar())
     _camera = scene.camera(Camera3D::new(0,-80,0,0,-18,100))
     _floor = scene.plane(0,45,-295,295,Material3D::new(Color::rgb(156,169,190)))
     _cube = scene.cube(-20,-5,-235,70,Material3D::caster(Color::rgb(241,94,69)))
-    _light = scene.directionalLight(550,1000,350,75,Color::rgb(255,248,232),true)
-    _attach = window.addScene(scene)
+    _light = scene.directional_light(550,1000,350,75,Color::rgb(255,248,232),true)
+    _attach = window.add_scene(scene)
     status = window.show()
     if status == 0 { _wait = window.wait(120000) } else { println(status) }
     _close = window.close()
@@ -527,13 +527,13 @@ Freestanding AOT cannot open the renderer.
 
 | Operation | Typed API |
 | --- | --- |
-| Perspective / 2.5D | `Scene3D::new(height,background)` (unlit perspective); `withShadows(height,background,mode)`; `scene25D(height,background,mode)` |
-| Static camera | `scene.camera(Camera3D::new(x,y,z,yaw,pitch,zoomPercent))`. Mocida coordinates are Y-down; angles degrees; zoom 2–1000% |
+| Perspective / 2.5D | `Scene3D::new(height,background)` (unlit perspective); `with_shadows(height,background,mode)`; `scene_25d(height,background,mode)` |
+| Static camera | `scene.camera(Camera3D::new(x,y,z,yaw,pitch,zoom_percent))`. Mocida coordinates are Y-down; angles degrees; zoom 2–1000% |
 | Geometry and material | `cube(x,y,z,scale,material)`, `pyramid(x,y,z,scale,material)`, `plane(x,y,z,scale,material)` with position/scale and `Material3D::new(color)` or `caster(color)`; `mesh(shape,x,y,z,scale,yaw,pitch,roll,material)` |
-| Models and textures | `model(path,x,y,z,scale,material)`, `texturedModel(obj,png,x,y,z,scale,material)`. Trusted local regular OBJ/GLB (8 MiB each) and OBJ albedo PNG (2 MiB); total 16 MiB per scene/window, decoded/validated by Mocida. The host stages checked copies with generated filenames and cleans them up. |
-| Lighting | `directionalLight(dxMilli,dyMilli,dzMilli,intensityPercent,color,castsShadow)`; `pointLight(x,y,z,radius,intensityPercent,color,castsShadow)`; `spotLight(x,y,z,dxMilli,dyMilli,dzMilli,radius,angle,intensityPercent,color,castsShadow)`. Direction 1000 = 1.0; intensity 100 = 1.0. |
-| Advanced surface / postFX | `Material3D::pbr(color,roughnessPercent,metallicPercent,opacityPercent,castsShadow)`; `postProcess(bloom,threshold,exposure,toneMap,ssao,ssr,focus,dof)` percentages except focus (world units). Windows D3D12 advanced profile, not a promise of complete PBR. |
-| Lifetime | `status()` / `valid()`: 0 editable/incomplete, 1 attachable; `addScene(scene: Scene3D)` consumes draft on success (0). `scene.close()` discards unattached draft. Failed operations preserve the draft. Up to 16 drafts, 8 viewports/window, 128 scene declarations, 8 lights. |
+| Models and textures | `model(path,x,y,z,scale,material)`, `textured_model(obj,png,x,y,z,scale,material)`. Trusted local regular OBJ/GLB (8 MiB each) and OBJ albedo PNG (2 MiB); total 16 MiB per scene/window, decoded/validated by Mocida. The host stages checked copies with generated filenames and cleans them up. |
+| Lighting | `directional_light(dx_milli,dy_milli,dz_milli,intensity_percent,color,casts_shadow)`; `point_light(x,y,z,radius,intensity_percent,color,casts_shadow)`; `spot_light(x,y,z,dx_milli,dy_milli,dz_milli,radius,angle,intensity_percent,color,casts_shadow)`. Direction 1000 = 1.0; intensity 100 = 1.0. |
+| Advanced surface / postFX | `Material3D::pbr(color,roughness_percent,metallic_percent,opacity_percent,casts_shadow)`; `post_process(bloom,threshold,exposure,tone_map,ssao,ssr,focus,dof)` percentages except focus (world units). Windows D3D12 advanced profile, not a promise of complete PBR. |
+| Lifetime | `status()` / `valid()`: 0 editable/incomplete, 1 attachable; `add_scene(scene: Scene3D)` consumes draft on success (0). `scene.close()` discards unattached draft. Failed operations preserve the draft. Up to 16 drafts, 8 viewports/window, 128 scene declarations, 8 lights. |
 
 ### Select a shadow technique explicitly
 
@@ -547,7 +547,7 @@ Freestanding AOT cannot open the renderer.
   extended path. Dynamic shadows are the Mocida BVH ray technique, not maps.
 - `Shadow3D::maps()`: Windows/D3D12 directional depth map using the matching
   upstream map-capable renderer. Declare the first light with
-  `scene.directionalShadowMap(dxMilli,dyMilli,dzMilli,intensityPercent,color,size,biasMicros,pcfRadius,strengthPercent)`.
+  `scene.directional_shadow_map(dx_milli,dy_milli,dz_milli,intensity_percent,color,size,bias_micros,pcf_radius,strength_percent)`.
   Size 256/512/1024/2048; depth bias 0–20000 millionths (1000 = .001),
   PCF radius 0–3, strength 0–100%. One map light; no other light can cast
   shadows. One direct primary viewport in default layout only. Old MUI host
@@ -578,9 +578,9 @@ renderer session.
 
 ### Typed nested containers
 
-`Grid::new(columns,gap,cellHeight)`, `Scroll::new(width,height,gap)`,
-`ListView::new(width,height,itemHeight)` and
-`TabBar::new(width,height,selected,eventId)` produce reusable nested layouts.
+`Grid::new(columns,gap,cell_height)`, `Scroll::new(width,height,gap)`,
+`ListView::new(width,height,item_height)` and
+`TabBar::new(width,height,selected,event_id)` produce reusable nested layouts.
 Pass these to `app.begin(layout)` and close with `app.end()`.
 `TabItem::new(label)` is a one-shot descriptor used inside a TabBar.
 The root `app.layout(...)` still accepts HStack, VStack or ZStack only.

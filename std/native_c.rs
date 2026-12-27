@@ -18,81 +18,81 @@ pub struct CLibrary {
 }
 #[allow(non_snake_case)]
 impl CLibrary {
-    pub fn openTrusted(path: &str) -> Self {
+    pub fn open_trusted(path: &str) -> Self {
         Self {
             handle: c_require(c_registry().open_trusted(path)),
         }
     }
-    pub fn openLinked(path: &str) -> Self {
+    pub fn open_linked(path: &str) -> Self {
         Self {
             handle: c_require(c_registry().open_linked(path)),
         }
     }
-    pub fn openVerifiedLinked(path: &str) -> Self {
+    pub fn open_verified_linked(path: &str) -> Self {
         Self {
             handle: c_require(c_registry().open_verified_linked(path)),
         }
     }
-    pub fn bindI32(&self, symbol: &str, arity: i64) -> CI32 {
+    pub fn bind_i32(&self, symbol: &str, arity: i64) -> CI32 {
         assert!((0..=3).contains(&arity), "C: arity must be 0..=3");
         CI32 {
             handle: c_require(c_registry().bind(self.handle, symbol, 0 * 4 + arity)),
         }
     }
-    pub fn bindI64(&self, symbol: &str, arity: i64) -> CI64 {
+    pub fn bind_i64(&self, symbol: &str, arity: i64) -> CI64 {
         assert!((0..=3).contains(&arity), "C: arity must be 0..=3");
         CI64 {
             handle: c_require(c_registry().bind(self.handle, symbol, 1 * 4 + arity)),
         }
     }
-    pub fn bindF32(&self, symbol: &str, arity: i64) -> CF32 {
+    pub fn bind_f32(&self, symbol: &str, arity: i64) -> CF32 {
         assert!((0..=3).contains(&arity), "C: arity must be 0..=3");
         CF32 {
             handle: c_require(c_registry().bind(self.handle, symbol, 2 * 4 + arity)),
         }
     }
-    pub fn bindF64(&self, symbol: &str, arity: i64) -> CF64 {
+    pub fn bind_f64(&self, symbol: &str, arity: i64) -> CF64 {
         assert!((0..=3).contains(&arity), "C: arity must be 0..=3");
         CF64 {
             handle: c_require(c_registry().bind(self.handle, symbol, 3 * 4 + arity)),
         }
     }
-    pub fn bindLinkedI32(&self, symbol: &str, arity: i64) -> CI32 {
+    pub fn bind_linked_i32(&self, symbol: &str, arity: i64) -> CI32 {
         assert!((0..=3).contains(&arity), "C: arity must be 0..=3");
         CI32 {
             handle: c_require(c_registry().bind_linked(self.handle, symbol, 0 + arity)),
         }
     }
-    pub fn bindLinkedI64(&self, symbol: &str, arity: i64) -> CI64 {
+    pub fn bind_linked_i64(&self, symbol: &str, arity: i64) -> CI64 {
         assert!((0..=3).contains(&arity), "C: arity must be 0..=3");
         CI64 {
             handle: c_require(c_registry().bind_linked(self.handle, symbol, 4 + arity)),
         }
     }
-    pub fn bindLinkedF32(&self, symbol: &str, arity: i64) -> CF32 {
+    pub fn bind_linked_f32(&self, symbol: &str, arity: i64) -> CF32 {
         assert!((0..=3).contains(&arity), "C: arity must be 0..=3");
         CF32 {
             handle: c_require(c_registry().bind_linked(self.handle, symbol, 8 + arity)),
         }
     }
-    pub fn bindLinkedF64(&self, symbol: &str, arity: i64) -> CF64 {
+    pub fn bind_linked_f64(&self, symbol: &str, arity: i64) -> CF64 {
         assert!((0..=3).contains(&arity), "C: arity must be 0..=3");
         CF64 {
             handle: c_require(c_registry().bind_linked(self.handle, symbol, 12 + arity)),
         }
     }
-    pub fn bindVoid(&self, symbol: &str, arity: i64) -> CVoid {
+    pub fn bind_void(&self, symbol: &str, arity: i64) -> CVoid {
         assert!((0..=1).contains(&arity), "C: void arity must be 0..=1");
         CVoid {
             handle: c_require(c_registry().bind(self.handle, symbol, 32 + arity)),
         }
     }
-    pub fn bindF64I32(&self, symbol: &str) -> CF64I32 {
+    pub fn bind_f64_i32(&self, symbol: &str) -> CF64I32 {
         CF64I32 {
             handle: c_require(c_registry().bind(self.handle, symbol, 34)),
         }
     }
-    pub fn bindI32F64(&self, symbol: &str) -> CI32F64 {
+    pub fn bind_i32_f64(&self, symbol: &str) -> CI32F64 {
         CI32F64 {
             handle: c_require(c_registry().bind(self.handle, symbol, 35)),
         }

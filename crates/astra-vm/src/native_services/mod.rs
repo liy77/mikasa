@@ -55,7 +55,7 @@ pub(crate) const SCALAR_RANGES: &[(u32, u32)] = &[
     (662, 664), // length, kind
     (666, 667), // options
     (672, 673), // preconnect
-    (677, 682), // start, wait, sendChecked, set/get protocol
+    (677, 682), // start, wait, send_checked, set/get protocol
     (750, 754), // buffer new/size/base/free
 ];
 

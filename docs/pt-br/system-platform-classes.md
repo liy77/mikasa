@@ -14,12 +14,12 @@ funciona nesses sistemas.
 ```mika
 import { System, Win32, Linux } from @system
 func main() {
-    println(System::pageSize())
-    if System::isLinux() {
-        println(Linux::effectiveUid())
+    println(System::page_size())
+    if System::is_linux() {
+        println(Linux::effective_uid())
     }
     if Win32::supported() {
-        println(Win32::allocationGranularity())
+        println(Win32::allocation_granularity())
     }
 }
 ```
@@ -28,45 +28,45 @@ func main() {
 
 | Método estático | Significado |
 | --- | --- |
-| `abiId()` | 1 Windows, 2 macOS, 3 iOS, 4 Android, 5 Linux, 0 desconhecido |
-| `pointerBits()` | Largura de ponteiro do host |
-| `pageSize()` | Tamanho de página em bytes |
-| `threadId()` | Identificador da thread chamadora do host, não task do guest |
-| `isWindows()`, `isMacOS()`, `isIOS()`, `isAndroid()`, `isLinux()` | Identificação exata da ABI |
+| `abi_id()` | 1 Windows, 2 macOS, 3 iOS, 4 Android, 5 Linux, 0 desconhecido |
+| `pointer_bits()` | Largura de ponteiro do host |
+| `page_size()` | Tamanho de página em bytes |
+| `thread_id()` | Identificador da thread chamadora do host, não task do guest |
+| `is_windows()`, `is_macos()`, `is_ios()`, `is_android()`, `is_linux()` | Identificação exata da ABI |
 
 Cada classe oferece `supported()`, a verificação exata de sua ABI.
 A importação da classe não significa suporte no sistema que executa.
 
 ## Win32
 
-`allocationGranularity()` bytes; `processorArchitecture()` número de
-arquitetura Windows; `tickCountMillis()` milissegundos decorridos do sistema;
-`qpcTicks()` contador de desempenho; `qpcFrequency()` ticks por segundo;
-`totalPhysicalMemory()` e `availablePhysicalMemory()` em bytes.
+`allocation_granularity()` bytes; `processor_architecture()` número de
+arquitetura Windows; `tick_count_millis()` milissegundos decorridos do sistema;
+`qpc_ticks()` contador de desempenho; `qpc_frequency()` ticks por segundo;
+`total_physical_memory()` e `available_physical_memory()` em bytes.
 
 ## Linux
 
-`uid()`, `gid()`, `effectiveUid()`, `effectiveGid()` são identidades
-numéricas do processo; `bootTimeNanos()` consulta nanossegundos decorridos
-do relógio de boot, não timestamp Unix; `load1mMilli()`, `load5mMilli()`,
-`load15mMilli()` representam médias de carga multiplicadas por 1000,
+`uid()`, `gid()`, `effective_uid()`, `effective_gid()` são identidades
+numéricas do processo; `boot_time_nanos()` consulta nanossegundos decorridos
+do relógio de boot, não timestamp Unix; `load1m_milli()`, `load5m_milli()`,
+`load15m_milli()` representam médias de carga multiplicadas por 1000,
 não porcentagem de CPU.
 
 ## MacOS e IOS
 
-Cada classe oferece `machine()`, `machineInto(output: Buffer)`,
-`physicalMemory()`, `logicalCpuCount()`, `physicalCpuCount()`,
-`uptimeRawNanos()`. Machine é o identificador de arquitetura retornado por
+Cada classe oferece `machine()`, `machine_into(output: Buffer)`,
+`physical_memory()`, `logical_cpu_count()`, `physical_cpu_count()`,
+`uptime_raw_nanos()`. Machine é o identificador de arquitetura retornado por
 uname, não nome comercial Apple. Os quatro últimos consultam operações
 Apple compartilhadas, mas a classe exige sua plataforma exata:
 `MacOS` em macOS e `IOS` em iOS.
 
 ## Android
 
-`sdkInt()` é o nível de SDK Android; `bootTimeNanos()` consulta
+`sdk_int()` é o nível de SDK Android; `boot_time_nanos()` consulta
 nanossegundos decorridos do relógio de boot; `uid()` o UID do processo;
 `release()` e `abi()` exibem versão do SO e ABI primária.
-`releaseInto(output: Buffer)` e `abiInto(output: Buffer)` retornam
+`release_into(output: Buffer)` e `abi_into(output: Buffer)` retornam
 status explícito em vez de texto vazio no erro.
 
 ## Erros e texto

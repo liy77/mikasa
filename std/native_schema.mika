@@ -20,7 +20,7 @@ func str __mika_schema_result_text(handle: int, field: int) {
     at = __mika_buffer_base(output,n)
     written = native_service(1144,handle,field,at,n)
     if written != n { output.free(); return "" }
-    text = output.toString()
+    text = output.to_string()
     output.free()
     return text
 }
@@ -39,7 +39,7 @@ class SchemaResult {
 }
 class Schema {
     handle: int
-    static Schema fromSpec(spec: &str) {
+    static Schema from_spec(spec: &str) {
         n = spec.byte_len()
         if n > 32768 { return Schema { handle: -9 } }
         text = Buffer::from(spec)
@@ -48,10 +48,10 @@ class Schema {
         text.free()
         return Schema { handle: handle }
     }
-    static Schema string() { return Schema::fromSpec("{\"type\":\"string\"}") }
-    static Schema number() { return Schema::fromSpec("{\"type\":\"number\"}") }
-    static Schema boolean() { return Schema::fromSpec("{\"type\":\"boolean\"}") }
-    static Schema integer() { return Schema::fromSpec("{\"type\":\"integer\"}") }
+    static Schema string() { return Schema::from_spec("{\"type\":\"string\"}") }
+    static Schema number() { return Schema::from_spec("{\"type\":\"number\"}") }
+    static Schema boolean() { return Schema::from_spec("{\"type\":\"boolean\"}") }
+    static Schema integer() { return Schema::from_spec("{\"type\":\"integer\"}") }
     static Schema object(fields: &str) {
         prefix = "{\"type\":\"object\",\"fields\":"
         return Schema { handle: __mika_schema_wrapped(&prefix,fields) }
@@ -61,7 +61,7 @@ class Schema {
         return Schema { handle: __mika_schema_wrapped(&prefix,items) }
     }
     static Schema record() { return Schema::object("{}") }
-    static Schema arrayOf(child: Schema) { return Schema { handle: native_service(1150,child.handle,0,0,0) } }
+    static Schema array_of(child: Schema) { return Schema { handle: native_service(1150,child.handle,0,0,0) } }
     int field(name: &str, child: Schema) {
         n = name.byte_len()
         if n > 32768 {
@@ -74,12 +74,12 @@ class Schema {
         data.free()
         return status
     }
-    int minLength(value: int) { return native_service(1148,self.handle,0,value,0) }
-    int maxLength(value: int) { return native_service(1148,self.handle,1,value,0) }
+    int min_length(value: int) { return native_service(1148,self.handle,0,value,0) }
+    int max_length(value: int) { return native_service(1148,self.handle,1,value,0) }
     int min(value: int) { return native_service(1148,self.handle,2,value,0) }
     int max(value: int) { return native_service(1148,self.handle,3,value,0) }
     int optional() { return native_service(1148,self.handle,4,0,0) }
-    int defaultJson(json_text: &str) {
+    int default_json(json_text: &str) {
         n = json_text.byte_len()
         if n > 32768 { return -3 }
         data = Buffer::from(json_text)
@@ -98,7 +98,7 @@ class Schema {
         return status
     }
     bool valid() { return native_service(1146,self.handle,0,0,0) == 1 }
-    SchemaResult safeParse(input: &str) {
+    SchemaResult safe_parse(input: &str) {
         n = input.byte_len()
         if n > 32768 { return SchemaResult { handle: native_service(1152,self.handle,0,0,0) } }
         text = Buffer::from(input)
@@ -108,7 +108,7 @@ class Schema {
         return SchemaResult { handle: id }
     }
     str parse(input: &str) {
-        result = self.safeParse(input)
+        result = self.safe_parse(input)
         data = result.data()
         _closed = result.close()
         return data

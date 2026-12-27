@@ -109,7 +109,7 @@ def capture(key, item, args, env, work, bins):
         steps.append(step)
         if not proc.returncode and key in {"mikasa rust bind","mikasa cargo bind","mikasa cargo unbind","mikasa prepare"}:
             for wrapper in sorted(project.glob(".mikasa/cargo/*/adapter-*.mika")):
-                for name in re.findall(r'CLibrary::openVerifiedLinked\("([^"]+)"\)',wrapper.read_text()):
+                for name in re.findall(r'CLibrary::open_verified_linked\("([^"]+)"\)',wrapper.read_text()):
                     binary=Path(name)
                     cache=Path(env.get("CARGO_HOME",Path.home()/".cargo")).resolve()
                     if not binary.resolve().is_relative_to(cache/"mikasa-native-adapters"/"artifacts"):

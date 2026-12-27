@@ -29,16 +29,16 @@ struct Header {
 
 func main() {
     header = Header { active: true, count: 258, done: false }
-    println(Header::reprSize())           // 24
-    println(Header::reprAlign())          // 8
-    println(Header::reprOffset("count"))  // 8
-    bytes = header.reprBytes()
+    println(Header::repr_size())           // 24
+    println(Header::repr_align())          // 8
+    println(Header::repr_offset("count"))  // 8
+    bytes = header.repr_bytes()
     println(bytes[8])                     // 2
     println(bytes[9])                     // 1
 }
 ```
 
-`reprBytes()` devolve um `Vec<int>` de bytes 0–255, com padding zero determinístico. Inteiros usam complemento de dois e little-endian; floats preservam bits IEEE. `reprOffset(nome)` devolve -1 quando não existe campo. O vetor não altera a origem. Para um buffer binário no Astra, use `Buffer::fromBytes(header.reprBytes())` com [@buffer](native_services_buffer.md); não trate os elementos internos do vetor como ponteiro C.
+`repr_bytes()` devolve um `Vec<int>` de bytes 0–255, com padding zero determinístico. Inteiros usam complemento de dois e little-endian; floats preservam bits IEEE. `repr_offset(nome)` devolve -1 quando não existe campo. O vetor não altera a origem. Para um buffer binário no Astra, use `Buffer::from_bytes(header.repr_bytes())` com [@buffer](native_services_buffer.md); não trate os elementos internos do vetor como ponteiro C.
 
 ```sh
 mikasa run examples/native/repr_layout.mika

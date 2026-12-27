@@ -1943,13 +1943,13 @@ mod tests {
 #[cfg(test)]
 #[test]
 fn class_method_generic_return_keeps_its_body_and_fields() {
-    let p = parse_program("class Buffer {\n handle: int\n Vec<int> toBytes() {\n mut bytes: Vec<int> = []\n bytes.push(self.handle)\n return bytes\n }\n int length() { return self.handle }\n}\n");
+    let p = parse_program("class Buffer {\n handle: int\n Vec<int> to_bytes() {\n mut bytes: Vec<int> = []\n bytes.push(self.handle)\n return bytes\n }\n int length() { return self.handle }\n}\n");
     assert!(p.errors.is_empty(), "{:?}", p.errors);
     let Item::Class { members, .. } = &p.items[0] else {
         panic!("expected class")
     };
     assert_eq!(members.len(), 3, "{members:?}");
-    assert!(matches!(&members[1], ClassMember::Method { name, .. } if name=="toBytes"));
+    assert!(matches!(&members[1], ClassMember::Method { name, .. } if name=="to_bytes"));
 }
 
 #[cfg(test)]

@@ -3,14 +3,14 @@ import { System } from @system
 import { Buffer } from @buffer
 
 func main() {
-    executable = System::executablePath()
+    executable = System::executable_path()
     n = executable.byte_len()
     manifest = Buffer::alloc(n+10)
     manifest.write(executable,0)
     manifest.set(n,0)
     manifest.write("--version",n+1)
     input = Buffer::from("finite input")
-    process = Process::runBufferWithInput(manifest,input,5000)
+    process = Process::run_buffer_with_input(manifest,input,5000)
     manifest.free()
     input.free()
     if !process.valid() { println(process.status()) return }
@@ -19,7 +19,7 @@ func main() {
     copied = process.stdout(output,0)
     if copied > 0 {
         output.truncate(copied)
-        println(output.toString())
+        println(output.to_string())
     }
     output.free()
     process.close()

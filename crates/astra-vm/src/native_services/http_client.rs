@@ -40,7 +40,7 @@ impl HttpState {
         let Handle::Response(r) = self.table.get(&id)? else {
             return None;
         };
-        Some([r.status(), length(Some(r.bodyLength())), r.protocol()])
+        Some([r.status(), length(Some(r.body_length())), r.protocol()])
     }
 
     fn insert(&mut self, h: Handle) -> i64 {
@@ -92,13 +92,13 @@ impl HttpState {
                 let [value] = ranges(bank, d)?;
                 let r = request!();
                 if op == 651 {
-                    return Ok(r.headerBytes(&bank[name], &bank[value]));
+                    return Ok(r.header_bytes(&bank[name], &bank[value]));
                 }
                 let (name, value) = (valid!(text(bank, name)), valid!(text(bank, value)));
                 if op == 673 {
                     r.query(name, value)
                 } else {
-                    r.formField(name, value)
+                    r.form_field(name, value)
                 }
             }
             652 | 660 | 667 => {
@@ -106,8 +106,8 @@ impl HttpState {
                 let r = request!();
                 match op {
                     652 => r.body(data),
-                    660 => r.addRoot(data),
-                    _ => r.appendBody(data),
+                    660 => r.add_root(data),
+                    _ => r.append_body(data),
                 }
             }
             653 => request!().timeout(b),
@@ -134,7 +134,7 @@ impl HttpState {
                 } else if response.status() != b {
                     mikasa_http::HTTP_ERROR
                 } else {
-                    length(Some(response.bodyLength()))
+                    length(Some(response.body_length()))
                 }
             }
             656 => match self.table.get_mut(&a) {
@@ -145,10 +145,10 @@ impl HttpState {
             657 | 661 => {
                 let out = range(bank, b, c)?;
                 let bytes = match self.table.get_mut(&a) {
-                    Some(Handle::Response(r)) if op == 657 => r.headerRecords(),
-                    Some(Handle::Response(r)) => r.finalUrl().as_bytes().to_vec(),
-                    Some(Handle::Stream(s, _)) if op == 657 => s.headerRecords(),
-                    Some(Handle::Stream(s, _)) => s.finalUrl().as_bytes().to_vec(),
+                    Some(Handle::Response(r)) if op == 657 => r.header_records(),
+                    Some(Handle::Response(r)) => r.final_url().as_bytes().to_vec(),
+                    Some(Handle::Stream(s, _)) if op == 657 => s.header_records(),
+                    Some(Handle::Stream(s, _)) => s.final_url().as_bytes().to_vec(),
                     _ => return Ok(BAD_HANDLE),
                 };
                 put(bank, out, &bytes)
@@ -156,15 +156,15 @@ impl HttpState {
             658 => {
                 let out = range(bank, b, c)?;
                 match self.table.get_mut(&a) {
-                    Some(Handle::Response(r)) => r.readInto(&mut bank[out]),
-                    Some(Handle::Stream(s, _)) => s.readInto(&mut bank[out]),
+                    Some(Handle::Response(r)) => r.read_into(&mut bank[out]),
+                    Some(Handle::Stream(s, _)) => s.read_into(&mut bank[out]),
                     _ => BAD_HANDLE,
                 }
             }
             // Closing an answer that is still arriving cancels it.
             659 => self.table.remove(&a).map_or(BAD_HANDLE, |_| 0),
             662 => match self.table.get_mut(&a) {
-                Some(Handle::Response(r)) => length(Some(r.bodyLength())),
+                Some(Handle::Response(r)) => length(Some(r.body_length())),
                 Some(Handle::Stream(s, _)) => length(s.length()),
                 _ => BAD_HANDLE,
             },
@@ -191,8 +191,8 @@ impl HttpState {
             666 => {
                 let r = request!();
                 match (b, usize::try_from(c)) {
-                    (1, _) => r.crossOrigin(),
-                    (2, _) => r.systemRoots(),
+                    (1, _) => r.cross_origin(),
+                    (2, _) => r.system_roots(),
                     (3, Ok(0)) => r.limit(usize::MAX),
                     (3, Ok(bytes)) => r.limit(bytes),
                     (4, _) => r.compressed(),
@@ -204,12 +204,12 @@ impl HttpState {
                 let words = valid!(text(bank, words));
                 let r = request!();
                 match op {
-                    664 | 668 => r.bodyFile(Path::new(words)),
+                    664 | 668 => r.body_file(Path::new(words)),
                     665 => {
                         let Ok(limit) = u64::try_from(d) else {
                             return Ok(INVALID);
                         };
-                        let response = r.sendToFile(Path::new(words), limit);
+                        let response = r.send_to_file(Path::new(words), limit);
                         self.answer(response)
                     }
                     671 => r.proxy(words),
@@ -231,8 +231,8 @@ impl HttpState {
                 let name = valid!(text(bank, name));
                 let nth = valid!(usize::try_from(word[0]).map_err(|_| INVALID));
                 let value = match self.table.get_mut(&a) {
-                    Some(Handle::Response(r)) => r.headerBytes(name, nth).map(<[u8]>::to_vec),
-                    Some(Handle::Stream(s, _)) => s.headerBytes(name, nth).map(<[u8]>::to_vec),
+                    Some(Handle::Response(r)) => r.header_bytes(name, nth).map(<[u8]>::to_vec),
+                    Some(Handle::Stream(s, _)) => s.header_bytes(name, nth).map(<[u8]>::to_vec),
                     _ => return Ok(BAD_HANDLE),
                 };
                 match value {
@@ -241,7 +241,7 @@ impl HttpState {
                 }
             }
             672 => {
-                request!().connectAhead();
+                request!().connect_ahead();
                 0
             }
             675 => {
@@ -255,7 +255,7 @@ impl HttpState {
                 let Some(Handle::Stream(s, kept)) = self.table.get_mut(&a) else {
                     return Ok(BAD_HANDLE);
                 };
-                match kept.take().or_else(|| s.nextLine()) {
+                match kept.take().or_else(|| s.next_line()) {
                     Some(line) if line.len() > out.len() => {
                         *kept = Some(line);
                         TOO_SMALL

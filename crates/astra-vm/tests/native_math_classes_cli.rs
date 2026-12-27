@@ -68,11 +68,11 @@ fn math_classes_invalid_shapes_indices_and_aliases() {
         "import { VectorF64 } from @math\nfunc main() { a=VectorF64::alloc(-1) }",
         "import { VectorF64 } from @math\nfunc main() { a=VectorF64::alloc(9223372036854775807) }",
         "import { VectorF64 } from @math\nfunc main() { a=VectorF64::alloc(1); println(a.get(9223372036854775807)) }",
-        "import { VectorF64 } from @math\nfunc main() { a=VectorF64::alloc(1); data=a.buffer(); b=VectorF64::fromBuffer(data); a.free(); println(b.get(0)) }",
+        "import { VectorF64 } from @math\nfunc main() { a=VectorF64::alloc(1); data=a.buffer(); b=VectorF64::from_buffer(data); a.free(); println(b.get(0)) }",
         "import { VectorF64 } from @math\nfunc main() { a=VectorF64::alloc(2); b=VectorF64::alloc(1); println(a.dot(b)) }",
         "import { MatrixF64 } from @math\nfunc main() { a=MatrixF64::alloc(2,3); b=MatrixF64::alloc(2,3); c=a.multiply(b) }",
         "import { MatrixF64 } from @math\nfunc main() { a=MatrixF64::alloc(2,2); println(a.get(0,2)) }",
-        "import { MatrixF64 } from @math\nfunc main() { a=MatrixF64::alloc(2,2); data=a.buffer(); b=MatrixF64::fromBuffer(data,3,2) }",
+        "import { MatrixF64 } from @math\nfunc main() { a=MatrixF64::alloc(2,2); data=a.buffer(); b=MatrixF64::from_buffer(data,3,2) }",
         "import { VectorF32 } from @math\nfunc main() { a=VectorF32::alloc(6); b=a.fft(0) }",
     ]{
         let f=Fixture::new(src);

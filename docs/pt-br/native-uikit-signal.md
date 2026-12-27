@@ -13,8 +13,8 @@ import { Window, SignalBridge, SignalRead } from @uikit
 
 func main() {
     w = Window::new("Volume",400,300)
-    w.signalSlider(1,0,100,25)
-    w.signalInt(2,-2147483648)
+    w.signal_slider(1,0,100,25)
+    w.signal_int(2,-2147483648)
     volume = SignalBridge::bind(w,1)
     if w.show() != 0 {
         w.close()
@@ -35,8 +35,8 @@ func main() {
 
 | API | Comportamento |
 |---|---|
-| Window.signalInt(id, initial) | Declara sinal inteiro nativo real e texto atualizado |
-| Window.signalSlider(id, min, max, initial) | Declara slider e texto atualizados pelo mesmo sinal |
+| Window.signal_int(id, initial) | Declara sinal inteiro nativo real e texto atualizado |
+| Window.signal_slider(id, min, max, initial) | Declara slider e texto atualizados pelo mesmo sinal |
 | SignalBridge::bind(window, id) | Vincula um identificador à janela proprietária |
 | get_i32() → SignalRead | Lê o estado real; confira ok()/status() antes de value() |
 | set_i32(value) | Status 0 apenas após confirmação da atualização real |
@@ -60,8 +60,8 @@ janela real precisam ser testadas separadamente.
 
 | API | Comportamento |
 |---|---|
-| `signalBool(id, initial)` | Declara booleano como 0/1. |
-| `signalString(id, initial)` | Declara texto UTF-8. |
+| `signal_bool(id, initial)` | Declara booleano como 0/1. |
+| `signal_string(id, initial)` | Declara texto UTF-8. |
 | `get_bool()` / `set_bool(value)` | Leitura booleana e escrita confirmada. Para distinguir false de falha, use `get_i32().ok()`. |
 | `get_string()` → SignalText | Resultado gerenciado: `ok()`, `status()` e `text()`. Libere com `close()`. |
 | `set_string(value)` | Envia até 4096 bytes UTF-8, sem NUL. |

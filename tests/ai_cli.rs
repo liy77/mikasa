@@ -96,9 +96,9 @@ fn real_loopback_ai_http_and_sse_on_public_backends() {
         let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
         let source = include_str!("../examples/native/ai.mika")
             .replace("http://127.0.0.1:59999/v1", &endpoint)
-            .replace("    _a = answer.close()", "    println(answer.promptTokens()==1 && answer.completionTokens()==3 && answer.totalTokens()==4)\n    _a = answer.close()\n    println(answer.totalTokens()==-1)")
-            .replace("    _b = object.close()", "    println(object.promptTokens()==-1 && object.completionTokens()==-1 && object.totalTokens()==-1)\n    _b = object.close()")
-            .replace("    _c = embedding.close()", "    println(embedding.promptTokens()==-1 && embedding.completionTokens()==-1 && embedding.totalTokens()==-1)\n    _c = embedding.close()");
+            .replace("    _a = answer.close()", "    println(answer.prompt_tokens()==1 && answer.completion_tokens()==3 && answer.total_tokens()==4)\n    _a = answer.close()\n    println(answer.total_tokens()==-1)")
+            .replace("    _b = object.close()", "    println(object.prompt_tokens()==-1 && object.completion_tokens()==-1 && object.total_tokens()==-1)\n    _b = object.close()")
+            .replace("    _c = embedding.close()", "    println(embedding.prompt_tokens()==-1 && embedding.completion_tokens()==-1 && embedding.total_tokens()==-1)\n    _c = embedding.close()");
         fs::write(root.0.join("main.mika"), source).unwrap();
         fs::write(
             root.0.join("properties.kson"),

@@ -19,7 +19,7 @@ fn data_ptr(stream: &Stream, c: &mut Code) {
     c.relative(stream.data);
 }
 
-// Linux scalar fast path. The mailbox state machine is documented in
+// Fast path: scalar calls on Linux, every call on Windows. The mailbox state machine is documented in
 // hosted_native_services/mailbox.rs. Aligned loads and stores have acquire
 // and release ordering on x86-64. The locked transitions arbitrate timeouts.
 fn mailbox_ptr(stream: &Stream, c: &mut Code, missing: super::Label) {
@@ -117,6 +117,13 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
         c.emit(&[0x48, 0x89, 0x44, 0x24, (i + 1) * 8]);
     }
     let validate = c.label();
+    let read_reply = c.label();
+    if rt.target == Target::WindowsX64 {
+        // The bank is in the same shared section, so no call has bytes to send.
+        let pipe = c.label();
+        try_submit(stream, c, pipe, read_reply, validate);
+        c.bind(pipe);
+    }
     // Scalar-only operations (see native_services::scalar_only) send no bank.
     let sent = c.label();
     c.emit(&[0x48, 0x8b, 0x44, 0x24, 8]); // rax = op
@@ -138,7 +145,6 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.emit(&[0x48, 0x83, 0xc6, BANK]); // add rsi,BANK
     c.emit(&[0xbf, 1, 0, 0, 0]);
     c.call(rt.raw_write);
-    let read_reply = c.label();
     c.jump(read_reply);
     c.bind(sent);
     if rt.target == Target::LinuxX64 {
@@ -204,13 +210,11 @@ pub(super) fn emit_helpers(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.emit(&[
         0x48, 0x83, 0xec, 40, 0x48, 0x89, 0x74, 0x24, 16, 0x48, 0x89, 0x54, 0x24, 8,
     ]);
-    if rt.target == Target::LinuxX64 {
-        // Preserve the order of stdout relative to later scalar requests.
-        let plain = c.label();
-        mailbox_ptr(stream, c, plain);
-        c.emit(&[0x31, 0xc0, 0x49, 0x87, 0x02]); // xchg [r10],rax
-        c.bind(plain);
-    }
+    // Preserve the order of stdout relative to later requests.
+    let plain = c.label();
+    mailbox_ptr(stream, c, plain);
+    c.emit(&[0x31, 0xc0, 0x49, 0x87, 0x02]); // xchg [r10],rax
+    c.bind(plain);
     imm64(c, protocol::OUTPUT);
     c.emit(&[0x48, 0x89, 0x04, 0x24]);
     write_stack(c, rt, 16);
@@ -325,10 +329,11 @@ fn windows_hello(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.bind(ready);
     c.emit(&[0x48, 0x8d, 0x74, 0x24, 72, 0xba, 8, 0, 0, 0]);
     c.call(stream.service_read_exact);
+    let private = c.label();
     let greeted = c.label();
     imm64(c, protocol::HELLO);
     c.emit(&[0x48, 0x39, 0x44, 0x24, 72]);
-    c.branch(Cond::Equal, greeted);
+    c.branch(Cond::Equal, private);
     imm64(c, protocol::HELLO_SHARED);
     c.emit(&[0x48, 0x39, 0x44, 0x24, 72]);
     c.branch(Cond::NotEqual, stream.service_error);
@@ -337,8 +342,19 @@ fn windows_hello(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.emit(&[0x48, 0xc7, 0x86]); // mov qword [rsi+length],0
     c.emit(&stream.service_length_offset().to_le_bytes());
     c.emit(&[0, 0, 0, 0]);
-    c.bind(greeted);
+    // The mailbox is in that section too. The first word of the data, which only
+    // Linux uses otherwise, tells the launcher where.
+    c.emit(&[0x48, 0x8d, 0x86]); // lea rax,[rsi+mailbox]
+    c.emit(&stream.mailbox_offset().to_le_bytes());
+    c.emit(&[0x48, 0x89, 0x86]); // mov [rsi+length-8],rax
+    c.emit(&(stream.service_length_offset() - 8).to_le_bytes());
+    c.emit(&[0x48, 0xc7, 0x06]); // mov qword [rsi],mailbox
+    c.emit(&stream.mailbox_offset().to_le_bytes());
+    imm64(c, protocol::ACK_MAIL);
+    c.jump(greeted);
+    c.bind(private);
     imm64(c, protocol::ACK);
+    c.bind(greeted);
     c.emit(&[0x48, 0x89, 0x04, 0x24]);
     write_stack(c, rt, 8);
     c.emit(&[0x48, 0x83, 0xc4, 88, 0xc3]);

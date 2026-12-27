@@ -19,7 +19,7 @@ Hosted AOT supports Windows x64 and Linux x86-64. On Windows, `--wsl` runs an EL
 
 ## First example: QuicEndpoint and Buffer
 
-Bind a local QUIC client endpoint with the managed class. The OS assigns the port; `localAddress` fills a Buffer with the actual address. No external peer is contacted.
+Bind a local QUIC client endpoint with the managed class. The OS assigns the port; `local_address` fills a Buffer with the actual address. No external peer is contacted.
 
 ```mika
 // QUIC client endpoint only; no remote peer is contacted.
@@ -30,8 +30,8 @@ func main() {
     endpoint = QuicEndpoint::client("127.0.0.1:0","mika-quic/1")
     if !endpoint.valid() { println(endpoint.status()) return }
     address = Buffer::alloc(128)
-    n = endpoint.localAddress(address)
-    if n > 0 { println(address.toString()) } else { println(n) }
+    n = endpoint.local_address(address)
+    if n > 0 { println(address.to_string()) } else { println(n) }
     address.free()
     println(endpoint.close() == 0)
 }

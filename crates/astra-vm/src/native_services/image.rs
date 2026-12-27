@@ -380,7 +380,7 @@ mod tests {
         for (options, signature) in [
             (ImageOptions::tiff(), &b"II"[..]),
             (ImageOptions::qoi(), &b"qoif"[..]),
-            (ImageOptions::webpLossless(), &b"RIFF"[..]),
+            (ImageOptions::webp_lossless(), &b"RIFF"[..]),
         ] {
             let bytes = state.encode_with(id, options).unwrap();
             assert!(bytes.starts_with(signature));
@@ -417,18 +417,18 @@ mod tests {
             .save_with(id, &temp, ImageOptions::png(6, 0, true))
             .unwrap();
         let info = engine::inspect_path(&temp).unwrap();
-        assert!(info.ok() && info.hasAlpha());
+        assert!(info.ok() && info.has_alpha());
         assert_eq!(
             (
                 info.width(),
                 info.height(),
                 info.format(),
-                info.channelCount(),
-                info.bitsPerPixel()
+                info.channel_count(),
+                info.bits_per_pixel()
             ),
             (8, 4, 1, 4, 32)
         );
-        assert!(info.encodedBytes() > 0);
+        assert!(info.encoded_bytes() > 0);
         std::fs::remove_file(temp).unwrap();
     }
 }

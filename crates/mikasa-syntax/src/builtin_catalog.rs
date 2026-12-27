@@ -834,11 +834,11 @@ mod tests {
         let lib = get("@container").expect("container metadata");
         let engine = &lib.classes["ContainerEngine"];
         assert!(engine.methods["open"].is_static);
-        assert!(engine.methods.contains_key("allContainers"));
+        assert!(engine.methods.contains_key("all_containers"));
         assert!(lib.classes["ContainerCommand"].methods.contains_key("arg"));
         assert!(lib.classes["ContainerResult"]
             .methods
-            .contains_key("stdoutChunk"));
+            .contains_key("stdout_chunk"));
         assert!(lib
             .missing_export("ContainerEngin")
             .unwrap()
@@ -850,8 +850,8 @@ mod tests {
     fn c_scalar_ffi_classes_have_typed_method_metadata() {
         let lib = get("@c").unwrap();
         let methods = &lib.classes["CLibrary"].methods;
-        assert!(methods["openTrusted"].is_static);
-        for method in ["bindI32", "bindI64", "bindF32", "bindF64"] {
+        assert!(methods["open_trusted"].is_static);
+        for method in ["bind_i32", "bind_i64", "bind_f32", "bind_f64"] {
             assert!(methods.contains_key(method));
         }
         for class in ["CI32", "CI64", "CF32", "CF64"] {
@@ -872,16 +872,16 @@ mod tests {
     fn javascript_module_catalog_exposes_require_and_typed_calls() {
         let library = get("@js").expect("JavaScript module library");
         assert!(library.symbols.contains_key("require"));
-        assert!(library.symbols.contains_key("requireWithTimeout"));
+        assert!(library.symbols.contains_key("require_with_timeout"));
         let runtime = &library.classes["JavaScript"];
         assert!(runtime.methods.contains_key("require"));
-        assert!(runtime.methods.contains_key("runtimeName"));
+        assert!(runtime.methods.contains_key("runtime_name"));
         let module = &library.classes["JsModule"];
         for name in [
-            "callInt",
-            "callNumber",
-            "callBool",
-            "callString",
+            "call_int",
+            "call_number",
+            "call_bool",
+            "call_string",
             "get",
             "exports",
             "close",
@@ -889,7 +889,7 @@ mod tests {
             assert!(module.methods.contains_key(name), "missing {name}");
         }
         let value = &library.classes["JsValue"];
-        for name in ["asInt", "asFloat", "asBool", "asString", "status", "error"] {
+        for name in ["as_int", "as_float", "as_bool", "as_string", "status", "error"] {
             assert!(value.methods.contains_key(name), "missing {name}");
         }
     }
@@ -898,13 +898,13 @@ mod tests {
     fn javascript_catalog_has_real_class_methods_and_suggestions() {
         let library = get("@js").expect("registered JavaScript integration");
         let runtime = &library.classes["JavaScript"];
-        assert!(runtime.methods["withExecutable"].is_static);
+        assert!(runtime.methods["with_executable"].is_static);
         for method in [
             "eval",
-            "evalWithArg",
-            "evalJson",
-            "evalBytes",
-            "runFile",
+            "eval_with_arg",
+            "eval_json",
+            "eval_bytes",
+            "run_file",
             "close",
         ] {
             assert!(runtime.methods.contains_key(method), "missing {method}");
@@ -913,10 +913,10 @@ mod tests {
         for method in [
             "valid",
             "status",
-            "stdoutText",
-            "stdoutTextStatus",
-            "stdoutBytes",
-            "stderrBytes",
+            "stdout_text",
+            "stdout_text_status",
+            "stdout_bytes",
+            "stderr_bytes",
         ] {
             assert!(result.methods.contains_key(method), "missing {method}");
         }
@@ -1032,13 +1032,13 @@ mod tests {
         let methods = &pdf.classes["PdfDocument"].methods;
         assert!(methods["create"].is_static && methods["open"].is_static);
         for name in [
-            "addPage",
-            "pageCount",
-            "textColor",
+            "add_page",
+            "page_count",
+            "text_color",
             "rect",
             "image",
             "metadata",
-            "extractText",
+            "extract_text",
             "split",
             "merge",
             "save",
@@ -1057,13 +1057,13 @@ mod tests {
             "blur",
             "gaussian",
             "rotate",
-            "rotateWith",
+            "rotate_with",
             "composite",
-            "compositeWith",
+            "composite_with",
             "mask",
-            "maskAt",
-            "maskAlpha",
-            "maskAlphaAt",
+            "mask_at",
+            "mask_alpha",
+            "mask_alpha_at",
             "brightness",
             "contrast",
             "opacity",
@@ -1073,12 +1073,12 @@ mod tests {
             "sharpen",
             "tint",
             "contain",
-            "containWith",
+            "contain_with",
             "cover",
-            "coverWith",
-            "saveBmp",
-            "saveWebp",
-            "saveGif",
+            "cover_with",
+            "save_bmp",
+            "save_webp",
+            "save_gif",
         ] {
             assert!(!methods[method].is_static, "Image::{method}");
             assert!(methods[method].signature.contains(method));
@@ -1106,7 +1106,7 @@ mod tests {
         let schema = get("@schema").unwrap();
         assert!(std::ptr::eq(schema, get("@zod").unwrap()));
         assert!(schema.classes["Schema"].methods["object"].is_static);
-        for method in ["parse", "safeParse", "close"] {
+        for method in ["parse", "safe_parse", "close"] {
             assert!(!schema.classes["Schema"].methods[method].is_static);
         }
         assert!(schema.missing_export("Schmea").unwrap().contains("Schema"));
@@ -1115,16 +1115,16 @@ mod tests {
         for method in [
             "die",
             "sync",
-            "trySync",
+            "try_sync",
             "sleep",
             "promise",
-            "tryPromise",
+            "try_promise",
             "all",
             "all2",
-            "allPure",
-            "failPlan",
-            "succeedPlan",
-            "diePlan",
+            "all_pure",
+            "fail_plan",
+            "succeed_plan",
+            "die_plan",
         ] {
             assert!(
                 effect.classes["Effect"].methods[method].is_static,
@@ -1133,29 +1133,29 @@ mod tests {
         }
         for method in [
             "map",
-            "mapAdd",
-            "mapMultiply",
-            "flatMap",
+            "map_add",
+            "map_multiply",
+            "flat_map",
             "tap",
-            "catchAll",
-            "orElse",
-            "isDefect",
-            "isFailure",
+            "catch_all",
+            "or_else",
+            "is_defect",
+            "is_failure",
         ] {
             assert!(
                 !effect.classes["EffectResult"].methods[method].is_static,
                 "EffectResult::{method}"
             );
         }
-        for method in ["run", "runPure", "timeout", "retry", "ensuring"] {
+        for method in ["run", "run_pure", "timeout", "retry", "ensuring"] {
             assert!(
                 !effect.classes["EffectPlan"].methods[method].is_static,
                 "EffectPlan::{method}"
             );
         }
         assert!(effect.classes["EffectList"].methods["create"].is_static);
-        assert!(!effect.classes["EffectBatch"].methods["valueAt"].is_static);
-        assert!(!effect.classes["RetryPolicy"].methods["delayMs"].is_static);
+        assert!(!effect.classes["EffectBatch"].methods["value_at"].is_static);
+        assert!(!effect.classes["RetryPolicy"].methods["delay_ms"].is_static);
         assert!(effect.classes["Deadline"].methods["after"].is_static);
     }
 
@@ -1171,7 +1171,7 @@ mod tests {
             Some("PubSubMessage")
         );
         assert_eq!(
-            pubsub.classes["Subscriber"].methods["receiveText"]
+            pubsub.classes["Subscriber"].methods["receive_text"]
                 .return_type
                 .as_deref(),
             Some("PubSubMessage")
@@ -1179,7 +1179,7 @@ mod tests {
         for module in ["@events", "@ws"] {
             let lib = get(module).unwrap();
             assert!(lib.symbols.contains_key("EventText"));
-            for method in ["next", "receiveText"] {
+            for method in ["next", "receive_text"] {
                 assert_eq!(
                     lib.classes["EventSubscription"].methods[method]
                         .return_type
@@ -1189,20 +1189,20 @@ mod tests {
             }
         }
         assert_eq!(
-            get("@events").unwrap().classes["EventSubscription"].methods["nextText"]
+            get("@events").unwrap().classes["EventSubscription"].methods["next_text"]
                 .return_type
                 .as_deref(),
             Some("str")
         );
         assert_eq!(
-            pubsub.classes["Subscriber"].methods["nextText"]
+            pubsub.classes["Subscriber"].methods["next_text"]
                 .return_type
                 .as_deref(),
             Some("str")
         );
         assert!(get("@buffer").unwrap().classes["Buffer"]
             .methods
-            .contains_key("isUtf8"));
+            .contains_key("is_utf8"));
     }
 
     #[test]
@@ -1211,14 +1211,14 @@ mod tests {
         assert!(lib.classes["Browser"].methods["launch"].is_static);
         for name in [
             "navigate",
-            "waitForSelector",
+            "wait_for_selector",
             "screenshot",
             "locator",
             "evaluate",
         ] {
             assert!(!lib.classes["Page"].methods[name].is_static);
         }
-        for name in ["click", "typeText", "fill", "text", "attribute"] {
+        for name in ["click", "type_text", "fill", "text", "attribute"] {
             assert!(!lib.classes["Locator"].methods[name].is_static);
         }
         assert!(lib.classes["BrowserValue"].methods.contains_key("json"));
@@ -1235,23 +1235,23 @@ mod tests {
             "capture",
             "show",
             "close",
-            "beginStack",
+            "begin_stack",
             "slider",
             "widget",
-            "beginContainer",
-            "endContainer",
-            "pollEvent",
-            "eventValue",
-            "droppedEvents",
+            "begin_container",
+            "end_container",
+            "poll_event",
+            "event_value",
+            "dropped_events",
             "checkbox",
             "progress",
             "spinner",
-            "buttonEvent",
-            "sliderEvent",
-            "beginGrid",
-            "beginScroll",
-            "beginList",
-            "beginTabs",
+            "button_event",
+            "slider_event",
+            "begin_grid",
+            "begin_scroll",
+            "begin_list",
+            "begin_tabs",
             "tab",
         ] {
             assert!(!window.methods[method].is_static);
@@ -1264,12 +1264,12 @@ mod tests {
         let lib = get("@terminal").unwrap();
         for name in [
             "paint",
-            "boxText",
+            "box_text",
             "table",
             "progress",
             "menu",
-            "pickColor",
-            "readKey",
+            "pick_color",
+            "read_key",
         ] {
             assert!(!lib.classes["Terminal"].methods[name].is_static);
         }
@@ -1286,7 +1286,7 @@ mod tests {
         let lib = get("@math").unwrap();
         assert!(lib.classes["Vec3F64"].methods["new"].is_static);
         assert!(!lib.classes["Vec3F64"].methods["normalized"].is_static);
-        assert!(lib.classes["QuaternionF64"].methods["fromAxisHalfAngle"].is_static);
+        assert!(lib.classes["QuaternionF64"].methods["from_axis_half_angle"].is_static);
         assert!(!lib.classes["QuaternionF64"].methods["rotate"].is_static);
         assert!(lib.symbols.contains_key("transform_point_f64"));
         assert!(lib.symbols.contains_key("math_sqrt"));

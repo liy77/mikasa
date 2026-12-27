@@ -1,9 +1,9 @@
 import { System } from @system
 
 func main() {
-    start = System::monotonicMillis()
-    System::sleepMillis(10)
-    println(System::monotonicMillis() >= start)
-    println(System::wallMillis() > 0)
-    println(System::processId() > 0 && System::availableParallelism() > 0)
+    start = System::monotonic_millis()
+    System::sleep_millis(10)
+    println(System::monotonic_millis() >= start)
+    println(System::wall_millis() > 0)
+    println(System::process_id() > 0 && System::available_parallelism() > 0)
 }

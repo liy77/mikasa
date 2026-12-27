@@ -38,9 +38,9 @@ for (const locale of ['en','pt-br']) {
     const href='/mikasa/docs/'+(locale==='en'?'':'pt-br/')+'native-tls-classes/#tlsconfig';
     assert.ok(html.includes('<a href="'+href+'">TlsConfig</a>'));
     assert.ok(tls.includes('## TlsConfig'));
-    assert.ok(tls.includes('TlsConfig::serverPem('));
+    assert.ok(tls.includes('TlsConfig::server_pem('));
     assert.ok(classes.includes(read('examples/native/https_server.mika').trim()));
-    assert.ok(classes.includes('queryRequest(url: &str)'));
+    assert.ok(classes.includes('query_request(url: &str)'));
   });
 
   test(locale+' HTTP helpers and raw functions appear in the loader and reference',()=>{

@@ -4,7 +4,7 @@ func main() {
     out = Terminal::stdout()
     command = Command::new("git").arg("--version")
     if !command.valid() {
-        out.writeLine("Invalid command")
+        out.write_line("Invalid command")
         command.close()
         return
     }
@@ -12,7 +12,7 @@ func main() {
     if child.valid() && child.status() == 0 {
         out.styled(child.stdout(),46,-1,1)
     } else {
-        out.writeLine("Git not installed or command failed")
+        out.write_line("Git not installed or command failed")
     }
     if child.valid() { child.close() }
     command.close()

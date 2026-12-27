@@ -16,15 +16,15 @@ import { Array } from @array
 import { IntVec } from @vec
 func main() {
     values = Array::repeat(7,3)
-    println(IntVec::getOr(&values,2,0))
+    println(IntVec::get_or(&values,2,0))
 }
 ```
 
-Imprime 7. Array::repeat e Array::repeatBool verificam comprimento
+Imprime 7. Array::repeat e Array::repeat_bool verificam comprimento
 0–65.536 antes da alocação. Comprimento inválido encerra a execução
 verificada; use array_repeat_int para erros recuperáveis.
-IntVec::getOr, firstOr, lastOr usam valores alternativos explícitos
-em ausência. BoolVec::getOr, any, all, countTrue consultam vetores
+IntVec::get_or, first_or, last_or usam valores alternativos explícitos
+em ausência. BoolVec::get_or, any, all, count_true consultam vetores
 bool. São classes escritas em Mikasa, compatíveis com VM, VM owned, Rust
 gerado e AOT independente. Não alteram a biblioteca padrão Rust no Precise.
 
@@ -147,7 +147,7 @@ O resultado é código de máquina independente, não um programa gerado em Rust
 | Necessidade | API |
 | --- | --- |
 | Formas curtas | `Fmt::integer`, `Fmt::boolean`, `Fmt::hex`, `Fmt::binary`, `Fmt::octal`, `Fmt::grouped`, `Fmt::decimal` (duas casas decimais) |
-| Inteiro personalizado | `fmt_int_options_bytes(value,radix,upper,prefix,sign,group,separator,minDigits)`: base 2–36, prefixo apenas em 2/8/16, sinal 0 apenas negativo / 1 mais explícito / 2 espaço em não negativos, agrupamento 0 desativado ou 1–64, separador ASCII 32–126 quando agrupado, mínimo de dígitos 0–64 |
+| Inteiro personalizado | `fmt_int_options_bytes(value,radix,upper,prefix,sign,group,separator,min_digits)`: base 2–36, prefixo apenas em 2/8/16, sinal 0 apenas negativo / 1 mais explícito / 2 espaço em não negativos, agrupamento 0 desativado ou 1–64, separador ASCII 32–126 quando agrupado, mínimo de dígitos 0–64 |
 | Inteiros avulsos | `fmt_int_bytes`, `fmt_int_radix_bytes`, `fmt_radix_valid`, `fmt_bool_bytes` originais e `fmt_hex_bytes`, `fmt_binary_bytes`, `fmt_octal_bytes`, `fmt_grouped_bytes`; magnitude com sinal inclusive i64.MIN |
 | Ponto flutuante | `fmt_float_fixed_bytes(value,precision)`, `fmt_float_scientific_bytes(value,precision,upper)`; 0–18 casas, conversão IEEE binary64 exata e arredondamento ao par mais próximo, preserva zero com sinal, `inf`, `-inf`, `nan`; expoente com sinal e no mínimo dois dígitos |
 | Alinhamento | `fmt_align_bytes(text,width,fill,direction)` com 0 esquerda/1 direita/2 centro (excedente ímpar à direita), ou `fmt_pad_left_bytes`, `fmt_pad_right_bytes`, `fmt_center_bytes`; preenchimento é escalar Unicode inteiro |
@@ -201,7 +201,7 @@ não estão implícitos.
 `{}` consome um inteiro; `{{` e `}}` produzem chaves literais. Todos os valores
 precisam ser consumidos. Chaves inválidas ou aridade incorreta retornam erro 1.
 Mais de 65.536 bytes de saída retorna erro 2, sem resultado parcial.
-`Fmt::byteSize(1536,true)` retorna `1.5 KiB`; false utiliza unidades decimais
+`Fmt::byte_size(1536,true)` retorna `1.5 KiB`; false utiliza unidades decimais
 (`kB`, `MB`, etc.). Valores não negativos até i64::MAX são arredondados para
 uma casa decimal por aritmética inteira exata, promovendo a unidade quando
 necessário. As funções de nível inferior são `fmt_template_ints_bytes` e
@@ -209,7 +209,7 @@ necessário. As funções de nível inferior são `fmt_template_ints_bytes` e
 `quote` expõem as operações verificadas existentes pela classe tipada.
 
 `ErrorInfo::new(code,domain,detail)` preserva status, domínio e detalhe numéricos
-definidos pelo aplicativo. Consulte `isError()`, `isSuccess()`, `kind()` ou
+definidos pelo aplicativo. Consulte `is_error()`, `is_success()`, `kind()` ou
 `matches(domain,code)`. `error_first(primary,cleanup)` preserva o primeiro
 status diferente de zero; `error_require_int(condition,value,code)` retorna
 Result explícito. Campos de mensagem dinâmica ainda não são suportados para

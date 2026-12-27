@@ -14,7 +14,7 @@ func main() {
         return
     }
 
-    page = browser.newPage(5000)
+    page = browser.new_page(5000)
     if page.navigate("https://example.com", 10000) == 0 {
         heading = page.locator("h1")
         result = heading.text(5000)
@@ -28,13 +28,13 @@ func main() {
 }
 ```
 
-Escolha `"chrome"`, `"chromium"`, `"edge"`, um comando confiável encontrado numa entrada absoluta do PATH ou o caminho absoluto do executável. `Browser::launch` usa modo headless e prazo de 10 segundos para iniciar. `Browser::launchWithOptions(executable, headless, timeout)` pode abrir um navegador visível **novo e isolado**, nunca o navegador em que você já está logado.
+Escolha `"chrome"`, `"chromium"`, `"edge"`, um comando confiável encontrado numa entrada absoluta do PATH ou o caminho absoluto do executável. `Browser::launch` usa modo headless e prazo de 10 segundos para iniciar. `Browser::launch_with_options(executable, headless, timeout)` pode abrir um navegador visível **novo e isolado**, nunca o navegador em que você já está logado.
 
 ## API
 
-* **Browser**: `launch`, `launchWithOptions`, `valid`, `status`, `error`, `newPage(timeout)`, `close(timeout)`.
-* **Page**: `navigate(url, timeout)`, `waitForSelector(css, timeout)`, `click(css, timeout)`, `typeText(css, text, timeout)`, `fill(css, text, timeout)`, `text(css, timeout)`, `attribute(css, name, timeout)`, `title(timeout)`, `url(timeout)`, `evaluate(expression, timeout)`, `screenshot(path, timeout)`, `locator(css)`, `close(timeout)`, `valid/status/error`.
-* **Locator**: `waitForSelector(timeout)`, `click(timeout)`, `typeText(text, timeout)`, `fill(text, timeout)`, `text(timeout)`, `attribute(name, timeout)`, `close()`, `valid/status/error`.
+* **Browser**: `launch`, `launch_with_options`, `valid`, `status`, `error`, `new_page(timeout)`, `close(timeout)`.
+* **Page**: `navigate(url, timeout)`, `wait_for_selector(css, timeout)`, `click(css, timeout)`, `type_text(css, text, timeout)`, `fill(css, text, timeout)`, `text(css, timeout)`, `attribute(css, name, timeout)`, `title(timeout)`, `url(timeout)`, `evaluate(expression, timeout)`, `screenshot(path, timeout)`, `locator(css)`, `close(timeout)`, `valid/status/error`.
+* **Locator**: `wait_for_selector(timeout)`, `click(timeout)`, `type_text(text, timeout)`, `fill(text, timeout)`, `text(timeout)`, `attribute(name, timeout)`, `close()`, `valid/status/error`.
 * **BrowserValue**: `valid()`, `status()`, `error()`, `text()` (string ou JSON serializado), `json()` (JSON serializado), `close()`. Valores precisam ser transferíveis por JSON; objetos JS remotos não são expostos.
 
 Ações retornam zero no sucesso, valores negativos no erro. Os prazos estão em milissegundos, de 1 até 60.000. Esperas CSS verificam presença no DOM, não todas as condições de ação do Playwright; cliques usam eventos de ponteiro CDP reais, texto usa a entrada do navegador e fill seleciona o conteúdo editável primeiro. `evaluate` executa o JavaScript explícito na página: use apenas código confiável. Navegação aceita HTTP, HTTPS ou about:blank. Capturas PNG da área visível criam arquivo novo sem sobrescrever; caminhos relativos apontam para o projeto quando iniciado pelo Mikasa.
@@ -48,7 +48,7 @@ Depois de abrir uma Page no seu aplicativo web, use locators independentes para 
 ```mikasa
 name = page.locator("#name")
 submit = page.locator("button[type=submit]")
-if name.waitForSelector(5000) == 0 {
+if name.wait_for_selector(5000) == 0 {
     if name.fill("Mikasa", 5000) == 0 {
         submit.click(5000)
     }
@@ -79,10 +79,10 @@ Atributo inexistente retorna JSON `null`, diferente de falha da operação. Resu
 | -9 | Limite de recurso/tamanho |
 | -12 | Erro CDP, DOM ou JavaScript |
 
-Uma falha ao iniciar preserva o erro no objeto Browser para inspeção e fechamento. Se `newPage` falhar, consulte o erro do Browser. Se uma ação da Page falhar, consulte `page.error()`; resultados de consultas possuem erro próprio. Um timeout ou conexão fechada não é motivo para repetir um clique que altera estado sem conferir o efeito anterior.
+Uma falha ao iniciar preserva o erro no objeto Browser para inspeção e fechamento. Se `new_page` falhar, consulte o erro do Browser. Se uma ação da Page falhar, consulte `page.error()`; resultados de consultas possuem erro próprio. Um timeout ou conexão fechada não é motivo para repetir um clique que altera estado sem conferir o efeito anterior.
 
 Os diagnósticos de timeout de navegação incluem a etapa do CDP (por exemplo `Page.navigate`, loader do frame principal ou `document.readyState`) e o tempo em milissegundos. A navegação pode ter chegado ao servidor mesmo após o prazo expirar; consulte a página ou o erro antes de decidir se inicia outra navegação.
 
 ## Controles e consultas do DOM
 
-Page e Locator oferecem `hover`, `focus` e `scrollIntoView` com prazo em milissegundos. Em Page, passe primeiro o seletor CSS. Consulte `count`, `allTextContents`, `inputValue` e `isVisible` para obter um BrowserValue imediato. Leia `.json()` e chame `.close()` em cada resultado. Sem correspondência, os valores são 0, [], null e false, respectivamente. A visibilidade verifica dimensões e visibility, sem testar sobreposição ou opacidade. Para conteúdo dinâmico, use `waitForSelector` antes. A leitura em lote usa um comando do navegador e mantém o limite de 64 KiB.
+Page e Locator oferecem `hover`, `focus` e `scroll_into_view` com prazo em milissegundos. Em Page, passe primeiro o seletor CSS. Consulte `count`, `all_text_contents`, `input_value` e `is_visible` para obter um BrowserValue imediato. Leia `.json()` e chame `.close()` em cada resultado. Sem correspondência, os valores são 0, [], null e false, respectivamente. A visibilidade verifica dimensões e visibility, sem testar sobreposição ou opacidade. Para conteúdo dinâmico, use `wait_for_selector` antes. A leitura em lote usa um comando do navegador e mantém o limite de 64 KiB.

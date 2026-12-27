@@ -1,9 +1,9 @@
 import { System } from @system
 
 func main() {
-    println(System::currentDirectory())
-    println(System::tempDirectory())
-    println(System::executablePath())
+    println(System::current_directory())
+    println(System::temp_directory())
+    println(System::executable_path())
     println(System::platform())
     println(System::architecture())
 }

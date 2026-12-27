@@ -69,16 +69,16 @@ import { Cpu } from @cpu
 import { Buffer } from @buffer
 
 func main() {
-    println(Cpu::logicalCount())
-    println(Cpu::physicalCount())
-    println(Cpu::availableParallelism())
+    println(Cpu::logical_count())
+    println(Cpu::physical_count())
+    println(Cpu::available_parallelism())
     if Cpu::sample() == 0 {
-        println(Cpu::usageBps())
-        println(Cpu::coreUsageBps(0))
+        println(Cpu::usage_bps())
+        println(Cpu::core_usage_bps(0))
     }
     snapshot = Buffer::alloc(262144)
     if Cpu::snapshot(snapshot) >= 0 {
-        println(snapshot.toString())
+        println(snapshot.to_string())
     }
     snapshot.free()
 }
@@ -91,16 +91,16 @@ Consulte apenas a thread atual do serviço e a máscara do processo hospedeiro
 afinidade por thread, não uma máscara comum a todo o processo. A lista contém
 IDs reais de CPU lógica do SO em palavras i64 assinadas little-endian; não são
 índices dos metadados de CPU. A interface gerenciada lê a lista via Buffer,
-ou firstAllowedCore() retorna diretamente um ID de CPU elegível real.
+ou first_allowed_core() retorna diretamente um ID de CPU elegível real.
 
-pin(id) e setAffinity(ids) selecionam apenas um subconjunto explícito da máscara
+pin(id) e set_affinity(ids) selecionam apenas um subconjunto explícito da máscara
 original da thread chamadora nesta execução. Não há ID de processo ou thread
 arbitrário, alteração global do processo, mudança de prioridade/tempo real
 nem controle de clock ou tensão. IDs duplicados, negativos, listas vazias ou
 acima de 1024 IDs são rejeitados; IDs fora da máscara salva retornam -3. O
 serviço verifica a máscara real do SO após alterar, sem aceitar silenciosamente
 um subconjunto reduzido pelo SO. Se a verificação falhar, tenta reverter à
-máscara anterior e retorna -5. restoreAffinity() restaura a máscara original e
+máscara anterior e retorna -5. restore_affinity() restaura a máscara original e
 verifica a restauração; ao destruir o estado na mesma thread, também tenta
 restaurar da melhor forma possível. Recomenda-se restauração explícita porque
 alterações externas de cpuset/permissões podem impedir o retorno à máscara
@@ -118,7 +118,7 @@ retornam erro do SO. Consulte [grupos de processadores Windows](https://learn.mi
 [SetThreadGroupAffinity](https://learn.microsoft.com/en-us/windows/win32/api/processtopologyapi/nf-processtopologyapi-setthreadgroupaffinity)
 e [chamadas de afinidade Linux](https://man7.org/linux/man-pages/man2/sched_getaffinity.2.html).
 Consultas e alterações de afinidade no AOT hospedado e em plataformas sem
-suporte retornam -13, e affinitySupported() é 0. Isso evita confundir a
+suporte retornam -13, e affinity_supported() é 0. Isso evita confundir a
 máscara de CPU do broker com a do convidado.
 
 ### Exemplo: selecionar e restaurar explicitamente uma CPU elegível
@@ -127,16 +127,16 @@ máscara de CPU do broker com a do convidado.
 import { Cpu } from @cpu
 
 func main() {
-    if Cpu::affinitySupported() == 1 {
-        id = Cpu::firstAllowedCore()
+    if Cpu::affinity_supported() == 1 {
+        id = Cpu::first_allowed_core()
         if id >= 0 {
             status = Cpu::pin(id)
             println(status)
             if status == 0 {
                 // Work on the chosen CPU; restore before returning.
-                println(Cpu::firstAllowedCore())
+                println(Cpu::first_allowed_core())
             }
-            println(Cpu::restoreAffinity())
+            println(Cpu::restore_affinity())
         }
     } else {
         println("Affinity control unavailable in this execution mode.")
@@ -155,15 +155,15 @@ Buffer; CPU não possui identificador próprio a fechar.
 | Método Cpu | Resultado |
 |---|---|
 | refresh(), sample() | Atualização sem bloqueio ou espera limitada por amostra real de uso |
-| logicalCount(), physicalCount(), availableParallelism() | Contagens |
-| usageBps(), coreUsageBps(index), coreFrequencyMHz(index) | Uso ou frequência informada |
-| coreName(index, Buffer), coreBrand(index, Buffer), coreVendor(index, Buffer) | Metadados UTF-8 |
+| logical_count(), physical_count(), available_parallelism() | Contagens |
+| usage_bps(), core_usage_bps(index), core_frequency_mhz(index) | Uso ou frequência informada |
+| core_name(index, Buffer), core_brand(index, Buffer), core_vendor(index, Buffer) | Metadados UTF-8 |
 | architecture(Buffer), features(Buffer) | Arquitetura do runtime / JSON de recursos |
 | snapshot(Buffer), core(index, Buffer) | Snapshot completo / JSON de uma CPU |
-| threadAffinity(Buffer), processAffinity(Buffer) | IDs reais de afinidade |
-| firstAllowedCore() | Primeiro ID elegível de CPU ou erro negativo |
-| pin(id), setAffinity(ids: Vec<int>), restoreAffinity() | Seleção e restauração da thread chamadora |
-| affinitySupported() | 1 suportado, 0 não suportado ou erro negativo do SO |
+| thread_affinity(Buffer), process_affinity(Buffer) | IDs reais de afinidade |
+| first_allowed_core() | Primeiro ID elegível de CPU ou erro negativo |
+| pin(id), set_affinity(ids: Vec<int>), restore_affinity() | Seleção e restauração da thread chamadora |
+| affinity_supported() | 1 suportado, 0 não suportado ou erro negativo do SO |
 
 ## API bruta completa
 
@@ -213,13 +213,13 @@ protegida e contratos Pure não concedem esses efeitos nativos. Veja
 
 ### Consulta de recursos do processador
 
-`Cpu::hasFeature(name)` consulta a detecção real do runtime para x86/x86-64/AArch64, sem análise de JSON. Retorna 1 quando disponível, 0 para recurso conhecido mas indisponível, -1 para nome inválido e -13 para arquitetura sem suporte. Nomes aceitos são os mesmos do catálogo de detecção: sse, sse2, sse3, ssse3, sse4.1, sse4.2, popcnt, aes, pclmulqdq, avx, avx2, fma, bmi1, bmi2, lzcnt, adx, rdrand, rdseed, sha, avx512f, avx512bw, avx512vl, fp, neon, sha2, crc, lse, dotprod e sve. A consulta descreve o host, não a arquitetura do código convidado.
+`Cpu::has_feature(name)` consulta a detecção real do runtime para x86/x86-64/AArch64, sem análise de JSON. Retorna 1 quando disponível, 0 para recurso conhecido mas indisponível, -1 para nome inválido e -13 para arquitetura sem suporte. Nomes aceitos são os mesmos do catálogo de detecção: sse, sse2, sse3, ssse3, sse4.1, sse4.2, popcnt, aes, pclmulqdq, avx, avx2, fma, bmi1, bmi2, lzcnt, adx, rdrand, rdseed, sha, avx512f, avx512bw, avx512vl, fp, neon, sha2, crc, lse, dotprod e sve. A consulta descreve o host, não a arquitetura do código convidado.
 
 `cpu_has_feature(offset,size)` (operação 1432) aceita o nome ASCII de 1 a 32 bytes no banco de bytes e devolve o mesmo status.
 
 ```mika
 import { Cpu } from @cpu
 func main() {
-    if Cpu::hasFeature("avx2") == 1 { println("AVX2") }
+    if Cpu::has_feature("avx2") == 1 { println("AVX2") }
 }
 ```

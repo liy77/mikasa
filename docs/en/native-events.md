@@ -13,9 +13,9 @@ func main() {
     bus = EventEmitter::new()
     first = bus.on("message")
     second = bus.on("message")
-    bus.emitText("message","hello")
-    println(first.nextText())
-    println(second.nextText())
+    bus.emit_text("message","hello")
+    println(first.next_text())
+    println(second.next_text())
     first.close()
     second.close()
     bus.close();
@@ -25,7 +25,7 @@ func main() {
 Each emitter owns separate subscriptions. Every matching subscription receives its own FIFO copy of the bytes, even if the original Buffer is edited or freed. `once` queues at most one matching event and disarms; consume the queued event and explicitly close the subscription. Exact names or `"*"` (wildcard) match; "*" cannot be emitted. This is a cooperative queue API, not an asynchronous callback scheduler. Native general-purpose stored closures/function pointers are not yet supported; call your handler after a successful receive.
 
 
-`nextText()` returns the string and closes the result automatically (an empty string may also mean an empty queue or failure). For a checked result, `receiveText()` or `next()` return a managed `EventText` with `status`, `source`, `code` and `name_length`; `name()` and `text()` return the strings. Close the event when finished with `event.close()`; copies alias the same result; `valid()` becomes false after closing and metadata remains available. Zero is a valid empty event, -4 is an empty queue, and -13 means consumed non-UTF-8 data (use `receiveInto` for binary data). No caller-managed Buffer needs freeing. The text API also works on the Rust backend using the same bounded queue core. Buffer-based operations and WebSocket observations remain Astra-specific.
+`next_text()` returns the string and closes the result automatically (an empty string may also mean an empty queue or failure). For a checked result, `receive_text()` or `next()` return a managed `EventText` with `status`, `source`, `code` and `name_length`; `name()` and `text()` return the strings. Close the event when finished with `event.close()`; copies alias the same result; `valid()` becomes false after closing and metadata remains available. Zero is a valid empty event, -4 is an empty queue, and -13 means consumed non-UTF-8 data (use `receive_into` for binary data). No caller-managed Buffer needs freeing. The text API also works on the Rust backend using the same bounded queue core. Buffer-based operations and WebSocket observations remain Astra-specific.
 
 ## EventEmitter
 
@@ -35,8 +35,8 @@ Each emitter owns separate subscriptions. Every matching subscription receives i
 | `on(name: &str)` | New EventSubscription |
 | `once(name: &str)` | New one-shot EventSubscription |
 | `emit(name: &str, payload: Buffer)` | Copy binary data to matching subscriptions; count delivered |
-| `emitText(name: &str, payload: &str)` | Emit UTF-8 text |
-| `emitEmpty(name: &str)` | Emit without data |
+| `emit_text(name: &str, payload: &str)` | Emit UTF-8 text |
+| `emit_empty(name: &str)` | Emit without data |
 | `off(subscription: EventSubscription)` | Remove subscription belonging to this emitter |
 | `valid()` / `status()` | Liveness and result status |
 | `close()` | Close emitter and all its subscriptions |
@@ -45,12 +45,12 @@ Each emitter owns separate subscriptions. Every matching subscription receives i
 
 | Method | Meaning |
 |---|---|
-| `nextText()` | Next text string, closes result automatically (empty on failure/empty queue) |
-| `receiveText()` / `next()` | Managed text event with metadata; status -4 empty, -13 invalid UTF-8 |
+| `next_text()` | Next text string, closes result automatically (empty on failure/empty queue) |
+| `receive_text()` / `next()` | Managed text event with metadata; status -4 empty, -13 invalid UTF-8 |
 | `receive(data: Buffer, name: Buffer)` | Fetch event with payload and name, trim both only on success |
-| `receiveInto(data: Buffer)` | Fetch payload; use for exact-name subscriptions |
+| `receive_into(data: Buffer)` | Fetch payload; use for exact-name subscriptions |
 | `pending()` | Pending event count |
-| `pendingLength()` | Next payload length, -4 if empty |
+| `pending_length()` | Next payload length, -4 if empty |
 | `dropped()` | Cumulative notifications lost due to capacity in protocol observations |
 | `valid()` / `status()` / `close()` | Resource lifecycle |
 
@@ -82,8 +82,8 @@ Descriptors contain little-endian i64 values; name, payload and descriptors must
 
 ### Binary events
 
-`emitBytes(name,Vec<int>)` accepts byte values 0–255, including NUL and
-non-UTF-8, up to 524288 bytes per message. `receiveBytes()` returns an
+`emit_bytes(name,Vec<int>)` accepts byte values 0–255, including NUL and
+non-UTF-8, up to 524288 bytes per message. `receive_bytes()` returns an
 `EventBinary`: `valid()`, `name()`, `bytes()` (independent copy),
 `status`, `code`, `source`, `name_length`, and `close()`.
 An empty event succeeds with status 0; an empty queue has negative

@@ -55,8 +55,8 @@ test('counter, button event, slider event and text input mutate actual WASM sign
   assert.equal(r.event(input,0,'Ana').nodes[input].text,'Ana');
 });
 test('editing code changes WASM geometry and text, not a JS mock',async()=>{
-  const a=await runtime(program('app.widgetJson("Rectangle","", "{\\"width\\":120,\\"height\\":48,\\"background\\":\\"#112233\\"}")\napp.text("Before", 20, 16777215)'));
-  const b=await runtime(program('app.widgetJson("Rectangle","", "{\\"width\\":240,\\"height\\":64,\\"background\\":\\"#112233\\"}")\napp.text("After", 24, 16777215)'));
+  const a=await runtime(program('app.widget_json("Rectangle","", "{\\"width\\":120,\\"height\\":48,\\"background\\":\\"#112233\\"}")\napp.text("Before", 20, 16777215)'));
+  const b=await runtime(program('app.widget_json("Rectangle","", "{\\"width\\":240,\\"height\\":64,\\"background\\":\\"#112233\\"}")\napp.text("After", 24, 16777215)'));
   assert.equal(a.model.nodes.find(n=>n.kind===70&&n.h===48).w,120);
   assert.equal(b.model.nodes.find(n=>n.kind===70&&n.h===64).w,240);
   assert.ok(b.model.nodes.some(n=>n.text==='After'&&n.size===24));
@@ -64,15 +64,15 @@ test('editing code changes WASM geometry and text, not a JS mock',async()=>{
 });
 test('supported control/layout methods also mount the real web form',async()=>{
   const body=[
-    'app.rootLayout("VStack", "{\\"padding\\":10,\\"spacing\\":6,\\"alignment\\":\\"stretch\\",\\"width\\":\\"Window.width\\",\\"height\\":\\"Window.height\\"}")',
+    'app.root_layout("VStack", "{\\"padding\\":10,\\"spacing\\":6,\\"alignment\\":\\"stretch\\",\\"width\\":\\"Window.width\\",\\"height\\":\\"Window.height\\"}")',
     'app.toggle("Enabled", true)',
     'app.checkbox("Check", false)',
-    'app.textArea("Notes", 220, 60)',
-    'app.beginContainer("VStack","{\\"alignment\\":\\"stretch\\",\\"spacing\\":4}")',
+    'app.text_area("Notes", 220, 60)',
+    'app.begin_container("VStack","{\\"alignment\\":\\"stretch\\",\\"spacing\\":4}")',
     'app.spacer(8)',
     'app.divider(4210752)',
-    'app.widgetJson("Spinner","","{\\"radius\\":12}")',
-    'app.endContainer()',
+    'app.widget_json("Spinner","","{\\"radius\\":12}")',
+    'app.end_container()',
     'app.rectangle(100,40,16711680)'
   ].join('\n');
   const {model}=await runtime(program(body));
@@ -80,20 +80,20 @@ test('supported control/layout methods also mount the real web form',async()=>{
 });
 test('only literals, named approved controls and restricted JSON can reach WASM',async()=>{
   const reject=[
-    'app.widgetJson("WebView","","{\\"url\\":\\"https://example.com\\"}")',
-    'app.widgetJson("Image","file.png","{}")',
-    'app.widgetJson("Text","secret","{\\"onClick\\":\\"command()\\"}")',
-    'app.widgetJson("Text","x","{\\"anchor\\":\\"bottomRight\\\"}")',
-    'app.widgetJson("Text","x","{\\"__proto__\\":{}}")',
+    'app.widget_json("WebView","","{\\"url\\":\\"https://example.com\\"}")',
+    'app.widget_json("Image","file.png","{}")',
+    'app.widget_json("Text","secret","{\\"onClick\\":\\"command()\\"}")',
+    'app.widget_json("Text","x","{\\"anchor\\":\\"bottomRight\\\"}")',
+    'app.widget_json("Text","x","{\\"__proto__\\":{}}")',
     'app.text("${network()}",16,16777215)',
     'app.background(System::env("HOME"))',
     'app.text("ok", 10 + 2, 16777215)',
-    'app.buttonEvent("A",100,40,1)\napp.buttonEvent("B",100,40,1)',
-    'app.beginHStack("{}")\napp.text("missing explicit width",18,16777215)\napp.endContainer()',
-    'app.beginZStack("{}")',
-    'app.endContainer()',
+    'app.button_event("A",100,40,1)\napp.button_event("B",100,40,1)',
+    'app.begin_hstack("{}")\napp.text("missing explicit width",18,16777215)\napp.end_container()',
+    'app.begin_zstack("{}")',
+    'app.end_container()',
     'other.text("x",16,16777215)',
-    'app.text("x",16,16777215)\napp.rootLayout("VStack","{}")',
+    'app.text("x",16,16777215)\napp.root_layout("VStack","{}")',
     'app.show()\napp.text("x",16,16777215)',
     'app.text("x",16,16777215); evil()'
   ];
@@ -198,8 +198,8 @@ test('ordinary UIKit guides use typed code snippets and retain advanced JSON API
   for(const path of ['../docs/native-uikit.md','../docs/en/native-uikit.md','../docs/pt-br/native-uikit.md']){
     const source=await readFile(new URL(path,import.meta.url),'utf8');
     const snippets=[...source.matchAll(/```mikasa\n([\s\S]*?)```/g)].map(m=>m[1]);
-    assert.ok(snippets.some(s=>s.includes('Anchor::bottomRight(8)')));
-    assert.ok(snippets.every(s=>!s.match(/\.(?:widgetJson|rootLayout|beginZStack|beginContainer)\(/)));
-    assert.ok(source.includes('widgetJson(kind:'));
+    assert.ok(snippets.some(s=>s.includes('Anchor::bottom_right(8)')));
+    assert.ok(snippets.every(s=>!s.match(/\.(?:widget_json|root_layout|begin_zstack|begin_container)\(/)));
+    assert.ok(source.includes('widget_json(kind:'));
   }
 });

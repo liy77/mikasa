@@ -53,11 +53,11 @@ Use diretamente os métodos estáticos de `System`; valores escalares não preci
 import { System } from @system
 
 func main() {
-    start = System::monotonicMillis()
-    System::sleepMillis(10)
-    println(System::monotonicMillis() >= start)
-    println(System::wallMillis() > 0)
-    println(System::processId() > 0 && System::availableParallelism() > 0)
+    start = System::monotonic_millis()
+    System::sleep_millis(10)
+    println(System::monotonic_millis() >= start)
+    println(System::wall_millis() > 0)
+    println(System::process_id() > 0 && System::available_parallelism() > 0)
 }
 ```
 
@@ -89,9 +89,9 @@ A classe devolve caminhos/plataforma como strings; não é necessário escrever 
 import { System } from @system
 
 func main() {
-    println(System::currentDirectory())
-    println(System::tempDirectory())
-    println(System::executablePath())
+    println(System::current_directory())
+    println(System::temp_directory())
+    println(System::executable_path())
     println(System::platform())
     println(System::architecture())
 }
@@ -177,19 +177,19 @@ Importe System de @system. É uma classe utilitária estática baseada no mesmo 
 
 | Métodos estáticos | Resultado |
 | --- | --- |
-| System::wallNanos(), System::wallMillis() | Timestamp Unix do host |
-| System::monotonicNanos(), System::monotonicMillis() | Relógio monotônico da execução |
-| System::sleepNanos(nanos), System::sleepMillis(millis) | 0 ou erro negativo; bloqueia a thread chamadora |
-| System::processId(), System::availableParallelism() | PID real do host e estimativa de paralelismo pelo SO |
-| System::currentDirectory(), System::tempDirectory(), System::executablePath() | Caminhos do host em texto UTF-8 |
+| System::wall_nanos(), System::wall_millis() | Timestamp Unix do host |
+| System::monotonic_nanos(), System::monotonic_millis() | Relógio monotônico da execução |
+| System::sleep_nanos(nanos), System::sleep_millis(millis) | 0 ou erro negativo; bloqueia a thread chamadora |
+| System::process_id(), System::available_parallelism() | PID real do host e estimativa de paralelismo pelo SO |
+| System::current_directory(), System::temp_directory(), System::executable_path() | Caminhos do host em texto UTF-8 |
 | System::platform(), System::architecture() | Strings de sistema operacional e arquitetura |
-| System::osName(), System::osVersion(), System::kernelVersion(), System::hostname(), System::cpuBrand() | Strings de informações do SO e da CPU |
-| System::memoryTotal(), System::memoryAvailable(), System::memoryUsed(), System::memoryFree(), System::swapTotal(), System::swapUsed() | Quantidades de memória em bytes |
-| System::uptimeSeconds(), System::bootTime() | Segundos de uptime e segundos Unix de inicialização |
-| System::physicalCores(), System::logicalCores() | Quantidade de núcleos físicos/lógicos |
-| System::cpuUsageBasisPoints(), System::refresh() | Uso de CPU em pontos-base e status de atualização da amostra |
-| System::residentMemory(), System::virtualMemory() | Memória residente/virtual do processo do host em bytes |
-| System::snapshotInto(output), System::disksInto(output), System::networksInto(output), System::cpusInto(output) | Bytes JSON escritos em Buffer ou código negativo |
+| System::os_name(), System::os_version(), System::kernel_version(), System::hostname(), System::cpu_brand() | Strings de informações do SO e da CPU |
+| System::memory_total(), System::memory_available(), System::memory_used(), System::memory_free(), System::swap_total(), System::swap_used() | Quantidades de memória em bytes |
+| System::uptime_seconds(), System::boot_time() | Segundos de uptime e segundos Unix de inicialização |
+| System::physical_cores(), System::logical_cores() | Quantidade de núcleos físicos/lógicos |
+| System::cpu_usage_basis_points(), System::refresh() | Uso de CPU em pontos-base e status de atualização da amostra |
+| System::resident_memory(), System::virtual_memory() | Memória residente/virtual do processo do host em bytes |
+| System::snapshot_into(output), System::disks_into(output), System::networks_into(output), System::cpus_into(output) | Bytes JSON escritos em Buffer ou código negativo |
 
 Métodos numéricos preservam os erros, limites do relógio e semântica de amostragem do serviço bruto. Em AOT com broker, os dados são do host do broker. Os métodos de texto utilizam o auxiliar existente com limite de 32 KiB. Os métodos JSON recebem um Buffer explícito: a capacidade é verificada, resultados negativos preservam a saída e o retorno em bytes não inclui terminador. O tamanho do Buffer permanece igual para reaproveitamento.
 
@@ -200,14 +200,14 @@ import { Buffer } from @buffer
 func main() {
     println(System::platform())
     println(System::architecture())
-    start = System::monotonicNanos()
-    println(System::sleepMillis(10) == 0)
-    println(System::monotonicNanos() >= start)
+    start = System::monotonic_nanos()
+    println(System::sleep_millis(10) == 0)
+    println(System::monotonic_nanos() >= start)
     snapshot = Buffer::alloc(32768)
-    n = System::snapshotInto(snapshot)
+    n = System::snapshot_into(snapshot)
     if n > 0 {
         exact = snapshot.slice(0,n)
-        println(exact.toString())
+        println(exact.to_string())
         exact.free()
     }
     snapshot.free()
@@ -285,7 +285,7 @@ primária do dispositivo, não necessariamente a arquitetura do processo.
 
 ## Uso real de recursos POSIX
 
-`System::processUsage()` retorna o record `ProcessUsage`, com snapshot de getrusage do processo hospedeiro atual: status, userNanos, kernelNanos, peakResidentBytes (RSS máximo, convertido da unidade do SO), minorFaults, majorFaults, voluntarySwitches, involuntarySwitches, blockInputs e blockOutputs. Os últimos seis campos são contadores do kernel, não bytes. `System::filesystemUsage(path)` usa statvfs em caminho absoluto explícito; retorna FilesystemUsage com status, blockBytes, totalBytes, freeBytes, availableBytes, totalInodes e availableInodes. Não lê conteúdo de arquivos. Status 0 é sucesso; se negativo, os demais campos são zero. Linux, Android, macOS e iOS têm implementação POSIX; Windows e outros alvos retornam -11 (não suportado). O processo medido no AOT hospedado é o broker, não o convidado PE/ELF.
+`System::process_usage()` retorna o record `ProcessUsage`, com snapshot de getrusage do processo hospedeiro atual: status, user_nanos, kernel_nanos, peak_resident_bytes (RSS máximo, convertido da unidade do SO), minor_faults, major_faults, voluntary_switches, involuntary_switches, block_inputs e block_outputs. Os últimos seis campos são contadores do kernel, não bytes. `System::filesystem_usage(path)` usa statvfs em caminho absoluto explícito; retorna FilesystemUsage com status, block_bytes, total_bytes, free_bytes, available_bytes, total_inodes e available_inodes. Não lê conteúdo de arquivos. Status 0 é sucesso; se negativo, os demais campos são zero. Linux, Android, macOS e iOS têm implementação POSIX; Windows e outros alvos retornam -11 (não suportado). O processo medido no AOT hospedado é o broker, não o convidado PE/ELF.
 
 - `system_process_usage_into(offset,capacity)`: operação 1430, escreve exatamente 72 bytes com os nove valores (sem status) i64 little-endian na ordem descrita.
 - `system_filesystem_usage_into(path_offset,path_length,offset,capacity)`: operação 1431, escreve 48 bytes com os seis valores i64 na ordem descrita. Entrada UTF-8 de até 4096 bytes; erros não alteram a saída.
@@ -293,17 +293,17 @@ primária do dispositivo, não necessariamente a arquitetura do processo.
 ```mika
 import { System, ProcessUsage, FilesystemUsage } from @system
 func main() {
-    usage = System::processUsage()
-    if usage.status == 0 { println(usage.peakResidentBytes) }
-    disk = System::filesystemUsage(System::currentDirectory())
-    if disk.status == 0 { println(disk.availableBytes) }
+    usage = System::process_usage()
+    if usage.status == 0 { println(usage.peak_resident_bytes) }
+    disk = System::filesystem_usage(System::current_directory())
+    if disk.status == 0 { println(disk.available_bytes) }
 }
 ```
 
 ## Selecionar uma foto
 
-Com `--services`, consulte `System::hasImagePicker()` antes de chamar `System::pickImage()` ou seu equivalente `System::openGallery()`. Ambos aguardam uma imagem e retornam o caminho ou texto vazio em caso de cancelamento ou erro. A disponibilidade do seletor não implica permissão para ler a galeria.
+Com `--services`, consulte `System::has_image_picker()` antes de chamar `System::pick_image()` ou seu equivalente `System::open_gallery()`. Ambos aguardam uma imagem e retornam o caminho ou texto vazio em caso de cancelamento ou erro. A disponibilidade do seletor não implica permissão para ler a galeria.
 
-`System::pickImageInto(output)` recebe um Buffer gravável e retorna a quantidade de bytes UTF-8. Em caso de sucesso, ajuste o tamanho do buffer a essa quantidade. Zero indica cancelamento. Os erros são argumentos inválidos (-1), falha do sistema (-5), espaço insuficiente (-6), seletor indisponível (-8), UTF-8 inválido (-10) e acesso negado (-13).
+`System::pick_image_into(output)` recebe um Buffer gravável e retorna a quantidade de bytes UTF-8. Em caso de sucesso, ajuste o tamanho do buffer a essa quantidade. Zero indica cancelamento. Os erros são argumentos inválidos (-1), falha do sistema (-5), espaço insuficiente (-6), seletor indisponível (-8), UTF-8 inválido (-10) e acesso negado (-13).
 
 O Windows usa o diálogo do sistema via Windows PowerShell. O Linux precisa de sessão gráfica e Zenity ou KDialog. O macOS aceita o seletor de linha de comando ou NSOpenPanel. No iOS e Android, integre os [adaptadores nativos](../../examples/gallery/README.md) e execute a VM fora da thread da interface. O usuário libera apenas a foto escolhida. Os adaptadores retornam cópias temporárias. Na linha de comando do desktop, o caminho aponta para o original.

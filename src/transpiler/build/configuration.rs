@@ -140,7 +140,18 @@ impl RustTarget {
             Cow::Borrowed(_) => None,
             Cow::Owned(text) => Some(text),
         };
-        Ok(classes.map(Cow::Owned).unwrap_or(lowered))
+        let current = classes.map(Cow::Owned).unwrap_or(lowered);
+        // Names the library had before; the program's own ones stay as they are.
+        if mikasa_syntax::old_names::uses(&current).is_empty() {
+            return Ok(current);
+        }
+        let own = mikasa_syntax::old_names::declared_near(path, &current);
+        mikasa_syntax::old_names::warn(&current, path, &own);
+        let renamed = match mikasa_syntax::old_names::rewrite(&current, &own) {
+            Cow::Borrowed(_) => None,
+            Cow::Owned(text) => Some(text),
+        };
+        Ok(renamed.map(Cow::Owned).unwrap_or(current))
     }
 
     fn discover(&self) -> Result<TargetFacts, String> {

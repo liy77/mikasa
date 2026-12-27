@@ -75,7 +75,7 @@ func main() {
         Ok(path) => println(path),
         Err(code) => println(code),
     }
-    missing = File::openRead("managed-missing.txt")
+    missing = File::open_read("managed-missing.txt")
     println(!missing.valid() && missing.status() == -2)
 }
 "#;

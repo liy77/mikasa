@@ -2,25 +2,25 @@ import { System, ProcessUsage, FilesystemUsage } from @system
 import { Cpu } from @cpu
 
 func main() {
-    before = System::processUsage()
-    disk = System::filesystemUsage(System::currentDirectory())
-    if System::isWindows() {
+    before = System::process_usage()
+    disk = System::filesystem_usage(System::current_directory())
+    if System::is_windows() {
         println(before.status == -11)
         println(disk.status == -11)
-        println(before.peakResidentBytes == 0)
-        println(disk.totalBytes == 0)
+        println(before.peak_resident_bytes == 0)
+        println(disk.total_bytes == 0)
     } else {
-        println(before.status == 0 && before.userNanos >= 0 && before.kernelNanos >= 0)
-        println(before.peakResidentBytes > 0 && before.minorFaults >= 0 && before.majorFaults >= 0)
-        println(disk.status == 0 && disk.blockBytes > 0 && disk.totalBytes > 0)
-        println(disk.availableBytes >= 0 && disk.availableBytes <= disk.freeBytes && disk.freeBytes <= disk.totalBytes)
+        println(before.status == 0 && before.user_nanos >= 0 && before.kernel_nanos >= 0)
+        println(before.peak_resident_bytes > 0 && before.minor_faults >= 0 && before.major_faults >= 0)
+        println(disk.status == 0 && disk.block_bytes > 0 && disk.total_bytes > 0)
+        println(disk.available_bytes >= 0 && disk.available_bytes <= disk.free_bytes && disk.free_bytes <= disk.total_bytes)
     }
-    after = System::processUsage()
+    after = System::process_usage()
     println(after.status == before.status)
-    println(after.userNanos >= before.userNanos && after.kernelNanos >= before.kernelNanos)
-    invalid = System::filesystemUsage("relative-path")
-    println(invalid.status < 0 && invalid.totalBytes == 0)
-    println(Cpu::hasFeature("sse2") == 1)
-    println(Cpu::hasFeature("notafeature") == -1)
-    println(Cpu::hasFeature("") == -1)
+    println(after.user_nanos >= before.user_nanos && after.kernel_nanos >= before.kernel_nanos)
+    invalid = System::filesystem_usage("relative-path")
+    println(invalid.status < 0 && invalid.total_bytes == 0)
+    println(Cpu::has_feature("sse2") == 1)
+    println(Cpu::has_feature("notafeature") == -1)
+    println(Cpu::has_feature("") == -1)
 }

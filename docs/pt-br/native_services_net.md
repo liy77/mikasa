@@ -177,7 +177,7 @@ func main() {
     addr = Buffer::alloc(64)
     n = socket_local_into(listener,addr)
     addr.truncate(n)
-    println(addr.toString())
+    println(addr.to_string())
     addr.free()
     status = socket_close(listener)
 }
@@ -185,9 +185,9 @@ func main() {
 
 ## Subfaixas de Buffer gerenciado sem fatia extra
 
-`TcpSocket.readIntoAt(buffer,index,count)`, `readExactIntoAt`, `writeFromAt`,
-`writeAllFromAt` e `peekIntoAt`, além de `UdpSocket.sendFromAt`, `receiveIntoAt`
-e `peekIntoAt` em UDP conectado, transferem diretamente para uma subfaixa validada
+`TcpSocket.read_into_at(buffer,index,count)`, `read_exact_into_at`, `write_from_at`,
+`write_all_from_at` e `peek_into_at`, além de `UdpSocket.send_from_at`, `receive_into_at`
+e `peek_into_at` em UDP conectado, transferem diretamente para uma subfaixa validada
 de um Buffer existente, sem alocar uma fatia temporária ou copiar os bytes na aplicação; as cópias normais do SO e do transporte de serviços continuam existindo.
 Faixas inválidas retornam -3 e buffers inválidos/encerrados retornam -2 antes de I/O.
 Índices e contagens são de bytes, não caracteres; leitura/peek preservam bytes fora

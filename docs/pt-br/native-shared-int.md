@@ -17,11 +17,11 @@ import { IntBorrow } from @borrow
 func main() {
     a = RcInt::new(7)
     b = a.retain()
-    println(b.strongCount())
+    println(b.strong_count())
     a.close()
     b.close()
     cell = RefCellInt::new(1)
-    w = cell.borrowMut()
+    w = cell.borrow_mut()
     w.set(10)
     w.close()
     r = cell.borrow()
@@ -39,9 +39,9 @@ pertence ao registro da sua execução; é um inteiro positivo, nunca endereço.
 
 | Classe | Operações |
 | --- | --- |
-| RcInt | new(value), retain(), strongCount(), read(), close() |
+| RcInt | new(value), retain(), strong_count(), read(), close() |
 | CellInt | new(value), read(), set(value), replace(value), close() |
-| RefCellInt | new(value), borrow(), borrowMut(), close() |
+| RefCellInt | new(value), borrow(), borrow_mut(), close() |
 | IntBorrow | read(), set(value) (apenas empréstimo mutável único), close() |
 | IntAccess | status e value; value só é significativo quando status == 0 |
 
@@ -68,7 +68,7 @@ Veja o [exemplo](../../examples/native/shared_int_example.mika).
 ## Referências fracas
 
 RcInt.downgrade() devolve um WeakInt, token que não mantém o valor.
-retain() cria outro token fraco; strongCount() retorna zero depois que
+retain() cria outro token fraco; strong_count() retorna zero depois que
 o último proprietário forte fecha, alive() é falso, e upgrade() falha
 com RcInt de status -2. Enquanto o valor vive, upgrade() cria um novo
 proprietário forte. WeakInt.valid() verifica o token, não o valor.

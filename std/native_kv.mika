@@ -14,14 +14,14 @@ func int __kv_call(op: int, path: &str, key: &str, value: &str, expected: &str, 
     kat = pat + pn
     vat = kat + kn
     eat = vat + vn
-    record.writeInt64LE(0,base+pat)
-    record.writeInt64LE(8,pn)
-    record.writeInt64LE(16,base+kat)
-    record.writeInt64LE(24,kn)
-    record.writeInt64LE(32,base+vat)
-    record.writeInt64LE(40,vn)
-    record.writeInt64LE(48,base+eat)
-    record.writeInt64LE(56,en)
+    record.write_int64_le(0,base+pat)
+    record.write_int64_le(8,pn)
+    record.write_int64_le(16,base+kat)
+    record.write_int64_le(24,kn)
+    record.write_int64_le(32,base+vat)
+    record.write_int64_le(40,vn)
+    record.write_int64_le(48,base+eat)
+    record.write_int64_le(56,en)
     record.write(path,pat)
     record.write(key,kat)
     record.write(value,vat)
@@ -33,7 +33,7 @@ func int __kv_call(op: int, path: &str, key: &str, value: &str, expected: &str, 
 
 class KvStore {
     reserved: int
-    static int getInto(path: &str, key: &str, output: Buffer) {
+    static int get_into(path: &str, key: &str, output: Buffer) {
         cap = output.length()
         if cap < 0 { return -3 }
         at = __mika_buffer_base(output,cap)
@@ -45,13 +45,13 @@ class KvStore {
     static int delete(path: &str, key: &str) {
         return __kv_call(1532,path,key,"","",0,0)
     }
-    static int countPrefix(path: &str, prefix: &str) {
+    static int count_prefix(path: &str, prefix: &str) {
         return __kv_call(1534,path,prefix,"","",0,0)
     }
-    static int putIfAbsent(path: &str, key: &str, value: &str) {
+    static int put_if_absent(path: &str, key: &str, value: &str) {
         return __kv_call(1535,path,key,value,"",0,0)
     }
-    static int compareExchange(path: &str, key: &str, expected: &str, value: &str) {
+    static int compare_exchange(path: &str, key: &str, expected: &str, value: &str) {
         return __kv_call(1533,path,key,value,expected,0,0)
     }
 }

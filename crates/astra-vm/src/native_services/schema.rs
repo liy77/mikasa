@@ -36,7 +36,7 @@ impl SchemaState {
                 let Ok(text) = std::str::from_utf8(&bank[r]) else {
                     return Ok(-10);
                 };
-                let schema = Schema::fromSpec(text);
+                let schema = Schema::from_spec(text);
                 if !schema.valid() {
                     return Ok(-3);
                 }
@@ -50,7 +50,7 @@ impl SchemaState {
                     return Ok(-10);
                 };
                 let result = if let Some(schema) = self.schemas.get(&a) {
-                    schema.safeParse(text)
+                    schema.safe_parse(text)
                 } else {
                     SchemaResult::error("", "invalid or closed schema")
                 };
@@ -92,8 +92,8 @@ impl SchemaState {
                     return Ok(-7);
                 };
                 Ok(match b {
-                    0 => s.minLength(c),
-                    1 => s.maxLength(c),
+                    0 => s.min_length(c),
+                    1 => s.max_length(c),
                     2 => s.min(c),
                     3 => s.max(c),
                     4 => s.optional(),
@@ -120,7 +120,7 @@ impl SchemaState {
                 let Some(child) = self.schemas.remove(&a) else {
                     return Ok(-7);
                 };
-                let schema = Schema::arrayOf(child);
+                let schema = Schema::array_of(child);
                 if !schema.valid() {
                     return Ok(-3);
                 }
@@ -137,7 +137,7 @@ impl SchemaState {
                     return Ok(-10);
                 };
                 Ok(if d == 0 {
-                    s.defaultJson(text)
+                    s.default_json(text)
                 } else if d == 1 {
                     s.unknown(text)
                 } else {

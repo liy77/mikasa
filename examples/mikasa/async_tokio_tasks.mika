@@ -1,7 +1,7 @@
 import { Task, Promise, await_task } from @async
 
 async func int main() {
-    if Task::setWorkerLimit(2) != 1 { return 1 }
+    if Task::set_worker_limit(2) != 1 { return 1 }
     slow = Task::sleep(30000, 9)
     fast = Task::sleep(10, 42)
     extra = Task::sleep(1, 0)
@@ -39,10 +39,10 @@ async func int main() {
     work.close()
 
     hash = Task::hash("abc")
-    hashed = await hash.waitAsync(5000)
+    hashed = await hash.wait_async(5000)
     if hashed.status != 1 || hashed.value != -1792535898324117685 { return 14 }
     hash.close()
-    if Task::activeWorkers() != 0 || Task::liveCount() != 0 { return 15 }
+    if Task::active_workers() != 0 || Task::live_count() != 0 { return 15 }
     println!("Tokio Task and Promise: 42")
     return 0
 }

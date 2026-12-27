@@ -141,7 +141,7 @@ class HttpRequest {
     static HttpRequest options(url: &str) { return HttpRequest::create("OPTIONS",url) }
     static HttpRequest trace(url: &str) { return HttpRequest::create("TRACE",url) }
     static HttpRequest connect(url: &str) { return HttpRequest::create("CONNECT",url) }
-    static HttpRequest queryRequest(url: &str) { return HttpRequest::create("QUERY",url) }
+    static HttpRequest query_request(url: &str) { return HttpRequest::create("QUERY",url) }
     int protocol(version: int) { return native_service(680,self.handle,version,0,0) }
     static HttpRequest get(url: &str) {
         return HttpRequest { handle: __mika_http_request("GET",url) }
@@ -156,7 +156,7 @@ class HttpRequest {
         if status_code < 0 { return status_code }
         return http_header_text(self.handle,name,value)
     }
-    int headerBytes(name: &str, value: Buffer) {
+    int header_bytes(name: &str, value: Buffer) {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
         n_n = name.byte_len()
@@ -177,12 +177,12 @@ class HttpRequest {
         if status_code < 0 { return status_code }
         return http_set_body_buffer(self.handle,data)
     }
-    int bodyFile(path: &str) {
+    int body_file(path: &str) {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
         return http_set_body_file(self.handle,path)
     }
-    int bodyText(text: &str) {
+    int body_text(text: &str) {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
         return __mika_http_text(self.handle,652,text)
@@ -197,13 +197,13 @@ class HttpRequest {
         if status_code < 0 { return status_code }
         return native_service(654,self.handle,limit,0,0)
     }
-    int addRoot(certificate: Buffer) {
+    int add_root(certificate: Buffer) {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
         return http_add_root_buffer(self.handle,certificate)
     }
     // Adds to the end of the body, for one larger than the Buffer pool.
-    int appendBody(data: Buffer) {
+    int append_body(data: Buffer) {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
         data_n = __mika_buffer_size(data)
@@ -239,13 +239,13 @@ class HttpRequest {
         if status_code < 0 { return status_code }
         return __mika_http_pair(self.handle,673,name,value)
     }
-    int formField(name: &str, value: &str) {
+    int form_field(name: &str, value: &str) {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
         return __mika_http_pair(self.handle,674,name,value)
     }
-    // A part of a multipart/form-data body; fileName and mediaType may be empty.
-    int part(name: &str, fileName: &str, mediaType: &str, data: Buffer) {
+    // A part of a multipart/form-data body; file_name and media_type may be empty.
+    int part(name: &str, file_name: &str, media_type: &str, data: Buffer) {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
         d_n = __mika_buffer_size(data)
@@ -253,10 +253,10 @@ class HttpRequest {
         n = Buffer::from(name)
         n_n = __mika_buffer_size(n)
         n_at = __mika_buffer_base(n,n_n)
-        f = Buffer::from(fileName)
+        f = Buffer::from(file_name)
         f_n = __mika_buffer_size(f)
         f_at = __mika_buffer_base(f,f_n)
-        m = Buffer::from(mediaType)
+        m = Buffer::from(media_type)
         m_n = __mika_buffer_size(m)
         m_at = __mika_buffer_base(m,m_n)
         desc = __mika_buffer_words([n_at,n_n,f_at,f_n,m_at,m_n,d_at,d_n])
@@ -268,12 +268,12 @@ class HttpRequest {
         _released_n = native_service(753,n.handle,0,0,0)
         return result
     }
-    int crossOrigin() {
+    int cross_origin() {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
         return native_service(666,self.handle,1,0,0)
     }
-    int systemRoots() {
+    int system_roots() {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
         return native_service(666,self.handle,2,0,0)
@@ -294,7 +294,7 @@ class HttpRequest {
         return __mika_http_text(self.handle,671,url)
     }
     // Connects in the background, so that the next request to this host starts at once.
-    int connectAhead() {
+    int connect_ahead() {
         status_code = __mika_http_check(self.handle,1)
         if status_code < 0 { return status_code }
         return native_service(672,self.handle,0,0,0)
@@ -306,7 +306,7 @@ class HttpRequest {
         if status_code < 0 { return HttpResponse { handle: status_code } }
         return HttpResponse { handle: native_service(677,current,0,0,0) }
     }
-    // Writes the answer to a file; bodyLength() is then the size of the file.
+    // Writes the answer to a file; body_length() is then the size of the file.
     HttpResponse download(path: &str) {
         current = self.handle
         status_code = __mika_http_check(current,1)
@@ -314,16 +314,16 @@ class HttpRequest {
         return HttpResponse { handle: __mika_http_text(current,669,path) }
     }
     // The same, but the file takes its place only when it is complete, and has a largest size.
-    HttpResponse sendToFile(path: &str, limit: int) {
+    HttpResponse send_to_file(path: &str, limit: int) {
         current = self.handle
         status_code = __mika_http_check(current,1)
         if status_code < 0 { return HttpResponse { handle: status_code } }
         return HttpResponse { handle: http_send_to_file(current,path,limit) }
     }
     // Consume the full response, check its HTTP status and return the byte count.
-    int sendChecked(expectedStatus: int) {
+    int send_checked(expected_status: int) {
         if self.handle < 0 { return self.handle }
-        return native_service(679,self.handle,expectedStatus,0,0)
+        return native_service(679,self.handle,expected_status,0,0)
     }
     HttpResponse send() {
         current = self.handle
@@ -358,17 +358,17 @@ class HttpResponse {
     }
     // After start(): the next line without its end, as soon as it arrives; its size, or -15
     // after the last. The Buffer keeps its capacity, so one serves for all lines.
-    int readLine(data: Buffer) { return __mika_http_output(self.handle,676,data,false) }
-    int bodyLength() {
+    int read_line(data: Buffer) { return __mika_http_output(self.handle,676,data,false) }
+    int body_length() {
         if self.handle < 0 { return self.handle }
         return native_service(662,self.handle,0,0,0)
     }
     int receive(data: Buffer) { return __mika_http_output(self.handle,658,data,true) }
-    int readInto(data: Buffer) { return __mika_http_output(self.handle,658,data,false) }
-    int finalUrl(data: Buffer) { return __mika_http_output(self.handle,661,data,true) }
+    int read_into(data: Buffer) { return __mika_http_output(self.handle,658,data,false) }
+    int final_url(data: Buffer) { return __mika_http_output(self.handle,661,data,true) }
     int headers(data: Buffer) { return __mika_http_output(self.handle,657,data,true) }
     int header(name: &str, data: Buffer) { return __mika_http_header_at(self.handle,name,0,data) }
-    int headerAt(name: &str, occurrence: int, data: Buffer) {
+    int header_at(name: &str, occurrence: int, data: Buffer) {
         return __mika_http_header_at(self.handle,name,occurrence,data)
     }
     int close() {
@@ -388,10 +388,10 @@ func Buffer __mika_http_server_buffer(text: &str) {
 func Buffer __mika_http_server_descriptor(a:int,b:int,c:int,d:int) {
     out = Buffer::alloc(32)
     if out.valid() {
-        out.writeInt64LE(0,a)
-        out.writeInt64LE(8,b)
-        out.writeInt64LE(16,c)
-        out.writeInt64LE(24,d)
+        out.write_int64_le(0,a)
+        out.write_int64_le(8,b)
+        out.write_int64_le(16,c)
+        out.write_int64_le(24,d)
     }
     return out
 }
@@ -403,7 +403,7 @@ func str __mika_http_server_text(handle: int, field: int) {
     else { n = native_service(1543,handle,field,__mika_buffer_base(out,4096),4096) }
     if n < 0 { out.free(); return "" }
     out.truncate(n)
-    value = out.toString()
+    value = out.to_string()
     out.free()
     return value
 }
@@ -419,10 +419,10 @@ func int __mika_secure_listen(address: &str, config: int, version: int) {
 
 class HttpServer {
     handle: int
-    static HttpServer listenHttps(address: &str, config: TlsConfig) {
+    static HttpServer listen_https(address: &str, config: TlsConfig) {
         return HttpServer { handle: __mika_secure_listen(address,config.handle,2) }
     }
-    static HttpServer listenHttp3(address: &str, config: TlsConfig) {
+    static HttpServer listen_http3(address: &str, config: TlsConfig) {
         return HttpServer { handle: __mika_secure_listen(address,config.handle,3) }
     }
     static HttpServer listen(address: &str) {
@@ -440,8 +440,8 @@ class HttpServer {
     }
     bool valid() { return self.status() == 0 }
     str address() { return __mika_http_server_text(self.handle,2) }
-    ServerRequest accept(timeoutMs: int) {
-        return ServerRequest { handle:native_service(1542,self.handle,timeoutMs,0,0) }
+    ServerRequest accept(timeout_ms: int) {
+        return ServerRequest { handle:native_service(1542,self.handle,timeout_ms,0,0) }
     }
     int close() { return native_service(1546,self.handle,0,0,0) }
 }
@@ -455,15 +455,15 @@ class ServerRequest {
     int protocol() { return native_service(1543,self.handle,3,0,0) }
     str method() { return __mika_http_server_text(self.handle,0) }
     str target() { return __mika_http_server_text(self.handle,1) }
-    int bodyLength() { return native_service(1549,self.handle,0,0,0) }
-    int bodyInto(output: Buffer) {
+    int body_length() { return native_service(1549,self.handle,0,0,0) }
+    int body_into(output: Buffer) {
         if !output.valid() { return -3 }
         n = output.length()
         result = native_service(1544,self.handle,__mika_buffer_base(output,n),n,0)
         if result >= 0 { output.truncate(result) }
         return result
     }
-    int headerInto(name: &str, occurrence: int, output: Buffer) {
+    int header_into(name: &str, occurrence: int, output: Buffer) {
         if !output.valid() || name.byte_len() > 256 { return -3 }
         temp = __mika_http_server_buffer(name)
         if !temp.valid() { return -11 }
@@ -477,24 +477,24 @@ class ServerRequest {
         if result >= 0 { output.truncate(result) }
         return result
     }
-    int respond(status: int, contentType: &str, body: Buffer, timeoutMs: int) {
-        if !body.valid() || body.length() > 1048576 || contentType.byte_len() > 256 { return -3 }
-        temp = __mika_http_server_buffer(contentType)
+    int respond(status: int, content_type: &str, body: Buffer, timeout_ms: int) {
+        if !body.valid() || body.length() > 1048576 || content_type.byte_len() > 256 { return -3 }
+        temp = __mika_http_server_buffer(content_type)
         if !temp.valid() { return -11 }
         n = temp.length()
         size = body.length()
         desc = __mika_http_server_descriptor(__mika_buffer_base(temp,n),n,__mika_buffer_base(body,size),size)
         if !desc.valid() { temp.free(); return -11 }
-        result = native_service(1545,self.handle,status,__mika_buffer_base(desc,32),timeoutMs)
+        result = native_service(1545,self.handle,status,__mika_buffer_base(desc,32),timeout_ms)
         temp.free()
         desc.free()
         return result
     }
-    int respondText(status: int, contentType: &str, body: &str, timeoutMs: int) {
+    int respond_text(status: int, content_type: &str, body: &str, timeout_ms: int) {
         if body.byte_len() > 1048576 { return -3 }
         data = __mika_http_server_buffer(body)
         if !data.valid() { return -11 }
-        result = self.respond(status,contentType,data,timeoutMs)
+        result = self.respond(status,content_type,data,timeout_ms)
         data.free()
         return result
     }

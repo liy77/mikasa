@@ -63,7 +63,7 @@ Use `tls_client_config(1)` for bundled Mozilla/WebPKI trust anchors or `tls_clie
 
 ## Local client example with TlsConfig and File
 
-Run against a TLS server on `127.0.0.1:8443` whose certificate is valid for `localhost`; put the trusted CA DER in `ca.der` in the working directory. Open the file using `File::openRead`, read into a managed Buffer and use a verified `TlsConfig::privateClient` before connecting. Never install the deterministic test CA system-wide.
+Run against a TLS server on `127.0.0.1:8443` whose certificate is valid for `localhost`; put the trusted CA DER in `ca.der` in the working directory. Open the file using `File::open_read`, read into a managed Buffer and use a verified `TlsConfig::private_client` before connecting. Never install the deterministic test CA system-wide.
 
 ```mika
 // Local TLS server: 127.0.0.1:8443, DNS identity localhost.
@@ -73,21 +73,21 @@ import { TlsConfig, TlsStream } from @tls
 import { Buffer } from @buffer
 
 func main() {
-    file = File::openRead("ca.der")
+    file = File::open_read("ca.der")
     if !file.valid() { println(file.status()) return }
     ca = Buffer::alloc(65536)
     mut total = 0
     mut count = 1
     while count > 0 && total < ca.length() {
-        count = file.readIntoAt(ca,total,ca.length()-total)
+        count = file.read_into_at(ca,total,ca.length()-total)
         if count > 0 { total += count }
     }
     file.close()
     if total <= 0 || count < 0 { println(count); ca.free(); return }
     ca.truncate(total)
-    config = TlsConfig::privateClient()
+    config = TlsConfig::private_client()
     if !config.valid() { println(config.status()); ca.free(); return }
-    added = config.addRoot(ca)
+    added = config.add_root(ca)
     ca.free()
     if added != 0 { println(added); config.close(); return }
 
@@ -140,4 +140,4 @@ These helpers use text or managed objects from [@buffer](native_services_buffer.
 
 ## PEM
 
-621 · TlsConfig::serverPem(chain: Buffer, privateKey: Buffer). Read a leaf-first PEM chain and unencrypted PEM private key. A mismatched pair fails with -12. Up to 16 certificates of 64 KiB each, at most 1 MiB of PEM chain data and 64 KiB of PEM key data. Clear the key buffer after use.
+621 · TlsConfig::server_pem(chain: Buffer, private_key: Buffer). Read a leaf-first PEM chain and unencrypted PEM private key. A mismatched pair fails with -12. Up to 16 certificates of 64 KiB each, at most 1 MiB of PEM chain data and 64 KiB of PEM key data. Clear the key buffer after use.

@@ -202,7 +202,7 @@ impl CRegistry {
 
     // Cargo adapters are trusted native libraries, but the content-addressed
     // filename must still match the actual bytes before the first load.
-    // Cache verified handles separately so an ordinary openLinked call cannot
+    // Cache verified handles separately so an ordinary open_linked call cannot
     // bypass this check. Not a sandbox against concurrent native file mutation.
     pub(crate) fn open_verified_linked(&mut self, path: &str) -> Result<i64, String> {
         use sha2::{Digest, Sha256};

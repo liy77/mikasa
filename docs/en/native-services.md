@@ -23,7 +23,7 @@ The --wsl option executes ELF in WSL while the broker stays on the Windows host;
 
 ## Managed Buffer (recommended) and raw bank reference
 
-For new programs, import `Buffer` from `@buffer` and library classes. `Buffer::alloc`, `Buffer::from` and `Buffer::fromBytes` manage allocations; `get`, `set`, `slice`, `truncate`, `toString` and `free` operate on objects without global offsets. Check results before shrinking capacity and free Buffers when done. The byte bank and descriptors below are ABI compatibility reference.
+For new programs, import `Buffer` from `@buffer` and library classes. `Buffer::alloc`, `Buffer::from` and `Buffer::from_bytes` manage allocations; `get`, `set`, `slice`, `truncate`, `to_string` and `free` operate on objects without global offsets. Check results before shrinking capacity and free Buffers when done. The byte bank and descriptors below are ABI compatibility reference.
 
 The physical bank is 32 MiB (33,554,432 bytes): the first MiB is reserved for direct service offsets and the remaining 31 MiB for managed Buffer allocations. Service calls can access only the direct area and the live managed extent; do not use manually chosen offsets in the pool. Offsets and lengths are bytes, not Unicode scalar indices. All physical buffer accesses are checked; the library never hands out raw pointers or OS descriptors. Incoming text is UTF-8. Library functions return integers: sizes, status values or positive library-local handles, with negative values for expected failures. Invalid ABI calls may trap. Each library documents its negative codes. Always check a handle or length before using it. An output capacity is explicit and does not include a trailing NUL.
 
@@ -62,14 +62,14 @@ import { Crypto, Binary } from @data
 func main() {
     input = Buffer::from("abc")
     digest = Crypto::sha256(input)
-    text = Binary::hexEncode(digest)
-    println(text.toString())
-    encoded = Binary::base64Encode(input)
+    text = Binary::hex_encode(digest)
+    println(text.to_string())
+    encoded = Binary::base64_encode(input)
     decoded = Buffer::alloc(input.length())
-    n = Binary::base64DecodeInto(encoded,decoded)
+    n = Binary::base64_decode_into(encoded,decoded)
     if n >= 0 {
         decoded.truncate(n)
-        println(decoded.toString() == input.toString())
+        println(decoded.to_string() == input.to_string())
     }
     decoded.free()
     encoded.free()

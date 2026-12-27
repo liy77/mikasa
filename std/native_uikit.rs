@@ -2895,7 +2895,7 @@ impl Rectangle {
     pub fn anchored(width: i64, height: i64, color: i64, anchor: Anchor) -> Widget {
         Widget::component(2, 31, "", [width, height, color, anchor.code()])
     }
-    pub fn anchoredRounded(
+    pub fn anchored_rounded(
         width: i64,
         height: i64,
         color: i64,
@@ -3002,24 +3002,24 @@ pub struct ButtonEvent;
 #[allow(non_snake_case)]
 impl ButtonEvent {
     #[allow(clippy::new_ret_no_self)]
-    pub fn new(label: impl AsRef<str>, width: i64, height: i64, eventId: i64) -> Widget {
-        Widget::component(2, 4, label, [width, height, eventId, 0])
+    pub fn new(label: impl AsRef<str>, width: i64, height: i64, event_id: i64) -> Widget {
+        Widget::component(2, 4, label, [width, height, event_id, 0])
     }
 }
 pub struct SliderEvent;
 #[allow(non_snake_case)]
 impl SliderEvent {
     #[allow(clippy::new_ret_no_self)]
-    pub fn new(minimum: i64, maximum: i64, value: i64, eventId: i64) -> Widget {
-        Widget::component(2, 5, "", [minimum, maximum, value, eventId])
+    pub fn new(minimum: i64, maximum: i64, value: i64, event_id: i64) -> Widget {
+        Widget::component(2, 5, "", [minimum, maximum, value, event_id])
     }
 }
 pub struct FlexSpacer;
 #[allow(non_snake_case)]
 impl FlexSpacer {
     #[allow(clippy::new_ret_no_self)]
-    pub fn new(minLength: i64) -> Widget {
-        Widget::component(2, 11, "", [minLength, 0, 0, 0])
+    pub fn new(min_length: i64) -> Widget {
+        Widget::component(2, 11, "", [min_length, 0, 0, 0])
     }
 }
 pub struct StretchDivider;
@@ -3179,13 +3179,13 @@ impl Align {
     pub fn stretch() -> i64 {
         3
     }
-    pub fn topLeading() -> i64 {
+    pub fn top_leading() -> i64 {
         4
     }
     pub fn top() -> i64 {
         5
     }
-    pub fn topTrailing() -> i64 {
+    pub fn top_trailing() -> i64 {
         6
     }
     pub fn leading() -> i64 {
@@ -3194,13 +3194,13 @@ impl Align {
     pub fn trailing() -> i64 {
         8
     }
-    pub fn bottomLeading() -> i64 {
+    pub fn bottom_leading() -> i64 {
         9
     }
     pub fn bottom() -> i64 {
         10
     }
-    pub fn bottomTrailing() -> i64 {
+    pub fn bottom_trailing() -> i64 {
         11
     }
 }
@@ -3290,49 +3290,49 @@ impl Anchor {
             margin,
         }
     }
-    pub fn topLeft(margin: i64) -> Self {
+    pub fn top_left(margin: i64) -> Self {
         Self {
             position: 5,
             margin,
         }
     }
-    pub fn topCenter(margin: i64) -> Self {
+    pub fn top_center(margin: i64) -> Self {
         Self {
             position: 6,
             margin,
         }
     }
-    pub fn topRight(margin: i64) -> Self {
+    pub fn top_right(margin: i64) -> Self {
         Self {
             position: 7,
             margin,
         }
     }
-    pub fn centerLeft(margin: i64) -> Self {
+    pub fn center_left(margin: i64) -> Self {
         Self {
             position: 8,
             margin,
         }
     }
-    pub fn centerRight(margin: i64) -> Self {
+    pub fn center_right(margin: i64) -> Self {
         Self {
             position: 9,
             margin,
         }
     }
-    pub fn bottomLeft(margin: i64) -> Self {
+    pub fn bottom_left(margin: i64) -> Self {
         Self {
             position: 10,
             margin,
         }
     }
-    pub fn bottomCenter(margin: i64) -> Self {
+    pub fn bottom_center(margin: i64) -> Self {
         Self {
             position: 11,
             margin,
         }
     }
-    pub fn bottomRight(margin: i64) -> Self {
+    pub fn bottom_right(margin: i64) -> Self {
         Self {
             position: 12,
             margin,
@@ -3385,7 +3385,7 @@ impl Window {
     pub fn rectangle(&self, width: i64, height: i64, color: i64) -> i64 {
         with_ui(|ui| ui.widget(self.handle, 4, "", width, height, color))
     }
-    pub fn textArea(&self, text: impl AsRef<str>, width: i64, height: i64) -> i64 {
+    pub fn text_area(&self, text: impl AsRef<str>, width: i64, height: i64) -> i64 {
         with_ui(|ui| ui.widget(self.handle, 5, text.as_ref(), width, height, 0))
     }
     pub fn image(&self, path: impl AsRef<str>, width: i64, height: i64) -> i64 {
@@ -3406,10 +3406,10 @@ impl Window {
     pub fn divider(&self, color: i64) -> i64 {
         with_ui(|ui| ui.widget(self.handle, 11, "", color, 0, 0))
     }
-    pub fn beginStack(&self, horizontal: bool, gap: i64, padding: i64) -> i64 {
+    pub fn begin_stack(&self, horizontal: bool, gap: i64, padding: i64) -> i64 {
         with_ui(|ui| ui.begin(self.handle, horizontal, gap, padding))
     }
-    pub fn endStack(&self) -> i64 {
+    pub fn end_stack(&self) -> i64 {
         with_ui(|ui| ui.end(self.handle))
     }
     pub fn checkbox(&self, label: impl AsRef<str>, checked: bool) -> i64 {
@@ -3428,29 +3428,29 @@ impl Window {
     pub fn spinner(&self, radius: i64, color: i64) -> i64 {
         with_ui(|ui| ui.convenience(self.handle, 3, "", [radius, color, 0, 0]))
     }
-    pub fn buttonEvent(
+    pub fn button_event(
         &self,
         label: impl AsRef<str>,
         width: i64,
         height: i64,
-        eventId: i64,
+        event_id: i64,
     ) -> i64 {
-        with_ui(|ui| ui.convenience(self.handle, 4, label.as_ref(), [width, height, eventId, 0]))
+        with_ui(|ui| ui.convenience(self.handle, 4, label.as_ref(), [width, height, event_id, 0]))
     }
-    pub fn sliderEvent(&self, min: i64, max: i64, value: i64, eventId: i64) -> i64 {
-        with_ui(|ui| ui.convenience(self.handle, 5, "", [min, max, value, eventId]))
+    pub fn slider_event(&self, min: i64, max: i64, value: i64, event_id: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 5, "", [min, max, value, event_id]))
     }
-    pub fn beginGrid(&self, columns: i64, gap: i64, cellHeight: i64) -> i64 {
-        with_ui(|ui| ui.convenience(self.handle, 6, "", [columns, gap, cellHeight, 0]))
+    pub fn begin_grid(&self, columns: i64, gap: i64, cell_height: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 6, "", [columns, gap, cell_height, 0]))
     }
-    pub fn beginScroll(&self, width: i64, height: i64, gap: i64) -> i64 {
+    pub fn begin_scroll(&self, width: i64, height: i64, gap: i64) -> i64 {
         with_ui(|ui| ui.convenience(self.handle, 7, "", [width, height, gap, 0]))
     }
-    pub fn beginList(&self, width: i64, height: i64, itemHeight: i64) -> i64 {
-        with_ui(|ui| ui.convenience(self.handle, 8, "", [width, height, itemHeight, 0]))
+    pub fn begin_list(&self, width: i64, height: i64, item_height: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 8, "", [width, height, item_height, 0]))
     }
-    pub fn beginTabs(&self, width: i64, height: i64, selected: i64, eventId: i64) -> i64 {
-        with_ui(|ui| ui.convenience(self.handle, 9, "", [width, height, selected, eventId]))
+    pub fn begin_tabs(&self, width: i64, height: i64, selected: i64, event_id: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 9, "", [width, height, selected, event_id]))
     }
     pub fn tab(&self, label: impl AsRef<str>) -> i64 {
         with_ui(|ui| ui.convenience(self.handle, 10, label.as_ref(), [0, 0, 0, 0]))
@@ -3504,35 +3504,35 @@ impl Window {
     pub fn end(&self) -> i64 {
         with_ui(|ui| ui.end(self.handle))
     }
-    pub fn widgetJson(
+    pub fn widget_json(
         &self,
         kind: impl AsRef<str>,
         label: impl AsRef<str>,
-        propertiesJson: impl AsRef<str>,
+        properties_json: impl AsRef<str>,
     ) -> i64 {
         with_ui(|ui| {
             ui.element(
                 self.handle,
                 kind.as_ref(),
                 label.as_ref(),
-                propertiesJson.as_ref(),
+                properties_json.as_ref(),
                 false,
             )
         })
     }
-    pub fn rootLayout(&self, kind: impl AsRef<str>, propertiesJson: impl AsRef<str>) -> i64 {
-        with_ui(|ui| ui.root_layout(self.handle, kind.as_ref(), propertiesJson.as_ref()))
+    pub fn root_layout(&self, kind: impl AsRef<str>, properties_json: impl AsRef<str>) -> i64 {
+        with_ui(|ui| ui.root_layout(self.handle, kind.as_ref(), properties_json.as_ref()))
     }
-    pub fn beginHStack(&self, propertiesJson: impl AsRef<str>) -> i64 {
-        self.beginContainer("HStack", propertiesJson)
+    pub fn begin_hstack(&self, properties_json: impl AsRef<str>) -> i64 {
+        self.begin_container("HStack", properties_json)
     }
-    pub fn beginVStack(&self, propertiesJson: impl AsRef<str>) -> i64 {
-        self.beginContainer("VStack", propertiesJson)
+    pub fn begin_vstack(&self, properties_json: impl AsRef<str>) -> i64 {
+        self.begin_container("VStack", properties_json)
     }
-    pub fn beginZStack(&self, propertiesJson: impl AsRef<str>) -> i64 {
-        self.beginContainer("ZStack", propertiesJson)
+    pub fn begin_zstack(&self, properties_json: impl AsRef<str>) -> i64 {
+        self.begin_container("ZStack", properties_json)
     }
-    pub fn beginStackAligned(
+    pub fn begin_stack_aligned(
         &self,
         horizontal: bool,
         spacing: i64,
@@ -3548,36 +3548,36 @@ impl Window {
             )
         })
     }
-    pub fn flexSpacer(&self, minLength: i64) -> i64 {
-        with_ui(|ui| ui.convenience(self.handle, 11, "", [minLength, 0, 0, 0]))
+    pub fn flex_spacer(&self, min_length: i64) -> i64 {
+        with_ui(|ui| ui.convenience(self.handle, 11, "", [min_length, 0, 0, 0]))
     }
-    pub fn stretchDivider(&self, thickness: i64, color: i64) -> i64 {
+    pub fn stretch_divider(&self, thickness: i64, color: i64) -> i64 {
         with_ui(|ui| ui.convenience(self.handle, 12, "", [thickness, color, 0, 0]))
     }
-    pub fn beginContainer(&self, kind: impl AsRef<str>, propertiesJson: impl AsRef<str>) -> i64 {
+    pub fn begin_container(&self, kind: impl AsRef<str>, properties_json: impl AsRef<str>) -> i64 {
         with_ui(|ui| {
             ui.element(
                 self.handle,
                 kind.as_ref(),
                 "",
-                propertiesJson.as_ref(),
+                properties_json.as_ref(),
                 true,
             )
         })
     }
-    pub fn endContainer(&self) -> i64 {
-        self.endStack()
+    pub fn end_container(&self) -> i64 {
+        self.end_stack()
     }
-    pub fn signalSlider(&self, signal: i64, minimum: i64, maximum: i64, value: i64) -> i64 {
+    pub fn signal_slider(&self, signal: i64, minimum: i64, maximum: i64, value: i64) -> i64 {
         with_ui(|ui| ui.convenience(self.handle, 14, "", [signal, minimum, maximum, value]))
     }
-    pub fn signalInt(&self, signal: i64, initial: i64) -> i64 {
+    pub fn signal_int(&self, signal: i64, initial: i64) -> i64 {
         with_ui(|ui| ui.convenience(self.handle, 15, "", [signal, initial, 0, 0]))
     }
-    pub fn signalBool(&self, signal: i64, initial: bool) -> i64 {
-        self.signalInt(signal, i64::from(initial))
+    pub fn signal_bool(&self, signal: i64, initial: bool) -> i64 {
+        self.signal_int(signal, i64::from(initial))
     }
-    pub fn signalString(&self, signal: i64, initial: impl AsRef<str>) -> i64 {
+    pub fn signal_string(&self, signal: i64, initial: impl AsRef<str>) -> i64 {
         with_ui(|ui| ui.convenience(self.handle, 24, initial.as_ref(), [signal, 0, 0, 0]))
     }
     pub fn open_mui(path: impl AsRef<str>) -> Self {
@@ -3609,22 +3609,22 @@ impl Window {
     pub fn set_named_string(&self, name: impl AsRef<str>, value: impl AsRef<str>) -> i64 {
         with_ui(|ui| ui.signal_set_named_string(self.handle, name.as_ref(), value.as_ref()))
     }
-    pub fn progressPercent(&self, value: i64, width: i64, height: i64) -> i64 {
+    pub fn progress_percent(&self, value: i64, width: i64, height: i64) -> i64 {
         if !(0..=100).contains(&value) {
             return -3;
         }
         self.progress(value, 100, width, height)
     }
-    pub fn tryPollEvent(&self) -> i64 {
-        self.pollEvent(0)
+    pub fn try_poll_event(&self) -> i64 {
+        self.poll_event(0)
     }
-    pub fn pollEvent(&self, timeout: i64) -> i64 {
+    pub fn poll_event(&self, timeout: i64) -> i64 {
         with_ui(|ui| ui.poll_event(self.handle, timeout))
     }
-    pub fn eventValue(&self) -> i64 {
+    pub fn event_value(&self) -> i64 {
         with_ui(|ui| ui.event_value(self.handle))
     }
-    pub fn droppedEvents(&self) -> i64 {
+    pub fn dropped_events(&self) -> i64 {
         with_ui(|ui| ui.event_dropped(self.handle))
     }
     pub fn show(&self) -> i64 {
@@ -4203,7 +4203,7 @@ impl UiState {
         s.camera = camera;
         0
     }
-    // [x,y,z,scale,yaw,pitch,roll,color,roughness%,metallic%,opacity%,castsShadow]
+    // [x,y,z,scale,yaw,pitch,roll,color,roughness%,metallic%,opacity%,casts_shadow]
     // Default material (-1 roughness/metallic/opacity) omits those properties
     // so the renderer retains its original opaque/planar path.
     pub(crate) fn scene_mesh(&mut self, id: i64, shape: &str, albedo: &str, v: [i64; 12]) -> i64 {
@@ -4322,7 +4322,7 @@ impl UiState {
         s.extended |= extended;
         0
     }
-    // [kind,x,y,z,dxMilli,dyMilli,dzMilli,radius,angle,intensityPct,color,castsShadow]
+    // [kind,x,y,z,dx_milli,dy_milli,dz_milli,radius,angle,intensityPct,color,casts_shadow]
     pub(crate) fn scene_light(&mut self, id: i64, v: [i64; 12]) -> i64 {
         let Some(s) = self.scenes.get_mut(&id) else {
             return HANDLE;
@@ -4573,10 +4573,10 @@ impl Scene3D {
     pub fn new(height: i64, background: i64) -> Self {
         Self::create(height, background, 0, 0)
     }
-    pub fn withShadows(height: i64, background: i64, mode: i64) -> Self {
+    pub fn with_shadows(height: i64, background: i64, mode: i64) -> Self {
         Self::create(height, background, mode, 0)
     }
-    pub fn scene25D(height: i64, background: i64, mode: i64) -> Self {
+    pub fn scene_25d(height: i64, background: i64, mode: i64) -> Self {
         Self::create(height, background, mode, 1)
     }
     pub fn status(&self) -> i64 {
@@ -4653,7 +4653,7 @@ impl Scene3D {
     }
     // Preserve the typed Mikasa-call signature on the generated Rust route.
     #[allow(clippy::too_many_arguments)]
-    pub fn texturedModel(
+    pub fn textured_model(
         &self,
         path: impl AsRef<str>,
         albedo: impl AsRef<str>,
@@ -4676,7 +4676,7 @@ impl Scene3D {
         }
         with_ui(|u| u.scene_light(self.handle, v))
     }
-    pub fn directionalLight(
+    pub fn directional_light(
         &self,
         dx: i64,
         dy: i64,
@@ -4702,7 +4702,7 @@ impl Scene3D {
     }
     // Preserve the typed Mikasa-call signature on the generated Rust route.
     #[allow(clippy::too_many_arguments)]
-    pub fn pointLight(
+    pub fn point_light(
         &self,
         x: i64,
         y: i64,
@@ -4729,7 +4729,7 @@ impl Scene3D {
     }
     // Preserve the typed Mikasa-call signature on the generated Rust route.
     #[allow(clippy::too_many_arguments)]
-    pub fn spotLight(
+    pub fn spot_light(
         &self,
         x: i64,
         y: i64,
@@ -4760,7 +4760,7 @@ impl Scene3D {
     }
     // Preserve the typed Mikasa-call signature on the generated Rust route.
     #[allow(clippy::too_many_arguments)]
-    pub fn directionalShadowMap(
+    pub fn directional_shadow_map(
         &self,
         dx: i64,
         dy: i64,
@@ -4794,7 +4794,7 @@ impl Scene3D {
     }
     // Preserve the typed Mikasa-call signature on the generated Rust route.
     #[allow(clippy::too_many_arguments)]
-    pub fn postProcess(
+    pub fn post_process(
         &self,
         bloom: i64,
         threshold: i64,
@@ -4821,7 +4821,7 @@ impl Scene3D {
 }
 #[allow(non_snake_case)]
 impl Window {
-    pub fn addScene(&self, scene: Scene3D) -> i64 {
+    pub fn add_scene(&self, scene: Scene3D) -> i64 {
         if scene.handle < 0 {
             return scene.handle;
         }

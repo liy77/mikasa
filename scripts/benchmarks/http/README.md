@@ -29,7 +29,7 @@ After 100 warm-up GETs, the server times the interval from just before sending r
 
 - **Mikasa Precise** compiles client.mika with the repository's mikasa-precise translator and Cargo release profile. Its @http import resolves to mikasa-http.
 - **Mikasa Astra VM** runs checked.mika in the release interpreter. **Mikasa Native AOT** compiles the same program to x86-64 machine code and runs the ELF with HTTP services provided by the Astra host. The loop includes the inter-process calls. Neither compilation nor process startup is in the timed interval. Each allocated port changes the executable, so the receipt includes the size and SHA-256 of each guest in addition to the launcher.
-- Both use sendChecked(200), which buffers the full body, checks status and returns its size in one call. The **Astra VM send** and **Native AOT send** rows run astra.mika, which obtains a response handle, reads status and body length, and closes it. Each program reuses its request.
+- Both use send_checked(200), which buffers the full body, checks status and returns its size in one call. The **Astra VM send** and **Native AOT send** rows run astra.mika, which obtains a response handle, reads status and body length, and closes it. Each program reuses its request.
 - **Blood** uses the pooled HTTP reactor with loopback and plaintext enabled for this fixture. **C** reuses one dynamically linked libcurl easy handle with a reusable output buffer. **Python** uses http.client and reports the interpreter executable. Executable sizes exclude shared libraries. All clients run on the same machine with no external network, proxy or TLS.
 
 The caller-thread HTTP driver may poll for up to 96 µs during bursts of short exchanges. This trades CPU for lower wall time. The receipt records process_cpu_ns separately using child user and system CPU time, including startup and warm-up. It excludes the server. These measurements cover sequential HTTP/1.1 on loopback. HTTPS, WAN latency and concurrent throughput need separate experiments.
@@ -42,7 +42,7 @@ The chart covers only HTTP/1.1. HTTP/2 over TLS and HTTP/3 over QUIC have separa
 
 The [immediate close run](../../../docs/benchmarks/http-close-2026-12-27.json) still allocated a vector for each returned single-integer record. Native send lagged C on 64 B and 64 KiB and the VM at every size. The current compiler returns a single integer field in a register.
 
-The [first mailbox run](../../../docs/benchmarks/http-mailbox-2026-12-26.json) predates immediate close coalescing. Its sendChecked medians led C, Blood and the interpreter at every size. The ordinary native send path still trailed C at 64 KiB and the interpreter at 4 and 64 KiB.
+The [first mailbox run](../../../docs/benchmarks/http-mailbox-2026-12-26.json) predates immediate close coalescing. Its send_checked medians led C, Blood and the interpreter at every size. The ordinary native send path still trailed C at 64 KiB and the interpreter at 4 and 64 KiB.
 
 The [baseline](../../../docs/benchmarks/http-baseline-2026-12-26.json), [intermediate run](../../../docs/benchmarks/http-intermediate-2026-12-26.json) and [first pooled client](../../../docs/benchmarks/http-loopback-2026-12-26.json) are reference-only. The last of these used the ordinary send method for the VM, which trailed C at all three sizes. Compare clients within one receipt. Scheduling can change small differences between runs.
 

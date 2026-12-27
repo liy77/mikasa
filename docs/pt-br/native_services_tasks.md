@@ -17,10 +17,10 @@ async func TaskResult timer(ms: int, value: int) {
 }
 
 async func main() {
-    Task::setWorkerLimit(2)
+    Task::set_worker_limit(2)
     first = timer(500,11)
     second = timer(500,22)
-    println(first.status() == 0 && second.status() == 0 && Task::activeWorkers() == 2)
+    println(first.status() == 0 && second.status() == 0 && Task::active_workers() == 2)
     a = await first
     b = second.await
     println(a.status == 1 && a.value == 11)
@@ -37,7 +37,7 @@ async func main() {
     result = cancelled.await
     println(result.status == 2)
     cancelled.close()
-    println(Task::liveCount() == 0)
+    println(Task::live_count() == 0)
 }
 ```
 
@@ -66,10 +66,10 @@ O subconjunto portátil atual permite `async func main()`, tarefas iniciadas ime
 | `Task::hash(data: Buffer) -> Task` | Hash FNV-1a de 64 bits de cópia dos bytes (Astra: Buffer; Rust: bytes ou texto), retorna padrão de bits em i64 com sinal; não criptográfico |
 | `Task::race(first: Task, second: Task, timeout_ms: int) -> int` | 1 ou 2 para entrada terminal observada, 0 timeout; empate escolhe menor índice |
 | `Task::all(first: Task, second: Task, timeout_ms: int) -> int` | 1 se ambas terminais, 0 timeout; cancelamento e rejeição também são terminais |
-| `Task::setWorkerLimit(limit: int) -> int` | 1 no sucesso, limite 1..16; -7 ao reduzir abaixo da quantidade atual de threads vivas |
-| `Task::workerLimit() -> int` | Limite atual de jobs ativos, padrão 8 |
-| `Task::activeWorkers() -> int` | Jobs de fundo ainda ativos, não quantidade de identificadores |
-| `Task::liveCount() -> int` | Identificadores registrados, inclusive tarefas terminais e promessas pendentes |
+| `Task::set_worker_limit(limit: int) -> int` | 1 no sucesso, limite 1..16; -7 ao reduzir abaixo da quantidade atual de threads vivas |
+| `Task::worker_limit() -> int` | Limite atual de jobs ativos, padrão 8 |
+| `Task::active_workers() -> int` | Jobs de fundo ainda ativos, não quantidade de identificadores |
+| `Task::live_count() -> int` | Identificadores registrados, inclusive tarefas terminais e promessas pendentes |
 | `status() -> int` | Estado da tarefa (veja tabela) ou erro |
 | `valid() -> bool` | True para identificador registrado, mesmo terminal |
 | `wait(timeout_ms: int) -> TaskResult` | Aguarda até terminar ou timeout; resultado traz estado e valor inteiro |
@@ -142,4 +142,4 @@ Intervalos inválidos do banco causam trap antes do acesso. Todo timeout é 0..6
 
 ### Esperar grupos de tarefas
 
-`Task::raceMany([a.id(),b.id(),c.id()], timeout_ms)` aceita de 1 a 64 IDs de Task ou Promise convertida com `task()`. Retorna o índice de 1 a N do primeiro estado terminal observado na ordem da lista, 0 em timeout, ou código negativo de erro. `Task::allMany(ids, timeout_ms)` retorna 1 quando todos estão terminais (incluindo cancelamento/rejeição), 0 em timeout. Todos os IDs são verificados antes de selecionar um resultado. IDs são aliases, não propriedade: não há cancelamento ou fechamento implícito. [Exemplo](../../examples/native/task_groups.mika).
+`Task::race_many([a.id(),b.id(),c.id()], timeout_ms)` aceita de 1 a 64 IDs de Task ou Promise convertida com `task()`. Retorna o índice de 1 a N do primeiro estado terminal observado na ordem da lista, 0 em timeout, ou código negativo de erro. `Task::all_many(ids, timeout_ms)` retorna 1 quando todos estão terminais (incluindo cancelamento/rejeição), 0 em timeout. Todos os IDs são verificados antes de selecionar um resultado. IDs são aliases, não propriedade: não há cancelamento ou fechamento implícito. [Exemplo](../../examples/native/task_groups.mika).

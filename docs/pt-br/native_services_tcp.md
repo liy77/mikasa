@@ -24,10 +24,10 @@ func main() {
         peer = second.accept(3000)
         println(first.close())
         if client.valid() && peer.valid() {
-            println(client.writeText("hello"))
+            println(client.write_text("hello"))
             data = Buffer::alloc(5)
-            println(peer.readExactInto(data))
-            println(data.toString())
+            println(peer.read_exact_into(data))
+            println(data.to_string())
             data.free()
         }
         println(client.close())
@@ -37,10 +37,10 @@ func main() {
 }
 ```
 
-- `TcpServer::listen(address)`, `accept(timeout_ms)`, `address()`, `addressInto(Buffer)`, `nonblocking(0/1)`, `ttl()`, `setTtl(value)`.
-- `TcpSocket::connect(address, timeout_ms)`, `readInto(Buffer)`, `readExactInto(Buffer)`, `write(Buffer)`, `writeAll(Buffer)`, `writeText(text)`, `peek(Buffer)`, `shutdown(mode)`.
-- Endereços: `address()`, `peerAddress()` (texto vazio em caso de erro), `addressInto(Buffer)`, `peerAddressInto(Buffer)` (contagem ou status negativo).
-- Opções: `readTimeout(ms)`, `writeTimeout(ms)`, `getReadTimeout()`, `getWriteTimeout()`, `noDelay(0/1)`, `getNoDelay()`, `nonblocking(0/1)`, `ttl()`, `setTtl(value)`, `takeError()`.
+- `TcpServer::listen(address)`, `accept(timeout_ms)`, `address()`, `address_into(Buffer)`, `nonblocking(0/1)`, `ttl()`, `set_ttl(value)`.
+- `TcpSocket::connect(address, timeout_ms)`, `read_into(Buffer)`, `read_exact_into(Buffer)`, `write(Buffer)`, `write_all(Buffer)`, `write_text(text)`, `peek(Buffer)`, `shutdown(mode)`.
+- Endereços: `address()`, `peer_address()` (texto vazio em caso de erro), `address_into(Buffer)`, `peer_address_into(Buffer)` (contagem ou status negativo).
+- Opções: `read_timeout(ms)`, `write_timeout(ms)`, `get_read_timeout()`, `get_write_timeout()`, `no_delay(0/1)`, `get_no_delay()`, `nonblocking(0/1)`, `ttl()`, `set_ttl(value)`, `take_error()`.
 - Ambas as classes: `valid()` verifica o recurso ativo, `status()` retorna 0 ou erro negativo, `close()` libera o handle. Atribuição copia o mesmo handle; fechá-lo invalida suas cópias. `duplicate()` cria outro handle fechável independentemente **para o mesmo** socket do SO, não um novo listener. Liberação explícita, sem destrutor automático. Buffers continuam pertencendo ao chamador.
 
 As funções de baixo nível abaixo continuam disponíveis.
@@ -94,7 +94,7 @@ Timeouts: 0 infinito, ou 1..86.400.000 ms. O connect TCP compartilha o orçament
 
 ## Exemplo local executável com TcpServer, TcpSocket e Buffer
 
-Um processo associa um listener loopback em porta efêmera, conecta cliente, aceita peer, duplica socket e troca bytes binários com `Buffer::fromBytes` e `Buffer::alloc`.
+Um processo associa um listener loopback em porta efêmera, conecta cliente, aceita peer, duplica socket e troca bytes binários com `Buffer::from_bytes` e `Buffer::alloc`.
 
 ```mika
 import { TcpServer, TcpSocket } from @tcp
@@ -107,19 +107,19 @@ func main() {
     if !client.valid() { println(client.status()); listener.close(); return }
     server = listener.accept(1000)
     if !server.valid() { println(server.status()); client.close(); listener.close(); return }
-    server.readTimeout(1000)
-    client.writeTimeout(1000)
+    server.read_timeout(1000)
+    client.write_timeout(1000)
 
-    payload = Buffer::fromBytes([0,255,128])
+    payload = Buffer::from_bytes([0,255,128])
     received = Buffer::alloc(payload.length())
     alias = client.duplicate()
     if alias.valid() {
-        sent = alias.writeAll(payload)
-        copied = server.readExactInto(received)
+        sent = alias.write_all(payload)
+        copied = server.read_exact_into(received)
         println(sent == 3 && copied == 3 && received.get(1) == 255)
         alias.close()
     }
-    println(client.shutdown(1) == 0 && server.readInto(received) == 0)
+    println(client.shutdown(1) == 0 && server.read_into(received) == 0)
     payload.free()
     received.free()
     server.close()

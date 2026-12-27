@@ -120,14 +120,14 @@ impl PubSubBinary {
     pub fn valid(&self) -> bool {
         self.status == 1 && self.storage.lock().is_ok_and(|v| v.is_some())
     }
-    pub fn topicBytes(&self) -> Vec<i64> {
+    pub fn topic_bytes(&self) -> Vec<i64> {
         self.storage
             .lock()
             .ok()
             .and_then(|v| v.as_ref().map(|(t, _)| t.clone()))
             .unwrap_or_default()
     }
-    pub fn payloadBytes(&self) -> Vec<i64> {
+    pub fn payload_bytes(&self) -> Vec<i64> {
         self.storage
             .lock()
             .ok()
@@ -172,13 +172,13 @@ impl Publisher {
     pub fn address(&self) -> String {
         address(786, self.handle)
     }
-    pub fn localAddress(&self) -> String {
+    pub fn local_address(&self) -> String {
         self.address()
     }
     pub fn publish(&self, topic: impl AsRef<str>, text: impl AsRef<str>) -> i64 {
-        self.publish_binary(topic.as_ref(), text.as_ref().as_bytes())
+        self.publish_raw(topic.as_ref(), text.as_ref().as_bytes())
     }
-    pub fn publishBinary(&self, topic: impl AsRef<str>, payload: Vec<i64>) -> i64 {
+    pub fn publish_binary(&self, topic: impl AsRef<str>, payload: Vec<i64>) -> i64 {
         if self.handle <= 0 {
             return invalid(self.handle);
         }
@@ -192,9 +192,9 @@ impl Publisher {
         else {
             return -3;
         };
-        self.publish_binary(topic.as_ref(), &bytes)
+        self.publish_raw(topic.as_ref(), &bytes)
     }
-    fn publish_binary(&self, topic: &str, text: &[u8]) -> i64 {
+    fn publish_raw(&self, topic: &str, text: &[u8]) -> i64 {
         if self.handle <= 0 {
             return invalid(self.handle);
         }
@@ -262,13 +262,13 @@ impl Subscriber {
     pub fn address(&self) -> String {
         address(786, self.handle)
     }
-    pub fn localAddress(&self) -> String {
+    pub fn local_address(&self) -> String {
         self.address()
     }
-    pub fn peerAddress(&self) -> String {
+    pub fn peer_address(&self) -> String {
         address(789, self.handle)
     }
-    pub fn receiveText(&self, timeout_ms: i64) -> PubSubMessage {
+    pub fn receive_text(&self, timeout_ms: i64) -> PubSubMessage {
         if self.handle <= 0 {
             return PubSubMessage::error(invalid(self.handle), 0, 0);
         }
@@ -301,7 +301,7 @@ impl Subscriber {
             _ => PubSubMessage::error(-13, tn, pn),
         }
     }
-    pub fn receiveBinary(&self, timeout_ms: i64) -> PubSubBinary {
+    pub fn receive_binary(&self, timeout_ms: i64) -> PubSubBinary {
         if self.handle <= 0 {
             return PubSubBinary::error(invalid(self.handle), 0, 0);
         }
@@ -342,10 +342,10 @@ impl Subscriber {
         }
     }
     pub fn next(&self, timeout_ms: i64) -> PubSubMessage {
-        self.receiveText(timeout_ms)
+        self.receive_text(timeout_ms)
     }
-    pub fn nextText(&self, timeout_ms: i64) -> String {
-        let message = self.receiveText(timeout_ms);
+    pub fn next_text(&self, timeout_ms: i64) -> String {
+        let message = self.receive_text(timeout_ms);
         let text = message.payload();
         message.close();
         text

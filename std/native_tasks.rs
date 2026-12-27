@@ -320,16 +320,16 @@ impl Task {
     pub fn all(first: Task, second: Task, timeout_ms: i64) -> i64 {
         pair(first, second, timeout_ms, false)
     }
-    pub fn raceMany(handles: Vec<i64>, timeout_ms: i64) -> i64 {
+    pub fn race_many(handles: Vec<i64>, timeout_ms: i64) -> i64 {
         many(&handles, timeout_ms, true)
     }
-    pub fn allMany(handles: Vec<i64>, timeout_ms: i64) -> i64 {
+    pub fn all_many(handles: Vec<i64>, timeout_ms: i64) -> i64 {
         many(&handles, timeout_ms, false)
     }
     pub fn id(&self) -> i64 {
         self.handle
     }
-    pub fn setWorkerLimit(limit: i64) -> i64 {
+    pub fn set_worker_limit(limit: i64) -> i64 {
         if !(1..=MAX_WORKERS as i64).contains(&limit) {
             return INVALID;
         }
@@ -340,13 +340,13 @@ impl Task {
         reg.worker_limit = limit as usize;
         1
     }
-    pub fn activeWorkers() -> i64 {
+    pub fn active_workers() -> i64 {
         lock().active.len() as i64
     }
-    pub fn workerLimit() -> i64 {
+    pub fn worker_limit() -> i64 {
         lock().worker_limit as i64
     }
-    pub fn liveCount() -> i64 {
+    pub fn live_count() -> i64 {
         lock().entries.len() as i64
     }
     pub fn status(&self) -> i64 {
@@ -355,7 +355,7 @@ impl Task {
     pub fn valid(&self) -> bool {
         self.status() >= 0
     }
-    /// Synchronous portable wait. Prefer await or waitAsync inside Tokio code.
+    /// Synchronous portable wait. Prefer await or wait_async inside Tokio code.
     pub fn wait(&self, timeout_ms: i64) -> TaskResult {
         let Some(timeout) = duration(timeout_ms) else {
             return TaskResult::status(INVALID);
@@ -366,7 +366,7 @@ impl Task {
         })
         .unwrap_or(TaskResult::status(0))
     }
-    pub async fn waitAsync(&self, timeout_ms: i64) -> TaskResult {
+    pub async fn wait_async(&self, timeout_ms: i64) -> TaskResult {
         wait_async(self.handle, timeout_ms).await
     }
     pub fn cancel(&self) -> i64 {
@@ -437,8 +437,8 @@ impl Promise {
     pub fn wait(&self, timeout_ms: i64) -> TaskResult {
         self.task().wait(timeout_ms)
     }
-    pub async fn waitAsync(&self, timeout_ms: i64) -> TaskResult {
-        self.task().waitAsync(timeout_ms).await
+    pub async fn wait_async(&self, timeout_ms: i64) -> TaskResult {
+        self.task().wait_async(timeout_ms).await
     }
     pub fn resolve(&self, value: i64) -> i64 {
         self.settle(TaskResult::done(value))

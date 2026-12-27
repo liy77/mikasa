@@ -89,10 +89,10 @@ import { KvStore } from @kv
 func main() {
     if KvStore::put("example.kv", "city", "Lisbon") != 0 { return }
     output = Buffer::alloc(64)
-    size = KvStore::getInto("example.kv", "city", output)
+    size = KvStore::get_into("example.kv", "city", output)
     if size >= 0 {
         output.truncate(size)
-        println(output.toString())
+        println(output.to_string())
     }
     output.free()
     return
@@ -107,12 +107,12 @@ simulação em memória.
 
 | Método | Retorno |
 | --- | --- |
-| `getInto(path,key,output)` | Número de bytes escritos, inclusive zero para valor vazio; -2 ausente, -6 capacidade insuficiente. Em falha, não altera o buffer. |
+| `get_into(path,key,output)` | Número de bytes escritos, inclusive zero para valor vazio; -2 ausente, -6 capacidade insuficiente. Em falha, não altera o buffer. |
 | `put(path,key,value)` | 0 ao inserir/substituir com sucesso. |
 | `delete(path,key)` | 1 removido; 0 ausente. |
-| `compareExchange(path,key,expected,value)` | 1 correspondeu e efetivou; 0 não correspondeu. |
-| `putIfAbsent(path,key,value)` | 1 inserido; 0 já presente. |
-| `countPrefix(path,prefix)` | Quantidade de chaves com prefixo; vazio conta todas. |
+| `compare_exchange(path,key,expected,value)` | 1 correspondeu e efetivou; 0 não correspondeu. |
+| `put_if_absent(path,key,value)` | 1 inserido; 0 já presente. |
+| `count_prefix(path,prefix)` | Quantidade de chaves com prefixo; vazio conta todas. |
 
 Retornos -3 para parâmetros inválidos, -5 para falhas de armazenamento/SO e
 -11 para falha de alocação do buffer. Limite de 4096 bytes UTF-8 para caminho

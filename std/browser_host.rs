@@ -773,7 +773,7 @@ mod __mikasa_browser_host {
             // Select the editable control through the DOM rather than synthesizing
             // platform-dependent Ctrl/Command+A. On macOS a CDP raw key event
             // need not execute the system editing shortcut. Never assign a value
-            // here: CDP Input.insertText/Backspace still performs the real edit
+            // here: CDP Input.insert_text/Backspace still performs the real edit
             // and dispatches trusted beforeinput/input events to the page.
             let resolved = self.call(
                 Some(session),

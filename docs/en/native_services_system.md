@@ -52,11 +52,11 @@ Use `System` static methods directly; no byte-bank access is needed for scalar v
 import { System } from @system
 
 func main() {
-    start = System::monotonicMillis()
-    System::sleepMillis(10)
-    println(System::monotonicMillis() >= start)
-    println(System::wallMillis() > 0)
-    println(System::processId() > 0 && System::availableParallelism() > 0)
+    start = System::monotonic_millis()
+    System::sleep_millis(10)
+    println(System::monotonic_millis() >= start)
+    println(System::wall_millis() > 0)
+    println(System::process_id() > 0 && System::available_parallelism() > 0)
 }
 ```
 
@@ -87,9 +87,9 @@ The class returns paths/platform as strings; manual offset writes are unnecessar
 import { System } from @system
 
 func main() {
-    println(System::currentDirectory())
-    println(System::tempDirectory())
-    println(System::executablePath())
+    println(System::current_directory())
+    println(System::temp_directory())
+    println(System::executable_path())
     println(System::platform())
     println(System::architecture())
 }
@@ -175,19 +175,19 @@ Import System from @system. It is a static utility class backed by the same nati
 
 | Static methods | Result |
 | --- | --- |
-| System::wallNanos(), System::wallMillis() | Host Unix timestamps |
-| System::monotonicNanos(), System::monotonicMillis() | Execution-local monotonic clock |
-| System::sleepNanos(nanos), System::sleepMillis(millis) | 0 or negative error; blocks the calling thread |
-| System::processId(), System::availableParallelism() | Actual host process ID and OS parallelism estimate |
-| System::currentDirectory(), System::tempDirectory(), System::executablePath() | Host paths as UTF-8 text |
+| System::wall_nanos(), System::wall_millis() | Host Unix timestamps |
+| System::monotonic_nanos(), System::monotonic_millis() | Execution-local monotonic clock |
+| System::sleep_nanos(nanos), System::sleep_millis(millis) | 0 or negative error; blocks the calling thread |
+| System::process_id(), System::available_parallelism() | Actual host process ID and OS parallelism estimate |
+| System::current_directory(), System::temp_directory(), System::executable_path() | Host paths as UTF-8 text |
 | System::platform(), System::architecture() | Host OS and architecture strings |
-| System::osName(), System::osVersion(), System::kernelVersion(), System::hostname(), System::cpuBrand() | OS and CPU information strings |
-| System::memoryTotal(), System::memoryAvailable(), System::memoryUsed(), System::memoryFree(), System::swapTotal(), System::swapUsed() | Memory quantities in bytes |
-| System::uptimeSeconds(), System::bootTime() | Uptime seconds and Unix epoch boot seconds |
-| System::physicalCores(), System::logicalCores() | Physical/logical core count |
-| System::cpuUsageBasisPoints(), System::refresh() | CPU usage in basis points and snapshot refresh status |
-| System::residentMemory(), System::virtualMemory() | Host process resident/virtual memory bytes |
-| System::snapshotInto(output), System::disksInto(output), System::networksInto(output), System::cpusInto(output) | JSON bytes written to a Buffer or negative status |
+| System::os_name(), System::os_version(), System::kernel_version(), System::hostname(), System::cpu_brand() | OS and CPU information strings |
+| System::memory_total(), System::memory_available(), System::memory_used(), System::memory_free(), System::swap_total(), System::swap_used() | Memory quantities in bytes |
+| System::uptime_seconds(), System::boot_time() | Uptime seconds and Unix epoch boot seconds |
+| System::physical_cores(), System::logical_cores() | Physical/logical core count |
+| System::cpu_usage_basis_points(), System::refresh() | CPU usage in basis points and snapshot refresh status |
+| System::resident_memory(), System::virtual_memory() | Host process resident/virtual memory bytes |
+| System::snapshot_into(output), System::disks_into(output), System::networks_into(output), System::cpus_into(output) | JSON bytes written to a Buffer or negative status |
 
 Numeric methods preserve the raw service's errors, clock restrictions and sampling semantics; hosted AOT reports the broker host. Text convenience methods use the existing bounded 32 KiB string helper. The JSON methods take an explicit Buffer; output capacity is checked, negative results preserve the output, and the returned byte count excludes any terminator. They leave the Buffer length unchanged so it can be reused.
 
@@ -198,14 +198,14 @@ import { Buffer } from @buffer
 func main() {
     println(System::platform())
     println(System::architecture())
-    start = System::monotonicNanos()
-    println(System::sleepMillis(10) == 0)
-    println(System::monotonicNanos() >= start)
+    start = System::monotonic_nanos()
+    println(System::sleep_millis(10) == 0)
+    println(System::monotonic_nanos() >= start)
     snapshot = Buffer::alloc(32768)
-    n = System::snapshotInto(snapshot)
+    n = System::snapshot_into(snapshot)
     if n > 0 {
         exact = snapshot.slice(0,n)
-        println(exact.toString())
+        println(exact.to_string())
         exact.free()
     }
     snapshot.free()
@@ -282,7 +282,7 @@ architecture of the running process.
 
 ## Real POSIX resource usage
 
-`System::processUsage()` returns a `ProcessUsage` record from getrusage on the current host process: status, userNanos, kernelNanos, peakResidentBytes (maximum RSS converted from OS units), minorFaults, majorFaults, voluntarySwitches, involuntarySwitches, blockInputs and blockOutputs. The last six fields are OS counters, not bytes. `System::filesystemUsage(path)` calls statvfs on an explicit absolute path and returns FilesystemUsage: status, blockBytes, totalBytes, freeBytes, availableBytes, totalInodes and availableInodes. No file contents are read. Status 0 means success; on negative status all other fields are zero. Linux, Android, macOS and iOS use POSIX implementations; Windows and other targets return -11 (unsupported). In hosted AOT the measured process is the broker, not the PE/ELF guest.
+`System::process_usage()` returns a `ProcessUsage` record from getrusage on the current host process: status, user_nanos, kernel_nanos, peak_resident_bytes (maximum RSS converted from OS units), minor_faults, major_faults, voluntary_switches, involuntary_switches, block_inputs and block_outputs. The last six fields are OS counters, not bytes. `System::filesystem_usage(path)` calls statvfs on an explicit absolute path and returns FilesystemUsage: status, block_bytes, total_bytes, free_bytes, available_bytes, total_inodes and available_inodes. No file contents are read. Status 0 means success; on negative status all other fields are zero. Linux, Android, macOS and iOS use POSIX implementations; Windows and other targets return -11 (unsupported). In hosted AOT the measured process is the broker, not the PE/ELF guest.
 
 - `system_process_usage_into(offset,capacity)`: operation 1430 writes exactly 72 bytes containing nine little-endian i64 values (not status), in the stated order.
 - `system_filesystem_usage_into(path_offset,path_length,offset,capacity)`: operation 1431 writes 48 bytes containing six i64 values in the stated order. UTF-8 input is limited to 4096 bytes; errors do not modify output.
@@ -290,17 +290,17 @@ architecture of the running process.
 ```mika
 import { System, ProcessUsage, FilesystemUsage } from @system
 func main() {
-    usage = System::processUsage()
-    if usage.status == 0 { println(usage.peakResidentBytes) }
-    disk = System::filesystemUsage(System::currentDirectory())
-    if disk.status == 0 { println(disk.availableBytes) }
+    usage = System::process_usage()
+    if usage.status == 0 { println(usage.peak_resident_bytes) }
+    disk = System::filesystem_usage(System::current_directory())
+    if disk.status == 0 { println(disk.available_bytes) }
 }
 ```
 
 ## Selecting a photo
 
-With `--services`, check `System::hasImagePicker()` before calling `System::pickImage()` or its alias `System::openGallery()`. Both wait for a single image and return its path or an empty string on cancellation or error. Availability indicates a picker, never blanket permission.
+With `--services`, check `System::has_image_picker()` before calling `System::pick_image()` or its alias `System::open_gallery()`. Both wait for a single image and return its path or an empty string on cancellation or error. Availability indicates a picker, never blanket permission.
 
-`System::pickImageInto(output)` takes a writable Buffer and returns a UTF-8 byte count. Truncate the buffer to that count on success. Zero means cancellation. Negative codes indicate invalid arguments (-1), host error (-5), insufficient space (-6), unavailable picker (-8), invalid UTF-8 (-10) or access denied (-13).
+`System::pick_image_into(output)` takes a writable Buffer and returns a UTF-8 byte count. Truncate the buffer to that count on success. Zero means cancellation. Negative codes indicate invalid arguments (-1), host error (-5), insufficient space (-6), unavailable picker (-8), invalid UTF-8 (-10) or access denied (-13).
 
 Windows uses the system file dialog via Windows PowerShell. Linux needs a graphical session and Zenity or KDialog. macOS can use the command-line chooser or NSOpenPanel. iOS and Android require the [native host adapters](../../examples/gallery/README.md). Run the VM on a worker thread. Only the chosen photo is shared. The native adapters return temporary copies, while desktop CLI paths refer to originals.

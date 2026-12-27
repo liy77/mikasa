@@ -83,7 +83,7 @@ import { Fmt } from @fmt
 import { ErrorInfo, error_first } from @error
 import { panic_assert_eq_int } from @panic
 func main() {
-    match Fmt::byteSize(1536,true) {
+    match Fmt::byte_size(1536,true) {
         Ok(bytes) => { println(bytes.len() == 7 && bytes[0] == 49 && bytes[2] == 53 && bytes[4] == 75 && bytes[6] == 66) }
         Err(_) => println(false)
     }
@@ -93,7 +93,7 @@ func main() {
         Err(_) => println(false)
     }
     info = ErrorInfo::new(-7,2,42)
-    println(info.isError() && error_first(-7,-9) == -7)
+    println(info.is_error() && error_first(-7,-9) == -7)
     panic_assert_eq_int(4,4)
 }
 "#);

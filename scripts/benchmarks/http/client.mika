@@ -7,7 +7,7 @@ func main() {
     for _ in 0..1101 {
         answer = request.send()
         assert_eq!(answer.status(), 200)
-        total += answer.bodyLength()
+        total += answer.body_length()
     }
     println!("{}", total)
 }

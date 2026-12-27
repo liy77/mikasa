@@ -13,9 +13,9 @@ func main() {
     bus = EventEmitter::new()
     first = bus.on("message")
     second = bus.on("message")
-    bus.emitText("message","hello")
-    println(first.nextText())
-    println(second.nextText())
+    bus.emit_text("message","hello")
+    println(first.next_text())
+    println(second.next_text())
     first.close()
     second.close()
     bus.close();
@@ -25,7 +25,7 @@ func main() {
 Cada emissor possui assinaturas distintas. Cada assinatura correspondente recebe sua própria cópia FIFO dos bytes, mesmo se o Buffer original for editado ou liberado. `once` enfileira no máximo um evento e deixa de assinar; consuma o evento e feche a assinatura explicitamente. O nome exato ou `"*"` (curinga) seleciona eventos; "*" não pode ser emitido. Esta é uma API cooperativa de filas, não um agendador assíncrono de callbacks. Ainda não há armazenamento geral de closures/ponteiros de função no compilador nativo; chame seu handler após uma recepção bem-sucedida.
 
 
-`nextText()` devolve apenas a string e fecha automaticamente o resultado (string vazia também pode indicar fila vazia ou erro). Para distinguir resultados, `receiveText()` ou `next()` devolvem uma classe `EventText` com `status`, `source`, `code` e `name_length`; `name()` e `text()` devolvem o conteúdo. Feche a mensagem ao terminar com `event.close()`; cópias compartilham o mesmo recurso; `valid()` retorna falso após fechar e os metadados permanecem disponíveis. Zero é um evento vazio válido, -4 indica fila vazia e -13 significa dados não UTF-8 consumidos (use `receiveInto` para dados binários). Nenhum Buffer precisa ser liberado pelo chamador. A API textual também funciona no backend Rust, com o mesmo núcleo de filas e limites. A API de Buffer e os eventos de WebSocket permanecem específicos do Astra.
+`next_text()` devolve apenas a string e fecha automaticamente o resultado (string vazia também pode indicar fila vazia ou erro). Para distinguir resultados, `receive_text()` ou `next()` devolvem uma classe `EventText` com `status`, `source`, `code` e `name_length`; `name()` e `text()` devolvem o conteúdo. Feche a mensagem ao terminar com `event.close()`; cópias compartilham o mesmo recurso; `valid()` retorna falso após fechar e os metadados permanecem disponíveis. Zero é um evento vazio válido, -4 indica fila vazia e -13 significa dados não UTF-8 consumidos (use `receive_into` para dados binários). Nenhum Buffer precisa ser liberado pelo chamador. A API textual também funciona no backend Rust, com o mesmo núcleo de filas e limites. A API de Buffer e os eventos de WebSocket permanecem específicos do Astra.
 
 ## EventEmitter
 
@@ -35,8 +35,8 @@ Cada emissor possui assinaturas distintas. Cada assinatura correspondente recebe
 | `on(name: &str)` | Nova EventSubscription |
 | `once(name: &str)` | Assinatura de um único evento |
 | `emit(name: &str, payload: Buffer)` | Copia bytes para as assinaturas correspondentes; devolve quantidade de entregas |
-| `emitText(name: &str, payload: &str)` | Emite texto UTF-8 |
-| `emitEmpty(name: &str)` | Emite sem dados |
+| `emit_text(name: &str, payload: &str)` | Emite texto UTF-8 |
+| `emit_empty(name: &str)` | Emite sem dados |
 | `off(subscription: EventSubscription)` | Remove assinatura pertencente a este emissor |
 | `valid()` / `status()` | Verifica o recurso e o resultado |
 | `close()` | Fecha emissor e suas assinaturas |
@@ -45,12 +45,12 @@ Cada emissor possui assinaturas distintas. Cada assinatura correspondente recebe
 
 | Método | Significado |
 |---|---|
-| `nextText()` | String do próximo evento, libera o resultado automaticamente (vazia em erro ou fila vazia) |
-| `receiveText()` / `next()` | Evento textual gerenciado com metadados; status -4 vazio, -13 inválido UTF-8 |
+| `next_text()` | String do próximo evento, libera o resultado automaticamente (vazia em erro ou fila vazia) |
+| `receive_text()` / `next()` | Evento textual gerenciado com metadados; status -4 vazio, -13 inválido UTF-8 |
 | `receive(data: Buffer, name: Buffer)` | Recebe dados e nome; reduz ambos somente no sucesso |
-| `receiveInto(data: Buffer)` | Recebe dados; útil em assinaturas de nome exato |
+| `receive_into(data: Buffer)` | Recebe dados; útil em assinaturas de nome exato |
 | `pending()` | Quantidade de eventos pendentes |
-| `pendingLength()` | Tamanho do próximo dado; -4 se vazio |
+| `pending_length()` | Tamanho do próximo dado; -4 se vazio |
 | `dropped()` | Contagem acumulada de notificações perdidas por capacidade nas observações de protocolo |
 | `valid()` / `status()` / `close()` | Ciclo de vida |
 
@@ -82,9 +82,9 @@ Descritores contêm valores i64 little-endian; nome, payload e descritores não 
 
 ### Eventos binários
 
-`emitBytes(name,Vec<int>)` aceita bytes de 0 a 255, inclusive NUL e
+`emit_bytes(name,Vec<int>)` aceita bytes de 0 a 255, inclusive NUL e
 sequências não UTF-8, até 524288 bytes por mensagem. O método
-`receiveBytes()` devolve um `EventBinary`: `valid()`, `name()`,
+`receive_bytes()` devolve um `EventBinary`: `valid()`, `name()`,
 `bytes()` (cópia independente), `status`, `code`, `source`,
 `name_length` e `close()`. Um evento vazio é sucesso (status 0);
 fila vazia tem status negativo. Fechar o resultado invalida aliases.

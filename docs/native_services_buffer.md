@@ -6,17 +6,17 @@
 
 ## Managed Buffer (recommended)
 
-`Buffer` encapsulates binary storage without manual offsets. `Buffer::alloc` creates zeroed bytes; `Buffer::from` takes UTF-8 text and `Buffer::fromBytes` takes a `Vec<int>` (0..255).
+`Buffer` encapsulates binary storage without manual offsets. `Buffer::alloc` creates zeroed bytes; `Buffer::from` takes UTF-8 text and `Buffer::from_bytes` takes a `Vec<int>` (0..255).
 
 ```mika
 import { Buffer } from @buffer
 func main() {
     message = Buffer::from("olá")
     println(message.length())
-    println(message.toString())
+    println(message.to_string())
     values = Buffer::alloc(8)
-    values.writeInt64LE(0,-42)
-    println(values.readInt64LE(0))
+    values.write_int64_le(0,-42)
+    println(values.read_int64_le(0))
     values.free()
     message.free()
 }
@@ -24,12 +24,12 @@ func main() {
 
 ### Methods
 - `valid()`: nonthrowing liveness query, false for freed aliases or unknown handles.
-- `isUtf8()`: checks the complete UTF-8 sequence without throwing; true for a valid empty Buffer, false for invalid bytes or a stale handle.
+- `is_utf8()`: checks the complete UTF-8 sequence without throwing; true for a valid empty Buffer, false for invalid bytes or a stale handle.
 - `length()`, `get(index)`, `set(index,value)`: size and checked byte access.
 - `fill(value)`, `write(text,index)`: fill and write text.
-- `readInt64LE(index)`, `writeInt64LE(index,value)`: signed 64-bit integer.
-- `toString()`, `toBytes()`: strict UTF-8 (up to 65,536 bytes) or copied vector.
-- `slice(first,after)`, `copyTo(target,targetIndex,sourceIndex,count)`: independent slice and overlap-safe copy.
+- `read_int64_le(index)`, `write_int64_le(index,value)`: signed 64-bit integer.
+- `to_string()`, `to_bytes()`: strict UTF-8 (up to 65,536 bytes) or copied vector.
+- `slice(first,after)`, `copy_to(target,target_index,source_index,count)`: independent slice and overlap-safe copy.
 - `truncate(size)`, `free()`: shrink, or release and zero; all aliases become invalid after release.
 The managed pool is 31 MiB total and up to 4,096 live allocations. IDs are never reused. Remaining allocations are discarded on exit. When mixing raw and managed calls, keep manually chosen offsets below 1,048,576. The raw API has a 32 MiB physical bank and freestanding AOT; service calls can access only the first MiB and the live managed extent; managed Buffer uses `astra native-services` in PE/ELF. The pool is not shared across threads.
 
@@ -65,13 +65,13 @@ Expected output: 255, 128, -9223372036854775808, 2, 195, 169. Each Buffer owns i
 import { Buffer } from @buffer
 
 func main() {
-    bytes = Buffer::fromBytes([255,128])
+    bytes = Buffer::from_bytes([255,128])
     copy = bytes.slice(0,bytes.length())
     println(copy.get(0))
     println(copy.get(1))
     signed = Buffer::alloc(8)
-    signed.writeInt64LE(0,-9223372036854775807 - 1)
-    println(signed.readInt64LE(0))
+    signed.write_int64_le(0,-9223372036854775807 - 1)
+    println(signed.read_int64_le(0))
     encoded = Buffer::from("é")
     println(encoded.length())
     println(encoded.get(0))

@@ -13,8 +13,8 @@ import { Window, SignalBridge, SignalRead } from @uikit
 
 func main() {
     w = Window::new("Volume",400,300)
-    w.signalSlider(1,0,100,25)
-    w.signalInt(2,-2147483648)
+    w.signal_slider(1,0,100,25)
+    w.signal_int(2,-2147483648)
     volume = SignalBridge::bind(w,1)
     if w.show() != 0 {
         w.close()
@@ -35,8 +35,8 @@ func main() {
 
 | API | Behavior |
 |---|---|
-| Window.signalInt(id, initial) | Declare a real native integer signal and live label |
-| Window.signalSlider(id, min, max, initial) | Declare a native slider and live label backed by the same signal |
+| Window.signal_int(id, initial) | Declare a real native integer signal and live label |
+| Window.signal_slider(id, min, max, initial) | Declare a native slider and live label backed by the same signal |
 | SignalBridge::bind(window, id) | Bind an identifier to the owning window |
 | get_i32() → SignalRead | Read actual renderer state; check ok()/status() before value() |
 | set_i32(value) | Status 0 only when the live native signal update is acknowledged |
@@ -60,8 +60,8 @@ tested separately.
 
 | API | Behavior |
 |---|---|
-| `signalBool(id, initial)` | Declare a 0/1 boolean. |
-| `signalString(id, initial)` | Declare UTF-8 text. |
+| `signal_bool(id, initial)` | Declare a 0/1 boolean. |
+| `signal_string(id, initial)` | Declare UTF-8 text. |
 | `get_bool()` / `set_bool(value)` | Read a boolean and acknowledge writes. Use `get_i32().ok()` to distinguish false from failure. |
 | `get_string()` → SignalText | Managed result: `ok()`, `status()` and `text()`. Release using `close()`. |
 | `set_string(value)` | Send up to 4096 UTF-8 bytes, without NUL. |

@@ -18,12 +18,12 @@ class EventText {
     str name() {
         data = Buffer { handle: self.name_handle }
         if !data.valid() { return "" }
-        return data.toString()
+        return data.to_string()
     }
     str text() {
         data = Buffer { handle: self.text_handle }
         if !data.valid() { return "" }
-        return data.toString()
+        return data.to_string()
     }
     int close() {
         name = Buffer { handle: self.name_handle }
@@ -51,13 +51,13 @@ class EventBinary {
     str name() {
         b = Buffer { handle: self.name_handle }
         if !b.valid() { return "" }
-        return b.toString()
+        return b.to_string()
     }
     Vec<int> bytes() {
         empty: Vec<int> = []
         b = Buffer { handle: self.data_handle }
         if !b.valid() { return empty }
-        return b.toBytes()
+        return b.to_bytes()
     }
     int close() {
         name = Buffer { handle: self.name_handle }
@@ -119,14 +119,14 @@ class EventEmitter {
         }
         _written = value.write(name,0)
         size = __mika_buffer_size(payload)
-        desc.writeInt64LE(0,__mika_buffer_base(payload,size))
-        desc.writeInt64LE(8,size)
+        desc.write_int64_le(0,__mika_buffer_base(payload,size))
+        desc.write_int64_le(8,size)
         result = native_service(902,self.handle,__mika_buffer_base(value,n),n,__mika_buffer_base(desc,16))
         desc.free()
         value.free()
         return result
     }
-    int emitText(name: &str, payload: &str) {
+    int emit_text(name: &str, payload: &str) {
         status_code = self.status()
         if status_code < 0 { return status_code }
         if payload.byte_len() > 524288 { return -3 }
@@ -135,7 +135,7 @@ class EventEmitter {
         data.free()
         return result
     }
-    int emitBytes(name: &str, payload: Vec<int>) {
+    int emit_bytes(name: &str, payload: Vec<int>) {
         status_code = self.status()
         if status_code < 0 { return status_code }
         n = payload.len()
@@ -152,7 +152,7 @@ class EventEmitter {
         data.free()
         return result
     }
-    int emitEmpty(name: &str) {
+    int emit_empty(name: &str) {
         data = Buffer::alloc(0)
         result = self.emit(name,data)
         data.free()
@@ -169,7 +169,7 @@ class EventSubscription {
     int status() { return __mika_event_status(self.handle,2) }
     bool valid() { return __mika_event_status(self.handle,2) == 0 }
     int pending() { return native_service(904,self.handle,0,0,0) }
-    int pendingLength() { return native_service(910,self.handle,0,0,0) }
+    int pending_length() { return native_service(910,self.handle,0,0,0) }
     int dropped() { return native_service(911,self.handle,0,0,0) }
     Event receive(data: Buffer, name: Buffer) {
         status_code = __mika_event_status(self.handle,2)
@@ -179,32 +179,32 @@ class EventSubscription {
         data_n = __mika_buffer_size(data)
         desc = Buffer::alloc(40)
         if !desc.valid() { return Event { status: -9, source: 0, code: 0, name_length: 0 } }
-        desc.writeInt64LE(0,__mika_buffer_base(name,name_n))
-        desc.writeInt64LE(8,name_n)
+        desc.write_int64_le(0,__mika_buffer_base(name,name_n))
+        desc.write_int64_le(8,name_n)
         result = native_service(903,self.handle,__mika_buffer_base(data,data_n),data_n,__mika_buffer_base(desc,40))
         mut source = 0
         mut code = 0
         mut name_length = 0
         if result >= 0 {
-            name_length = desc.readInt64LE(16)
-            source = desc.readInt64LE(24)
-            code = desc.readInt64LE(32)
+            name_length = desc.read_int64_le(16)
+            source = desc.read_int64_le(24)
+            code = desc.read_int64_le(32)
             data.truncate(result)
             name.truncate(name_length)
         }
         desc.free()
         return Event { status: result, source: source, code: code, name_length: name_length }
     }
-    Event receiveInto(data: Buffer) {
+    Event receive_into(data: Buffer) {
         name = Buffer::alloc(128)
         event = self.receive(data,name)
         name.free()
         return event
     }
-    EventText receiveText() {
+    EventText receive_text() {
         status_code = self.status()
         if status_code < 0 { return __mika_event_text_error(status_code,0,0,0) }
-        n = self.pendingLength()
+        n = self.pending_length()
         if n < 0 { return __mika_event_text_error(n,0,0,0) }
         data = Buffer::alloc(n)
         name = Buffer::alloc(128)
@@ -214,17 +214,17 @@ class EventSubscription {
             name.free()
             return __mika_event_text_error(event.status,event.source,event.code,event.name_length)
         }
-        if !data.isUtf8() || !name.isUtf8() {
+        if !data.is_utf8() || !name.is_utf8() {
             data.free()
             name.free()
             return __mika_event_text_error(-13,event.source,event.code,event.name_length)
         }
         return EventText { status: event.status, source: event.source, code: event.code, name_length: event.name_length, name_handle: name.handle, text_handle: data.handle }
     }
-    EventBinary receiveBytes() {
+    EventBinary receive_bytes() {
         status_code = self.status()
         if status_code < 0 { return __mika_event_binary_error(status_code) }
-        n = self.pendingLength()
+        n = self.pending_length()
         if n < 0 { return __mika_event_binary_error(n) }
         data = Buffer::alloc(n)
         name = Buffer::alloc(128)
@@ -234,7 +234,7 @@ class EventSubscription {
             return __mika_event_binary_error(-9)
         }
         event = self.receive(data,name)
-        if event.status < 0 || !name.isUtf8() {
+        if event.status < 0 || !name.is_utf8() {
             data.free()
             name.free()
             if event.status < 0 { return __mika_event_binary_error(event.status) }
@@ -242,9 +242,9 @@ class EventSubscription {
         }
         return EventBinary { status: event.status, source: event.source, code: event.code, name_length: event.name_length, name_handle: name.handle, data_handle: data.handle }
     }
-    EventText next() { return self.receiveText() }
-    str nextText() {
-        event = self.receiveText()
+    EventText next() { return self.receive_text() }
+    str next_text() {
+        event = self.receive_text()
         text = event.text()
         event.close()
         return text

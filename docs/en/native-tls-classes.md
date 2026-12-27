@@ -12,15 +12,15 @@ mandatory. See [complete raw TLS ABI](native_services_tls.md).
 | Method | Result |
 |---|---|
 | TlsConfig::client() | Client with bundled public WebPKI roots |
-| TlsConfig::privateClient() | Client with empty root store; must add private CA before successful handshake |
-| TlsConfig::server(certificate: Buffer, privateKey: Buffer) | Server config, single DER leaf and key |
-| TlsConfig::serverChain(chain: Buffer, privateKey: Buffer) | Leaf-first length-prefixed DER chain and DER key |
-| TlsConfig::serverPem(chain: Buffer, privateKey: Buffer) | Read a leaf-first PEM chain and unencrypted PEM private key. A mismatched pair fails with -12. |
+| TlsConfig::private_client() | Client with empty root store; must add private CA before successful handshake |
+| TlsConfig::server(certificate: Buffer, private_key: Buffer) | Server config, single DER leaf and key |
+| TlsConfig::server_chain(chain: Buffer, private_key: Buffer) | Leaf-first length-prefixed DER chain and DER key |
+| TlsConfig::server_pem(chain: Buffer, private_key: Buffer) | Read a leaf-first PEM chain and unencrypted PEM private key. A mismatched pair fails with -12. |
 | status(), valid() | 0 live, negative error; bool validity |
-| addRoot(certificate: Buffer) | Add trusted DER CA to client |
+| add_root(certificate: Buffer) | Add trusted DER CA to client |
 | alpn(protocol) | Set one ALPN ID (1–255 bytes); empty clears list |
-| alpnList(wire: Buffer) | Set multiple ALPN IDs, one-byte length-prefixed sequence |
-| connect(address, verifiedName, timeout_ms) | Verified TlsStream from client config |
+| alpn_list(wire: Buffer) | Set multiple ALPN IDs, one-byte length-prefixed sequence |
+| connect(address, verified_name, timeout_ms) | Verified TlsStream from client config |
 | listen(address) | TlsListener from server config |
 | close() | Release only config |
 
@@ -36,7 +36,7 @@ connected stream retains its configuration even if the original config closes.
 | Method | Result |
 |---|---|
 | status(), valid() | Live handle status and bool |
-| localAddress(output: Buffer) | Actual bound address (port 0 is ephemeral) |
+| local_address(output: Buffer) | Actual bound address (port 0 is ephemeral) |
 | accept(timeout_ms) | New server TlsStream after handshake |
 | close() | Release listener, not accepted streams |
 
@@ -45,10 +45,10 @@ connected stream retains its configuration even if the original config closes.
 | Method | Result |
 |---|---|
 | status(), valid() | Registered handle, not proof remote peer is still connected |
-| receive(output: Buffer), readInto(output: Buffer) | Read chunk, 0 EOF; first truncates, second preserves capacity |
-| write(data: Buffer), writeAll(data: Buffer) | Partial write or loop until complete |
-| readTimeout(milliseconds), writeTimeout(milliseconds) | Set per-operation deadlines |
-| localAddress(output: Buffer), peerAddress(output: Buffer) | Socket addresses |
+| receive(output: Buffer), read_into(output: Buffer) | Read chunk, 0 EOF; first truncates, second preserves capacity |
+| write(data: Buffer), write_all(data: Buffer) | Partial write or loop until complete |
+| read_timeout(milliseconds), write_timeout(milliseconds) | Set per-operation deadlines |
+| local_address(output: Buffer), peer_address(output: Buffer) | Socket addresses |
 | alpn(output: Buffer), version(), cipher() | Negotiated ALPN bytes, TLS version/cipher numeric IDs |
 | flush() | Flush pending encrypted output |
 | shutdown() | Send close-notify; close still required |
@@ -56,7 +56,7 @@ connected stream retains its configuration even if the original config closes.
 
 Counts and statuses preserve the underlying TLS API. On a successful
 receive/address/ALPN output, Buffer truncates to bytes written; on an error it
-remains unchanged. writeAll can have sent some bytes before a subsequent error;
+remains unchanged. write_all can have sent some bytes before a subsequent error;
 its deadline is the configured timeout for each native write rather than a
 whole-message deadline. Each config/listener/stream is separate, copies alias
 their handle and close invalidates aliases. Internal read-only opcode 620
@@ -66,7 +66,7 @@ certificate bypass, concurrent native worker sharing or OS trust integration.
 
 ## Example: verified private-CA TLS with File and Buffer
 
-A TLS server listens on local `127.0.0.1:8443` with a certificate valid for `localhost`. Place its trusted CA DER as `ca.der`. `File` reads the certificate into a managed Buffer, and `TlsConfig::privateClient` verifies the peer.
+A TLS server listens on local `127.0.0.1:8443` with a certificate valid for `localhost`. Place its trusted CA DER as `ca.der`. `File` reads the certificate into a managed Buffer, and `TlsConfig::private_client` verifies the peer.
 
 ```mika
 // Local TLS server: 127.0.0.1:8443, DNS identity localhost.
@@ -76,21 +76,21 @@ import { TlsConfig, TlsStream } from @tls
 import { Buffer } from @buffer
 
 func main() {
-    file = File::openRead("ca.der")
+    file = File::open_read("ca.der")
     if !file.valid() { println(file.status()) return }
     ca = Buffer::alloc(65536)
     mut total = 0
     mut count = 1
     while count > 0 && total < ca.length() {
-        count = file.readIntoAt(ca,total,ca.length()-total)
+        count = file.read_into_at(ca,total,ca.length()-total)
         if count > 0 { total += count }
     }
     file.close()
     if total <= 0 || count < 0 { println(count); ca.free(); return }
     ca.truncate(total)
-    config = TlsConfig::privateClient()
+    config = TlsConfig::private_client()
     if !config.valid() { println(config.status()); ca.free(); return }
-    added = config.addRoot(ca)
+    added = config.add_root(ca)
     ca.free()
     if added != 0 { println(added); config.close(); return }
 
@@ -109,14 +109,14 @@ Runnable file: [tls_buffer_client.mika](../../examples/native/tls_buffer_client.
 
 ### Managed buffer subranges
 
-`TlsStream.readIntoAt(buffer,index,count)`, `writeFromAt` and `writeAllFromAt`
+`TlsStream.read_into_at(buffer,index,count)`, `write_from_at` and `write_all_from_at`
 operate on a validated existing byte range without an intermediate Buffer copy.
 Invalid ranges return -3, stale buffers -2. Receiving preserves bytes outside
-the requested range. A read can return a short count; `writeAllFromAt` may send
+the requested range. A read can return a short count; `write_all_from_at` may send
 some bytes before an error and observes the existing per-write timeout. Certificate
 verification and negotiated TLS settings are unchanged. The loopback conformance
 fixture uses sentinels around the binary payload.
 
 ## HTTPS with HTTP/2 and HTTP/3
 
-Pass the config to HttpServer::listenHttps or HttpServer::listenHttp3. Each listener uses an independent copy and sets ALPN. [Generate certificates, serve requests and test with curl](native-http-classes.md).
+Pass the config to HttpServer::listen_https or HttpServer::listen_http3. Each listener uses an independent copy and sets ALPN. [Generate certificates, serve requests and test with curl](native-http-classes.md).

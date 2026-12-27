@@ -161,7 +161,7 @@ func main() {
     subscriber = Subscriber::connect(publisher.address(), 2000)
     if subscriber.subscribe("news/", 2000) == 0 {
         if publisher.publish("news/local", "hello") == 1 {
-            println(subscriber.nextText(2000))
+            println(subscriber.next_text(2000))
         }
     }
     subscriber.close()
@@ -169,7 +169,7 @@ func main() {
 }
 ```
 
-Run with `mikasa run --services main.mika`. Output: `hello`. This uses real loopback TCP sockets and a confirmed subscription; `nextText` manages its temporary message buffers. For status-bearing results, binary data and timeout handling, see [PubSub](./docs/en/native_services_pubsub.md) and [Events](./docs/en/native-events.md).
+Run with `mikasa run --services main.mika`. Output: `hello`. This uses real loopback TCP sockets and a confirmed subscription; `next_text` manages its temporary message buffers. For status-bearing results, binary data and timeout handling, see [PubSub](./docs/en/native_services_pubsub.md) and [Events](./docs/en/native-events.md).
 
 ### Applications and interfaces
 

@@ -14,12 +14,12 @@ func main() {
     failed = Effect::fail(7)
     defect = Effect::die(9)
     println(success.ok())
-    println(failed.catchAll(success).value)
-    println(defect.catchAll(success).isDefect())
+    println(failed.catch_all(success).value)
+    println(defect.catch_all(success).is_defect())
 }
 ```
 
-`EffectResult` contém `status`, `value`, `cleanupStatus` e `defect`. `ok()` exige os três campos de status/defeito iguais a zero. `fail` cria erro esperado; `die` cria defeito explícito, sem panic nem derrubar o processo. Ambos normalizam zero para -1. `catchAll`, `recover` e `orElse` recuperam apenas falha esperada da operação, nunca defeito ou falha da limpeza. `isFailure()` e `isDefect()` distinguem os casos.
+`EffectResult` contém `status`, `value`, `cleanup_status` e `defect`. `ok()` exige os três campos de status/defeito iguais a zero. `fail` cria erro esperado; `die` cria defeito explícito, sem panic nem derrubar o processo. Ambos normalizam zero para -1. `catch_all`, `recover` e `or_else` recuperam apenas falha esperada da operação, nunca defeito ou falha da limpeza. `is_failure()` e `is_defect()` distinguem os casos.
 
 ## Sync: adie operações inteiras verificadas
 
@@ -28,16 +28,16 @@ import { Effect } from @effect
 
 func main() {
     plan = Effect::sync(0,40,2)
-    println(plan.runPure().value)
-    divide = Effect::trySync(3,10,0)
+    println(plan.run_pure().value)
+    divide = Effect::try_sync(3,10,0)
     println(divide.run().status)
-    println(Effect::succeed(6).mapAdd(4).mapMultiply(3).value)
+    println(Effect::succeed(6).map_add(4).map_multiply(3).value)
 }
 ```
 
-`sync(op,a,b)` e `trySync(op,a,b)` criam um `EffectPlan` sem começar a executar. Operações: `0` adição verificada, `1` subtração, `2` multiplicação, `3` divisão, `4` soma inclusiva (até 10.000 termos). Overflow retorna falha -1, divisão por zero -2, intervalo inválido -3, limite da soma -11, seletor desconhecido defeito -3. `runPure()` executa somente planos puros; `run()` suporta também planos host. `succeedPlan(value)`, `failPlan(code)` e `diePlan(code)` são constantes adiadas. `trySync` é um alias verificado, não captura exceção de callback arbitrário. A ABI nativa atual não suporta closures gerais de efeitos. `map(op,operand)` aceita seletores 0–3 sobre valor já bem-sucedido; `mapAdd`, `mapMultiply` e `asValue` são atalhos. `flatMap(next)`, `andThen(next)` e `tap(next)` compõem resultados já avaliados, não callbacks lazy; `tap` conserva o primeiro valor quando o segundo tem sucesso. Use um `if` ou lista adiada para sequenciar preguiçosamente.
+`sync(op,a,b)` e `try_sync(op,a,b)` criam um `EffectPlan` sem começar a executar. Operações: `0` adição verificada, `1` subtração, `2` multiplicação, `3` divisão, `4` soma inclusiva (até 10.000 termos). Overflow retorna falha -1, divisão por zero -2, intervalo inválido -3, limite da soma -11, seletor desconhecido defeito -3. `run_pure()` executa somente planos puros; `run()` suporta também planos host. `succeed_plan(value)`, `fail_plan(code)` e `die_plan(code)` são constantes adiadas. `try_sync` é um alias verificado, não captura exceção de callback arbitrário. A ABI nativa atual não suporta closures gerais de efeitos. `map(op,operand)` aceita seletores 0–3 sobre valor já bem-sucedido; `map_add`, `map_multiply` e `as_value` são atalhos. `flat_map(next)`, `and_then(next)` e `tap(next)` compõem resultados já avaliados, não callbacks lazy; `tap` conserva o primeiro valor quando o segundo tem sucesso. Use um `if` ou lista adiada para sequenciar preguiçosamente.
 
-## Promise, tryPromise e sleep
+## Promise, try_promise e sleep
 
 ```mikasa
 import { Effect, Deadline } from @effect
@@ -56,7 +56,7 @@ func main() {
 }
 ```
 
-Timer inicia tarefa real apenas na execução, espera, cancela em timeout e fecha a tarefa própria. `promise(task,timeout_ms)` espera uma tarefa existente ou `p.task()` quando o plano executa. Tarefa rejeitada vira defeito; `tryPromise(task,timeout_ms)` converte rejeição em falha esperada recuperável com `catchAll`. Nenhum começa, cancela ou fecha a tarefa já pertencente ao chamador. Tarefas iniciadas antes podem rodar antes da criação do plano. Pendente/timeout é falha -8, cancelamento -10, código de rejeição preservado e erros host negativos propagados. Timeout de 0–60000 ms. No plano puro, timeout compara tempo monotônico após a operação limitada (sem preempção). `runPure()` rejeita trabalho host com defeito -7. O laboratório usa um adaptador Web para temporizadores e Promise em vez de executar o registro de tarefas do SO.
+Timer inicia tarefa real apenas na execução, espera, cancela em timeout e fecha a tarefa própria. `promise(task,timeout_ms)` espera uma tarefa existente ou `p.task()` quando o plano executa. Tarefa rejeitada vira defeito; `try_promise(task,timeout_ms)` converte rejeição em falha esperada recuperável com `catch_all`. Nenhum começa, cancela ou fecha a tarefa já pertencente ao chamador. Tarefas iniciadas antes podem rodar antes da criação do plano. Pendente/timeout é falha -8, cancelamento -10, código de rejeição preservado e erros host negativos propagados. Timeout de 0–60000 ms. No plano puro, timeout compara tempo monotônico após a operação limitada (sem preempção). `run_pure()` rejeita trabalho host com defeito -7. O laboratório usa um adaptador Web para temporizadores e Promise em vez de executar o registro de tarefas do SO.
 
 ## All: coleção real, limitada e ordenada
 
@@ -66,19 +66,19 @@ import { Effect, EffectList } from @effect
 func main() {
     plans = EffectList::create()
     _a = plans.push(Effect::sync(0,1,2))
-    _b = plans.push(Effect::succeedPlan(4))
-    _c = plans.push(Effect::failPlan(9))
+    _b = plans.push(Effect::succeed_plan(4))
+    _c = plans.push(Effect::fail_plan(9))
     _d = plans.push(Effect::sleep(1000))
     batch = Effect::all(plans)
     println(batch.count)
-    println(batch.valueAt(0).value)
+    println(batch.value_at(0).value)
     println(batch.status)
     _closed = batch.close()
     _freed = plans.close()
 }
 ```
 
-`EffectList` guarda 0–64 planos. `push` adiciona plano, retornando 0 ou erro. `all(list)` executa sequencialmente na ordem de inserção e para antes do próximo plano em qualquer falha, defeito ou erro de limpeza. Seu `EffectBatch` independente contém `status`, `defect`, `cleanupStatus`, `count` (tamanho do prefixo bem-sucedido), `ok()` e `valueAt(index)` verificado, retornando `EffectResult` com índice a partir de zero. Lista continua utilizável e ambas têm `close()` explícito. `all2(first,second)` executa dois planos sem alocar lista e retorna `EffectPair` com `first`, `second`, `count` e status. `allPure(first,second)` usa `runPure()` e funciona em WASM. Sem paralelismo automático nem cancelamento de tarefas já iniciadas pelo chamador.
+`EffectList` guarda 0–64 planos. `push` adiciona plano, retornando 0 ou erro. `all(list)` executa sequencialmente na ordem de inserção e para antes do próximo plano em qualquer falha, defeito ou erro de limpeza. Seu `EffectBatch` independente contém `status`, `defect`, `cleanup_status`, `count` (tamanho do prefixo bem-sucedido), `ok()` e `value_at(index)` verificado, retornando `EffectResult` com índice a partir de zero. Lista continua utilizável e ambas têm `close()` explícito. `all2(first,second)` executa dois planos sem alocar lista e retorna `EffectPair` com `first`, `second`, `count` e status. `all_pure(first,second)` usa `run_pure()` e funciona em WASM. Sem paralelismo automático nem cancelamento de tarefas já iniciadas pelo chamador.
 
 ## Retry, timeout e ensuring
 
@@ -87,26 +87,26 @@ import { Effect, RetryPolicy } from @effect
 
 func main() {
     policy = RetryPolicy::exponential(3,10,25)
-    tried = Effect::failPlan(-5).retry(policy)
+    tried = Effect::fail_plan(-5).retry(policy)
     println(tried.status)
     timed = Effect::sleep(100).timeout(10)
     println(timed.status)
-    ensured = Effect::succeedPlan(7).ensuring(Effect::failPlan(-6))
-    println(ensured.cleanupStatus)
+    ensured = Effect::succeed_plan(7).ensuring(Effect::fail_plan(-6))
+    println(ensured.cleanup_status)
 }
 ```
 
-`RetryPolicy::exponential(attempts,initial_ms,max_ms)` aceita 1–64 tentativas e atrasos limitados de 0–60000 ms. `shouldRetry(attempt,result)` exclui sucesso, defeitos, erros de limpeza e tentativa final; `delayMs(attempt)` duplica até o limite. `plan.retry(policy)` executa novamente e realmente espera entre tentativas; retry de promise espera a mesma tarefa, não recria pedido externo. `plan.ensuring(cleanupPlan)` executa limpeza após sucesso/falha/defeito retornado normalmente, preservando resultado primário e registrando erro da limpeza; não é RAII automático nem tratamento de exceções. `withCleanup(status)` preserva o primeiro status explícito de limpeza não zero. `Deadline::after(ms)` cria prazo monotônico com `remainingMs()`, `expired()` e `valid()`; prazo sozinho não cancela trabalho.
+`RetryPolicy::exponential(attempts,initial_ms,max_ms)` aceita 1–64 tentativas e atrasos limitados de 0–60000 ms. `should_retry(attempt,result)` exclui sucesso, defeitos, erros de limpeza e tentativa final; `delay_ms(attempt)` duplica até o limite. `plan.retry(policy)` executa novamente e realmente espera entre tentativas; retry de promise espera a mesma tarefa, não recria pedido externo. `plan.ensuring(cleanup_plan)` executa limpeza após sucesso/falha/defeito retornado normalmente, preservando resultado primário e registrando erro da limpeza; não é RAII automático nem tratamento de exceções. `with_cleanup(status)` preserva o primeiro status explícito de limpeza não zero. `Deadline::after(ms)` cria prazo monotônico com `remaining_ms()`, `expired()` e `valid()`; prazo sozinho não cancela trabalho.
 
 ## Backends e limites
 
-APIs gerenciadas de resultado/plano funcionam em Astra VM, VM com ownership, JIT opcional, nativo PE/ELF com serviços e Rust. O laboratório executa o mesmo núcleo puro compilado para WebAssembly. `sleep` e `plan.timeout` utilizam temporizadores reais da Web; `promise` e `tryPromise` resolvem ou rejeitam uma Promise real da Web e constroem o resultado final no WASM. É um adaptador para o host do navegador, não a execução do registro de tarefas do SO/Tokio. `all` e `all2` executam os dois planos puros informados por meio de `allPure`; no nativo, `all` aceita uma lista de até 64 planos. Os exemplos nativos de `plan.retry` e `plan.ensuring` podem ser executados localmente com `mikasa run --services`. O navegador não é um compilador Mikasa geral. Execute o exemplo completo de 40 verificações `examples/native/effect_advanced.mika` com `mikasa run --services main.mika`, `mikasa run --backend vm main.mika` ou `mikasa build --backend rust main.mika`. Coleções host usam recursos gerenciados limitados; libere-as e tarefas pertencentes ao chamador. Para concorrência real consulte [Async / await, tarefas e promises](native_services_tasks.md). Não há ambientes genéricos de dependências, callbacks lazy arbitrários, interrupção automática de fibers ou compatibilidade com runtime TypeScript.
+APIs gerenciadas de resultado/plano funcionam em Astra VM, VM com ownership, JIT opcional, nativo PE/ELF com serviços e Rust. O laboratório executa o mesmo núcleo puro compilado para WebAssembly. `sleep` e `plan.timeout` utilizam temporizadores reais da Web; `promise` e `try_promise` resolvem ou rejeitam uma Promise real da Web e constroem o resultado final no WASM. É um adaptador para o host do navegador, não a execução do registro de tarefas do SO/Tokio. `all` e `all2` executam os dois planos puros informados por meio de `all_pure`; no nativo, `all` aceita uma lista de até 64 planos. Os exemplos nativos de `plan.retry` e `plan.ensuring` podem ser executados localmente com `mikasa run --services`. O navegador não é um compilador Mikasa geral. Execute o exemplo completo de 40 verificações `examples/native/effect_advanced.mika` com `mikasa run --services main.mika`, `mikasa run --backend vm main.mika` ou `mikasa build --backend rust main.mika`. Coleções host usam recursos gerenciados limitados; libere-as e tarefas pertencentes ao chamador. Para concorrência real consulte [Async / await, tarefas e promises](native_services_tasks.md). Não há ambientes genéricos de dependências, callbacks lazy arbitrários, interrupção automática de fibers ou compatibilidade com runtime TypeScript.
 
 ### Orçamento único para tentativas
 
-`RetryPolicy::fixed(attempts,delayMs)` usa um intervalo constante;
+`RetryPolicy::fixed(attempts,delay_ms)` usa um intervalo constante;
 `RetryPolicy::immediate(attempts)` não espera entre tentativas.
-`plan.retryWithin(policy,budgetMs)` usa um prazo monotônico compartilhado
+`plan.retry_within(policy,budget_ms)` usa um prazo monotônico compartilhado
 para tentativas e esperas, de 0 a 60000 ms. Não inicia outra tentativa quando
 o prazo expira (status -8) nem uma espera que consuma o orçamento restante.
 Defeitos e falhas de limpeza continuam não recuperáveis. A verificação

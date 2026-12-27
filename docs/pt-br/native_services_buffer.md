@@ -6,17 +6,17 @@
 
 ## Buffer gerenciado (recomendado)
 
-`Buffer` encapsula memória binária sem offsets manuais. `Buffer::alloc` cria bytes zerados; `Buffer::from` recebe texto UTF-8 e `Buffer::fromBytes` recebe `Vec<int>` (0..255).
+`Buffer` encapsula memória binária sem offsets manuais. `Buffer::alloc` cria bytes zerados; `Buffer::from` recebe texto UTF-8 e `Buffer::from_bytes` recebe `Vec<int>` (0..255).
 
 ```mika
 import { Buffer } from @buffer
 func main() {
     message = Buffer::from("olá")
     println(message.length())
-    println(message.toString())
+    println(message.to_string())
     values = Buffer::alloc(8)
-    values.writeInt64LE(0,-42)
-    println(values.readInt64LE(0))
+    values.write_int64_le(0,-42)
+    println(values.read_int64_le(0))
     values.free()
     message.free()
 }
@@ -24,12 +24,12 @@ func main() {
 
 ### Métodos
 - `valid()`: consulta se o handle ainda está vivo, sem lançar erro em aliases liberados ou IDs desconhecidos.
-- `isUtf8()`: valida toda a sequência UTF-8 sem lançar erro; retorna true para Buffer vazio válido e false para bytes inválidos ou handle vencido.
+- `is_utf8()`: valida toda a sequência UTF-8 sem lançar erro; retorna true para Buffer vazio válido e false para bytes inválidos ou handle vencido.
 - `length()`, `get(index)`, `set(index,value)`: tamanho e acesso verificado a bytes.
 - `fill(value)`, `write(text,index)`: preenche e escreve texto.
-- `readInt64LE(index)`, `writeInt64LE(index,value)`: inteiro assinado de 64 bits.
-- `toString()`, `toBytes()`: converte para UTF-8 estrito (até 65.536 bytes) ou vetor copiado.
-- `slice(first,after)`, `copyTo(target,targetIndex,sourceIndex,count)`: fatia independente e cópia com sobreposição.
+- `read_int64_le(index)`, `write_int64_le(index,value)`: inteiro assinado de 64 bits.
+- `to_string()`, `to_bytes()`: converte para UTF-8 estrito (até 65.536 bytes) ou vetor copiado.
+- `slice(first,after)`, `copy_to(target,target_index,source_index,count)`: fatia independente e cópia com sobreposição.
 - `truncate(size)`, `free()`: reduz tamanho, ou libera e zera; todos os aliases ficam inválidos após liberação.
 O pool gerenciado tem 31 MiB no total e até 4.096 alocações vivas. Identificadores não são reutilizados. As alocações restantes são descartadas ao encerrar. Ao misturar chamadas com offsets manuais, mantenha os offsets brutos abaixo de 1.048.576. A API bruta tem um banco físico de 32 MiB e suporta AOT independente; chamadas de serviço só podem acessar o primeiro MiB e a extensão gerenciada ativa; Buffer gerenciado usa `astra native-services` no PE/ELF. A biblioteca não é compartilhada entre threads.
 
@@ -65,13 +65,13 @@ Saída esperada: 255, 128, -9223372036854775808, 2, 195, 169. Cada Buffer possui
 import { Buffer } from @buffer
 
 func main() {
-    bytes = Buffer::fromBytes([255,128])
+    bytes = Buffer::from_bytes([255,128])
     copy = bytes.slice(0,bytes.length())
     println(copy.get(0))
     println(copy.get(1))
     signed = Buffer::alloc(8)
-    signed.writeInt64LE(0,-9223372036854775807 - 1)
-    println(signed.readInt64LE(0))
+    signed.write_int64_le(0,-9223372036854775807 - 1)
+    println(signed.read_int64_le(0))
     encoded = Buffer::from("é")
     println(encoded.length())
     println(encoded.get(0))

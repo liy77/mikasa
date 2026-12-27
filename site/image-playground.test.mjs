@@ -10,10 +10,10 @@ test('playground exposes all browser-supported Image methods and explicitly excl
  const imageClass=source.slice(start,next<0?undefined:next);
  assert.ok(imageClass.startsWith('\nclass Image {'),'Image class exists');
  const expected=[...imageClass.matchAll(/^    (?:static )?(?:Image|ImageInfo|Bitmap|int|bool|str|Buffer|void) (\w+)\(/gm)].map(match=>match[1]);
- const nativeOnly=new Set(['openFit','inspect','renderSvg','openSvg','saveWith','encodeWith','convert','fromBitmap','toBitmap','gamma','levels','channel','equalizeRgb']);
+ const nativeOnly=new Set(['open_fit','inspect','render_svg','open_svg','save_with','encode_with','convert','from_bitmap','to_bitmap','gamma','levels','channel','equalize_rgb']);
  const markup=await readFile(new URL('./image-playground.mjs',import.meta.url),'utf8');
- assert.equal(markup.split('Image.openFit').length,3,'openFit scope in both languages');
- assert.ok(markup.includes('Advanced typed codecs')&&markup.includes('Codecs tipados avançados')&&markup.includes('Bitmap')&&markup.includes('gamma, levels, channel and equalizeRgb')&&markup.includes('gamma, levels, channel e equalizeRgb'),'native-only scope disclosed in both languages');
+ assert.equal(markup.split('Image.open_fit').length,3,'open_fit scope in both languages');
+ assert.ok(markup.includes('Advanced typed codecs')&&markup.includes('Codecs tipados avançados')&&markup.includes('Bitmap')&&markup.includes('gamma, levels, channel and equalize_rgb')&&markup.includes('gamma, levels, channel e equalize_rgb'),'native-only scope disclosed in both languages');
  const registry=editor.match(/export const methods = \[([\s\S]*?)^\];/m)?.[1];
  assert.ok(registry,'method registry exists');
  const actual=new Set([...registry.matchAll(/\['(\w+)','(?:input|effect|layer|inspect|mutate|binary|export)'/g)].map(match=>match[1]));

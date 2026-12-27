@@ -6,9 +6,13 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
-- `@http`: connection reuse, HTTP/2, `start`/`wait`/`readLine` for streamed and side by side requests, `download`, `bodyFile`, `appendBody`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connectAhead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
+- `@http`: connection reuse, HTTP/2, `start`/`wait`/`read_line` for streamed and side by side requests, `download`, `body_file`, `append_body`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connect_ahead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
 
 ### Changed
+- The library is named in `snake_case`: `Fs::read_bytes`, `Buffer::from_bytes`, `text.to_bytes()`. The camelCase names still build; each prints one warning a file with the present name. A name the program declares itself is left alone.
+- Native: a vector takes its storage from a pool of freed pages instead of asking the system each time. 100,000 short vectors went from 1,582 ms to 2 ms on Windows.
+- Native services on Windows: calls travel through shared memory, as they already did on Linux. One call went from 16 µs to under 1 µs.
+- Native: a contract that does not hold names its function.
 - Mikasa built-in libraries now use the reserved `@` namespace (`@std`, `@quic`, `@mqtt`, `@tcp`, `@udp`, `@io`, `@http` and more). Previous imports retain their behavior; `@http_legacy` and `@net_legacy` select the historical APIs.
 - Moved the Rust backend to `src/transpiler/` and grouped its build, source, package, diagnostics and UI code by responsibility.
 - Non-interactive builds no longer track animation-only Cargo progress data.
@@ -16,6 +20,8 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - Removed checked-in generated Rust output. Rebuild it locally when needed.
 
 ### Fixed
+- Native: text that a function makes from a vector it was lent, or opens from a `Result` on the way to the text it returns, no longer fills the text arena of a long loop.
+- Native: a function can return a vector literal made of variables.
 - MocidaUI text interpolation keeps live signal updates, and toolbar tests no longer depend on a sibling checkout.
 
 

@@ -1,5 +1,6 @@
 //! Executable containers. There are no absolute addresses in the code: branches,
 //! constants and the Windows import-address table all use RIP-relative fixups.
+use super::runtime::VECTOR_STATE_BYTES;
 use super::runtime::{
     TimeImports, WIN_CREATE_THREAD, WIN_CURRENT_THREAD, WIN_IMPORT_COUNT, WIN_PEEK_PIPE, WIN_QPC,
     WIN_QPF, WIN_SET_LAST_ERROR, WIN_SLEEP, WIN_SYSTEM_TIME, WIN_WAIT_THREAD,
@@ -56,7 +57,7 @@ pub(super) fn elf(mut code: Code, state: ImageState) -> Result<Vec<u8>, String> 
     if let Some(label) = vector_budget {
         data_size = data_size.next_multiple_of(8);
         code.bind_at(label, data_at - entry + data_size as usize);
-        data_size += 8;
+        data_size += VECTOR_STATE_BYTES;
     }
     if let Some((label, size)) = strings {
         data_size = data_size.next_multiple_of(8);
@@ -227,7 +228,7 @@ pub(super) fn pe(
     data.extend_from_slice(&[0; 4]); // two IMAGE_REL_BASED_ABSOLUTE entries
     if let Some(label) = vector_budget {
         let budget = data.len().next_multiple_of(8);
-        data.resize(budget + 8, 0);
+        data.resize(budget + VECTOR_STATE_BYTES as usize, 0);
         code.bind_at(label, data_rva - PAGE + budget);
     }
 

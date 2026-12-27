@@ -329,7 +329,7 @@ impl<'a> Scope<'a> {
             args.is_empty()
                 && turbofish.is_none()
                 && (self.system_export(callee) == Some("system_abi_id")
-                    || self.system_method(callee) == Some(("System", "abiId")))
+                    || self.system_method(callee) == Some(("System", "abi_id")))
         };
         let id = match (&lhs.kind, &rhs.kind) {
             (_, ExprKind::Literal(Literal::Int(id))) if is_abi(lhs) => *id,

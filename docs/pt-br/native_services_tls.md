@@ -63,7 +63,7 @@ Use `tls_client_config(1)` para raízes Mozilla/WebPKI incluídas ou `tls_client
 
 ## Exemplo: cliente local com TlsConfig e File
 
-Execute contra um servidor TLS em `127.0.0.1:8443` cujo certificado seja válido para `localhost`; coloque a CA DER confiável em `ca.der` no diretório de trabalho. Abra com `File::openRead`, leia em Buffer gerenciado e use `TlsConfig::privateClient` com validação antes de conectar. Não instale a CA de teste determinística globalmente.
+Execute contra um servidor TLS em `127.0.0.1:8443` cujo certificado seja válido para `localhost`; coloque a CA DER confiável em `ca.der` no diretório de trabalho. Abra com `File::open_read`, leia em Buffer gerenciado e use `TlsConfig::private_client` com validação antes de conectar. Não instale a CA de teste determinística globalmente.
 
 ```mika
 // Local TLS server: 127.0.0.1:8443, DNS identity localhost.
@@ -73,21 +73,21 @@ import { TlsConfig, TlsStream } from @tls
 import { Buffer } from @buffer
 
 func main() {
-    file = File::openRead("ca.der")
+    file = File::open_read("ca.der")
     if !file.valid() { println(file.status()) return }
     ca = Buffer::alloc(65536)
     mut total = 0
     mut count = 1
     while count > 0 && total < ca.length() {
-        count = file.readIntoAt(ca,total,ca.length()-total)
+        count = file.read_into_at(ca,total,ca.length()-total)
         if count > 0 { total += count }
     }
     file.close()
     if total <= 0 || count < 0 { println(count); ca.free(); return }
     ca.truncate(total)
-    config = TlsConfig::privateClient()
+    config = TlsConfig::private_client()
     if !config.valid() { println(config.status()); ca.free(); return }
-    added = config.addRoot(ca)
+    added = config.add_root(ca)
     ca.free()
     if added != 0 { println(added); config.close(); return }
 
@@ -140,4 +140,4 @@ Estas funções recebem strings ou objetos Buffer da biblioteca [@buffer](native
 
 ## PEM
 
-621 · TlsConfig::serverPem(chain: Buffer, privateKey: Buffer). Lê uma cadeia PEM em ordem folha-primeiro e chave PEM sem senha. Um par incompatível falha com -12. Até 16 certificados de 64 KiB, cadeia PEM de até 1 MiB e chave PEM de até 64 KiB. Apague os bytes da chave após o uso.
+621 · TlsConfig::server_pem(chain: Buffer, private_key: Buffer). Lê uma cadeia PEM em ordem folha-primeiro e chave PEM sem senha. Um par incompatível falha com -12. Até 16 certificados de 64 KiB, cadeia PEM de até 1 MiB e chave PEM de até 64 KiB. Apague os bytes da chave após o uso.

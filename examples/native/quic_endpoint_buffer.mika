@@ -6,8 +6,8 @@ func main() {
     endpoint = QuicEndpoint::client("127.0.0.1:0","mika-quic/1")
     if !endpoint.valid() { println(endpoint.status()) return }
     address = Buffer::alloc(128)
-    n = endpoint.localAddress(address)
-    if n > 0 { println(address.toString()) } else { println(n) }
+    n = endpoint.local_address(address)
+    if n > 0 { println(address.to_string()) } else { println(n) }
     address.free()
     println(endpoint.close() == 0)
 }

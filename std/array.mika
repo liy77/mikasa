@@ -62,7 +62,7 @@ type MikaArrayBools = Vec<bool>
 class Array {
     reserved: int
     static MikaArrayInts repeat(value: int, length: int) { return array_repeat_owned(value,length) }
-    static MikaArrayBools repeatBool(value: bool, length: int) { return array_repeat_bool(value,length) }
+    static MikaArrayBools repeat_bool(value: bool, length: int) { return array_repeat_bool(value,length) }
 }
 
 func Result<Vec<int>,int> array_fill_ints(values: Vec<int>, fill: int) {

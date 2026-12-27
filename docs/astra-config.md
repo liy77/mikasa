@@ -47,8 +47,8 @@ remains responsible for returning Unsupported (-11) on unsupported OSes.
 For Astra service profiles the editor recognizes a direct
 `if system_abi_id() == 1` (or `!=`) test, including an imported alias, and
 suppresses target warnings in a branch proven inactive for the preview OS.
-It also recognizes direct `System::isWindows()`, `isMacOS()`, `isIOS()`,
-`isAndroid()`, `isLinux()` and platform-class `supported()` predicates,
+It also recognizes direct `System::is_windows()`, `is_macos()`, `is_ios()`,
+`is_android()`, `is_linux()` and platform-class `supported()` predicates,
 including negation and imported aliases. Unsupported static methods warn
 about the actual status -11 or empty string for text convenience methods.
 The ABI IDs are Windows=1, macOS=2, iOS=3, Android=4, Linux=5. This is not

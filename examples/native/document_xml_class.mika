@@ -2,12 +2,12 @@ import { Document } from @xml
 import { Buffer } from @buffer
 
 func main() {
-    doc = Document::parseXML("<root id=\"a&amp;b\"><child>hello</child></root>")
+    doc = Document::parse_xml("<root id=\"a&amp;b\"><child>hello</child></root>")
     if doc.valid() {
         attr = doc.get("/attributes/id")
         if attr.valid() {
             data = Buffer::alloc(64)
-            if attr.text(data) >= 0 { println(data.toString()) }
+            if attr.text(data) >= 0 { println(data.to_string()) }
             data.free()
             attr.close()
         }

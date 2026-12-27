@@ -38,7 +38,7 @@ impl Path {
     pub fn basename(text: &str) -> String {
         path_basename(text)
     }
-    pub fn fileName(text: &str) -> String {
+    pub fn file_name(text: &str) -> String {
         path_basename(text)
     }
     pub fn stem(text: &str) -> String {
@@ -50,10 +50,10 @@ impl Path {
     pub fn join(base: &str, child: &str) -> String {
         path_join(base, child)
     }
-    pub fn isAbsolute(text: &str) -> bool {
+    pub fn is_absolute(text: &str) -> bool {
         path_is_absolute(text)
     }
-    pub fn isRelative(text: &str) -> bool {
+    pub fn is_relative(text: &str) -> bool {
         path_is_relative(text)
     }
     pub fn separator() -> String {
@@ -105,11 +105,11 @@ impl PathBuf {
             -1
         }
     }
-    pub fn toString(&self) -> String {
+    pub fn to_string(&self) -> String {
         self.text(0)
     }
     pub fn as_path(&self) -> String {
-        self.toString()
+        self.to_string()
     }
     pub fn clone(&self) -> Self {
         Self::created(|s| s.copy(self.handle))

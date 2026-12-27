@@ -18,12 +18,12 @@ class PubSubMessage {
     str topic() {
         data = Buffer { handle: self.topic_handle }
         if !data.valid() { return "" }
-        return data.toString()
+        return data.to_string()
     }
     str payload() {
         data = Buffer { handle: self.payload_handle }
         if !data.valid() { return "" }
-        return data.toString()
+        return data.to_string()
     }
     int close() {
         topic = Buffer { handle: self.topic_handle }
@@ -46,17 +46,17 @@ class PubSubBinary {
         data = Buffer { handle: self.payload_handle }
         return self.status == 1 && topic.valid() && data.valid()
     }
-    Vec<int> topicBytes() {
+    Vec<int> topic_bytes() {
         empty: Vec<int> = []
         data = Buffer { handle: self.topic_handle }
         if !data.valid() { return empty }
-        return data.toBytes()
+        return data.to_bytes()
     }
-    Vec<int> payloadBytes() {
+    Vec<int> payload_bytes() {
         empty: Vec<int> = []
         data = Buffer { handle: self.payload_handle }
         if !data.valid() { return empty }
-        return data.toBytes()
+        return data.to_bytes()
     }
     int close() {
         topic = Buffer { handle: self.topic_handle }
@@ -127,8 +127,8 @@ func int pubsub_publish_buffer(handle: int, topic: &str, payload: Buffer) {
     payload_at = __mika_buffer_base(payload,payload_n)
     d = Buffer::alloc(16)
     if !d.valid() { topic_buf.free() return -9 }
-    d.writeInt64LE(0,payload_at)
-    d.writeInt64LE(8,payload_n)
+    d.write_int64_le(0,payload_at)
+    d.write_int64_le(8,payload_n)
     d_at = __mika_buffer_base(d,16)
     result = native_service(784,handle,topic_buf_at,topic_buf_n,d_at)
     _released_d = native_service(753,d.handle,0,0,0)
@@ -168,17 +168,17 @@ func PubSubReceived pubsub_receive_into(handle: int, topic: Buffer, payload: Buf
     payload_at = __mika_buffer_base(payload,payload_n)
     d = Buffer::alloc(48)
     if !d.valid() { return PubSubReceived { status: -9, topic_len: 0, payload_len: 0 } }
-    d.writeInt64LE(0,topic_at)
-    d.writeInt64LE(8,topic_n)
-    d.writeInt64LE(16,payload_at)
-    d.writeInt64LE(24,payload_n)
+    d.write_int64_le(0,topic_at)
+    d.write_int64_le(8,topic_n)
+    d.write_int64_le(16,payload_at)
+    d.write_int64_le(24,payload_n)
     d_at = __mika_buffer_base(d,48)
     status = native_service(785,handle,d_at,timeout_ms,0)
     mut topic_len = 0
     mut payload_len = 0
     if status == 1 || status == -6 {
-        topic_len = d.readInt64LE(32)
-        payload_len = d.readInt64LE(40)
+        topic_len = d.read_int64_le(32)
+        payload_len = d.read_int64_le(40)
     }
     if status == 1 {
         _status_topic = native_service(754,topic.handle,topic_len,0,0)
@@ -194,7 +194,7 @@ func str __mika_pubsub_address(op: int, handle: int) {
     output = Buffer::alloc(128)
     n = __mika_pubsub_endpoint(op,handle,output)
     if n < 0 { output.free(); return "" }
-    text = output.toString()
+    text = output.to_string()
     output.free()
     return text
 }
@@ -234,12 +234,12 @@ class Publisher {
         return native_service(787,self.handle,0,0,0)
     }
 
-    int localInto(output: Buffer) {
+    int local_into(output: Buffer) {
         return __mika_pubsub_endpoint(786,self.handle,output)
     }
 
     str address() { return __mika_pubsub_address(786,self.handle) }
-    str localAddress() { return self.address() }
+    str local_address() { return self.address() }
 
     int publish(topic: &str, text: &str) {
         if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
@@ -250,7 +250,7 @@ class Publisher {
         return result
     }
 
-    int publishBinary(topic: &str, payload: Vec<int>) {
+    int publish_binary(topic: &str, payload: Vec<int>) {
         if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
         n = payload.len()
         if n > 65536 || topic.byte_len() > 256 { return -3 }
@@ -262,17 +262,17 @@ class Publisher {
         start = __mika_buffer_base(data,n)
         if start < 0 { data.free() return -9 }
         for i in 0..n { native_byte_set(start+i,payload[i]) }
-        result = self.publishBuffer(topic,data)
+        result = self.publish_buffer(topic,data)
         data.free()
         return result
     }
-    int publishBuffer(topic: &str, payload: Buffer) {
+    int publish_buffer(topic: &str, payload: Buffer) {
         if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
         if topic.byte_len() > 256 { return -3 }
         return pubsub_publish_buffer(self.handle,topic,payload)
     }
 
-    int publishBytes(topic: Buffer, payload: Buffer) {
+    int publish_bytes(topic: Buffer, payload: Buffer) {
         if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
         return pubsub_publish_bytes(self.handle,topic,payload)
     }
@@ -314,44 +314,44 @@ class Subscriber {
         return pubsub_unsubscribe_from(self.handle,prefix,timeout_ms)
     }
 
-    int subscribeBuffer(prefix: Buffer, timeout_ms: int) {
+    int subscribe_buffer(prefix: Buffer, timeout_ms: int) {
         if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
         return pubsub_subscribe_buffer(self.handle,prefix,timeout_ms)
     }
 
-    int unsubscribeBuffer(prefix: Buffer, timeout_ms: int) {
+    int unsubscribe_buffer(prefix: Buffer, timeout_ms: int) {
         if self.handle <= 0 { return __mika_pubsub_invalid(self.handle) }
         n = __mika_buffer_size(prefix)
         at = __mika_buffer_base(prefix,n)
         return native_service(783,self.handle,at,n,timeout_ms)
     }
 
-    PubSubReceived receiveInto(topic: Buffer, payload: Buffer, timeout_ms: int) {
+    PubSubReceived receive_into(topic: Buffer, payload: Buffer, timeout_ms: int) {
         if self.handle <= 0 {
             return PubSubReceived { status: __mika_pubsub_invalid(self.handle), topic_len: 0, payload_len: 0 }
         }
         return pubsub_receive_into(self.handle,topic,payload,timeout_ms)
     }
 
-    int localInto(output: Buffer) {
+    int local_into(output: Buffer) {
         return __mika_pubsub_endpoint(786,self.handle,output)
     }
 
     str address() { return __mika_pubsub_address(786,self.handle) }
-    str localAddress() { return self.address() }
-    str peerAddress() { return __mika_pubsub_address(789,self.handle) }
+    str local_address() { return self.address() }
+    str peer_address() { return __mika_pubsub_address(789,self.handle) }
 
-    PubSubMessage receiveText(timeout_ms: int) {
+    PubSubMessage receive_text(timeout_ms: int) {
         if self.handle <= 0 { return __mika_pubsub_text_error(__mika_pubsub_invalid(self.handle),0,0) }
         topic = Buffer::alloc(256)
         data = Buffer::alloc(65536)
-        msg = self.receiveInto(topic,data,timeout_ms)
+        msg = self.receive_into(topic,data,timeout_ms)
         if msg.status != 1 {
             topic.free()
             data.free()
             return __mika_pubsub_text_error(msg.status,msg.topic_len,msg.payload_len)
         }
-        if !topic.isUtf8() || !data.isUtf8() {
+        if !topic.is_utf8() || !data.is_utf8() {
             topic.free()
             data.free()
             return __mika_pubsub_text_error(-13,msg.topic_len,msg.payload_len)
@@ -359,7 +359,7 @@ class Subscriber {
         return PubSubMessage { status: 1, topic_len: msg.topic_len, payload_len: msg.payload_len, topic_handle: topic.handle, payload_handle: data.handle }
     }
 
-    PubSubBinary receiveBinary(timeout_ms: int) {
+    PubSubBinary receive_binary(timeout_ms: int) {
         if self.handle <= 0 { return __mika_pubsub_binary_error(__mika_pubsub_invalid(self.handle),0,0) }
         topic = Buffer::alloc(256)
         data = Buffer::alloc(65536)
@@ -368,7 +368,7 @@ class Subscriber {
             if data.valid() { data.free() }
             return __mika_pubsub_binary_error(-9,0,0)
         }
-        msg = self.receiveInto(topic,data,timeout_ms)
+        msg = self.receive_into(topic,data,timeout_ms)
         if msg.status != 1 {
             topic.free()
             data.free()
@@ -376,16 +376,16 @@ class Subscriber {
         }
         return PubSubBinary { status: 1, topic_len: msg.topic_len, payload_len: msg.payload_len, topic_handle: topic.handle, payload_handle: data.handle }
     }
-    PubSubMessage next(timeout_ms: int) { return self.receiveText(timeout_ms) }
+    PubSubMessage next(timeout_ms: int) { return self.receive_text(timeout_ms) }
 
-    str nextText(timeout_ms: int) {
-        message = self.receiveText(timeout_ms)
+    str next_text(timeout_ms: int) {
+        message = self.receive_text(timeout_ms)
         text = message.payload()
         message.close()
         return text
     }
 
-    int peerInto(output: Buffer) {
+    int peer_into(output: Buffer) {
         return __mika_pubsub_endpoint(789,self.handle,output)
     }
 

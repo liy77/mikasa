@@ -43,8 +43,8 @@ For a C export with signature `int add(int a, int b)` (32-bit C int on the suppo
 import { CLibrary } from @c
 
 func main() {
-    lib = CLibrary::openTrusted("/absolute/path/to/library.so")
-    add = lib.bindI32("add",2)
+    lib = CLibrary::open_trusted("/absolute/path/to/library.so")
+    add = lib.bind_i32("add",2)
     println(add.call2(20,22))
     add.close()
     lib.close()
@@ -57,11 +57,11 @@ Use the real absolute path to a shared library (`.dll` on Windows, `.so` on Linu
 
 | Class and method | Purpose |
 | --- | --- |
-| CLibrary::openTrusted(path) | Load an absolute regular-file path; resolve dependencies using the OS. |
-| library.bindI32(symbol, arity) | Bind a C signed 32-bit integer function (returns CI32). |
-| library.bindI64(symbol, arity) | Bind a C signed 64-bit integer function (returns CI64). |
-| library.bindF32(symbol, arity) | Bind a C float function (returns CF32). |
-| library.bindF64(symbol, arity) | Bind a C double function (returns CF64). |
+| CLibrary::open_trusted(path) | Load an absolute regular-file path; resolve dependencies using the OS. |
+| library.bind_i32(symbol, arity) | Bind a C signed 32-bit integer function (returns CI32). |
+| library.bind_i64(symbol, arity) | Bind a C signed 64-bit integer function (returns CI64). |
+| library.bind_f32(symbol, arity) | Bind a C float function (returns CF32). |
+| library.bind_f64(symbol, arity) | Bind a C double function (returns CF64). |
 | function.call0() / call1(a) / call2(a,b) / call3(a,b,c) | Call exactly the bound number of same-lane arguments; result is the same lane. |
 | function.close() | Invalidate that binding, including copies. |
 | library.close() | Invalidate its bindings before unloading its library reference. |
@@ -72,7 +72,7 @@ For the four original classes, every argument and return has the same scalar C l
 
 ### Additional scalar signatures
 
-`lib.bindVoid(symbol,0)` returns CVoid for `void(void)`; arity 1 accepts `void(int32_t)`. Call `call0()` or `call1(value)`, with no result. `lib.bindF64I32(symbol)` and `lib.bindI32F64(symbol)` bind `double(double,int32_t)` and `double(int32_t,double)`; both offer `call2`. i32 arguments are range-checked before dispatch. These manual bindings do not enable arbitrary mixed ABIs or new #[link] signatures. See the [example](../examples/native/c_ffi_extended.mika).
+`lib.bind_void(symbol,0)` returns CVoid for `void(void)`; arity 1 accepts `void(int32_t)`. Call `call0()` or `call1(value)`, with no result. `lib.bind_f64_i32(symbol)` and `lib.bind_i32_f64(symbol)` bind `double(double,int32_t)` and `double(int32_t,double)`; both offer `call2`. i32 arguments are range-checked before dispatch. These manual bindings do not enable arbitrary mixed ABIs or new #[link] signatures. See the [example](../examples/native/c_ffi_extended.mika).
 
 ## Build and run the fixture
 
@@ -114,6 +114,6 @@ func main() {
 The three outputs from the trusted fixture are 42, 1 and 2. The runtime opens the library on the first call, caches the typed symbol and keeps its reference alive until the registry ends. C globals therefore survive repeated calls. `#[link_name = "export"]` is optional; without it the Mikasa function name is the exact C export name. The foreign declarations specify i32, i64, f32 or f64 and 0–3 arguments of the same type. The generated callable Mikasa wrappers expose both integer widths as int (CI32 still checks narrowing) and preserve f32/f64. Declarations must end in semicolons and have no Mikasa body. Rust-style `fn add(a: i32,b: i32) -> i32;` and explicit `unsafe extern "C"` are equivalent accepted spellings.
 
 `path` is required: use an absolute filesystem path to the trusted shared library; `kind = "dylib"` is optional. A linker search name, static linkage, other ABIs, variadic functions, pointers, mixed scalar lanes and unknown attributes are rejected. This attribute is **dynamic loading**, not Rust's link-time static-library directive. Astra freestanding AOT does not invoke a system linker; broker-backed native execution uses the actual C library instead.
-On supported native hosts use `mikasa run --services FILE.mika`, and use `--backend vm` or `--backend rust` explicitly for the other routes. The complete [link fixture](../examples/native/c_link.mika) checks all four lanes and repeated stateful calls with the same library. In code that manages the registry explicitly, `CLibrary::openLinked(path)` and `bindLinkedI32/I64/F32/F64(symbol,arity)` expose the same cached dynamic handles. Closing one of those handles invalidates it and subsequent linked calls will reopen/rebind as needed. Use ordinary `openTrusted` and `bindI32/I64/F32/F64` for independent explicit lifetime management.
+On supported native hosts use `mikasa run --services FILE.mika`, and use `--backend vm` or `--backend rust` explicitly for the other routes. The complete [link fixture](../examples/native/c_link.mika) checks all four lanes and repeated stateful calls with the same library. In code that manages the registry explicitly, `CLibrary::open_linked(path)` and `bind_linked_i32/I64/F32/F64(symbol,arity)` expose the same cached dynamic handles. Closing one of those handles invalidates it and subsequent linked calls will reopen/rebind as needed. Use ordinary `open_trusted` and `bind_i32/I64/F32/F64` for independent explicit lifetime management.
 
 The declaration's types are a promise about the **actual C ABI**. Symbols alone cannot verify that promise. Never load or link untrusted libraries, and do not try alternate signatures to discover a function's parameters.

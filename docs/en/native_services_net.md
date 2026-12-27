@@ -224,7 +224,7 @@ func main() {
     addr = Buffer::alloc(64)
     n = socket_local_into(listener,addr)
     addr.truncate(n)
-    println(addr.toString())
+    println(addr.to_string())
     addr.free()
     status = socket_close(listener)
 }
@@ -232,9 +232,9 @@ func main() {
 
 ## Managed buffer subranges without extra slicing
 
-`TcpSocket.readIntoAt(buffer,index,count)`, `readExactIntoAt`, `writeFromAt`,
-`writeAllFromAt` and `peekIntoAt`, plus connected `UdpSocket.sendFromAt`,
-`receiveIntoAt` and `peekIntoAt`, transfer directly using a validated range in
+`TcpSocket.read_into_at(buffer,index,count)`, `read_exact_into_at`, `write_from_at`,
+`write_all_from_at` and `peek_into_at`, plus connected `UdpSocket.send_from_at`,
+`receive_into_at` and `peek_into_at`, transfer directly using a validated range in
 the existing managed buffer. No temporary Buffer slice or extra application-level copy is required; normal OS and hosted service transport copies still apply.
 Invalid ranges return -3 and invalid/freed buffers return -2 before network I/O.
 Indices and counts are byte-based, not characters; read/peek leave bytes outside

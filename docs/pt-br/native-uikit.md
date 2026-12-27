@@ -60,16 +60,16 @@ O caminho principal é o Native AOT com serviços. Os modos complementares podem
 | `text(text: &str, size: int, color: int) -> int` | Texto; tamanho 1–128 e RGB. |
 | `button(text: &str, width: int, height: int) -> int` | Botão sem evento entregue ao Mikasa. |
 | `input(text: &str, width: int, height: int) -> int` | Entrada de linha única com placeholder. |
-| `textArea(text: &str, width: int, height: int) -> int` | Área de texto editável multilinha. |
+| `text_area(text: &str, width: int, height: int) -> int` | Área de texto editável multilinha. |
 | `rectangle(width: int, height: int, color: int) -> int` | Retângulo arredondado colorido. |
 | `image(path: &str, width: int, height: int) -> int` | Resolve uma imagem local existente. |
 | `counter(text: &str, initial: int) -> int` | Contador reativo local: inicial -1000000–1000000. |
 | `toggle(text: &str, checked: bool) -> int` | Interruptor local. |
 | `slider(min: int, max: int, value: int) -> int` | Slider local, min < max e min <= value <= max. |
-| `signalInt(signal: int, initial: int) -> int` | Declara um sinal inteiro e texto ao vivo; renderer nativo dedicado. |
-| `signalBool(signal: int, initial: bool) -> int` | Declara sinal 0/1 e texto atualizado; renderer compatível. |
-| `signalString(signal: int, initial: &str) -> int` | Declara sinal UTF-8, limitado a 4096 bytes; requer protocolo de string no renderer. |
-| `signalSlider(signal: int, min: int, max: int, value: int) -> int` | Declara slider e texto ligados ao mesmo sinal inteiro nativo. |
+| `signal_int(signal: int, initial: int) -> int` | Declara um sinal inteiro e texto ao vivo; renderer nativo dedicado. |
+| `signal_bool(signal: int, initial: bool) -> int` | Declara sinal 0/1 e texto atualizado; renderer compatível. |
+| `signal_string(signal: int, initial: &str) -> int` | Declara sinal UTF-8, limitado a 4096 bytes; requer protocolo de string no renderer. |
+| `signal_slider(signal: int, min: int, max: int, value: int) -> int` | Declara slider e texto ligados ao mesmo sinal inteiro nativo. |
 | `checkbox(label: &str, checked: bool) -> int` | Caixa de seleção com valor booleano inicial. |
 | `progress(value: int, max: int, width: int, height: int) -> int` | Indicador de progresso; max > 0, value em 0..max. |
 | `spinner(radius: int, color: int) -> int` | Spinner indeterminado, raio 0–256 e RGB. |
@@ -93,7 +93,7 @@ func main() {
 }
 ```
 
-`Widget` é um descritor gerenciado de uso único: `widget()` o consome mesmo se o renderer rejeitar os argumentos. Chame `close()` se descartar o descritor sem inseri-lo. A API antiga de três argumentos passou a se chamar `widgetJson(kind, label, propertiesJson)`; atualize suas chamadas. Layouts e estilos avançados, contêineres personalizados e controles exclusivamente nativos continuam com a API explícita de propriedades. Métodos diretos como `app.text()` não mudaram.
+`Widget` é um descritor gerenciado de uso único: `widget()` o consome mesmo se o renderer rejeitar os argumentos. Chame `close()` se descartar o descritor sem inseri-lo. A API antiga de três argumentos passou a se chamar `widget_json(kind, label, properties_json)`; atualize suas chamadas. Layouts e estilos avançados, contêineres personalizados e controles exclusivamente nativos continuam com a API explícita de propriedades. Métodos diretos como `app.text()` não mudaram.
 
 | Construtor | Equivalente |
 | --- | --- |
@@ -101,7 +101,7 @@ func main() {
 | `Button::new(label: &str, width: int, height: int)` | `app.button(...)` |
 | `Input::new(label: &str, width: int, height: int)` | `app.input(...)` |
 | `Rectangle::new(width: int, height: int, color: int)` | `app.rectangle(...)` |
-| `TextArea::new(label: &str, width: int, height: int)` | `app.textArea(...)` |
+| `TextArea::new(label: &str, width: int, height: int)` | `app.text_area(...)` |
 | `Image::new(path: &str, width: int, height: int)` | `app.image(...)` |
 | `Counter::new(label: &str, initial: int)` | `app.counter(...)` |
 | `Toggle::new(label: &str, checked: bool)` | `app.toggle(...)` |
@@ -112,10 +112,10 @@ func main() {
 | `Checkbox::new(label: &str, checked: bool)` | `app.checkbox(...)` |
 | `ProgressBar::new(value: int, maximum: int, width: int, height: int)` | `app.progress(...)` |
 | `Spinner::new(radius: int, color: int)` | `app.spinner(...)` |
-| `ButtonEvent::new(label: &str, width: int, height: int, eventId: int)` | `app.buttonEvent(...)` |
-| `SliderEvent::new(minimum: int, maximum: int, value: int, eventId: int)` | `app.sliderEvent(...)` |
-| `FlexSpacer::new(length: int)` | `app.flexSpacer(...)` |
-| `StretchDivider::new(color: int)` | `app.stretchDivider(...)` |
+| `ButtonEvent::new(label: &str, width: int, height: int, event_id: int)` | `app.button_event(...)` |
+| `SliderEvent::new(minimum: int, maximum: int, value: int, event_id: int)` | `app.slider_event(...)` |
+| `FlexSpacer::new(length: int)` | `app.flex_spacer(...)` |
+| `StretchDivider::new(color: int)` | `app.stretch_divider(...)` |
 
 ## Layouts e cores tipados
 
@@ -126,7 +126,7 @@ import { Window, Text, Rectangle, ZStack, Align, Color } from @uikit
 func main() {
     app = Window::new("Layers", 480, 340)
     app.widget(Text::new("ZStack", 28, Color::white()))
-    app.begin(ZStack::new(180, Align::bottomTrailing(), 12))
+    app.begin(ZStack::new(180, Align::bottom_trailing(), 12))
     app.widget(Rectangle::rounded(160, 80, Color::rgb(37,99,235), 16))
     app.widget(Text::centered("Layer", 18, Color::white(), 112, 38))
     app.end()
@@ -137,8 +137,8 @@ func main() {
 ```
 
 - `Color::rgb(vermelho, verde, azul)` aceita canais de 0 a 255; canais inválidos produzem -1, rejeitado ao aplicar ao widget. Auxiliares: `white()`, `black()`, `gray()`, `red()`, `green()`, `blue()`, `cyan()`, `orange()`, `purple()`, `yellow()`, `pink()`.
-- `Align::start()`, `center()`, `end()`, `stretch()` para HStack/VStack. ZStack aceita `center()`, `topLeading()`, `top()`, `topTrailing()`, `leading()`, `trailing()`, `bottomLeading()`, `bottom()`, `bottomTrailing()`.
-- `Text::centered(label, size, color, width, height)` e `Rectangle::rounded(width, height, color, radius)` oferecem dimensões explícitas para camadas. Use `Text::anchored` e `Rectangle::anchored`/`anchoredRounded` para anchors individuais nativos. Propriedades avançadas fora desses construtores continuam em `widgetJson`.
+- `Align::start()`, `center()`, `end()`, `stretch()` para HStack/VStack. ZStack aceita `center()`, `top_leading()`, `top()`, `top_trailing()`, `leading()`, `trailing()`, `bottom_leading()`, `bottom()`, `bottom_trailing()`.
+- `Text::centered(label, size, color, width, height)` e `Rectangle::rounded(width, height, color, radius)` oferecem dimensões explícitas para camadas. Use `Text::anchored` e `Rectangle::anchored`/`anchored_rounded` para anchors individuais nativos. Propriedades avançadas fora desses construtores continuam em `widget_json`.
 
 Os campos de Widget continuam acessíveis em baixo nível no Mikasa atual; crie descritores apenas pelos construtores indicados. O uso único é uma convenção de API aplicada aos descritores genuínos alocados, não uma fronteira de isolamento contra falsificação.
 
@@ -149,39 +149,39 @@ Os campos de Widget continuam acessíveis em baixo nível no Mikasa atual; crie 
 | `begin(layout: Layout) -> int` | Abre um layout tipado. |
 | `layout(layout: Layout) -> int` | Configura a raiz tipada antes dos controles. |
 | `end() -> int` | Fecha o layout atual. |
-| `beginStack(horizontal: bool, gap: int, padding: int) -> int` | Horizontal se true, senão vertical; gap/padding 0–256. |
-| `rootLayout(kind: &str, propertiesJson: &str) -> int` | Configura a raiz antes de adicionar controles; Stack, HStack, VStack, ZStack. |
-| `beginHStack(propertiesJson: &str) -> int` | Abre HStack real; use alignment/spacing/padding. |
-| `beginVStack(propertiesJson: &str) -> int` | Abre VStack real. |
-| `beginZStack(propertiesJson: &str) -> int` | Abre camadas sobrepostas, com alinhamento e anchors. |
-| `beginStackAligned(horizontal: bool, spacing: int, padding: int, alignment: &str) -> int` | HStack ou VStack com alignment validado. |
-| `flexSpacer(minLength: int) -> int` | Spacer flexível que preenche espaço livre no eixo do stack. |
-| `stretchDivider(thickness: int, color: int) -> int` | Divider que ocupa o eixo transversal do stack. |
-| `endStack() -> int` | Fecha o contêiner atual. |
-| `beginGrid(columns: int, gap: int, cellHeight: int) -> int` | Grade; colunas 1–64. |
-| `beginScroll(width: int, height: int, gap: int) -> int` | Contêiner com rolagem. |
-| `beginList(width: int, height: int, itemHeight: int) -> int` | Contêiner ListView. |
-| `beginTabs(width: int, height: int, selected: int, eventId: int) -> int` | TabBar, índice inicial 0–63; ID de evento obrigatório. |
+| `begin_stack(horizontal: bool, gap: int, padding: int) -> int` | Horizontal se true, senão vertical; gap/padding 0–256. |
+| `root_layout(kind: &str, properties_json: &str) -> int` | Configura a raiz antes de adicionar controles; Stack, HStack, VStack, ZStack. |
+| `begin_hstack(properties_json: &str) -> int` | Abre HStack real; use alignment/spacing/padding. |
+| `begin_vstack(properties_json: &str) -> int` | Abre VStack real. |
+| `begin_zstack(properties_json: &str) -> int` | Abre camadas sobrepostas, com alinhamento e anchors. |
+| `begin_stack_aligned(horizontal: bool, spacing: int, padding: int, alignment: &str) -> int` | HStack ou VStack com alignment validado. |
+| `flex_spacer(min_length: int) -> int` | Spacer flexível que preenche espaço livre no eixo do stack. |
+| `stretch_divider(thickness: int, color: int) -> int` | Divider que ocupa o eixo transversal do stack. |
+| `end_stack() -> int` | Fecha o contêiner atual. |
+| `begin_grid(columns: int, gap: int, cell_height: int) -> int` | Grade; colunas 1–64. |
+| `begin_scroll(width: int, height: int, gap: int) -> int` | Contêiner com rolagem. |
+| `begin_list(width: int, height: int, item_height: int) -> int` | Contêiner ListView. |
+| `begin_tabs(width: int, height: int, selected: int, event_id: int) -> int` | TabBar, índice inicial 0–63; ID de evento obrigatório. |
 | `tab(label: &str) -> int` | Adiciona TabItem à TabBar. |
-| `widgetJson(kind: &str, label: &str, propertiesJson: &str) -> int` | Controle folha validado (veja tabelas de propriedades). |
-| `beginContainer(kind: &str, propertiesJson: &str) -> int` | Contêiner validado (veja tabelas de propriedades). |
-| `endContainer() -> int` | Fecha o contêiner atual (igual a endStack). |
+| `widget_json(kind: &str, label: &str, properties_json: &str) -> int` | Controle folha validado (veja tabelas de propriedades). |
+| `begin_container(kind: &str, properties_json: &str) -> int` | Contêiner validado (veja tabelas de propriedades). |
+| `end_container() -> int` | Fecha o contêiner atual (igual a end_stack). |
 
 ## Anchors e posicionamento
 
 Os stacks do Mocida têm três conceitos independentes. `alignment` em HStack/VStack alinha filhos no eixo transversal; `align` também pode sobrescrever a posição do próprio filho; `justify` distribui filhos no eixo principal. `anchor` posiciona relativamente às bordas do pai, particularmente em ZStack/camadas ou em layout livre. Anchors são calculados pelo renderer; não são coordenadas copiadas ou um sistema de restrições entre widgets.
 
 - HStack é linha, VStack é coluna, ZStack sobrepõe camadas.
-- `rootLayout` deve anteceder qualquer entrada. Sem ele, permanece o Stack vertical histórico.
+- `root_layout` deve anteceder qualquer entrada. Sem ele, permanece o Stack vertical histórico.
 - `anchor`: center, top, bottom, left, right, topLeft, topCenter, topRight, centerLeft, centerRight, bottomLeft, bottomCenter, bottomRight. Em um único eixo, o outro fica no início.
 - ZStack `alignment` também aceita topLeading, topTrailing, bottomLeading, bottomTrailing, leading e trailing.
 - `freeLayout: true` e `position: "absolute"`/fixed/sticky são opções do renderer Mocida completo. Use anchors em overlays ou posições explícitas; um stack normal organiza os itens por fluxo.
-- `flexSpacer(minLength)` e `stretchDivider(thickness, color)` geram os componentes reais Spacer e Divider, sem mudar as funções fixas spacer/divider anteriores.
+- `flex_spacer(min_length)` e `stretch_divider(thickness, color)` geram os componentes reais Spacer e Divider, sem mudar as funções fixas spacer/divider anteriores.
 - `width: "Window.width"` e `height: "Window.height"` são os dois tokens de expressão permitidos para dimensionamento da janela. Não são strings arbitrárias de código. Nenhuma expressão customizada é executada pelo construtor.
 - `margin` e padding em stacks suportam números e listas de 1–4 números (como CSS); marginX/Y, paddingX/Y e per-edge sobrescrevem o valor geral, conforme a API Mocida.
 - `minWidth`, `maxWidth`, `minHeight`, `maxHeight`, `aspectRatio`, `flexGrow`, `flexShrink`, `colSpan`/rowSpan são propriedades reais de restrição/flex/grid. Não há referência direta a outro widget C por ponteiro.
 
-Use `VStack::fill(spacing, padding, alignment)` ou `HStack::fill(...)` com `app.layout` para preencher a janela. `ZStack::sized(width, height, alignment, padding)` define dimensões explícitas. O construtor `Anchor::topLeft(margin)` (ou qualquer uma das 13 posições abaixo) aceita margem uniforme de 0 a 256. `Text::anchored(label,size,color,anchor)`, `Rectangle::anchored(width,height,color,anchor)` e `Rectangle::anchoredRounded(width,height,color,radius,anchor)` geram as propriedades nativas de ancoragem; o playground web simples não executa essas âncoras de folhas individuais.
+Use `VStack::fill(spacing, padding, alignment)` ou `HStack::fill(...)` com `app.layout` para preencher a janela. `ZStack::sized(width, height, alignment, padding)` define dimensões explícitas. O construtor `Anchor::top_left(margin)` (ou qualquer uma das 13 posições abaixo) aceita margem uniforme de 0 a 256. `Text::anchored(label,size,color,anchor)`, `Rectangle::anchored(width,height,color,anchor)` e `Rectangle::anchored_rounded(width,height,color,radius,anchor)` geram as propriedades nativas de ancoragem; o playground web simples não executa essas âncoras de folhas individuais.
 
 ```mikasa
 import { Window, VStack, HStack, ZStack, Text, Rectangle, Button, FlexSpacer, StretchDivider, Align, Anchor, Color } from @uikit
@@ -195,8 +195,8 @@ func main() {
     app.end()
     app.widget(StretchDivider::new(1, Color::gray()))
     app.begin(ZStack::sized(600, 240, Align::center(), 0))
-    app.widget(Text::anchored("Top left", 16, Color::white(), Anchor::topLeft(8)))
-    app.widget(Rectangle::anchoredRounded(120, 60, Color::rgb(68,136,247), 12, Anchor::bottomRight(8)))
+    app.widget(Text::anchored("Top left", 16, Color::white(), Anchor::top_left(8)))
+    app.widget(Rectangle::anchored_rounded(120, 60, Color::rgb(68,136,247), 12, Anchor::bottom_right(8)))
     app.end()
     if app.show() == 0 { app.wait(60000) }
     app.close()
@@ -210,15 +210,15 @@ A mesma API de construção funciona por serviços hospedados (VM/AOT e Rust ger
 
 | Assinatura | Descrição |
 | --- | --- |
-| `buttonEvent(label: &str, width: int, height: int, eventId: int) -> int` | Botão que entrega ID e valor 1 ao clicar. |
-| `sliderEvent(min: int, max: int, value: int, eventId: int) -> int` | Slider que entrega valor inteiro ao mudar. |
-| `pollEvent(timeout: int) -> int` | Próximo ID; 0 sem evento; timeout 0–120000 ms. |
-| `eventValue() -> int` | Valor do último evento recebido, inicializado em 0. |
-| `droppedEvents() -> int` | Quantidade descartada por fila cheia após a abertura. |
+| `button_event(label: &str, width: int, height: int, event_id: int) -> int` | Botão que entrega ID e valor 1 ao clicar. |
+| `slider_event(min: int, max: int, value: int, event_id: int) -> int` | Slider que entrega valor inteiro ao mudar. |
+| `poll_event(timeout: int) -> int` | Próximo ID; 0 sem evento; timeout 0–120000 ms. |
+| `event_value() -> int` | Valor do último evento recebido, inicializado em 0. |
+| `dropped_events() -> int` | Quantidade descartada por fila cheia após a abertura. |
 
 ### Eventos do host real
 
-Um `eventId` positivo e único habilita clique do botão ou mudança de slider inteiro/aba/segmento. `pollEvent(timeoutMs)` retorna o ID (0 sem evento); `eventValue()` retorna o último valor (1 no clique, inteiro atual do slider, índice de seleção começando em zero). Alterações são consolidadas por um timer de sinal real do MUI a cada 50 ms. Cada janela tem uma fila independente de 256 eventos; `droppedEvents()` retorna perdas por lotação. Não há callbacks de Mikasa atravessando o processo do renderer. Inputs funcionam localmente, mas leitura arbitrária de texto, mudanças externas ao vivo e closures de callback arbitrárias não foram implementadas. Falhas de renderização continuam sendo expostas por `status()`/`wait()` e `capture()`.
+Um `eventId` positivo e único habilita clique do botão ou mudança de slider inteiro/aba/segmento. `poll_event(timeout_ms)` retorna o ID (0 sem evento); `event_value()` retorna o último valor (1 no clique, inteiro atual do slider, índice de seleção começando em zero). Alterações são consolidadas por um timer de sinal real do MUI a cada 50 ms. Cada janela tem uma fila independente de 256 eventos; `dropped_events()` retorna perdas por lotação. Não há callbacks de Mikasa atravessando o processo do renderer. Inputs funcionam localmente, mas leitura arbitrária de texto, mudanças externas ao vivo e closures de callback arbitrárias não foram implementadas. Falhas de renderização continuam sendo expostas por `status()`/`wait()` e `capture()`.
 
 ### Preferências tipadas
 
@@ -226,14 +226,14 @@ Um `eventId` positivo e único habilita clique do botão ou mudança de slider i
 import { Window, Checkbox, RadioButton, ProgressBar, ButtonEvent } from @uikit
 func main() {
     app = Window::new("Preferences", 480, 380)
-    app.beginGrid(2, 10, 40)
+    app.begin_grid(2, 10, 40)
     app.widget(Checkbox::new("Notifications", true))
     app.widget(RadioButton::new("Local", 1, true))
     app.end()
     app.widget(ProgressBar::new(64, 100, 400, 12))
     app.widget(ButtonEvent::new("Save", 400, 44, 42))
     if app.show() == 0 {
-        event = app.pollEvent(30000)
+        event = app.poll_event(30000)
         if event == 42 { println("Saved") }
     }
     app.close()
@@ -242,7 +242,7 @@ func main() {
 
 ## Propriedades JSON
 
-Use `widget` para componentes folha e `beginContainer` para contêineres; sempre feche com `endContainer()`. JSON é dado validado, não código. Todas as propriedades abaixo são aceitas pelo construtor; suporte visual depende do renderer compatível.
+Use `widget` para componentes folha e `begin_container` para contêineres; sempre feche com `end_container()`. JSON é dado validado, não código. Todas as propriedades abaixo são aceitas pelo construtor; suporte visual depende do renderer compatível.
 
 
 
@@ -506,12 +506,12 @@ import { Window, Scene3D, Camera3D, Material3D, Shadow3D, Color } from @uikit
 
 func main() {
     window = Window::new("Native light",640,480)
-    scene = Scene3D::withShadows(320,Color::rgb(20,27,42),Shadow3D::planar())
+    scene = Scene3D::with_shadows(320,Color::rgb(20,27,42),Shadow3D::planar())
     _camera = scene.camera(Camera3D::new(0,-80,0,0,-18,100))
     _floor = scene.plane(0,45,-295,295,Material3D::new(Color::rgb(156,169,190)))
     _cube = scene.cube(-20,-5,-235,70,Material3D::caster(Color::rgb(241,94,69)))
-    _light = scene.directionalLight(550,1000,350,75,Color::rgb(255,248,232),true)
-    _attach = window.addScene(scene)
+    _light = scene.directional_light(550,1000,350,75,Color::rgb(255,248,232),true)
+    _attach = window.add_scene(scene)
     status = window.show()
     if status == 0 { _wait = window.wait(120000) } else { println(status) }
     _close = window.close()
@@ -526,13 +526,13 @@ gerado. AOT independente não consegue abrir o renderer.
 
 | Operação | API tipada |
 | --- | --- |
-| Perspectiva / 2.5D | `Scene3D::new(height,background)` (perspectiva sem iluminação); `withShadows(height,background,mode)`; `scene25D(height,background,mode)` |
-| Câmera estática | `scene.camera(Camera3D::new(x,y,z,yaw,pitch,zoomPercent))`. Eixo Y do Mocida aponta para baixo; ângulos em graus; zoom 2–1000% |
+| Perspectiva / 2.5D | `Scene3D::new(height,background)` (perspectiva sem iluminação); `with_shadows(height,background,mode)`; `scene_25d(height,background,mode)` |
+| Câmera estática | `scene.camera(Camera3D::new(x,y,z,yaw,pitch,zoom_percent))`. Eixo Y do Mocida aponta para baixo; ângulos em graus; zoom 2–1000% |
 | Geometria e material | `cube(x,y,z,scale,material)`, `pyramid(x,y,z,scale,material)`, `plane(x,y,z,scale,material)` com posição/escala e `Material3D::new(color)` ou `caster(color)`; `mesh(shape,x,y,z,scale,yaw,pitch,roll,material)` |
-| Modelos e texturas | `model(path,x,y,z,scale,material)`, `texturedModel(obj,png,x,y,z,scale,material)`. OBJ/GLB locais confiáveis regulares (8 MiB cada) e PNG albedo do OBJ (2 MiB); total 16 MiB por cena/janela, decodificação e checagem pelo Mocida. O host prepara cópias com nomes seguros e as remove. |
-| Iluminação | `directionalLight(dxMilli,dyMilli,dzMilli,intensityPercent,color,castsShadow)`; `pointLight(x,y,z,radius,intensityPercent,color,castsShadow)`; `spotLight(x,y,z,dxMilli,dyMilli,dzMilli,radius,angle,intensityPercent,color,castsShadow)`. Direção 1000 = 1,0; intensidade 100 = 1,0. |
-| Superfície avançada / postFX | `Material3D::pbr(color,roughnessPercent,metallicPercent,opacityPercent,castsShadow)`; `postProcess(bloom,threshold,exposure,toneMap,ssao,ssr,focus,dof)` em percentuais exceto focus (unidades do mundo). Perfil D3D12 avançado no Windows, não promete PBR completo. |
-| Ciclo de vida | `status()` / `valid()`: 0 editável/incompleta, 1 pronta para anexar; `addScene(scene: Scene3D)` consome a descrição em sucesso (0). `scene.close()` descarta descrição não anexada. Falhas preservam a descrição. Até 16 descrições, 8 viewports/janela, 128 declarações por cena e 8 luzes. |
+| Modelos e texturas | `model(path,x,y,z,scale,material)`, `textured_model(obj,png,x,y,z,scale,material)`. OBJ/GLB locais confiáveis regulares (8 MiB cada) e PNG albedo do OBJ (2 MiB); total 16 MiB por cena/janela, decodificação e checagem pelo Mocida. O host prepara cópias com nomes seguros e as remove. |
+| Iluminação | `directional_light(dx_milli,dy_milli,dz_milli,intensity_percent,color,casts_shadow)`; `point_light(x,y,z,radius,intensity_percent,color,casts_shadow)`; `spot_light(x,y,z,dx_milli,dy_milli,dz_milli,radius,angle,intensity_percent,color,casts_shadow)`. Direção 1000 = 1,0; intensidade 100 = 1,0. |
+| Superfície avançada / postFX | `Material3D::pbr(color,roughness_percent,metallic_percent,opacity_percent,casts_shadow)`; `post_process(bloom,threshold,exposure,tone_map,ssao,ssr,focus,dof)` em percentuais exceto focus (unidades do mundo). Perfil D3D12 avançado no Windows, não promete PBR completo. |
+| Ciclo de vida | `status()` / `valid()`: 0 editável/incompleta, 1 pronta para anexar; `add_scene(scene: Scene3D)` consome a descrição em sucesso (0). `scene.close()` descarta descrição não anexada. Falhas preservam a descrição. Até 16 descrições, 8 viewports/janela, 128 declarações por cena e 8 luzes. |
 
 ### Escolha explicitamente a técnica de sombra
 
@@ -546,7 +546,7 @@ gerado. AOT independente não consegue abrir o renderer.
   caminho estendido. As sombras dinâmicas usam raios/BVH do Mocida, não mapas.
 - `Shadow3D::maps()`: mapa de profundidade direcional Windows/D3D12 com
   renderer upstream compatível. Declare a primeira luz via
-  `scene.directionalShadowMap(dxMilli,dyMilli,dzMilli,intensityPercent,color,size,biasMicros,pcfRadius,strengthPercent)`.
+  `scene.directional_shadow_map(dx_milli,dy_milli,dz_milli,intensity_percent,color,size,bias_micros,pcf_radius,strength_percent)`.
   Tamanho 256/512/1024/2048; bias de profundidade 0–20000 milionésimos
   (1000 = .001), raio PCF 0–3, força 0–100%. Uma luz com mapa; nenhuma outra
   luz pode projetar sombras. Uma única viewport primária direta no layout
@@ -578,9 +578,9 @@ Windows com renderer compatível.
 
 ### Containers aninhados tipados
 
-`Grid::new(columns,gap,cellHeight)`, `Scroll::new(width,height,gap)`,
-`ListView::new(width,height,itemHeight)` e
-`TabBar::new(width,height,selected,eventId)` produzem layouts aninhados reutilizáveis.
+`Grid::new(columns,gap,cell_height)`, `Scroll::new(width,height,gap)`,
+`ListView::new(width,height,item_height)` e
+`TabBar::new(width,height,selected,event_id)` produzem layouts aninhados reutilizáveis.
 Passe para `app.begin(layout)` e encerre com `app.end()`.
 `TabItem::new(label)` é um descritor de uso único dentro de TabBar.
 A raiz `app.layout(...)` continua aceitando apenas HStack, VStack ou ZStack.
@@ -589,5 +589,5 @@ Mocida; a disponibilidade do renderer e suporte de cada plataforma permanecem.
 
 ## Atalhos para eventos e progresso
 
-- `tryPollEvent()` chama `pollEvent(0)` e retorna o mesmo ID de evento ou estado sem esperar.
-- `progressPercent(value, width, height)` usa máximo de 100. Valores fora de 0–100 retornam `-3`.
+- `try_poll_event()` chama `poll_event(0)` e retorna o mesmo ID de evento ou estado sem esperar.
+- `progress_percent(value, width, height)` usa máximo de 100. Valores fora de 0–100 retornam `-3`.

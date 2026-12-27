@@ -11,12 +11,12 @@ for signatures, units and execution profile limitations.
 ```mika
 import { System, Win32, Linux } from @system
 func main() {
-    println(System::pageSize())
-    if System::isLinux() {
-        println(Linux::effectiveUid())
+    println(System::page_size())
+    if System::is_linux() {
+        println(Linux::effective_uid())
     }
     if Win32::supported() {
-        println(Win32::allocationGranularity())
+        println(Win32::allocation_granularity())
     }
 }
 ```

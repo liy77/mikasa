@@ -29,16 +29,16 @@ struct Header {
 
 func main() {
     header = Header { active: true, count: 258, done: false }
-    println(Header::reprSize())           // 24
-    println(Header::reprAlign())          // 8
-    println(Header::reprOffset("count"))  // 8
-    bytes = header.reprBytes()
+    println(Header::repr_size())           // 24
+    println(Header::repr_align())          // 8
+    println(Header::repr_offset("count"))  // 8
+    bytes = header.repr_bytes()
     println(bytes[8])                     // 2
     println(bytes[9])                     // 1
 }
 ```
 
-`reprBytes()` returns a `Vec<int>` of byte values 0–255, with deterministic zero padding. Integer fields use signed little-endian two's-complement; floating fields use IEEE binary bit patterns. `reprOffset(name)` returns -1 for an unknown field. A copy of the returned vector is independent of the original value. For a binary host buffer on Astra, use `Buffer::fromBytes(header.reprBytes())` with [@buffer](native_services_buffer.md); do not equate a vector's internal memory with a C pointer.
+`repr_bytes()` returns a `Vec<int>` of byte values 0–255, with deterministic zero padding. Integer fields use signed little-endian two's-complement; floating fields use IEEE binary bit patterns. `repr_offset(name)` returns -1 for an unknown field. A copy of the returned vector is independent of the original value. For a binary host buffer on Astra, use `Buffer::from_bytes(header.repr_bytes())` with [@buffer](native_services_buffer.md); do not equate a vector's internal memory with a C pointer.
 
 ```sh
 mikasa run examples/native/repr_layout.mika

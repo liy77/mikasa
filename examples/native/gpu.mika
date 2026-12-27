@@ -18,7 +18,7 @@ func main() {
         return
     }
     name.truncate(name_len)
-    println(name.toString())
+    println(name.to_string())
     name.free()
     println(adapter.backend() > 0 && adapter.kind() > 0)
     device = adapter.open()
@@ -53,16 +53,16 @@ func main() {
     uploaded_a = a.upload(lhs,0)
     uploaded_b = b.upload(rhs,0)
     println(uploaded_a == 16 && uploaded_b == 16)
-    added = a.addF32(b,out,4)
+    added = a.add_f32(b,out,4)
     downloaded = out.download(result,0)
     x12: f32 = 12.0
     println(added == 4 && downloaded == 16 && get_f32(result,0) == x6 && get_f32(result,3) == x12)
-    multiplied = a.matmulF32(b,out,2,2,2)
+    multiplied = a.matmul_f32(b,out,2,2,2)
     matrix_download = out.download(result,0)
     x19: f32 = 19.0
     x50: f32 = 50.0
     println(multiplied == 4 && matrix_download == 16 && get_f32(result,0) == x19 && get_f32(result,3) == x50)
-    println(a.addF32(b,a,4) < 0 && device.close() < 0)
+    println(a.add_f32(b,a,4) < 0 && device.close() < 0)
     println(device.wait(10000) == 0)
     close_a = a.free()
     close_b = b.free()

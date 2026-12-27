@@ -115,7 +115,7 @@ func str __mika_net_address(handle: int, op: int) {
     result = native_service(op,handle,at,128,0)
     if result < 0 { addr.free(); return "" }
     addr.truncate(result)
-    text = addr.toString()
+    text = addr.to_string()
     addr.free()
     return text
 }
@@ -128,7 +128,7 @@ class TcpServer {
     int status() { return __mika_net_status(self.handle,1) }
     bool valid() { return __mika_net_status(self.handle,1) == 0 }
     str address() { return __mika_net_address(self.handle,107) }
-    int addressInto(output: Buffer) { return socket_local_into(self.handle,output) }
+    int address_into(output: Buffer) { return socket_local_into(self.handle,output) }
     TcpSocket accept(timeout_ms: int) {
         return TcpSocket { handle: native_service(102,self.handle,timeout_ms,0,0) }
     }
@@ -136,7 +136,7 @@ class TcpServer {
     int close() { return native_service(106,self.handle,0,0,0) }
     int nonblocking(enabled: int) { return native_service(122,self.handle,enabled,0,0) }
     int ttl() { return native_service(124,self.handle,0,0,0) }
-    int setTtl(value: int) { return native_service(119,self.handle,value,0,0) }
+    int set_ttl(value: int) { return native_service(119,self.handle,value,0,0) }
 }
 
 class TcpSocket {
@@ -147,18 +147,18 @@ class TcpSocket {
     int status() { return __mika_net_status(self.handle,2) }
     bool valid() { return __mika_net_status(self.handle,2) == 0 }
     str address() { return __mika_net_address(self.handle,107) }
-    str peerAddress() { return __mika_net_address(self.handle,108) }
-    int addressInto(output: Buffer) { return socket_local_into(self.handle,output) }
-    int peerAddressInto(output: Buffer) { return socket_peer_into(self.handle,output) }
-    int readInto(data: Buffer) { return __mika_net_transfer_all(103,self.handle,data) }
-    int readIntoAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(103,self.handle,data,index,count) }
-    int readExactInto(data: Buffer) { return __mika_net_transfer_all(129,self.handle,data) }
-    int readExactIntoAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(129,self.handle,data,index,count) }
+    str peer_address() { return __mika_net_address(self.handle,108) }
+    int address_into(output: Buffer) { return socket_local_into(self.handle,output) }
+    int peer_address_into(output: Buffer) { return socket_peer_into(self.handle,output) }
+    int read_into(data: Buffer) { return __mika_net_transfer_all(103,self.handle,data) }
+    int read_into_at(data: Buffer, index: int, count: int) { return __mika_net_transfer(103,self.handle,data,index,count) }
+    int read_exact_into(data: Buffer) { return __mika_net_transfer_all(129,self.handle,data) }
+    int read_exact_into_at(data: Buffer, index: int, count: int) { return __mika_net_transfer(129,self.handle,data,index,count) }
     int write(data: Buffer) { return __mika_net_transfer_all(104,self.handle,data) }
-    int writeFromAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(104,self.handle,data,index,count) }
-    int writeAll(data: Buffer) { return __mika_net_transfer_all(128,self.handle,data) }
-    int writeAllFromAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(128,self.handle,data,index,count) }
-    int writeText(text: &str) {
+    int write_from_at(data: Buffer, index: int, count: int) { return __mika_net_transfer(104,self.handle,data,index,count) }
+    int write_all(data: Buffer) { return __mika_net_transfer_all(128,self.handle,data) }
+    int write_all_from_at(data: Buffer, index: int, count: int) { return __mika_net_transfer(128,self.handle,data,index,count) }
+    int write_text(text: &str) {
         data = Buffer::alloc(text.byte_len())
         if !data.valid() { return -11 }
         data.write(text,0)
@@ -167,17 +167,17 @@ class TcpSocket {
         return result
     }
     int peek(data: Buffer) { return __mika_net_transfer_all(120,self.handle,data) }
-    int peekIntoAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(120,self.handle,data,index,count) }
-    int readTimeout(ms: int) { return native_service(109,self.handle,ms,0,0) }
-    int writeTimeout(ms: int) { return native_service(110,self.handle,ms,0,0) }
-    int getReadTimeout() { return native_service(141,self.handle,0,0,0) }
-    int getWriteTimeout() { return native_service(142,self.handle,0,0,0) }
-    int noDelay(enabled: int) { return native_service(111,self.handle,enabled,0,0) }
-    int getNoDelay() { return native_service(125,self.handle,0,0,0) }
+    int peek_into_at(data: Buffer, index: int, count: int) { return __mika_net_transfer(120,self.handle,data,index,count) }
+    int read_timeout(ms: int) { return native_service(109,self.handle,ms,0,0) }
+    int write_timeout(ms: int) { return native_service(110,self.handle,ms,0,0) }
+    int get_read_timeout() { return native_service(141,self.handle,0,0,0) }
+    int get_write_timeout() { return native_service(142,self.handle,0,0,0) }
+    int no_delay(enabled: int) { return native_service(111,self.handle,enabled,0,0) }
+    int get_no_delay() { return native_service(125,self.handle,0,0,0) }
     int nonblocking(enabled: int) { return native_service(122,self.handle,enabled,0,0) }
     int ttl() { return native_service(124,self.handle,0,0,0) }
-    int setTtl(value: int) { return native_service(119,self.handle,value,0,0) }
-    int takeError() { return native_service(130,self.handle,0,0,0) }
+    int set_ttl(value: int) { return native_service(119,self.handle,value,0,0) }
+    int take_error() { return native_service(130,self.handle,0,0,0) }
     TcpSocket duplicate() { return TcpSocket { handle: native_service(127,self.handle,0,0,0) } }
     int shutdown(mode: int) { return native_service(105,self.handle,mode,0,0) }
     int close() { return native_service(106,self.handle,0,0,0) }
@@ -191,13 +191,13 @@ class UdpSocket {
     int status() { return __mika_net_status(self.handle,3) }
     bool valid() { return __mika_net_status(self.handle,3) == 0 }
     str address() { return __mika_net_address(self.handle,107) }
-    str peerAddress() { return __mika_net_address(self.handle,108) }
-    int addressInto(output: Buffer) { return socket_local_into(self.handle,output) }
-    int peerAddressInto(output: Buffer) { return socket_peer_into(self.handle,output) }
+    str peer_address() { return __mika_net_address(self.handle,108) }
+    int address_into(output: Buffer) { return socket_local_into(self.handle,output) }
+    int peer_address_into(output: Buffer) { return socket_peer_into(self.handle,output) }
     int connect(address: &str) { return udp_connect_to(self.handle,address) }
     int send(data: Buffer) { return __mika_net_transfer_all(114,self.handle,data) }
-    int sendFromAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(114,self.handle,data,index,count) }
-    int sendText(text: &str) {
+    int send_from_at(data: Buffer, index: int, count: int) { return __mika_net_transfer(114,self.handle,data,index,count) }
+    int send_text(text: &str) {
         data = Buffer::alloc(text.byte_len())
         if !data.valid() { return -11 }
         data.write(text,0)
@@ -205,9 +205,9 @@ class UdpSocket {
         data.free()
         return result
     }
-    int receiveInto(data: Buffer) { return __mika_net_transfer_all(115,self.handle,data) }
-    int receiveIntoAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(115,self.handle,data,index,count) }
-    int sendTo(data: Buffer, address: &str) {
+    int receive_into(data: Buffer) { return __mika_net_transfer_all(115,self.handle,data) }
+    int receive_into_at(data: Buffer, index: int, count: int) { return __mika_net_transfer(115,self.handle,data,index,count) }
+    int send_to(data: Buffer, address: &str) {
         addr = Buffer::from(address)
         n = __mika_buffer_size(addr)
         desc = __mika_buffer_words([__mika_buffer_base(addr,n),n])
@@ -217,49 +217,49 @@ class UdpSocket {
         addr.free()
         return result
     }
-    int receiveFrom(data: Buffer, address: Buffer) {
+    int receive_from(data: Buffer, address: Buffer) {
         n = __mika_buffer_size(address)
         desc = __mika_buffer_words([__mika_buffer_base(address,n),n])
         count = __mika_buffer_size(data)
         result = native_service(117,self.handle,__mika_buffer_base(data,count),count,__mika_buffer_base(desc,16))
-        if result >= 0 { address.truncate(desc.readInt64LE(8)) }
+        if result >= 0 { address.truncate(desc.read_int64_le(8)) }
         desc.free()
         return result
     }
     int peek(data: Buffer) { return __mika_net_transfer_all(121,self.handle,data) }
-    int peekIntoAt(data: Buffer, index: int, count: int) { return __mika_net_transfer(121,self.handle,data,index,count) }
-    int readTimeout(ms: int) { return native_service(109,self.handle,ms,0,0) }
-    int writeTimeout(ms: int) { return native_service(110,self.handle,ms,0,0) }
-    int getReadTimeout() { return native_service(141,self.handle,0,0,0) }
-    int getWriteTimeout() { return native_service(142,self.handle,0,0,0) }
+    int peek_into_at(data: Buffer, index: int, count: int) { return __mika_net_transfer(121,self.handle,data,index,count) }
+    int read_timeout(ms: int) { return native_service(109,self.handle,ms,0,0) }
+    int write_timeout(ms: int) { return native_service(110,self.handle,ms,0,0) }
+    int get_read_timeout() { return native_service(141,self.handle,0,0,0) }
+    int get_write_timeout() { return native_service(142,self.handle,0,0,0) }
     int broadcast(enabled: int) { return native_service(118,self.handle,enabled,0,0) }
-    int getBroadcast() { return native_service(126,self.handle,0,0,0) }
+    int get_broadcast() { return native_service(126,self.handle,0,0,0) }
     int nonblocking(enabled: int) { return native_service(122,self.handle,enabled,0,0) }
     int ttl() { return native_service(124,self.handle,0,0,0) }
-    int setTtl(value: int) { return native_service(119,self.handle,value,0,0) }
-    int takeError() { return native_service(130,self.handle,0,0,0) }
-    int joinMulticastV4(group: int, interface: int) { return native_service(131,self.handle,group,interface,0) }
-    int leaveMulticastV4(group: int, interface: int) { return native_service(132,self.handle,group,interface,0) }
-    int joinMulticastV6(group: &str, interface: int) {
+    int set_ttl(value: int) { return native_service(119,self.handle,value,0,0) }
+    int take_error() { return native_service(130,self.handle,0,0,0) }
+    int join_multicast_v4(group: int, interface: int) { return native_service(131,self.handle,group,interface,0) }
+    int leave_multicast_v4(group: int, interface: int) { return native_service(132,self.handle,group,interface,0) }
+    int join_multicast_v6(group: &str, interface: int) {
         data = Buffer::from(group)
         n = __mika_buffer_size(data)
         result = native_service(133,self.handle,__mika_buffer_base(data,n),n,interface)
         data.free()
         return result
     }
-    int leaveMulticastV6(group: &str, interface: int) {
+    int leave_multicast_v6(group: &str, interface: int) {
         data = Buffer::from(group)
         n = __mika_buffer_size(data)
         result = native_service(134,self.handle,__mika_buffer_base(data,n),n,interface)
         data.free()
         return result
     }
-    int multicastLoopV4(enabled: int) { return native_service(135,self.handle,enabled,0,0) }
-    int getMulticastLoopV4() { return native_service(136,self.handle,0,0,0) }
-    int multicastLoopV6(enabled: int) { return native_service(137,self.handle,enabled,0,0) }
-    int getMulticastLoopV6() { return native_service(138,self.handle,0,0,0) }
-    int multicastTtlV4(value: int) { return native_service(139,self.handle,value,0,0) }
-    int getMulticastTtlV4() { return native_service(140,self.handle,0,0,0) }
+    int multicast_loop_v4(enabled: int) { return native_service(135,self.handle,enabled,0,0) }
+    int get_multicast_loop_v4() { return native_service(136,self.handle,0,0,0) }
+    int multicast_loop_v6(enabled: int) { return native_service(137,self.handle,enabled,0,0) }
+    int get_multicast_loop_v6() { return native_service(138,self.handle,0,0,0) }
+    int multicast_ttl_v4(value: int) { return native_service(139,self.handle,value,0,0) }
+    int get_multicast_ttl_v4() { return native_service(140,self.handle,0,0,0) }
     UdpSocket duplicate() { return UdpSocket { handle: native_service(127,self.handle,0,0,0) } }
     int close() { return native_service(106,self.handle,0,0,0) }
 }

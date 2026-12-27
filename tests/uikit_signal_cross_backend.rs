@@ -111,9 +111,9 @@ fn normal_signal_bridge_uses_same_source_on_backends() {
             r#"import { Window } from @uikit
 func main() {
     w=Window::new("Signal transport",400,300)
-    w.signalSlider(1,-8,8,4)
-    w.signalInt(2,-2147483648)
-    w.signalString(4,"é")
+    w.signal_slider(1,-8,8,4)
+    w.signal_int(2,-2147483648)
+    w.signal_string(4,"é")
     println(w.show()<0)
     w.close()
     return

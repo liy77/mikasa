@@ -17,10 +17,10 @@ async func TaskResult timer(ms: int, value: int) {
 }
 
 async func main() {
-    Task::setWorkerLimit(2)
+    Task::set_worker_limit(2)
     first = timer(500,11)
     second = timer(500,22)
-    println(first.status() == 0 && second.status() == 0 && Task::activeWorkers() == 2)
+    println(first.status() == 0 && second.status() == 0 && Task::active_workers() == 2)
     a = await first
     b = second.await
     println(a.status == 1 && a.value == 11)
@@ -37,7 +37,7 @@ async func main() {
     result = cancelled.await
     println(result.status == 2)
     cancelled.close()
-    println(Task::liveCount() == 0)
+    println(Task::live_count() == 0)
 }
 ```
 
@@ -66,10 +66,10 @@ The portable subset currently includes `async func main()`, immediately started 
 | `Task::hash(data: Buffer) -> Task` | FNV-1a 64-bit hash of a copied byte snapshot (Astra: Buffer; Rust: bytes or text), returns signed i64 bit pattern; not cryptographic |
 | `Task::race(first: Task, second: Task, timeout_ms: int) -> int` | 1 or 2 for the first terminal input observed, 0 for timeout; ties choose the lower index |
 | `Task::all(first: Task, second: Task, timeout_ms: int) -> int` | 1 when both terminal, 0 timeout; cancellation and rejection count as terminal |
-| `Task::setWorkerLimit(limit: int) -> int` | 1 on success, limit 1..16; -7 if reducing below the current number of live workers |
-| `Task::workerLimit() -> int` | Current active-job limit, default 8 |
-| `Task::activeWorkers() -> int` | Background jobs still active, not the number of handles |
-| `Task::liveCount() -> int` | Registered handles, including terminal tasks and pending promises |
+| `Task::set_worker_limit(limit: int) -> int` | 1 on success, limit 1..16; -7 if reducing below the current number of live workers |
+| `Task::worker_limit() -> int` | Current active-job limit, default 8 |
+| `Task::active_workers() -> int` | Background jobs still active, not the number of handles |
+| `Task::live_count() -> int` | Registered handles, including terminal tasks and pending promises |
 | `status() -> int` | Task state (see table), or error |
 | `valid() -> bool` | True for a registered handle, even terminal |
 | `wait(timeout_ms: int) -> TaskResult` | Wait for one task or timeout; result includes state and signed value |
@@ -142,4 +142,4 @@ Invalid byte-bank ranges trap before access. All waits 0..60000 ms; 0 is nonbloc
 
 ### Wait for multiple tasks
 
-`Task::raceMany([a.id(),b.id(),c.id()], timeout_ms)` accepts 1–64 IDs from Task or Promise.task(). It returns a 1-based index of the first observed terminal state in list order, 0 on timeout, or a negative error. `Task::allMany(ids, timeout_ms)` returns 1 once every task is terminal (including cancellation/rejection), or 0 at timeout. All IDs are validated before selecting an outcome. IDs are aliases, not ownership; neither operation implicitly closes or cancels tasks. [Example](../examples/native/task_groups.mika).
+`Task::race_many([a.id(),b.id(),c.id()], timeout_ms)` accepts 1–64 IDs from Task or Promise.task(). It returns a 1-based index of the first observed terminal state in list order, 0 on timeout, or a negative error. `Task::all_many(ids, timeout_ms)` returns 1 once every task is terminal (including cancellation/rejection), or 0 at timeout. All IDs are validated before selecting an outcome. IDs are aliases, not ownership; neither operation implicitly closes or cancels tasks. [Example](../examples/native/task_groups.mika).

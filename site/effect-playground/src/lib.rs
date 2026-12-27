@@ -11,11 +11,11 @@ fn result_field(result: EffectResult, field: i32) -> i64 {
     match field {
         0 => result.status,
         1 => result.value,
-        2 => result.cleanupStatus,
+        2 => result.cleanup_status,
         3 => i64::from(result.ok()),
         4 => result.defect,
-        5 => i64::from(result.isFailure()),
-        6 => i64::from(result.isDefect()),
+        5 => i64::from(result.is_failure()),
+        6 => i64::from(result.is_defect()),
         _ => i64::MIN,
     }
 }
@@ -24,7 +24,7 @@ fn first_result(status: i64, value: i64, defect: i64) -> EffectResult {
     if defect == 1 {
         Effect::die(status)
     } else {
-        Effect::fromStatus(status, value)
+        Effect::from_status(status, value)
     }
 }
 
@@ -42,31 +42,31 @@ pub extern "C" fn outcome(
     field: i32,
 ) -> i64 {
     let first = first_result(status, value, defect);
-    let next = Effect::fromStatus(next_status, next_value);
+    let next = Effect::from_status(next_status, next_value);
     let result = match mode {
-        0 => Effect::fromStatus(status, value),
-        1 => first.andThen(next),
+        0 => Effect::from_status(status, value),
+        1 => first.and_then(next),
         2 => first.recover(next),
         3 => first
-            .withCleanup(cleanup)
-            .withCleanup(cleanup_again)
+            .with_cleanup(cleanup)
+            .with_cleanup(cleanup_again)
             .recover(next),
-        4 => first.withCleanup(cleanup).withCleanup(cleanup_again),
+        4 => first.with_cleanup(cleanup).with_cleanup(cleanup_again),
         5 => Effect::fail(status),
         6 => Effect::succeed(value),
         7 => Effect::die(status),
-        8 => first.flatMap(next),
+        8 => first.flat_map(next),
         9 => first.tap(next),
-        10 => first.catchAll(next),
-        11 => first.asValue(next_value),
-        12 => first.mapAdd(next_value),
-        13 => first.mapMultiply(next_value),
+        10 => first.catch_all(next),
+        11 => first.as_value(next_value),
+        12 => first.map_add(next_value),
+        13 => first.map_multiply(next_value),
         19 | 20 => first,
-        24 => Effect::succeedPlan(value).runPure(),
-        25 => Effect::failPlan(status).runPure(),
-        26 => Effect::diePlan(status).runPure(),
+        24 => Effect::succeed_plan(value).run_pure(),
+        25 => Effect::fail_plan(status).run_pure(),
+        26 => Effect::die_plan(status).run_pure(),
         27 => first.map(transform, next_value),
-        28 => first.orElse(next),
+        28 => first.or_else(next),
         _ => return i64::MIN,
     };
     result_field(result, field)
@@ -75,20 +75,20 @@ pub extern "C" fn outcome(
 #[no_mangle]
 pub extern "C" fn plan(operation: i64, first: i64, second: i64, fallible: i64, field: i32) -> i64 {
     let plan = if fallible == 1 {
-        Effect::trySync(operation, first, second)
+        Effect::try_sync(operation, first, second)
     } else {
         Effect::sync(operation, first, second)
     };
-    result_field(plan.runPure(), field)
+    result_field(plan.run_pure(), field)
 }
 
 #[no_mangle]
 pub extern "C" fn pair(op1: i64, a: i64, b: i64, op2: i64, c: i64, d: i64, field: i32) -> i64 {
-    let pair = Effect::allPure(Effect::sync(op1, a, b), Effect::sync(op2, c, d));
+    let pair = Effect::all_pure(Effect::sync(op1, a, b), Effect::sync(op2, c, d));
     match field {
         0 => pair.status,
         1 => pair.defect,
-        2 => pair.cleanupStatus,
+        2 => pair.cleanup_status,
         3 => pair.first,
         4 => pair.second,
         5 => pair.count,
@@ -109,11 +109,11 @@ pub extern "C" fn retry(
     field: i32,
 ) -> i64 {
     let policy = RetryPolicy::exponential(attempts, initial, maximum);
-    let result = first_result(status, 0, defect).withCleanup(cleanup);
+    let result = first_result(status, 0, defect).with_cleanup(cleanup);
     match field {
         0 => i64::from(policy.valid()),
-        1 => i64::from(policy.shouldRetry(attempt, result)),
-        2 => policy.delayMs(attempt),
+        1 => i64::from(policy.should_retry(attempt, result)),
+        2 => policy.delay_ms(attempt),
         _ => i64::MIN,
     }
 }

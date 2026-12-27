@@ -131,23 +131,23 @@ func int __mika_doc_edit_text(handle: int, path: &str, value: &str, mode: int) {
 class Document {
     handle: int
 
-    static Document parseJSON(text: &str) {
+    static Document parse_json(text: &str) {
         return Document { handle: __mika_doc_parse(1,text) }
     }
 
-    static Document parseTOML(text: &str) {
+    static Document parse_toml(text: &str) {
         return Document { handle: __mika_doc_parse(2,text) }
     }
 
-    static Document parseKSON(text: &str) {
+    static Document parse_kson(text: &str) {
         return Document { handle: __mika_doc_parse(3,text) }
     }
 
-    static Document parseXML(text: &str) {
+    static Document parse_xml(text: &str) {
         return Document { handle: __mika_doc_parse(4,text) }
     }
 
-    static Document fromText(text: &str) {
+    static Document from_text(text: &str) {
         return Document { handle: __mika_doc_string(text) }
     }
 
@@ -176,7 +176,7 @@ class Document {
         return native_service(884,self.handle,0,0,0)
     }
 
-    int typeCode() {
+    int type_code() {
         if self.handle <= 0 { return __mika_doc_invalid(self.handle) }
         return native_service(884,self.handle,0,0,0)
     }
@@ -206,7 +206,7 @@ class Document {
         return __mika_doc_output(888,self.handle,output,0)
     }
 
-    int intInto(output: Buffer) {
+    int int_into(output: Buffer) {
         return __mika_doc_output(894,self.handle,output,0)
     }
 
@@ -226,11 +226,11 @@ class Document {
         return __mika_doc_edit(self.handle,path,value.handle,2)
     }
 
-    int replaceText(path: &str, value: &str) {
+    int replace_text(path: &str, value: &str) {
         return __mika_doc_edit_text(self.handle,path,value,0)
     }
 
-    int insertText(path: &str, value: &str) {
+    int insert_text(path: &str, value: &str) {
         return __mika_doc_edit_text(self.handle,path,value,1)
     }
 

@@ -384,7 +384,7 @@ impl HttpRequest {
     pub fn connect(url: &str) -> Self {
         Self::create("CONNECT", url)
     }
-    pub fn queryRequest(url: &str) -> Self {
+    pub fn query_request(url: &str) -> Self {
         Self::create("QUERY", url)
     }
     /// Select automatic negotiation (0), HTTP/1.1 (1), HTTP/2 (2) or HTTP/3 (3).
@@ -414,10 +414,10 @@ impl HttpRequest {
     }
 
     pub fn header(&mut self, name: &str, value: &str) -> i64 {
-        self.headerBytes(name.as_bytes(), value.as_bytes())
+        self.header_bytes(name.as_bytes(), value.as_bytes())
     }
 
-    pub fn headerBytes(&mut self, name: &[u8], value: &[u8]) -> i64 {
+    pub fn header_bytes(&mut self, name: &[u8], value: &[u8]) -> i64 {
         if self.state != 0 {
             return self.state;
         }
@@ -448,11 +448,11 @@ impl HttpRequest {
 
     /// Replaces the body.
     pub fn body(&mut self, data: &[u8]) -> i64 {
-        self.bodyBytes(Bytes::copy_from_slice(data))
+        self.body_bytes(Bytes::copy_from_slice(data))
     }
 
     /// Replaces the body without copying it.
-    pub fn bodyBytes(&mut self, data: impl Into<Bytes>) -> i64 {
+    pub fn body_bytes(&mut self, data: impl Into<Bytes>) -> i64 {
         if self.state == 0 {
             self.body = Payload::Bytes(data.into());
             self.fields = Fields::None;
@@ -460,18 +460,18 @@ impl HttpRequest {
         self.state
     }
 
-    pub fn bodyText(&mut self, text: &str) -> i64 {
+    pub fn body_text(&mut self, text: &str) -> i64 {
         self.body(text.as_bytes())
     }
 
     /// Replaces the body and says that it is JSON.
     pub fn json(&mut self, text: impl Into<Bytes>) -> i64 {
-        self.contentType("application/json");
-        self.bodyBytes(text)
+        self.content_type("application/json");
+        self.body_bytes(text)
     }
 
     /// Adds to the end of the body.
-    pub fn appendBody(&mut self, data: &[u8]) -> i64 {
+    pub fn append_body(&mut self, data: &[u8]) -> i64 {
         if self.state != 0 {
             return self.state;
         }
@@ -488,7 +488,7 @@ impl HttpRequest {
     }
 
     /// Sends a file as the body. It is read while it is sent.
-    pub fn bodyFile(&mut self, path: &Path) -> i64 {
+    pub fn body_file(&mut self, path: &Path) -> i64 {
         if self.state != 0 {
             return self.state;
         }
@@ -500,22 +500,22 @@ impl HttpRequest {
         0
     }
 
-    fn contentType(&mut self, kind: &str) {
+    fn content_type(&mut self, kind: &str) {
         if let Ok(kind) = HeaderValue::from_str(kind) {
             self.headers.insert(reqwest::header::CONTENT_TYPE, kind);
         }
     }
 
     /// Adds a field of an HTML form (`application/x-www-form-urlencoded`).
-    pub fn formField(&mut self, name: &str, value: &str) -> i64 {
+    pub fn form_field(&mut self, name: &str, value: &str) -> i64 {
         if self.state != 0 {
             return self.state;
         }
         let first = self.fields != Fields::Form;
         if first {
-            self.bodyBytes(Bytes::new());
+            self.body_bytes(Bytes::new());
             self.fields = Fields::Form;
-            self.contentType("application/x-www-form-urlencoded");
+            self.content_type("application/x-www-form-urlencoded");
         }
         let mut pair = String::from(if first { "" } else { "&" });
         for (i, text) in [name, value].iter().enumerate() {
@@ -532,7 +532,7 @@ impl HttpRequest {
                 }
             }
         }
-        self.appendBody(pair.as_bytes())
+        self.append_body(pair.as_bytes())
     }
 
     /// Adds a part of a `multipart/form-data` body. `file` is its file name and `kind` its media
@@ -555,8 +555,8 @@ impl HttpRequest {
                     h.finish()
                 };
                 let boundary = format!("mikasa-{:016x}{:016x}", word(1), word(2));
-                self.bodyBytes(Bytes::new());
-                self.contentType(&format!("multipart/form-data; boundary={boundary}"));
+                self.body_bytes(Bytes::new());
+                self.content_type(&format!("multipart/form-data; boundary={boundary}"));
                 boundary
             }
         };
@@ -576,10 +576,10 @@ impl HttpRequest {
             head += &format!("\r\nContent-Type: {kind}");
         }
         head += "\r\n\r\n";
-        self.appendBody(head.as_bytes());
-        self.appendBody(data);
+        self.append_body(head.as_bytes());
+        self.append_body(data);
         self.fields = Fields::Parts(boundary);
-        self.appendBody(b"\r\n")
+        self.append_body(b"\r\n")
     }
 
     /// The most the whole request may take, its body included, in milliseconds. 0: no limit.
@@ -602,13 +602,13 @@ impl HttpRequest {
 
     /// Lets redirects leave the origin. `Authorization` and cookies are dropped then, headers
     /// of your own are not: use it only for requests without a key.
-    pub fn crossOrigin(&mut self) -> i64 {
+    pub fn cross_origin(&mut self) -> i64 {
         self.setup.cross = true;
         self.state
     }
 
     /// Setups one more DER certificate, besides the included WebPKI roots.
-    pub fn addRoot(&mut self, certificate: &[u8]) -> i64 {
+    pub fn add_root(&mut self, certificate: &[u8]) -> i64 {
         if self.state != 0 {
             return self.state;
         }
@@ -627,7 +627,7 @@ impl HttpRequest {
     }
 
     /// Setups what the system trusts too (company proxies, antivirus programs).
-    pub fn systemRoots(&mut self) -> i64 {
+    pub fn system_roots(&mut self) -> i64 {
         self.setup.system = true;
         self.state
     }
@@ -642,7 +642,7 @@ impl HttpRequest {
         self.state
     }
 
-    /// Asks for a gzip answer and unpacks it. `bodyLength` and the length that `download` tells
+    /// Asks for a gzip answer and unpacks it. `body_length` and the length that `download` tells
     /// are then those of the unpacked data, when they are known.
     pub fn compressed(&mut self) -> i64 {
         self.setup.gzip = true;
@@ -664,7 +664,7 @@ impl HttpRequest {
     }
 
     /// Sends it and returns at once. Any number of requests can be under way together; read the
-    /// answers with `wait`, `readInto` and `nextLine`, and drop one to cancel it.
+    /// answers with `wait`, `read_into` and `next_line`, and drop one to cancel it.
     pub fn start(&self) -> HttpStream {
         self.begin(None)
     }
@@ -673,7 +673,7 @@ impl HttpRequest {
     /// `line` returns false to stop. Setting `cancel` ends the wait within milliseconds, also
     /// while the server is silent, and closes the connection. The body of an answer that is
     /// not 2xx is kept in the response instead.
-    pub fn sendLines(
+    pub fn send_lines(
         &self,
         cancel: &AtomicBool,
         mut line: impl FnMut(&str) -> bool,
@@ -709,7 +709,7 @@ impl HttpRequest {
 
     /// Like `send`, but a 2xx answer goes to the file, whole or not at all: a file that was
     /// there stays as it was until the new one is complete. Any other answer is kept as usual.
-    pub fn sendToFile(&self, path: &Path, limit: u64) -> HttpResponse {
+    pub fn send_to_file(&self, path: &Path, limit: u64) -> HttpResponse {
         let mut part = path.as_os_str().to_owned();
         part.push(format!(".{}.part", std::process::id()));
         self.save(Path::new(&part), Some(path), limit, |_, _| true)
@@ -784,7 +784,7 @@ impl HttpRequest {
 
     /// Opens a connection to the host in the background and leaves it in the pool, so that the
     /// next request there starts at once. Neither path, headers nor body are sent.
-    pub fn connectAhead(&self) {
+    pub fn connect_ahead(&self) {
         if self.setup.protocol == 3 {
             return;
         }
@@ -1150,7 +1150,7 @@ impl HttpStream {
     }
 
     /// Copies what has arrived of the body, waiting for at least one byte. 0 at its end.
-    pub fn readInto(&mut self, output: &mut [u8]) -> i64 {
+    pub fn read_into(&mut self, output: &mut [u8]) -> i64 {
         if output.is_empty() {
             return self.status().min(0);
         }
@@ -1164,7 +1164,7 @@ impl HttpStream {
     }
 
     /// The next line of the body without its end, waiting for it. None after the last one.
-    pub fn nextLine(&mut self) -> Option<String> {
+    pub fn next_line(&mut self) -> Option<String> {
         self.line_until(None)
     }
 
@@ -1175,23 +1175,23 @@ impl HttpStream {
     }
 
     pub fn header(&mut self, name: &str) -> Option<&str> {
-        self.headerBytes(name, 0)
+        self.header_bytes(name, 0)
             .and_then(|v| std::str::from_utf8(v).ok())
     }
 
-    pub fn headerBytes(&mut self, name: &str, occurrence: usize) -> Option<&[u8]> {
+    pub fn header_bytes(&mut self, name: &str, occurrence: usize) -> Option<&[u8]> {
         self.settle(None);
         self.head
             .header_at(name, occurrence)
             .map(HeaderValue::as_bytes)
     }
 
-    pub fn headerRecords(&mut self) -> Vec<u8> {
+    pub fn header_records(&mut self) -> Vec<u8> {
         self.settle(None);
         self.head.records()
     }
 
-    pub fn finalUrl(&mut self) -> &str {
+    pub fn final_url(&mut self) -> &str {
         self.settle(None);
         &self.head.url
     }
@@ -1243,7 +1243,7 @@ impl HttpResponse {
     }
 
     /// The size of the body, or of the file that `download` wrote.
-    pub fn bodyLength(&self) -> u64 {
+    pub fn body_length(&self) -> u64 {
         self.saved.max(self.body.len() as u64)
     }
 
@@ -1251,7 +1251,7 @@ impl HttpResponse {
         &self.body
     }
 
-    pub fn intoBytes(self) -> Vec<u8> {
+    pub fn into_bytes(self) -> Vec<u8> {
         self.body.into()
     }
 
@@ -1260,7 +1260,7 @@ impl HttpResponse {
     }
 
     /// Copies the next part of the body; 0 at its end.
-    pub fn readInto(&mut self, output: &mut [u8]) -> i64 {
+    pub fn read_into(&mut self, output: &mut [u8]) -> i64 {
         if !self.valid() {
             return self.head.status;
         }
@@ -1270,21 +1270,21 @@ impl HttpResponse {
         n as i64
     }
 
-    pub fn finalUrl(&self) -> &str {
+    pub fn final_url(&self) -> &str {
         &self.head.url
     }
 
     pub fn header(&self, name: &str) -> Option<&str> {
-        self.headerAt(name, 0)
+        self.header_at(name, 0)
     }
 
     /// One of several headers of the same name, counted from 0.
-    pub fn headerAt(&self, name: &str, occurrence: usize) -> Option<&str> {
-        self.headerBytes(name, occurrence)
+    pub fn header_at(&self, name: &str, occurrence: usize) -> Option<&str> {
+        self.header_bytes(name, occurrence)
             .and_then(|v| std::str::from_utf8(v).ok())
     }
 
-    pub fn headerBytes(&self, name: &str, occurrence: usize) -> Option<&[u8]> {
+    pub fn header_bytes(&self, name: &str, occurrence: usize) -> Option<&[u8]> {
         self.head
             .header_at(name, occurrence)
             .map(HeaderValue::as_bytes)
@@ -1292,7 +1292,7 @@ impl HttpResponse {
 
     /// The headers as records: name length (u16), value length (u32), name, value; the numbers
     /// are little-endian.
-    pub fn headerRecords(&self) -> Vec<u8> {
+    pub fn header_records(&self) -> Vec<u8> {
         self.head.records()
     }
 }

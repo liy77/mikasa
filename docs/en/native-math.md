@@ -26,14 +26,14 @@ func main() {
 - **Vec3F64:** new(x,y,z), invalid(), valid(), x(), y(), z(), add, sub,
   scaled, hadamard, cross, dot, length, distance, normalized, reflected, lerp.
 - **QuaternionF64:** new(x,y,z,w), invalid(), identity(), valid(), x(), y(), z(),
-  w(), normalized, conjugate, multiply, rotate, fromAxisHalfAngle(axis,sine,cosine).
+  w(), normalized, conjugate, multiply, rotate, from_axis_half_angle(axis,sine,cosine).
 - **geometry_f64_from_bits(bits), geometry_f64_bits(value):** exact binary64 interchange, including sign, subnormals and NaN.
 - **transform_point_f64(point,scale,rotation,translation):** component-wise scale,
   then rotation, then translation, with right-handed column-vector convention.
 
 Quaternion multiplication is ordered: q.multiply(r) applies r before q when
 both are unit rotations. The rotate method normalizes its quaternion before
-rotating. fromAxisHalfAngle accepts precomputed sine and cosine of the half-angle,
+rotating. from_axis_half_angle accepts precomputed sine and cosine of the half-angle,
 not an angle in radians; it normalizes that pair and the axis.
 
 All components store exact binary64 words in fixed-size value records. Do not
@@ -81,7 +81,7 @@ func main() {
     matrix = MatrixF64::alloc(2,2)
     matrix.set(0,0,1.0)
     matrix.set(1,1,2.0)
-    result = matrix.multiplyVector(vector)
+    result = matrix.multiply_vector(vector)
     println(result.get(0) == 3.0 && result.get(1) == 8.0)
     result.free()
     matrix.free()
@@ -120,7 +120,7 @@ func main() {
     matrix = MatrixF64::alloc(2,2)
     matrix.set(0,0,1.0)
     matrix.set(1,1,2.0)
-    result = matrix.multiplyVector(vector)
+    result = matrix.multiply_vector(vector)
     println(result.get(0) == 3.0 && result.get(1) == 8.0)
     result.free()
     matrix.free()
@@ -135,14 +135,14 @@ For the following signatures, V means VectorF64 or VectorF32, M means its matchi
 | Vector constructor or method | Signature / meaning |
 | --- | --- |
 | V::alloc | (count: int) -> V; zero-initialized count elements |
-| V::fromBuffer | (data: Buffer) -> V; aliases the live, width-aligned allocation |
-| V::copyFrom | (data: Buffer) -> V; new allocation and byte copy |
+| V::from_buffer | (data: Buffer) -> V; aliases the live, width-aligned allocation |
+| V::copy_from | (data: Buffer) -> V; new allocation and byte copy |
 | buffer | () -> Buffer; alias of the same live allocation |
 | copy | () -> V; independent allocation |
 | length | () -> int; count of elements |
 | get, set | (index: int) -> F; (index: int, value: F) -> void |
-| sum, mean, variance, sampleVariance, stddev, min, max, norm | () -> F |
-| dot, distance, cosineSimilarity, covariance | (other: V) -> F; equal lengths |
+| sum, mean, variance, sample_variance, stddev, min, max, norm | () -> F |
+| dot, distance, cosine_similarity, covariance | (other: V) -> F; equal lengths |
 | add, sub, mul, div | (other: V) -> V; elementwise, fresh output |
 | scale | (value: F) -> V; fresh output |
 | normalize | () -> V; fresh unit-norm output |
@@ -152,12 +152,12 @@ For the following signatures, V means VectorF64 or VectorF32, M means its matchi
 | Matrix constructor or method | Signature / meaning |
 | --- | --- |
 | M::alloc | (rows: int, cols: int) -> M; zero-initialized dense matrix |
-| M::fromBuffer, M::copyFrom | (data: Buffer, rows: int, cols: int) -> M; alias or independent copy |
+| M::from_buffer, M::copy_from | (data: Buffer, rows: int, cols: int) -> M; alias or independent copy |
 | buffer, copy | () -> Buffer (alias); () -> M (independent copy) |
 | rows, cols, length | () -> int; dimensions or total element count |
 | get, set | (row: int, col: int) -> F; (row: int, col: int, value: F) -> void |
 | multiply | (other: M) -> M; left columns must equal right rows |
-| multiplyVector | (other: V) -> V; vector length must equal columns |
+| multiply_vector | (other: V) -> V; vector length must equal columns |
 | transpose | () -> M; swaps dimensions |
 | add, sub | (other: M) -> M; identical dimensions required |
 | scale | (value: F) -> M |
@@ -166,7 +166,7 @@ For the following signatures, V means VectorF64 or VectorF32, M means its matchi
 
 All indices are zero-based; matrices are dense row-major. Each matrix method that reads data validates positive dimensions against its exact live byte length before indexing or calculation. Vector operations validate element alignment and operand lengths. FFT accepts the same power-of-two complex sample limit as the managed procedural API. No automatic geometry inference or precision conversion occurs.
 
-Lifetime rules are explicit: classes are scalar handle records. Passing or assigning an object copies its handle, not its elements. `fromBuffer` and `buffer()` also alias; mutation through an alias is visible to all aliasing objects, and `free()` invalidates all aliases. Call `copy()` or `copyFrom()` for an independent allocation. Do not free aliases separately or use any alias after free. Arithmetic and transforms always create new output allocations and leave inputs unchanged. Shapes and handles can be checked but the underlying Buffer has no precision tag; don't reinterpret a live f64 allocation as f32. The 31 MiB managed pool is shared across live allocations and temporary descriptors. See the full [class example](../../examples/native/math_classes.mika) and procedural API below.
+Lifetime rules are explicit: classes are scalar handle records. Passing or assigning an object copies its handle, not its elements. `from_buffer` and `buffer()` also alias; mutation through an alias is visible to all aliasing objects, and `free()` invalidates all aliases. Call `copy()` or `copy_from()` for an independent allocation. Do not free aliases separately or use any alias after free. Arithmetic and transforms always create new output allocations and leave inputs unchanged. Shapes and handles can be checked but the underlying Buffer has no precision tag; don't reinterpret a live f64 allocation as f32. The 31 MiB managed pool is shared across live allocations and temporary descriptors. See the full [class example](../../examples/native/math_classes.mika) and procedural API below.
 
 ## Managed numerical buffers (procedural)
 

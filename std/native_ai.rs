@@ -33,7 +33,7 @@ impl AiClient {
     pub fn valid(&self) -> bool {
         ai_registry().meta(self.handle, 0) == Ok(0)
     }
-    pub fn apiKey(&self, key: &str) -> i64 {
+    pub fn api_key(&self, key: &str) -> i64 {
         ai_status(ai_registry().configure(self.handle, 0, key))
     }
     pub fn system(&self, prompt: &str) -> i64 {
@@ -45,10 +45,10 @@ impl AiClient {
     pub fn timeout(&self, milliseconds: i64) -> i64 {
         ai_status(ai_registry().number(self.handle, 0, milliseconds))
     }
-    pub fn maxTokens(&self, tokens: i64) -> i64 {
+    pub fn max_tokens(&self, tokens: i64) -> i64 {
         ai_status(ai_registry().number(self.handle, 1, tokens))
     }
-    pub fn temperatureMilli(&self, value: i64) -> i64 {
+    pub fn temperature_milli(&self, value: i64) -> i64 {
         ai_status(ai_registry().number(self.handle, 2, value))
     }
     fn result(&self, mode: i64, input: &str) -> AiResult {
@@ -56,13 +56,13 @@ impl AiClient {
             handle: ai_status(ai_registry().request(self.handle, mode, input)),
         }
     }
-    pub fn generateText(&self, prompt: &str) -> AiResult {
+    pub fn generate_text(&self, prompt: &str) -> AiResult {
         self.result(0, prompt)
     }
-    pub fn generateObject(&self, prompt: &str) -> AiResult {
+    pub fn generate_object(&self, prompt: &str) -> AiResult {
         self.result(1, prompt)
     }
-    pub fn streamText(&self, prompt: &str) -> AiStream {
+    pub fn stream_text(&self, prompt: &str) -> AiStream {
         AiStream {
             handle: ai_status(ai_registry().request(self.handle, 2, prompt)),
         }
@@ -70,7 +70,7 @@ impl AiClient {
     pub fn embed(&self, text: &str) -> AiResult {
         self.result(3, text)
     }
-    pub fn chatJson(&self, request_json: &str) -> AiResult {
+    pub fn chat_json(&self, request_json: &str) -> AiResult {
         self.result(4, request_json)
     }
     pub fn close(&self) -> i64 {
@@ -91,28 +91,28 @@ impl AiResult {
     pub fn text(&self) -> String {
         self.field(0)
     }
-    pub fn rawJson(&self) -> String {
+    pub fn raw_json(&self) -> String {
         self.field(1)
     }
-    pub fn promptTokens(&self) -> i64 {
+    pub fn prompt_tokens(&self) -> i64 {
         ai_status(ai_registry().meta(self.handle, 3))
     }
-    pub fn completionTokens(&self) -> i64 {
+    pub fn completion_tokens(&self) -> i64 {
         ai_status(ai_registry().meta(self.handle, 4))
     }
-    pub fn totalTokens(&self) -> i64 {
+    pub fn total_tokens(&self) -> i64 {
         ai_status(ai_registry().meta(self.handle, 5))
     }
-    pub fn usageJson(&self) -> String {
+    pub fn usage_json(&self) -> String {
         self.field(2)
     }
-    pub fn toolCallsJson(&self) -> String {
+    pub fn tool_calls_json(&self) -> String {
         self.field(3)
     }
-    pub fn outputJson(&self) -> String {
+    pub fn output_json(&self) -> String {
         self.field(4)
     }
-    pub fn embeddingJson(&self) -> String {
+    pub fn embedding_json(&self) -> String {
         self.field(5)
     }
     pub fn error(&self) -> String {
@@ -120,7 +120,7 @@ impl AiResult {
             .field(self.handle, 6)
             .unwrap_or_else(|_| "AI: invalid result".into())
     }
-    pub fn finishReason(&self) -> String {
+    pub fn finish_reason(&self) -> String {
         self.field(7)
     }
     pub fn close(&self) -> i64 {
@@ -138,13 +138,13 @@ impl AiStream {
     pub fn done(&self) -> bool {
         ai_registry().meta(self.handle, 2) != Ok(0)
     }
-    pub fn nextText(&self) -> String {
+    pub fn next_text(&self) -> String {
         ai_registry().next(self.handle, true).unwrap_or_default()
     }
-    pub fn nextEvent(&self) -> String {
+    pub fn next_event(&self) -> String {
         ai_registry().next(self.handle, false).unwrap_or_default()
     }
-    pub fn lastEvent(&self) -> String {
+    pub fn last_event(&self) -> String {
         ai_registry().field(self.handle, 1).unwrap_or_default()
     }
     pub fn error(&self) -> String {

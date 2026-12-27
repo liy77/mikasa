@@ -5,12 +5,12 @@ import { File } from @io
 
 func Buffer loadBytes(path: &str) {
     data = Buffer::alloc(65536)
-    file = File::openRead(path)
+    file = File::open_read(path)
     if !file.valid() { data.free(); return data }
     mut used = 0
     mut n = 1
     while n > 0 && used < data.length() {
-        n = file.readIntoAt(data,used,data.length()-used)
+        n = file.read_into_at(data,used,data.length()-used)
         if n > 0 { used += n }
     }
     file.close()
@@ -23,12 +23,12 @@ func main() {
     chain = loadBytes("chain.pem")
     key = loadBytes("key.pem")
     if !chain.valid() || !key.valid() { println("Cannot read TLS files"); return }
-    config = TlsConfig::serverPem(chain,key)
+    config = TlsConfig::server_pem(chain,key)
     key.fill(0)
     key.free()
     chain.free()
     if !config.valid() { println(config.status()); return }
-    server = HttpServer::listenHttps("127.0.0.1:8443",config)
+    server = HttpServer::listen_https("127.0.0.1:8443",config)
     config.close()
     if !server.valid() { println(server.status()); return }
     println(server.address())
@@ -40,9 +40,9 @@ func main() {
             println(req.method())
             println(req.protocol())
             if req.target() == "/hello" {
-                _sent = req.respondText(200,"text/plain","Hello, Mikasa!",5000)
+                _sent = req.respond_text(200,"text/plain","Hello, Mikasa!",5000)
             } else {
-                _missing = req.respondText(404,"text/plain","Unknown path",5000)
+                _missing = req.respond_text(404,"text/plain","Unknown path",5000)
             }
         }
     }

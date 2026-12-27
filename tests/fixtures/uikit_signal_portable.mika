@@ -1,11 +1,11 @@
 import { Window, SignalBridge, SignalRead, SignalText } from @uikit
 func main() {
     w=Window::new("Signal transport",400,300)
-    println(w.signalSlider(1,-8,8,4)==0)
-    println(w.signalInt(2,-2147483648)==0)
-    println(w.signalBool(3,false)==0)
-    println(w.signalString(4,"é")==0)
-    println(w.signalString(2,"invalid")==-3)
+    println(w.signal_slider(1,-8,8,4)==0)
+    println(w.signal_int(2,-2147483648)==0)
+    println(w.signal_bool(3,false)==0)
+    println(w.signal_string(4,"é")==0)
+    println(w.signal_string(2,"invalid")==-3)
     a=SignalBridge::bind(w,1)
     b=SignalBridge::bind(w,2)
     c=SignalBridge::bind(w,3)

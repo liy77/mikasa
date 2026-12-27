@@ -280,7 +280,7 @@ func main() {
     file = file_open_path("parity.bin",1)
     out = Buffer::alloc(4)
     println(file_read_into(file,out) == 4)
-    println(out.toString())
+    println(out.to_string())
     mut status = io_close(file)
     status = file_unlink_path("parity.bin")
     println(status == 0)
@@ -288,11 +288,11 @@ func main() {
     adr = Buffer::alloc(64)
     count = socket_local_into(listener,adr)
     adr.truncate(count)
-    client = tcp_connect_to(adr.toString(),3000)
+    client = tcp_connect_to(adr.to_string(),3000)
     peer = tcp_accept(listener,3000)
     println(tcp_write_all_from(client,data) == 4)
     println(tcp_read_exact_into(peer,out) == 4)
-    println(out.toString())
+    println(out.to_string())
     status = socket_close(client)
     status = socket_close(peer)
     status = socket_close(listener)
@@ -334,7 +334,7 @@ fn managed_buffer_rejects_invalid_ranges_and_use_after_free() {
         "b = Buffer::alloc(3)\n println(b.get(3))",
         "b = Buffer::alloc(3)\n a = b\n b.free()\n println(a.length())",
         "b = Buffer::alloc(3)\n b.set(0,256)",
-        "b = Buffer::fromBytes([255])\n println(b.toString())",
+        "b = Buffer::from_bytes([255])\n println(b.to_string())",
     ]
     .into_iter()
     .enumerate()

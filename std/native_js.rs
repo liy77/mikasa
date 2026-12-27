@@ -33,20 +33,20 @@ fn text(s: &JsStateRef, id: i64, field: i64) -> String {
 #[allow(non_snake_case)]
 impl JavaScript {
     pub fn node() -> Self {
-        Self::withRuntime("node", "node")
+        Self::with_runtime("node", "node")
     }
     pub fn bun() -> Self {
-        Self::withRuntime("bun", "bun")
+        Self::with_runtime("bun", "bun")
     }
     pub fn deno() -> Self {
-        Self::withRuntime("deno", "deno")
+        Self::with_runtime("deno", "deno")
     }
-    pub fn withExecutable(spec: &str) -> Self {
+    pub fn with_executable(spec: &str) -> Self {
         let state = fresh();
         let handle = with(&state, |s| s.runtime(spec, -1));
         Self { state, handle }
     }
-    pub fn withRuntime(kind: &str, executable: &str) -> Self {
+    pub fn with_runtime(kind: &str, executable: &str) -> Self {
         let code = match kind {
             "node" => 0,
             "bun" => 1,
@@ -69,10 +69,10 @@ impl JavaScript {
             -7
         }
     }
-    pub fn executablePath(&self) -> String {
+    pub fn executable_path(&self) -> String {
         text(&self.state, self.handle, 4)
     }
-    pub fn runtimeName(&self) -> String {
+    pub fn runtime_name(&self) -> String {
         text(&self.state, self.handle, 5)
     }
     pub fn require(&self, path: &str, timeout: i64) -> JsModule {
@@ -94,16 +94,16 @@ impl JavaScript {
     pub fn eval(&self, script: &str, timeout: i64) -> JsResult {
         self.run(0, script, "", &[], timeout)
     }
-    pub fn evalWithArg(&self, script: &str, arg: &str, timeout: i64) -> JsResult {
+    pub fn eval_with_arg(&self, script: &str, arg: &str, timeout: i64) -> JsResult {
         self.run(1, script, arg, &[], timeout)
     }
-    pub fn runFile(&self, path: &str, arg: &str, timeout: i64) -> JsResult {
+    pub fn run_file(&self, path: &str, arg: &str, timeout: i64) -> JsResult {
         self.run(2, path, arg, &[], timeout)
     }
-    pub fn evalJson(&self, expression: &str, input_json: &str, timeout: i64) -> JsResult {
+    pub fn eval_json(&self, expression: &str, input_json: &str, timeout: i64) -> JsResult {
         self.run(3, expression, "", input_json.as_bytes(), timeout)
     }
-    pub fn evalBytes(&self, script: &str, bytes: Vec<i64>, timeout: i64) -> JsResult {
+    pub fn eval_bytes(&self, script: &str, bytes: Vec<i64>, timeout: i64) -> JsResult {
         let invalid = if bytes.len() > 65536 { -9 } else { 0 };
         if invalid != 0 {
             return JsResult {
@@ -141,10 +141,10 @@ impl JsResult {
     pub fn ok(&self) -> bool {
         self.valid() && self.status() == 0
     }
-    pub fn stdoutLen(&self) -> i64 {
+    pub fn stdout_len(&self) -> i64 {
         self.info(2)
     }
-    pub fn stderrLen(&self) -> i64 {
+    pub fn stderr_len(&self) -> i64 {
         self.info(3)
     }
     fn bytes(&self, stream: i64, offset: i64, max: i64) -> Result<Vec<u8>, String> {
@@ -153,14 +153,14 @@ impl JsResult {
         })
         .map_err(|_| "js: invalid output range or closed result".into())
     }
-    pub fn stdoutBytes(&self, offset: i64, max: i64) -> Result<Vec<i64>, String> {
+    pub fn stdout_bytes(&self, offset: i64, max: i64) -> Result<Vec<i64>, String> {
         Ok(self
             .bytes(0, offset, max)?
             .into_iter()
             .map(i64::from)
             .collect())
     }
-    pub fn stderrBytes(&self, offset: i64, max: i64) -> Result<Vec<i64>, String> {
+    pub fn stderr_bytes(&self, offset: i64, max: i64) -> Result<Vec<i64>, String> {
         Ok(self
             .bytes(1, offset, max)?
             .into_iter()
@@ -184,20 +184,20 @@ impl JsResult {
             -10
         }
     }
-    pub fn stdoutTextStatus(&self) -> i64 {
-        self.text_status(0, self.stdoutLen())
+    pub fn stdout_text_status(&self) -> i64 {
+        self.text_status(0, self.stdout_len())
     }
-    pub fn stderrTextStatus(&self) -> i64 {
-        self.text_status(1, self.stderrLen())
+    pub fn stderr_text_status(&self) -> i64 {
+        self.text_status(1, self.stderr_len())
     }
-    pub fn stdoutText(&self) -> String {
-        self.bytes(0, 0, self.stdoutLen())
+    pub fn stdout_text(&self) -> String {
+        self.bytes(0, 0, self.stdout_len())
             .ok()
             .and_then(|b| String::from_utf8(b).ok())
             .unwrap_or_default()
     }
-    pub fn stderrText(&self) -> String {
-        self.bytes(1, 0, self.stderrLen())
+    pub fn stderr_text(&self) -> String {
+        self.bytes(1, 0, self.stderr_len())
             .ok()
             .and_then(|b| String::from_utf8(b).ok())
             .unwrap_or_default()
@@ -220,61 +220,61 @@ impl JsValue {
     pub fn kind(&self) -> i64 {
         self.info(1)
     }
-    pub fn isUndefined(&self) -> bool {
+    pub fn is_undefined(&self) -> bool {
         self.valid() && self.kind() == 0
     }
-    pub fn isNull(&self) -> bool {
+    pub fn is_null(&self) -> bool {
         self.valid() && self.kind() == 1
     }
-    pub fn isBool(&self) -> bool {
+    pub fn is_bool(&self) -> bool {
         self.valid() && self.kind() == 2
     }
-    pub fn isNumber(&self) -> bool {
+    pub fn is_number(&self) -> bool {
         self.valid() && matches!(self.kind(), 3 | 4)
     }
-    pub fn isString(&self) -> bool {
+    pub fn is_string(&self) -> bool {
         self.valid() && self.kind() == 5
     }
-    pub fn isArray(&self) -> bool {
+    pub fn is_array(&self) -> bool {
         self.valid() && self.kind() == 6
     }
-    pub fn isObject(&self) -> bool {
+    pub fn is_object(&self) -> bool {
         self.valid() && self.kind() == 7
     }
-    pub fn isBigInt(&self) -> bool {
+    pub fn is_big_int(&self) -> bool {
         self.valid() && self.kind() == 8
     }
-    pub fn isBytes(&self) -> bool {
+    pub fn is_bytes(&self) -> bool {
         self.valid() && self.kind() == 9
     }
-    pub fn fitsInt(&self) -> bool {
+    pub fn fits_int(&self) -> bool {
         self.valid() && self.info(5) == 1
     }
     pub fn json(&self) -> String {
         text(&self.state, self.handle, 0)
     }
-    pub fn asString(&self) -> String {
+    pub fn as_string(&self) -> String {
         if self.valid() && matches!(self.kind(), 5 | 8) {
             text(&self.state, self.handle, 1)
         } else {
             String::new()
         }
     }
-    pub fn asInt(&self) -> Result<i64, String> {
+    pub fn as_int(&self) -> Result<i64, String> {
         if self.info(5) == 1 {
             Ok(self.info(2))
         } else {
             Err("js: value is not an i64 integer".into())
         }
     }
-    pub fn asBool(&self) -> Result<bool, String> {
+    pub fn as_bool(&self) -> Result<bool, String> {
         if self.valid() && self.kind() == 2 {
             Ok(self.info(3) == 1)
         } else {
             Err("js: value is not a boolean".into())
         }
     }
-    pub fn asFloat(&self) -> f64 {
+    pub fn as_float(&self) -> f64 {
         f64::from_bits(self.info(4) as u64)
     }
     pub fn error(&self) -> String {
@@ -292,7 +292,7 @@ impl JsModule {
     pub fn status(&self) -> i64 {
         with(&self.state, |s| s.module_info(self.handle, 0))
     }
-    pub fn runtimeName(&self) -> String {
+    pub fn runtime_name(&self) -> String {
         text(&self.state, self.handle, 6)
     }
     pub fn error(&self) -> String {
@@ -310,23 +310,23 @@ impl JsModule {
     pub fn call(&self, name: &str, args: &str, timeout: i64) -> JsValue {
         self.request(0, name, args, timeout, -1)
     }
-    pub fn callInt(&self, name: &str, args: &str, timeout: i64) -> JsValue {
+    pub fn call_int(&self, name: &str, args: &str, timeout: i64) -> JsValue {
         self.request(0, name, args, timeout, 3)
     }
-    pub fn callNumber(&self, name: &str, args: &str, timeout: i64) -> JsValue {
+    pub fn call_number(&self, name: &str, args: &str, timeout: i64) -> JsValue {
         self.request(0, name, args, timeout, 4)
     }
-    pub fn callBool(&self, name: &str, args: &str, timeout: i64) -> JsValue {
+    pub fn call_bool(&self, name: &str, args: &str, timeout: i64) -> JsValue {
         self.request(0, name, args, timeout, 2)
     }
-    pub fn callString(&self, name: &str, args: &str, timeout: i64) -> JsValue {
+    pub fn call_string(&self, name: &str, args: &str, timeout: i64) -> JsValue {
         self.request(0, name, args, timeout, 5)
     }
     pub fn call0(&self, name: &str, timeout: i64) -> JsValue {
         self.call(name, "[]", timeout)
     }
-    pub fn call0Int(&self, name: &str, timeout: i64) -> JsValue {
-        self.callInt(name, "[]", timeout)
+    pub fn call0_int(&self, name: &str, timeout: i64) -> JsValue {
+        self.call_int(name, "[]", timeout)
     }
     pub fn get(&self, name: &str, timeout: i64) -> JsValue {
         self.request(1, name, "", timeout, -1)
@@ -334,7 +334,7 @@ impl JsModule {
     pub fn exports(&self, timeout: i64) -> JsValue {
         self.request(2, "", "", timeout, 6)
     }
-    pub fn setJson(&self, name: &str, value: &str, timeout: i64) -> JsValue {
+    pub fn set_json(&self, name: &str, value: &str, timeout: i64) -> JsValue {
         self.request(3, name, value, timeout, 2)
     }
     pub fn close(&self) -> i64 {
@@ -342,10 +342,10 @@ impl JsModule {
     }
 }
 pub fn require(path: &str) -> JsModule {
-    requireWithTimeout(path, 5000)
+    require_with_timeout(path, 5000)
 }
 #[allow(non_snake_case)]
-pub fn requireWithTimeout(path: &str, timeout: i64) -> JsModule {
+pub fn require_with_timeout(path: &str, timeout: i64) -> JsModule {
     let state = fresh();
     let handle = with(&state, |s| s.load(0, path, timeout));
     JsModule { state, handle }

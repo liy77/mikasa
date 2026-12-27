@@ -2,11 +2,11 @@ import { Buffer } from @buffer
 import { Crypto, Binary } from @data
 
 func main() {
-    key = Crypto::pbkdf2Sha256(Buffer::from("password"),Buffer::from("salt"),1,32)
-    println(Binary::hexEncode(key).toString())
+    key = Crypto::pbkdf2_sha256(Buffer::from("password"),Buffer::from("salt"),1,32)
+    println(Binary::hex_encode(key).to_string())
 
     iv = Crypto::random(16)
-    sealed = Crypto::aesCtr(key,iv,Buffer::from("any length works"))
-    opened = Crypto::aesCtr(key,iv,sealed)
-    println(opened.toString())
+    sealed = Crypto::aes_ctr(key,iv,Buffer::from("any length works"))
+    opened = Crypto::aes_ctr(key,iv,sealed)
+    println(opened.to_string())
 }

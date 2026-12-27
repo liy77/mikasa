@@ -674,22 +674,22 @@ impl PdfDocument {
     pub fn close(&self) -> i64 {
         access(|s| s.close(self.handle))
     }
-    pub fn pageCount(&self) -> i64 {
+    pub fn page_count(&self) -> i64 {
         access(|s| s.count(self.handle))
     }
-    pub fn addPage(&self, width: i64, height: i64) -> i64 {
+    pub fn add_page(&self, width: i64, height: i64) -> i64 {
         access(|s| s.add_page(self.handle, width, height))
     }
-    pub fn pageWidth(&self, page: i64) -> i64 {
+    pub fn page_width(&self, page: i64) -> i64 {
         access(|s| s.extent(self.handle, page, 0))
     }
-    pub fn pageHeight(&self, page: i64) -> i64 {
+    pub fn page_height(&self, page: i64) -> i64 {
         access(|s| s.extent(self.handle, page, 1))
     }
     pub fn text(&self, page: i64, x: i64, y: i64, size: i64, value: impl AsRef<str>) -> i64 {
-        self.textColor(page, x, y, size, 0, value)
+        self.text_color(page, x, y, size, 0, value)
     }
-    pub fn textColor(
+    pub fn text_color(
         &self,
         page: i64,
         x: i64,
@@ -759,23 +759,23 @@ impl PdfDocument {
     pub fn save(&self, path: impl AsRef<Path>) -> i64 {
         access(|s| s.save(self.handle, path.as_ref()))
     }
-    pub fn setMetadata(&self, key: i64, value: impl AsRef<str>) -> i64 {
+    pub fn set_metadata(&self, key: i64, value: impl AsRef<str>) -> i64 {
         access(|s| s.set_info(self.handle, key, value.as_ref()))
     }
-    pub fn setTitle(&self, value: impl AsRef<str>) -> i64 {
-        self.setMetadata(0, value)
+    pub fn set_title(&self, value: impl AsRef<str>) -> i64 {
+        self.set_metadata(0, value)
     }
-    pub fn setAuthor(&self, value: impl AsRef<str>) -> i64 {
-        self.setMetadata(1, value)
+    pub fn set_author(&self, value: impl AsRef<str>) -> i64 {
+        self.set_metadata(1, value)
     }
-    pub fn setSubject(&self, value: impl AsRef<str>) -> i64 {
-        self.setMetadata(2, value)
+    pub fn set_subject(&self, value: impl AsRef<str>) -> i64 {
+        self.set_metadata(2, value)
     }
-    pub fn setKeywords(&self, value: impl AsRef<str>) -> i64 {
-        self.setMetadata(3, value)
+    pub fn set_keywords(&self, value: impl AsRef<str>) -> i64 {
+        self.set_metadata(3, value)
     }
-    pub fn setCreator(&self, value: impl AsRef<str>) -> i64 {
-        self.setMetadata(4, value)
+    pub fn set_creator(&self, value: impl AsRef<str>) -> i64 {
+        self.set_metadata(4, value)
     }
     pub fn subject(&self) -> String {
         self.metadata(2)
@@ -786,7 +786,7 @@ impl PdfDocument {
     pub fn creator(&self) -> String {
         self.metadata(4)
     }
-    pub fn metadataLength(&self, key: i64) -> i64 {
+    pub fn metadata_length(&self, key: i64) -> i64 {
         access(|s| s.info(self.handle, key).map(|v| v.len() as i64))
     }
     pub fn metadata(&self, key: i64) -> String {
@@ -798,10 +798,10 @@ impl PdfDocument {
     pub fn author(&self) -> String {
         self.metadata(1)
     }
-    pub fn textLength(&self, page: i64) -> i64 {
+    pub fn text_length(&self, page: i64) -> i64 {
         access(|s| s.extract(self.handle, page).map(|v| v.len() as i64))
     }
-    pub fn extractText(&self, page: i64) -> String {
+    pub fn extract_text(&self, page: i64) -> String {
         text_access(|s| s.extract(self.handle, page))
     }
     pub fn split(&self, first: i64, last: i64) -> Self {

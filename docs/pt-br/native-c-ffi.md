@@ -43,8 +43,8 @@ Para uma função C cuja assinatura é `int add(int a, int b)` (int C de 32 bits
 import { CLibrary } from @c
 
 func main() {
-    lib = CLibrary::openTrusted("/absolute/path/to/library.so")
-    add = lib.bindI32("add",2)
+    lib = CLibrary::open_trusted("/absolute/path/to/library.so")
+    add = lib.bind_i32("add",2)
     println(add.call2(20,22))
     add.close()
     lib.close()
@@ -57,11 +57,11 @@ Use o caminho absoluto real de uma biblioteca compartilhada (`.dll` no Windows, 
 
 | Classe e método | Finalidade |
 | --- | --- |
-| CLibrary::openTrusted(path) | Abre um arquivo regular por caminho absoluto; dependências são resolvidas pelo SO. |
-| library.bindI32(symbol, arity) | Vincula função C inteira com sinal de 32 bits (retorna CI32). |
-| library.bindI64(symbol, arity) | Vincula função C inteira com sinal de 64 bits (retorna CI64). |
-| library.bindF32(symbol, arity) | Vincula função C float (retorna CF32). |
-| library.bindF64(symbol, arity) | Vincula função C double (retorna CF64). |
+| CLibrary::open_trusted(path) | Abre um arquivo regular por caminho absoluto; dependências são resolvidas pelo SO. |
+| library.bind_i32(symbol, arity) | Vincula função C inteira com sinal de 32 bits (retorna CI32). |
+| library.bind_i64(symbol, arity) | Vincula função C inteira com sinal de 64 bits (retorna CI64). |
+| library.bind_f32(symbol, arity) | Vincula função C float (retorna CF32). |
+| library.bind_f64(symbol, arity) | Vincula função C double (retorna CF64). |
 | function.call0() / call1(a) / call2(a,b) / call3(a,b,c) | Chama o número exato de parâmetros declarados, todos do mesmo tipo escalar do retorno. |
 | function.close() | Invalida o vínculo, inclusive suas cópias. |
 | library.close() | Invalida os vínculos da biblioteca antes de descarregar sua referência. |
@@ -72,7 +72,7 @@ Limites por registro: 32 bibliotecas abertas e 256 vínculos; caminhos UTF-8 de 
 
 ### Assinaturas escalares adicionais
 
-`lib.bindVoid(symbol,0)` retorna CVoid para `void(void)`; com aridade 1 aceita `void(int32_t)`. Use `call0()` ou `call1(value)`, sem retorno. `lib.bindF64I32(symbol)` e `lib.bindI32F64(symbol)` vinculam `double(double,int32_t)` e `double(int32_t,double)`; ambos fornecem `call2`. As conversões i32 são verificadas antes da chamada. Esta extensão manual da biblioteca não permite qualquer ABI arbitrária nem novas assinaturas em #[link]. Consulte o [exemplo](../../examples/native/c_ffi_extended.mika).
+`lib.bind_void(symbol,0)` retorna CVoid para `void(void)`; com aridade 1 aceita `void(int32_t)`. Use `call0()` ou `call1(value)`, sem retorno. `lib.bind_f64_i32(symbol)` e `lib.bind_i32_f64(symbol)` vinculam `double(double,int32_t)` e `double(int32_t,double)`; ambos fornecem `call2`. As conversões i32 são verificadas antes da chamada. Esta extensão manual da biblioteca não permite qualquer ABI arbitrária nem novas assinaturas em #[link]. Consulte o [exemplo](../../examples/native/c_ffi_extended.mika).
 
 ## Compile e execute o teste
 
@@ -114,6 +114,6 @@ func main() {
 Com o exemplo C confiável, as três saídas são 42, 1 e 2. O runtime carrega a biblioteca na primeira chamada, mantém o símbolo tipado em cache e preserva a referência da biblioteca até o fim do registro. Assim variáveis globais C persistem entre as chamadas. `#[link_name = "export"]` é opcional; sem ele, o nome Mikasa é o nome exato da função C exportada. As declarações especificam i32, i64, f32 ou f64 e aridade de 0 a 3 parâmetros do mesmo tipo. As funções Mikasa geradas disponibilizam inteiros C das duas larguras como int (CI32 continua checando o intervalo) e preservam f32/f64. Cada função termina com ponto e vírgula, não com corpo Mikasa. Você também pode usar a grafia Rust `fn add(a: i32,b: i32) -> i32;` ou escrever `unsafe extern "C"` explicitamente.
 
 `path` é obrigatório: informe o caminho absoluto da biblioteca confiável; `kind = "dylib"` é opcional. Nomes para busca do linker, vínculos estáticos, outras ABIs, funções variádicas, ponteiros, tipos misturados e atributos desconhecidos são recusados. O atributo implementa **carregamento dinâmico**, não a diretiva Rust de vinculação estática em compilação. Astra AOT independente não chama linker externo; no nativo com serviços, a biblioteca C real é chamada pelo host.
-Em hosts nativos suportados, use `mikasa run --services ARQUIVO.mika`; escolha `--backend vm` ou `--backend rust` para os outros caminhos. O [exemplo completo de vínculo](../../examples/native/c_link.mika) verifica os quatro tipos e várias chamadas que preservam estado C. Para gerenciar o registro diretamente, `CLibrary::openLinked(path)` e `bindLinkedI32/I64/F32/F64(symbol,arity)` expõem os mesmos handles dinâmicos em cache. Fechar um desses handles o invalida; chamadas posteriores reabrem/revinculam se necessário. Para controlar a vida útil de cada objeto independentemente, utilize `openTrusted` e `bindI32/I64/F32/F64` comuns.
+Em hosts nativos suportados, use `mikasa run --services ARQUIVO.mika`; escolha `--backend vm` ou `--backend rust` para os outros caminhos. O [exemplo completo de vínculo](../../examples/native/c_link.mika) verifica os quatro tipos e várias chamadas que preservam estado C. Para gerenciar o registro diretamente, `CLibrary::open_linked(path)` e `bind_linked_i32/I64/F32/F64(symbol,arity)` expõem os mesmos handles dinâmicos em cache. Fechar um desses handles o invalida; chamadas posteriores reabrem/revinculam se necessário. Para controlar a vida útil de cada objeto independentemente, utilize `open_trusted` e `bind_i32/I64/F32/F64` comuns.
 
 Os tipos declarados são uma promessa sobre a **ABI C real**. Os símbolos não permitem verificar essa promessa. Nunca carregue bibliotecas não confiáveis nem teste assinaturas por tentativa e erro.

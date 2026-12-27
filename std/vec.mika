@@ -98,28 +98,28 @@ func bool vec_all_true(values: &Vec<bool>) {
 // sentinel: callers choose it deliberately. No input vector is modified.
 class IntVec {
     reserved: int
-    static int getOr(values: &Vec<int>, index: int, fallback: int) {
+    static int get_or(values: &Vec<int>, index: int, fallback: int) {
         if index < 0 || (index as usize) >= values.len() { return fallback }
         return values[index as usize]
     }
-    static int firstOr(values: &Vec<int>, fallback: int) {
+    static int first_or(values: &Vec<int>, fallback: int) {
         if values.is_empty() { return fallback }
         return values[0]
     }
-    static int lastOr(values: &Vec<int>, fallback: int) {
+    static int last_or(values: &Vec<int>, fallback: int) {
         if values.is_empty() { return fallback }
         return values[values.len()-1]
     }
 }
 class BoolVec {
     reserved: int
-    static bool getOr(values: &Vec<bool>, index: int, fallback: bool) {
+    static bool get_or(values: &Vec<bool>, index: int, fallback: bool) {
         if index < 0 || (index as usize) >= values.len() { return fallback }
         return values[index as usize]
     }
     static bool any(values: &Vec<bool>) { return vec_any_true(values) }
     static bool all(values: &Vec<bool>) { return vec_all_true(values) }
-    static int countTrue(values: &Vec<bool>) { return vec_count_true(values) }
+    static int count_true(values: &Vec<bool>) { return vec_count_true(values) }
 }
 
 func Result<Vec<int>,int> vec_replace_range_ints(values: &Vec<int>, start: int, end: int, replacement: &Vec<int>) {

@@ -10,7 +10,7 @@ acesso ao sistema de arquivos.
 import { Path } from @path
 func main() {
     file = Path::join("assets", "café.png")
-    println(Path::fileName(&file)) // café.png
+    println(Path::file_name(&file)) // café.png
     println(Path::extension(&file)) // png
 }
 ```
@@ -24,14 +24,14 @@ serviços nativos, não AOT independente nem fallback à VM.
 | `join(base, child)` | Junta caminhos; filho absoluto substitui a base |
 | `normalize(path)` | Remove separadores redundantes e pontos internos; **preserva `..`** |
 | `parent(path)` | Diretório pai, vazio se inexistente |
-| `basename(path)` / `fileName(path)` | Nome final do arquivo |
+| `basename(path)` / `file_name(path)` | Nome final do arquivo |
 | `stem(path)` | Nome sem a última extensão |
 | `extension(path)` | Última extensão sem ponto |
-| `isAbsolute(path)` / `isRelative(path)` | Classificação lexical do host |
+| `is_absolute(path)` / `is_relative(path)` | Classificação lexical do host |
 | `separator()` | Separador do host |
 
-`joinInto(base,child,output)`, `normalizeInto(path,output)`,
-`parentInto`, `basenameInto`, `stemInto`, `extensionInto` escrevem
+`join_into(base,child,output)`, `normalize_into(path,output)`,
+`parent_into`, `basename_into`, `stem_into`, `extension_into` escrevem
 em um `Buffer` do chamador e retornam número de bytes ou erro.
 Entradas e saídas limitadas a 32.768 bytes UTF-8. Erros: -1 argumento
 inválido ou NUL; -6 capacidade insuficiente; -9 limite; -10 UTF-8 inválido.
@@ -81,7 +81,7 @@ func main() {
 - Mutação: `push(child)`, `clear()`, `set_file_name(name)`,
   `set_extension(ext)` retornam 0 ou erro negativo; `pop()` retorna
   falso sem pai ou para handle inválido. Erros não mudam o valor.
-- Consultas: `toString()`, `as_path()` (cópia de texto UTF-8, não um
+- Consultas: `to_string()`, `as_path()` (cópia de texto UTF-8, não um
   empréstimo Rust), `file_name()`, `file_stem()`, `extension()`, `normalize()`,
   `is_absolute()`, `is_relative()`, `has_root()`, `starts_with(prefix)`,
   `ends_with(suffix)`, `component_count()`, `component_at(index)`.
@@ -100,4 +100,4 @@ propriedade/empréstimo do Rust.
 
 ## Reutilização do buffer
 
-No backend nativo, `PathBuf.writeInto(output)` e `PathBuf.componentInto(index, output)` escrevem no Buffer fornecido. Leia a quantidade de bytes retornada ou trate o status negativo antes de ler. Reutilize o mesmo buffer entre chamadas.
+No backend nativo, `PathBuf.write_into(output)` e `PathBuf.component_into(index, output)` escrevem no Buffer fornecido. Leia a quantidade de bytes retornada ou trate o status negativo antes de ler. Reutilize o mesmo buffer entre chamadas.

@@ -7,7 +7,7 @@ import { Schema } from @schema
 
 func main() {
     player = Schema::object("{\"name\":{\"type\":\"string\",\"minLength\":2},\"score\":{\"type\":\"integer\",\"min\":0,\"default\":0}}")
-    result = player.safeParse("{\"name\":\"Ana\"}")
+    result = player.safe_parse("{\"name\":\"Ana\"}")
     if result.ok() { println(result.data()) }
     else {
         println(result.path())
@@ -24,20 +24,20 @@ A saída é o JSON normalizado `{"name":"Ana","score":0}`. API nativa de valida�
 
 | Método | Significado |
 |---|---|
-| `Schema::fromSpec(spec)` | Compila um descritor JSON com as palavras-chave abaixo |
+| `Schema::from_spec(spec)` | Compila um descritor JSON com as palavras-chave abaixo |
 | `Schema::string()`, `number()`, `integer()`, `boolean()` | Schemas primitivos |
 | `Schema::object(fields)` | Objeto JSON que mapeia nomes de propriedades para descritores |
 | `Schema::array(items)` | Array com descritor JSON dos elementos |
 | `valid()` | Schema compilado e aberto |
-| `safeParse(input)` | Retorna `SchemaResult`, com primeiro erro ou JSON normalizado |
-| `parse(input)` | Retorna JSON normalizado ou string vazia na falha (não é JSON válido); use safeParse para detalhes. |
+| `safe_parse(input)` | Retorna `SchemaResult`, com primeiro erro ou JSON normalizado |
+| `parse(input)` | Retorna JSON normalizado ou string vazia na falha (não é JSON válido); use safe_parse para detalhes. |
 | `close()` | Libera schema/resultado (0 na primeira vez, -7 se fechado) |
 
 `SchemaResult.ok()` indica validação bem-sucedida; `valid()` indica resultado aberto. `data()`, `path()`, `message()` retornam strings. Em falha os dados ficam vazios; no sucesso o caminho e mensagem ficam vazios. O caminho usa JSON Pointer (RFC 6901), cuja raiz é vazia e `/a~1b/0` indica índice 0 da chave `a/b`. Feche cada resultado e schema; o runtime nativo suporta 64 handles vivos e retorna objeto inválido ao esgotar.
 
 ## Builder com classes, sem montar JSON
 
-As mutações retornam 0 no sucesso ou -3 se a alteração for incompatível; o schema anterior é preservado. O status -7 indica schema fechado. Os métodos de limite numérico aceitam inteiros; use descritor para decimais. `field(name,child)` e `arrayOf(child)` **consomem** o schema filho (inclusive em falha), de modo que não deve mais ser usado. O schema pai contém uma cópia do descritor. `unknown(policy)` configura a política do objeto.
+As mutações retornam 0 no sucesso ou -3 se a alteração for incompatível; o schema anterior é preservado. O status -7 indica schema fechado. Os métodos de limite numérico aceitam inteiros; use descritor para decimais. `field(name,child)` e `array_of(child)` **consomem** o schema filho (inclusive em falha), de modo que não deve mais ser usado. O schema pai contém uma cópia do descritor. `unknown(policy)` configura a política do objeto.
 
 ```mikasa
 import { Schema } from @schema
@@ -46,9 +46,9 @@ func main() {
     name = Schema::string()
     score = Schema::integer()
     player = Schema::record()
-    name_status = name.minLength(2)
+    name_status = name.min_length(2)
     score_status = score.min(0)
-    default_status = score.defaultJson("0")
+    default_status = score.default_json("0")
     first = player.field("name",name)
     second = player.field("score",score)
     if name_status == 0 && score_status == 0 && default_status == 0 && first == 0 && second == 0 {
@@ -67,7 +67,7 @@ import { Schema } from @zod
 
 func main() {
     names = Schema::array("{\"type\":\"string\",\"maxLength\":8}")
-    failed = names.safeParse("[\"Ana\",false]")
+    failed = names.safe_parse("[\"Ana\",false]")
     println(failed.path()) // /1
     failed.close()
     names.close()

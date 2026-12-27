@@ -33,7 +33,7 @@ impl EffectPlan {
                 let _ = task.cancel();
             }
             let code = task.close();
-            return task_effect(result.status, result.value).withCleanup(if code == 1 {
+            return task_effect(result.status, result.value).with_cleanup(if code == 1 {
                 0
             } else {
                 code
@@ -51,7 +51,7 @@ impl EffectPlan {
             return task_effect(result.status, result.value);
         }
         let start = effect_now();
-        let result = self.runPure();
+        let result = self.run_pure();
         if result.ok() && effect_now() - start > ms {
             return Effect::fail(-8);
         }
@@ -63,8 +63,8 @@ impl EffectPlan {
         }
         let mut result = self.run();
         let mut attempt = 1;
-        while policy.shouldRetry(attempt, result) {
-            let delay = Effect::sleep(policy.delayMs(attempt)).run();
+        while policy.should_retry(attempt, result) {
+            let delay = Effect::sleep(policy.delay_ms(attempt)).run();
             if !delay.ok() {
                 return delay;
             }
@@ -73,7 +73,7 @@ impl EffectPlan {
         }
         result
     }
-    pub fn retryWithin(&self, policy: RetryPolicy, budget_ms: i64) -> EffectResult {
+    pub fn retry_within(&self, policy: RetryPolicy, budget_ms: i64) -> EffectResult {
         if !policy.valid() || !(0..=60000).contains(&budget_ms) {
             return Effect::fail(-3);
         }
@@ -82,16 +82,16 @@ impl EffectPlan {
             return Effect::fail(-3);
         }
         for attempt in 1..=64 {
-            let remaining = deadline.remainingMs();
+            let remaining = deadline.remaining_ms();
             if remaining <= 0 {
                 return Effect::fail(-8);
             }
             let result = self.timeout(remaining);
-            if !policy.shouldRetry(attempt, result) {
+            if !policy.should_retry(attempt, result) {
                 return result;
             }
-            let delay = policy.delayMs(attempt);
-            let next_budget = deadline.remainingMs();
+            let delay = policy.delay_ms(attempt);
+            let next_budget = deadline.remaining_ms();
             if next_budget <= 0 || delay >= next_budget {
                 return Effect::fail(-8);
             }
@@ -107,8 +107,8 @@ impl EffectPlan {
     pub fn ensuring(&self, cleanup: EffectPlan) -> EffectResult {
         let result = self.run();
         let done = cleanup.run();
-        result.withCleanup(if done.cleanupStatus != 0 {
-            done.cleanupStatus
+        result.with_cleanup(if done.cleanup_status != 0 {
+            done.cleanup_status
         } else {
             done.status
         })
@@ -179,7 +179,7 @@ impl EffectList {
                     .get(&self.handle)
                     .and_then(|v| usize::try_from(index).ok().and_then(|i| v.get(i).copied()))
             })
-            .unwrap_or_else(|| Effect::diePlan(-3))
+            .unwrap_or_else(|| Effect::die_plan(-3))
     }
     pub fn close(&self) -> i64 {
         effect_registry()
@@ -194,16 +194,16 @@ impl EffectList {
 pub struct EffectBatch {
     pub status: i64,
     pub defect: i64,
-    pub cleanupStatus: i64,
+    pub cleanup_status: i64,
     pub count: i64,
     pub handle: i64,
 }
 #[allow(non_snake_case)]
 impl EffectBatch {
     pub fn ok(&self) -> bool {
-        self.status == 0 && self.defect == 0 && self.cleanupStatus == 0
+        self.status == 0 && self.defect == 0 && self.cleanup_status == 0
     }
-    pub fn valueAt(&self, index: i64) -> EffectResult {
+    pub fn value_at(&self, index: i64) -> EffectResult {
         if index < 0 || index >= self.count {
             return Effect::fail(-3);
         }
@@ -235,7 +235,7 @@ impl Effect {
             c: 0,
         }
     }
-    pub fn tryPromise(task: Task, timeout_ms: i64) -> EffectPlan {
+    pub fn try_promise(task: Task, timeout_ms: i64) -> EffectPlan {
         EffectPlan {
             operation: 12,
             a: task.handle,
@@ -256,7 +256,7 @@ impl Effect {
                 return EffectBatch {
                     status: -9,
                     defect: 0,
-                    cleanupStatus: 0,
+                    cleanup_status: 0,
                     count: 0,
                     handle: -9,
                 };
@@ -265,7 +265,7 @@ impl Effect {
                 return EffectBatch {
                     status: -2,
                     defect: 0,
-                    cleanupStatus: 0,
+                    cleanup_status: 0,
                     count: 0,
                     handle: -2,
                 };
@@ -274,7 +274,7 @@ impl Effect {
                 return EffectBatch {
                     status: -9,
                     defect: 0,
-                    cleanupStatus: 0,
+                    cleanup_status: 0,
                     count: 0,
                     handle: -9,
                 };
@@ -299,7 +299,7 @@ impl Effect {
                 return EffectBatch {
                     status: -2,
                     defect: 0,
-                    cleanupStatus: 0,
+                    cleanup_status: 0,
                     count: 0,
                     handle: -2,
                 };
@@ -308,7 +308,7 @@ impl Effect {
             return EffectBatch {
                 status: -2,
                 defect: 0,
-                cleanupStatus: 0,
+                cleanup_status: 0,
                 count: 0,
                 handle: -2,
             };
@@ -316,7 +316,7 @@ impl Effect {
         EffectBatch {
             status: result.status,
             defect: result.defect,
-            cleanupStatus: result.cleanupStatus,
+            cleanup_status: result.cleanup_status,
             count,
             handle: id,
         }

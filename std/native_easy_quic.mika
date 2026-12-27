@@ -87,10 +87,10 @@ func Buffer __mika_quic_cert_record(certificate: Buffer) {
     return record
 }
 
-func int __mika_quic_server(address: &str, alpn: &str, chain: Buffer, privateKey: Buffer) {
+func int __mika_quic_server(address: &str, alpn: &str, chain: Buffer, private_key: Buffer) {
     if !__mika_quic_endpoint_args(address,alpn) { return -3 }
     chain_n = __mika_buffer_size(chain)
-    key_n = __mika_buffer_size(privateKey)
+    key_n = __mika_buffer_size(private_key)
     if chain_n <= 0 || key_n <= 0 || key_n > 65536 { return -3 }
     a = Buffer::from(address)
     a_n = __mika_buffer_size(a)
@@ -99,7 +99,7 @@ func int __mika_quic_server(address: &str, alpn: &str, chain: Buffer, privateKey
     al_n = __mika_buffer_size(al)
     al_at = __mika_buffer_base(al,al_n)
     chain_at = __mika_buffer_base(chain,chain_n)
-    key_at = __mika_buffer_base(privateKey,key_n)
+    key_at = __mika_buffer_base(private_key,key_n)
     desc = __mika_buffer_words([a_at,a_n,chain_at,chain_n,key_at,key_n,al_at,al_n])
     desc_at = __mika_buffer_base(desc,64)
     result = native_service(400,desc_at,0,0,0)
@@ -123,14 +123,14 @@ func int __mika_quic_output(handle: int, kind: int, op: int, data: Buffer, timeo
     return count
 }
 
-func int __mika_quic_close_reason(handle: int, kind: int, op: int, errorCode: int, reason: &str) {
+func int __mika_quic_close_reason(handle: int, kind: int, op: int, error_code: int, reason: &str) {
     status_code = __mika_quic_check(handle,kind)
     if status_code < 0 { return status_code }
     size = reason.byte_len()
-    if !__mika_quic_code_ok(errorCode) || size > 1024 { return -3 }
+    if !__mika_quic_code_ok(error_code) || size > 1024 { return -3 }
     temp = Buffer::from(reason)
     at = __mika_buffer_base(temp,size)
-    result = native_service(op,handle,errorCode,at,size)
+    result = native_service(op,handle,error_code,at,size)
     _released = native_service(753,temp.handle,0,0,0)
     return result
 }
@@ -154,7 +154,7 @@ class QuicEndpoint {
         _released = native_service(753,roots.handle,0,0,0)
         return QuicEndpoint { handle: result }
     }
-    static QuicEndpoint clientWithRoot(address: &str, alpn: &str, certificate: Buffer) {
+    static QuicEndpoint client_with_root(address: &str, alpn: &str, certificate: Buffer) {
         size = __mika_buffer_size(certificate)
         if !__mika_quic_endpoint_args(address,alpn) || size <= 0 || size > 65536 {
             return QuicEndpoint { handle: -3 }
@@ -164,36 +164,36 @@ class QuicEndpoint {
         _released = native_service(753,roots.handle,0,0,0)
         return QuicEndpoint { handle: result }
     }
-    static QuicEndpoint clientWithRoots(address: &str, alpn: &str, roots: Buffer) {
+    static QuicEndpoint client_with_roots(address: &str, alpn: &str, roots: Buffer) {
         if !__mika_quic_endpoint_args(address,alpn) {
             return QuicEndpoint { handle: -3 }
         }
         return QuicEndpoint { handle: quic_client_on(address,alpn,roots) }
     }
-    static QuicEndpoint server(address: &str, alpn: &str, certificate: Buffer, privateKey: Buffer) {
+    static QuicEndpoint server(address: &str, alpn: &str, certificate: Buffer, private_key: Buffer) {
         size = __mika_buffer_size(certificate)
         if !__mika_quic_endpoint_args(address,alpn) || size <= 0 || size > 65536 {
             return QuicEndpoint { handle: -3 }
         }
         chain = __mika_quic_cert_record(certificate)
-        result = __mika_quic_server(address,alpn,chain,privateKey)
+        result = __mika_quic_server(address,alpn,chain,private_key)
         _released = native_service(753,chain.handle,0,0,0)
         return QuicEndpoint { handle: result }
     }
-    static QuicEndpoint serverChain(address: &str, alpn: &str, chain: Buffer, privateKey: Buffer) {
-        return QuicEndpoint { handle: __mika_quic_server(address,alpn,chain,privateKey) }
+    static QuicEndpoint server_chain(address: &str, alpn: &str, chain: Buffer, private_key: Buffer) {
+        return QuicEndpoint { handle: __mika_quic_server(address,alpn,chain,private_key) }
     }
     int status() { return __mika_quic_check(self.handle,1) }
     bool valid() { return __mika_quic_check(self.handle,1) == 0 }
-    int localAddress(data: Buffer) { return __mika_quic_output(self.handle,1,402,data,0,true) }
-    QuicConnection connect(address: &str, verifiedName: &str, timeout_ms: int) {
+    int local_address(data: Buffer) { return __mika_quic_output(self.handle,1,402,data,0,true) }
+    QuicConnection connect(address: &str, verified_name: &str, timeout_ms: int) {
         current = self.handle
         status_code = __mika_quic_check(current,1)
         if status_code < 0 { return QuicConnection { handle: status_code } }
-        if address.byte_len() <= 0 || address.byte_len() > 1024 || verifiedName.byte_len() <= 0 || verifiedName.byte_len() > 253 || !__mika_quic_timeout_ok(timeout_ms) {
+        if address.byte_len() <= 0 || address.byte_len() > 1024 || verified_name.byte_len() <= 0 || verified_name.byte_len() > 253 || !__mika_quic_timeout_ok(timeout_ms) {
             return QuicConnection { handle: -3 }
         }
-        return QuicConnection { handle: quic_connect_to(current,address,verifiedName,timeout_ms) }
+        return QuicConnection { handle: quic_connect_to(current,address,verified_name,timeout_ms) }
     }
     QuicConnection accept(timeout_ms: int) {
         current = self.handle
@@ -202,8 +202,8 @@ class QuicEndpoint {
         if !__mika_quic_timeout_ok(timeout_ms) { return QuicConnection { handle: -3 } }
         return QuicConnection { handle: native_service(404,current,timeout_ms,0,0) }
     }
-    int closeWith(errorCode: int, reason: &str) {
-        return __mika_quic_close_reason(self.handle,1,406,errorCode,reason)
+    int close_with(error_code: int, reason: &str) {
+        return __mika_quic_close_reason(self.handle,1,406,error_code,reason)
     }
     int close() {
         status_code = __mika_quic_check(self.handle,1)
@@ -217,29 +217,29 @@ class QuicConnection {
 
     int status() { return __mika_quic_check(self.handle,2) }
     bool valid() { return __mika_quic_check(self.handle,2) == 0 }
-    int peerAddress(data: Buffer) { return __mika_quic_output(self.handle,2,405,data,0,true) }
-    QuicStream openBidi(timeout_ms: int) {
+    int peer_address(data: Buffer) { return __mika_quic_output(self.handle,2,405,data,0,true) }
+    QuicStream open_bidi(timeout_ms: int) {
         current = self.handle
         return QuicStream { handle: __mika_quic_stream_open(current,410,timeout_ms) }
     }
-    QuicStream acceptBidi(timeout_ms: int) {
+    QuicStream accept_bidi(timeout_ms: int) {
         current = self.handle
         return QuicStream { handle: __mika_quic_stream_open(current,411,timeout_ms) }
     }
-    QuicStream openUni(timeout_ms: int) {
+    QuicStream open_uni(timeout_ms: int) {
         current = self.handle
         return QuicStream { handle: __mika_quic_stream_open(current,412,timeout_ms) }
     }
-    QuicStream acceptUni(timeout_ms: int) {
+    QuicStream accept_uni(timeout_ms: int) {
         current = self.handle
         return QuicStream { handle: __mika_quic_stream_open(current,413,timeout_ms) }
     }
-    int maxDatagram() {
+    int max_datagram() {
         status_code = __mika_quic_check(self.handle,2)
         if status_code < 0 { return status_code }
         return native_service(422,self.handle,0,0,0)
     }
-    int sendDatagram(data: Buffer, timeout_ms: int) {
+    int send_datagram(data: Buffer, timeout_ms: int) {
         status_code = __mika_quic_check(self.handle,2)
         if status_code < 0 { return status_code }
         if !__mika_quic_timeout_ok(timeout_ms) { return -3 }
@@ -247,11 +247,11 @@ class QuicConnection {
         at = __mika_buffer_base(data,size)
         return native_service(420,self.handle,at,size,timeout_ms)
     }
-    int receiveDatagram(data: Buffer, timeout_ms: int) {
+    int receive_datagram(data: Buffer, timeout_ms: int) {
         return __mika_quic_output(self.handle,2,421,data,timeout_ms,true)
     }
-    int closeWith(errorCode: int, reason: &str) {
-        return __mika_quic_close_reason(self.handle,2,407,errorCode,reason)
+    int close_with(error_code: int, reason: &str) {
+        return __mika_quic_close_reason(self.handle,2,407,error_code,reason)
     }
     int close() {
         status_code = __mika_quic_check(self.handle,2)
@@ -268,7 +268,7 @@ class QuicStream {
     int receive(data: Buffer, timeout_ms: int) {
         return __mika_quic_output(self.handle,3,415,data,timeout_ms,true)
     }
-    int readInto(data: Buffer, timeout_ms: int) {
+    int read_into(data: Buffer, timeout_ms: int) {
         return __mika_quic_output(self.handle,3,415,data,timeout_ms,false)
     }
     int write(data: Buffer, timeout_ms: int) {
@@ -279,7 +279,7 @@ class QuicStream {
         if size == 0 { return -3 }
         return quic_write_from(self.handle,data,timeout_ms)
     }
-    int writeAll(data: Buffer, timeout_ms: int) {
+    int write_all(data: Buffer, timeout_ms: int) {
         status_code = __mika_quic_check(self.handle,3)
         if status_code < 0 { return status_code }
         if !__mika_quic_timeout_ok(timeout_ms) { return -3 }
@@ -299,17 +299,17 @@ class QuicStream {
         if status_code < 0 { return status_code }
         return native_service(416,self.handle,0,0,0)
     }
-    int reset(errorCode: int) {
+    int reset(error_code: int) {
         status_code = __mika_quic_check(self.handle,3)
         if status_code < 0 { return status_code }
-        if !__mika_quic_code_ok(errorCode) { return -3 }
-        return native_service(417,self.handle,errorCode,0,0)
+        if !__mika_quic_code_ok(error_code) { return -3 }
+        return native_service(417,self.handle,error_code,0,0)
     }
-    int stop(errorCode: int) {
+    int stop(error_code: int) {
         status_code = __mika_quic_check(self.handle,3)
         if status_code < 0 { return status_code }
-        if !__mika_quic_code_ok(errorCode) { return -3 }
-        return native_service(418,self.handle,errorCode,0,0)
+        if !__mika_quic_code_ok(error_code) { return -3 }
+        return native_service(418,self.handle,error_code,0,0)
     }
     int close() {
         status_code = __mika_quic_check(self.handle,3)

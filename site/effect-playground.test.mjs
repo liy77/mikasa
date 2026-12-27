@@ -9,7 +9,7 @@ import {readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline
 const bytes=await readFile(new URL('./assets/effect-playground.wasm',import.meta.url));
 const {instance,module}=await WebAssembly.instantiate(bytes);
 const e=instance.exports;
-const result=(status,value,cleanupStatus=0,defect=0)=>({status,value,cleanupStatus,defect,ok:status===0&&cleanupStatus===0&&defect===0,isFailure:status!==0&&defect===0,isDefect:defect!==0});
+const result=(status,value,cleanup_status=0,defect=0)=>({status,value,cleanup_status,defect,ok:status===0&&cleanup_status===0&&defect===0,is_failure:status!==0&&defect===0,is_defect:defect!==0});
 test('real effect WASM is self-contained; every outcome matches shared library semantics',()=>{
  assert.deepEqual(WebAssembly.Module.imports(module),[]);
  const status={mode:2,status:7,value:10,nextStatus:0,nextValue:42};
@@ -54,9 +54,9 @@ test('real lazy scalar plan and ordered pure pair; failure stops plan execution'
  assert.deepEqual(readPurePlan(e,{...state,mode:29,operation:3,right:0}),result(-2,0));
  assert.deepEqual(readPurePlan(e,{...state,operation:99}),result(-3,0,0,-3));
  assert.deepEqual(readPurePlan(e,{...state,operation:4,left:1,right:10001}),result(-11,0));
- assert.deepEqual(readPurePair(e,state),{status:0,defect:0,cleanupStatus:0,first:23,second:42,count:2,ok:true});
- assert.deepEqual(readPurePair(e,{...state,operation2:3,right2:0}),{status:-2,defect:0,cleanupStatus:0,first:23,second:0,count:1,ok:false});
- assert.deepEqual(readPurePair(e,{...state,operation:3,right:0}),{status:-2,defect:0,cleanupStatus:0,first:0,second:0,count:0,ok:false});
+ assert.deepEqual(readPurePair(e,state),{status:0,defect:0,cleanup_status:0,first:23,second:42,count:2,ok:true});
+ assert.deepEqual(readPurePair(e,{...state,operation2:3,right2:0}),{status:-2,defect:0,cleanup_status:0,first:23,second:0,count:1,ok:false});
+ assert.deepEqual(readPurePair(e,{...state,operation:3,right:0}),{status:-2,defect:0,cleanup_status:0,first:0,second:0,count:0,ok:false});
 });
 test('live browser host timers and Promise settlement produce real shared WASM outcomes',async()=>{
  const state={mode:16,duration:25,timeout:100,status:0,value:42};
@@ -115,7 +115,7 @@ test('every public @effect method has a real selectable example',async()=>{
 });
 test('new deadline and retry constructors are selectable native examples, not fake WASM results',()=>{
  const catalog=exampleCatalog();
- for(const name of ['plan.retryWithin','RetryPolicy::fixed','RetryPolicy::immediate']){
+ for(const name of ['plan.retry_within','RetryPolicy::fixed','RetryPolicy::immediate']){
   const entry=catalog.find(item=>item.title===name);
   assert.ok(entry,name);assert.equal(entry.engine,'native',name);
   assert.equal(entry.tab,'outcome');
@@ -123,7 +123,7 @@ test('new deadline and retry constructors are selectable native examples, not fa
   assert.ok(code.includes(name.split(/::|\./).at(-1)+'('),code);
   assert.match(code,/println\(/);
  }
- assert.match(exampleCode('outcome',{mode:37,attempts:3,initial:20,maximum:60,timeout:200}),/plan\.retryWithin\(policy, 200\)/);
+ assert.match(exampleCode('outcome',{mode:37,attempts:3,initial:20,maximum:60,timeout:200}),/plan\.retry_within\(policy, 200\)/);
  assert.match(exampleCode('outcome',{mode:38,attempts:3,initial:20}),/RetryPolicy::fixed\(3, 20\)/);
  assert.match(exampleCode('outcome',{mode:39,attempts:3}),/RetryPolicy::immediate\(3\)/);
 });
@@ -158,14 +158,14 @@ test('shared deadline arithmetic consumes a supplied monotonic clock, not a fake
 });
 test('generated snippets use public API and reflect selected controls',()=>{
  assert.match(exampleCode('outcome',{mode:2,status:7,value:10,nextStatus:0,nextValue:42}),/first\.recover\(next\)/);
- assert.match(exampleCode('cleanup',{mode:3,status:0,value:42,cleanup:-5,cleanupAgain:-6,nextValue:99}),/closed\.withCleanup\(-6\)/);
+ assert.match(exampleCode('cleanup',{mode:3,status:0,value:42,cleanup:-5,cleanupAgain:-6,nextValue:99}),/closed\.with_cleanup\(-6\)/);
  assert.match(exampleCode('retry',{attempts:4,initial:100,maximum:250,status:7,cleanup:0}),/RetryPolicy::exponential\(4, 100, 250\)/);
  assert.match(exampleCode('deadline',{duration:500}),/Deadline::after\(500\)/);
  assert.match(exampleCode('outcome',{mode:7,status:9}),/Effect::die\(9\)/);
  assert.match(exampleCode('outcome',{mode:14,operation:3,left:42,right:2}),/Effect::sync\(3, 42, 2\)/);
  assert.match(exampleCode('outcome',{mode:16,duration:500}),/Effect::sleep\(500\)/);
  assert.match(exampleCode('outcome',{mode:17,status:-7,value:0,timeout:20}),/promise.reject\(-7\)/);
- assert.match(exampleCode('outcome',{mode:30,status:-7,value:0,timeout:20}),/Effect::tryPromise/);
+ assert.match(exampleCode('outcome',{mode:30,status:-7,value:0,timeout:20}),/Effect::try_promise/);
  assert.match(exampleCode('outcome',{mode:18,operation:0,left:1,right:2,operation2:2,left2:3,right2:4}),/Effect::all\(list\)/);
 });
 test('both locales expose the accessible lab and local assets',async()=>{

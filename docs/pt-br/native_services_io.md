@@ -82,7 +82,7 @@ Nomes que não são UTF-8 retornam -10.
 
 ### Exemplo: arquivo binário com File e Buffer
 
-Execute em diretório gravável, vazio e descartável. `File::openExclusive` nunca sobrescreve arquivo existente; escreve e lê Buffers binários gerenciados e remove somente o arquivo novo que criou.
+Execute em diretório gravável, vazio e descartável. `File::open_exclusive` nunca sobrescreve arquivo existente; escreve e lê Buffers binários gerenciados e remove somente o arquivo novo que criou.
 
 ```mika
 // Use an empty writable directory; never overwrite an existing file.
@@ -90,13 +90,13 @@ import { File } from @io
 import { Buffer } from @buffer
 
 func main() {
-    file = File::openExclusive("buffer-example.bin")
+    file = File::open_exclusive("buffer-example.bin")
     if !file.valid() { println(file.status()) return }
-    data = Buffer::fromBytes([0,255,65,66])
-    println(file.writeFrom(data) == data.length())
+    data = Buffer::from_bytes([0,255,65,66])
+    println(file.write_from(data) == data.length())
     println(file.seek(0,0) == 0)
     received = Buffer::alloc(data.length())
-    println(file.readInto(received) == 4 && received.get(1) == 255)
+    println(file.read_into(received) == 4 && received.get(1) == 255)
     data.free()
     received.free()
     println(file.close() == 0)
@@ -189,14 +189,14 @@ import { System } from @system
 import { Buffer } from @buffer
 
 func main() {
-    executable = System::executablePath()
+    executable = System::executable_path()
     n = executable.byte_len()
     manifest = Buffer::alloc(n+10)
     manifest.write(executable,0)
     manifest.set(n,0)
     manifest.write("--version",n+1)
     input = Buffer::from("finite input")
-    process = Process::runBufferWithInput(manifest,input,5000)
+    process = Process::run_buffer_with_input(manifest,input,5000)
     manifest.free()
     input.free()
     if !process.valid() { println(process.status()) return }
@@ -205,7 +205,7 @@ func main() {
     copied = process.stdout(output,0)
     if copied > 0 {
         output.truncate(copied)
-        println(output.toString())
+        println(output.to_string())
     }
     output.free()
     process.close()
@@ -282,23 +282,23 @@ Todos os métodos retornam int (status ou bytes), exceto os construtores e valid
 | Método | Argumentos | Resultado |
 | --- | --- | --- |
 | File::open | path: &str, flags: int | File usando as flags brutas descritas acima |
-| File::openRead | path: &str | File; somente leitura (1) |
-| File::openWrite | path: &str | File; escrita/criação/truncamento (26), sobrescreve conteúdo anterior |
-| File::openAppend | path: &str | File; escrita/acréscimo/criação (22) |
-| File::openExclusive | path: &str | File; leitura/escrita/criação exclusiva (35), preserva arquivo existente |
+| File::open_read | path: &str | File; somente leitura (1) |
+| File::open_write | path: &str | File; escrita/criação/truncamento (26), sobrescreve conteúdo anterior |
+| File::open_append | path: &str | File; escrita/acréscimo/criação (22) |
+| File::open_exclusive | path: &str | File; leitura/escrita/criação exclusiva (35), preserva arquivo existente |
 | File::remove | path: &str | 0 ao remover; negativo em falha |
 | valid | nenhum | bool; verifica recurso aberto e com seek |
 | status | nenhum | 0 para arquivo válido com seek; erro de abertura ou da verificação caso contrário |
-| readInto | data: Buffer | Bytes lidos, possivelmente 0 no fim do arquivo |
-| readIntoAt | data: Buffer, index: int, count: int | Bytes lidos para intervalo verificado do buffer |
-| writeFrom | data: Buffer | Bytes escritos (toda a entrada quando bem-sucedido) |
-| writeFromAt | data: Buffer, index: int, count: int | Bytes escritos a partir do intervalo verificado |
+| read_into | data: Buffer | Bytes lidos, possivelmente 0 no fim do arquivo |
+| read_into_at | data: Buffer, index: int, count: int | Bytes lidos para intervalo verificado do buffer |
+| write_from | data: Buffer | Bytes escritos (toda a entrada quando bem-sucedido) |
+| write_from_at | data: Buffer, index: int, count: int | Bytes escritos a partir do intervalo verificado |
 | seek | delta: int, whence: int | Posição absoluta; 0=início, 1=atual, 2=fim |
 | position | nenhum | Posição de byte atual, sem avançar |
 | flush | nenhum | 0 em sucesso; não garante durabilidade |
 | sync | nenhum | 0 em sincronização bem-sucedida pelo SO |
-| setLength | length: int | 0 ao truncar ou estender |
-| metadataInto | output: Buffer | 24 bytes no formato de metadados acima |
+| set_length | length: int | 0 ao truncar ou estender |
+| metadata_into | output: Buffer | 24 bytes no formato de metadados acima |
 | close | nenhum | 0; invalida esse handle e suas cópias |
 
 A consulta status/valid faz seek relativo zero: destina-se a arquivos regulares com seek e não altera a posição. Um fluxo especial sem seek pode falhar na verificação. Leitura e escrita preservam o tamanho alocado do Buffer: utilize o número retornado e leia ou escreva apenas o intervalo pretendido. A classe File preserva a semântica de leitura parcial e falhas de escrita do serviço bruto. Handles de Buffer inválidos e intervalos fora dos limites são verificados pelo Buffer (e podem causar trap); uma abertura File que falhou retorna seu erro original sem acessar o Buffer.
@@ -310,15 +310,15 @@ Process representa o resultado de um subprocesso concluído, não um processo vi
 | Método | Argumentos | Resultado |
 | --- | --- | --- |
 | Process::run | manifest: &str, timeout_ms: int | Resultado Process ou erro de serviço negativo armazenado |
-| Process::runBuffer | manifest: Buffer, timeout_ms: int | Mesmo resultado, manifesto em bytes |
-| Process::runWithInput | manifest: &str, input: Buffer, timeout_ms: int | Resultado com stdin finito |
-| Process::runBufferWithInput | manifest: Buffer, input: Buffer, timeout_ms: int | Mesmo com manifesto Buffer |
+| Process::run_buffer | manifest: Buffer, timeout_ms: int | Mesmo resultado, manifesto em bytes |
+| Process::run_with_input | manifest: &str, input: Buffer, timeout_ms: int | Resultado com stdin finito |
+| Process::run_buffer_with_input | manifest: Buffer, input: Buffer, timeout_ms: int | Mesmo com manifesto Buffer |
 | valid | nenhum | bool, indica se o handle do resultado existe (não se o código de saída é 0) |
 | status | nenhum | Código de saída; -256 para término Unix sem código; erro de serviço negativo em falha |
-| stdoutLen | nenhum | Quantidade de bytes de stdout capturados |
-| stderrLen | nenhum | Quantidade de bytes de stderr capturados |
-| stdout | output: Buffer, streamOffset: int | Bytes copiados de stdout |
-| stderr | output: Buffer, streamOffset: int | Bytes copiados de stderr |
+| stdout_len | nenhum | Quantidade de bytes de stdout capturados |
+| stderr_len | nenhum | Quantidade de bytes de stderr capturados |
+| stdout | output: Buffer, stream_offset: int | Bytes copiados de stdout |
+| stderr | output: Buffer, stream_offset: int | Bytes copiados de stderr |
 | close | nenhum | 0; libera os fluxos capturados e invalida aliases |
 
 Os métodos de saída conservam a capacidade do Buffer e copiam no máximo esse número de bytes a partir do offset do fluxo. Utilize o número retornado e decodifique apenas saída UTF-8 conhecida. Os dois resultados podem coexistir e ser lidos de forma independente até o fechamento dos seus handles. A classe de resultados concluídos não oferece spawn assíncrono, espera interativa, stdin interativo nem gerenciamento de processos descendentes.
@@ -334,49 +334,49 @@ import { System } from @system
 import { Buffer } from @buffer
 
 func main() {
-    left = File::openExclusive("managed-file-left.bin")
-    right = File::openExclusive("managed-file-right.bin")
+    left = File::open_exclusive("managed-file-left.bin")
+    right = File::open_exclusive("managed-file-right.bin")
     if !left.valid() || !right.valid() {
         if left.valid() { left.close(); File::remove("managed-file-left.bin") }
         if right.valid() { right.close(); File::remove("managed-file-right.bin") }
         println(false)
         return
     }
-    data = Buffer::fromBytes([0,255,65,66])
+    data = Buffer::from_bytes([0,255,65,66])
     println(left.status() == 0 && right.status() == 0)
-    println(left.writeFrom(data) == 4 && right.writeFromAt(data,2,2) == 2)
+    println(left.write_from(data) == 4 && right.write_from_at(data,2,2) == 2)
     println(left.position() == 4 && right.position() == 2)
     println(left.seek(0,0) == 0 && right.position() == 2)
     received = Buffer::alloc(4)
-    println(left.readInto(received) == 4 && received.get(0) == 0 && received.get(1) == 255)
+    println(left.read_into(received) == 4 && received.get(0) == 0 && received.get(1) == 255)
     println(right.seek(0,0) == 0)
-    println(right.readIntoAt(received,1,2) == 2 && received.get(1) == 65 && received.get(2) == 66)
+    println(right.read_into_at(received,1,2) == 2 && received.get(1) == 65 && received.get(2) == 66)
     info = Buffer::alloc(24)
-    println(left.metadataInto(info) == 24 && info.readInt64LE(8) == 4)
-    println(left.flush() == 0 && left.sync() == 0 && right.setLength(1) == 0)
+    println(left.metadata_into(info) == 24 && info.read_int64_le(8) == 4)
+    println(left.flush() == 0 && left.sync() == 0 && right.set_length(1) == 0)
     alias = left
     println(left.close() == 0 && !alias.valid() && alias.status() == -7 && right.valid())
     println(right.close() == 0)
     println(File::remove("managed-file-left.bin") == 0 && File::remove("managed-file-right.bin") == 0)
-    println(File::openRead("managed-file-left.bin").status() == -2)
+    println(File::open_read("managed-file-left.bin").status() == -2)
     data.free()
     received.free()
     info.free()
 
     // Run the current host executable with one explicit argument, no shell.
-    exe = System::executablePath()
+    exe = System::executable_path()
     n = exe.byte_len()
     manifest = Buffer::alloc(n + 10)
     manifest.write(exe,0)
     manifest.set(n,0)
     manifest.write("--version",n+1)
-    p1 = Process::run(manifest.toString(),5000)
+    p1 = Process::run(manifest.to_string(),5000)
     input = Buffer::from("finite input")
-    p2 = Process::runBufferWithInput(manifest,input,5000)
+    p2 = Process::run_buffer_with_input(manifest,input,5000)
     println(p1.valid() && p2.valid() && p1.status() == 0 && p2.status() == 0)
     output = Buffer::alloc(256)
     count = p1.stdout(output,0)
-    println(count > 0 && count == p1.stdoutLen() && p1.stderrLen() == 0)
+    println(count > 0 && count == p1.stdout_len() && p1.stderr_len() == 0)
     println(p1.close() == 0 && !p1.valid() && p1.status() == -7 && p2.valid())
     println(p2.stdout(output,0) > 0 && p2.close() == 0)
     println(Process::run("",1000).status() == -1)
@@ -384,9 +384,9 @@ func main() {
     input.free()
     output.free()
 
-    stamp = System::monotonicNanos()
-    println(System::sleepMillis(1) == 0 && System::monotonicNanos() >= stamp)
-    println(System::processId() > 0 && System::availableParallelism() > 0)
+    stamp = System::monotonic_nanos()
+    println(System::sleep_millis(1) == 0 && System::monotonic_nanos() >= stamp)
+    println(System::process_id() > 0 && System::available_parallelism() > 0)
     println(System::platform().byte_len() > 0 && System::architecture().byte_len() > 0)
 }
 ```

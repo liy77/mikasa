@@ -2,7 +2,7 @@ import { Buffer } from @buffer
 import { ZipArchive } from @zip
 
 func main() {
-    archive = ZipArchive::createText("hello.txt","Hello from Mikasa!",1024,12)
+    archive = ZipArchive::create_text("hello.txt","Hello from Mikasa!",1024,12)
     println(archive.valid())
     if archive.valid() {
         println(archive.count() == 1)
@@ -14,7 +14,7 @@ func main() {
             println(written == length)
             if written >= 0 {
                 contents.truncate(written)
-                println(contents.toString() == "Hello from Mikasa!")
+                println(contents.to_string() == "Hello from Mikasa!")
             }
             contents.free()
         }

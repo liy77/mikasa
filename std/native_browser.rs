@@ -25,9 +25,9 @@ impl Browser {
         self.host.lock().unwrap().close(self.handle, 0, timeout)
     }
     pub fn launch(executable: &str) -> Self {
-        Self::launchWithOptions(executable, true, 10_000)
+        Self::launch_with_options(executable, true, 10_000)
     }
-    pub fn launchWithOptions(executable: &str, headless: bool, timeout: i64) -> Self {
+    pub fn launch_with_options(executable: &str, headless: bool, timeout: i64) -> Self {
         let mut host = State::default();
         let handle = host.launch(executable, headless, timeout);
         Self {
@@ -35,7 +35,7 @@ impl Browser {
             handle,
         }
     }
-    pub fn newPage(&self, timeout: i64) -> Page {
+    pub fn new_page(&self, timeout: i64) -> Page {
         let handle = self.host.lock().unwrap().new_page(self.handle, timeout);
         Page {
             host: self.host.clone(),
@@ -79,7 +79,7 @@ impl Page {
             .unwrap()
             .action(self.handle, 0, url, "", timeout)
     }
-    pub fn waitForSelector(&self, selector: &str, timeout: i64) -> i64 {
+    pub fn wait_for_selector(&self, selector: &str, timeout: i64) -> i64 {
         self.host
             .lock()
             .unwrap()
@@ -103,13 +103,13 @@ impl Page {
             .unwrap()
             .action(self.handle, 7, selector, "", timeout)
     }
-    pub fn scrollIntoView(&self, selector: &str, timeout: i64) -> i64 {
+    pub fn scroll_into_view(&self, selector: &str, timeout: i64) -> i64 {
         self.host
             .lock()
             .unwrap()
             .action(self.handle, 8, selector, "", timeout)
     }
-    pub fn typeText(&self, selector: &str, text: &str, timeout: i64) -> i64 {
+    pub fn type_text(&self, selector: &str, text: &str, timeout: i64) -> i64 {
         self.host
             .lock()
             .unwrap()
@@ -149,7 +149,7 @@ impl Page {
             handle,
         }
     }
-    pub fn allTextContents(&self, selector: &str, timeout: i64) -> BrowserValue {
+    pub fn all_text_contents(&self, selector: &str, timeout: i64) -> BrowserValue {
         let handle = self
             .host
             .lock()
@@ -160,7 +160,7 @@ impl Page {
             handle,
         }
     }
-    pub fn inputValue(&self, selector: &str, timeout: i64) -> BrowserValue {
+    pub fn input_value(&self, selector: &str, timeout: i64) -> BrowserValue {
         let handle = self
             .host
             .lock()
@@ -171,7 +171,7 @@ impl Page {
             handle,
         }
     }
-    pub fn isVisible(&self, selector: &str, timeout: i64) -> BrowserValue {
+    pub fn is_visible(&self, selector: &str, timeout: i64) -> BrowserValue {
         let handle = self
             .host
             .lock()
@@ -250,7 +250,7 @@ impl Locator {
     pub fn close(&self) -> i64 {
         self.host.lock().unwrap().close(self.handle, 2, 1000)
     }
-    pub fn waitForSelector(&self, timeout: i64) -> i64 {
+    pub fn wait_for_selector(&self, timeout: i64) -> i64 {
         self.host
             .lock()
             .unwrap()
@@ -274,13 +274,13 @@ impl Locator {
             .unwrap()
             .action(self.handle, 7, "", "", timeout)
     }
-    pub fn scrollIntoView(&self, timeout: i64) -> i64 {
+    pub fn scroll_into_view(&self, timeout: i64) -> i64 {
         self.host
             .lock()
             .unwrap()
             .action(self.handle, 8, "", "", timeout)
     }
-    pub fn typeText(&self, text: &str, timeout: i64) -> i64 {
+    pub fn type_text(&self, text: &str, timeout: i64) -> i64 {
         self.host
             .lock()
             .unwrap()
@@ -314,7 +314,7 @@ impl Locator {
             handle,
         }
     }
-    pub fn allTextContents(&self, timeout: i64) -> BrowserValue {
+    pub fn all_text_contents(&self, timeout: i64) -> BrowserValue {
         let handle = self
             .host
             .lock()
@@ -325,7 +325,7 @@ impl Locator {
             handle,
         }
     }
-    pub fn inputValue(&self, timeout: i64) -> BrowserValue {
+    pub fn input_value(&self, timeout: i64) -> BrowserValue {
         let handle = self
             .host
             .lock()
@@ -336,7 +336,7 @@ impl Locator {
             handle,
         }
     }
-    pub fn isVisible(&self, timeout: i64) -> BrowserValue {
+    pub fn is_visible(&self, timeout: i64) -> BrowserValue {
         let handle = self
             .host
             .lock()

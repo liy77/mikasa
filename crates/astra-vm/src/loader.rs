@@ -46,6 +46,9 @@ struct Visited<'target> {
     alias_targets: HashSet<String>,
     builtin_alias_targets: HashSet<String>,
     user_declarations: HashMap<String, u32>,
+    /// Members the program declares, and whether it uses an old name of the library.
+    own_members: std::collections::BTreeSet<String>,
+    old_names: bool,
     root_generics: Vec<String>,
     bundled: HashMap<&'static str, BundledModule>,
     bundled_sources: Vec<&'static str>,
@@ -85,6 +88,8 @@ impl<'target> Visited<'target> {
             alias_targets: HashSet::new(),
             builtin_alias_targets: HashSet::new(),
             user_declarations: HashMap::new(),
+            own_members: Default::default(),
+            old_names: false,
             root_generics: Vec::new(),
             bundled: HashMap::new(),
             bundled_sources: Vec::new(),
@@ -252,13 +257,18 @@ impl<'target> Visited<'target> {
             }
         }
         let mapping = (lowered.len() == selected.len()).then_some(&expansion);
-        let program = parse_checked_mapped(
+        let mut program = parse_checked_mapped(
             &source,
             path.display(),
             self.target.backend == "native",
             mapping,
         )?;
         if record_user {
+            let mut own = Default::default();
+            mikasa_syntax::old_names::declared(&program.items, &mut own);
+            self.old_names |= mikasa_syntax::old_names::warn(&source, path, &own);
+            mikasa_syntax::old_names::modernize_imports(&mut program);
+            self.own_members.extend(own);
             for (name, _) in program
                 .items
                 .iter()
@@ -1363,7 +1373,7 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "JsModule",
             "JsValue",
             "require",
-            "requireWithTimeout",
+            "require_with_timeout",
         ],
     },
     SourceModule {
@@ -2544,6 +2554,9 @@ fn collect_configured(
         errors: Vec::new(),
         source,
     };
+    if visited.old_names {
+        mikasa_syntax::old_names::modernize(&mut program, &visited.own_members);
+    }
     visited.check_capabilities(&program, path)?;
     if visited.target.backend != "native" {
         crate::generics::expand(&mut program)?;
