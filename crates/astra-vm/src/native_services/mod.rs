@@ -186,7 +186,7 @@ impl ServiceState {
                 self.images.invoke(op, args, bank)
             }
             1160..=1177 | 1554 => self.pdfs.invoke(op, args, bank),
-            1040..=1059 | 1450..=1453 => self.c.invoke(op, args, bank),
+            1040..=1059 | 1450..=1469 => self.c.invoke(op, args, bank),
             1060..=1070 => self.js.invoke(op, args, bank),
             1080..=1099 => process::process(&mut self.process, op, args, bank),
             1100..=1109 | 1240..=1246 => process::terminal(op, args, bank),

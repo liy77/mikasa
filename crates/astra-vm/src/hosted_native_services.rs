@@ -137,7 +137,7 @@ fn broker<R: Read>(
                 if !(100..990).contains(&op)
                     && !(1000..=1019).contains(&op)
                     && !(1040..=1059).contains(&op)
-                    && !(1450..=1453).contains(&op)
+                    && !(1450..=1469).contains(&op)
                     && !(1060..=1070).contains(&op)
                     && !(1080..=1109).contains(&op)
                     && !(1110..=1117).contains(&op)

@@ -90,7 +90,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_container" {
         "ContainerEngine executes an explicitly selected Docker/Podman CLI and returns captured process results. VM, owned VM, JIT, service-backed AOT and Rust; the external container engine remains required."
     } else if canonical == "native_c" {
-        "Trusted, explicitly declared scalar C ABI library loading. VM, owned VM, optional JIT, service-backed AOT, and the generated Rust backend. Not a sandbox; never load untrusted libraries or guess a signature."
+        "Trusted, explicitly declared C functions: mixed types, pointers, checked memory, callbacks and system libraries. VM, owned VM, optional JIT, service-backed AOT, and the generated Rust backend. Not a sandbox; never load untrusted libraries or guess a signature."
     } else if canonical == "native_tasks" {
         "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
     } else if canonical == "native_ai" {
@@ -161,7 +161,7 @@ fn build(module: &str) -> Library {
         let description = if module == "native_container" {
             "Managed native container adapter"
         } else if module == "native_c" {
-            "Managed native C scalar FFI"
+            "Managed native C FFI"
         } else if module == "native_browser" {
             "Managed native Chromium browser adapter"
         } else if module == "native_js" {

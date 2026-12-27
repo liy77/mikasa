@@ -378,7 +378,13 @@ impl<'target> Visited<'target> {
             // dispatch helper after the source-level declaration checks.
             let mut counts = HashMap::<&str, usize>::new();
             let mut protected =
-                HashSet::<&str>::from(["__mika_c_open", "__mika_c_bind", "__mika_c_text"]);
+                HashSet::<&str>::from([
+                    "__mika_c_open",
+                    "__mika_c_bind",
+                    "__mika_c_text",
+                    "__mika_c_general",
+                    "__mika_c_read_text",
+                ]);
             for item in &program.items {
                 if let Item::Function { name, body, .. } = item {
                     *counts.entry(name.as_str()).or_default() += 1;
@@ -1354,7 +1360,8 @@ const SERVICE_MODULES: &[SourceModule] = &[
         label: "bundled std/native_c.mika",
         source: include_str!("../../../std/native_c.mika"),
         exports: &[
-            "CLibrary", "CI32", "CI64", "CF32", "CF64", "CVoid", "CF64I32", "CI32F64",
+            "CLibrary", "CI32", "CI64", "CF32", "CF64", "CVoid", "CF64I32", "CI32F64", "CFunction",
+            "CMemory", "CCallback", "CBits",
         ],
     },
     SourceModule {
@@ -3204,6 +3211,7 @@ fn collect(
                 if matches!(
                     library.name,
                     "native_schema"
+                        | "native_c"
                         | "native_ai"
                         | "native_browser"
                         | "native_shared_int"

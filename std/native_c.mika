@@ -1,4 +1,4 @@
-// Trusted scalar C ABI calls. Each guest passes a checked temporary byte
+// Trusted C ABI calls. Each guest passes a checked temporary byte
 // buffer for a path/export name; host code owns the library/function handles.
 func int __mika_c_text(value: &str) {
     size = value.byte_len()
@@ -40,6 +40,28 @@ class CLibrary {
     // Content-addressed Cargo adapter: verify SHA-256 once before loading.
     static CLibrary open_verified_linked(path: &str) {
         return CLibrary { handle: __mika_c_open(path,2) }
+    }
+    // A library of the operating system by name (user32, m), only from the system's folders.
+    static CLibrary open_system(name: &str) {
+        text = __mika_c_text(name)
+        at = native_service(752,text,0,name.byte_len(),0)
+        result = native_service(1454,at,name.byte_len(),0,0)
+        _freed = native_service(753,text,0,0,0)
+        return CLibrary { handle: result }
+    }
+    CFunction bind(symbol: &str, signature: &str) {
+        return CFunction { handle: __mika_c_general(self.handle,symbol,signature,0) }
+    }
+    CFunction bind_linked(symbol: &str, signature: &str) {
+        return CFunction { handle: __mika_c_general(self.handle,symbol,signature,1) }
+    }
+    // The address of an exported function or variable.
+    int symbol(name: &str) {
+        text = __mika_c_text(name)
+        at = native_service(752,text,0,name.byte_len(),0)
+        result = native_service(1458,self.handle,at,name.byte_len(),0)
+        _freed = native_service(753,text,0,0,0)
+        return result
     }
     CI32 bind_i32(symbol: &str, arity: int) {
         return CI32 { handle: __mika_c_bind(self.handle,symbol,0,arity) }
@@ -138,4 +160,129 @@ class CI32F64 {
         return native_math_from_bits64(native_service(1453,self.handle,a,native_math_to_bits64(b),0))
     }
     void close() { _status = native_service(1043,self.handle,0,0,0) }
+}
+
+// ---- any C signature: `i32(ptr,u32,f64)`, up to 16 arguments ----
+
+// mode 0 binds a symbol, 1 keeps the binding for #[link], 2 binds the address `source`.
+func int __mika_c_general(source: int, symbol: &str, signature: &str, mode: int) {
+    size = symbol.byte_len()
+    more = signature.byte_len()
+    id = native_service(750,size+more+1,0,0,0)
+    at = native_service(752,id,0,size+more+1,0)
+    for i in 0..size { native_byte_set(at+i,symbol.byte_at(i)) }
+    native_byte_set(at+size,124)
+    for i in 0..more { native_byte_set(at+size+1+i,signature.byte_at(i)) }
+    result = native_service(1455,source,at,size+more+1,mode)
+    _freed = native_service(753,id,0,0,0)
+    return result
+}
+
+func str __mika_c_read_text(at: int, units: int, mode: int) {
+    // A UTF-8 unit gives at most 3 bytes (a replaced one), as does a UTF-16 one.
+    data = Buffer::alloc(units*3)
+    base = native_service(752,data.handle,0,units*3,0)
+    size = native_service(1463,at,base,units*3,units*4+mode)
+    data.truncate(size)
+    value = data.to_string()
+    data.free()
+    return value
+}
+
+// Floats travel to a CFunction as their bits.
+class CBits {
+    unused: int
+    static int of_f32(value: f32) { return native_math_to_bits32(value) }
+    static int of_f64(value: f64) { return native_math_to_bits64(value) }
+    static f32 to_f32(bits: int) { return native_math_from_bits32(bits) }
+    static f64 to_f64(bits: int) { return native_math_from_bits64(bits) }
+}
+
+class CFunction {
+    handle: int
+    static CFunction at(address: int, signature: &str) {
+        return CFunction { handle: __mika_c_general(address,"",signature,2) }
+    }
+    // Entry `index` of a COM interface; the first argument of the call is the object.
+    static CFunction method(object: int, index: int, signature: &str) {
+        table = native_service(1460,object,11,1,0)
+        entry = native_service(1460,table+index*8,11,1,0)
+        return CFunction { handle: __mika_c_general(entry,"",signature,2) }
+    }
+    // Arguments come in order: push the first ones three at a time, and call with the last.
+    void push(a: int, b: int, c: int) { _status = native_service(1456,self.handle,a,b,c) }
+    int call0() { return native_service(1466,self.handle,0,0,0) }
+    int call1(a: int) { return native_service(1467,self.handle,a,0,0) }
+    int call2(a: int, b: int) { return native_service(1468,self.handle,a,b,0) }
+    int call3(a: int, b: int, c: int) { return native_service(1469,self.handle,a,b,c) }
+    void close() { _status = native_service(1043,self.handle,0,0,0) }
+}
+
+// Memory for C structs, arrays and text. Offsets are in bytes. A block from `alloc` starts
+// as zeros and checks every access; `trusted` is for addresses the C code gave.
+class CMemory {
+    start: int
+    trust: int
+    static CMemory alloc(size: int) { return CMemory { start: native_service(1459,size,0,0,0), trust: 0 } }
+    static CMemory trusted(address: int) { return CMemory { start: address, trust: 1 } }
+    int address() { return self.start }
+    void free() { _status = native_service(1459,self.start,1,0,0) }
+    bool get_bool(offset: int) { return native_service(1460,self.start+offset,0,self.trust,0) == 1 }
+    void set_bool(offset: int, value: bool) {
+        mut bit = 0
+        if value { bit = 1 }
+        _status = native_service(1461,self.start+offset,0,bit,self.trust)
+    }
+    int get_i8(offset: int) { return native_service(1460,self.start+offset,1,self.trust,0) }
+    void set_i8(offset: int, value: int) { _status = native_service(1461,self.start+offset,1,value,self.trust) }
+    int get_u8(offset: int) { return native_service(1460,self.start+offset,2,self.trust,0) }
+    void set_u8(offset: int, value: int) { _status = native_service(1461,self.start+offset,2,value,self.trust) }
+    int get_i16(offset: int) { return native_service(1460,self.start+offset,3,self.trust,0) }
+    void set_i16(offset: int, value: int) { _status = native_service(1461,self.start+offset,3,value,self.trust) }
+    int get_u16(offset: int) { return native_service(1460,self.start+offset,4,self.trust,0) }
+    void set_u16(offset: int, value: int) { _status = native_service(1461,self.start+offset,4,value,self.trust) }
+    int get_i32(offset: int) { return native_service(1460,self.start+offset,5,self.trust,0) }
+    void set_i32(offset: int, value: int) { _status = native_service(1461,self.start+offset,5,value,self.trust) }
+    int get_u32(offset: int) { return native_service(1460,self.start+offset,6,self.trust,0) }
+    void set_u32(offset: int, value: int) { _status = native_service(1461,self.start+offset,6,value,self.trust) }
+    int get_i64(offset: int) { return native_service(1460,self.start+offset,7,self.trust,0) }
+    void set_i64(offset: int, value: int) { _status = native_service(1461,self.start+offset,7,value,self.trust) }
+    int get_u64(offset: int) { return native_service(1460,self.start+offset,8,self.trust,0) }
+    void set_u64(offset: int, value: int) { _status = native_service(1461,self.start+offset,8,value,self.trust) }
+    f32 get_f32(offset: int) { return native_math_from_bits32(native_service(1460,self.start+offset,9,self.trust,0)) }
+    void set_f32(offset: int, value: f32) { _status = native_service(1461,self.start+offset,9,native_math_to_bits32(value),self.trust) }
+    f64 get_f64(offset: int) { return native_math_from_bits64(native_service(1460,self.start+offset,10,self.trust,0)) }
+    void set_f64(offset: int, value: f64) { _status = native_service(1461,self.start+offset,10,native_math_to_bits64(value),self.trust) }
+    int get_ptr(offset: int) { return native_service(1460,self.start+offset,11,self.trust,0) }
+    void set_ptr(offset: int, value: int) { _status = native_service(1461,self.start+offset,11,value,self.trust) }
+    // Text ends with a zero. Both return the units written, without it.
+    int set_text(offset: int, value: &str) { return self.write_units(offset,value,0) }
+    int set_utf16(offset: int, value: &str) { return self.write_units(offset,value,2) }
+    int write_units(offset: int, value: &str, wide: int) {
+        id = __mika_c_text(value)
+        at = native_service(752,id,0,value.byte_len(),0)
+        units = native_service(1462,self.start+offset,at,value.byte_len(),wide+self.trust)
+        _freed = native_service(753,id,0,0,0)
+        return units
+    }
+    // At most `units` bytes or UTF-16 units, up to the final zero.
+    str get_text(offset: int, units: int) { return __mika_c_read_text(self.start+offset,units,self.trust) }
+    str get_utf16(offset: int, units: int) { return __mika_c_read_text(self.start+offset,units,2+self.trust) }
+}
+
+// A function C can call. It keeps up to four integer or pointer arguments of each call, and
+// answers a value chosen before: the program reads the calls after the C function returns.
+class CCallback {
+    id: int
+    static CCallback returning(value: int) { return CCallback { id: native_service(1464,value,0,value,0) } }
+    // `value` for the first `calls` calls, then `after`: ends an enumeration.
+    static CCallback returning_for(value: int, calls: int, after: int) {
+        return CCallback { id: native_service(1464,value,calls,after,0) }
+    }
+    int address() { return native_service(1465,self.id,0,0,0) }
+    int waiting() { return native_service(1465,self.id,1,0,0) }
+    int calls() { return native_service(1465,self.id,2,0,0) }
+    int argument(index: int) { return native_service(1465,self.id,3,index,0) }
+    void next() { _status = native_service(1465,self.id,4,0,0) }
+    void close() { _status = native_service(1465,self.id,5,0,0) }
 }

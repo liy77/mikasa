@@ -226,7 +226,13 @@ impl Attr<'_> {
     }
 }
 
-fn link_path(t: &Tok<'_>) -> Result<String> {
+/// Where a link block's functions live.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Source {
+    Path(String),
+    System(String),
+}
+fn link_source(t: &Tok<'_>) -> Result<Source> {
     let (_, rest) =
         attr_name(t.text).ok_or_else(|| error(t.range.clone(), "malformed link attribute"))?;
     let mut attr = Attr {
@@ -234,7 +240,7 @@ fn link_path(t: &Tok<'_>) -> Result<String> {
         at: t.range.clone(),
     };
     attr.expect("(")?;
-    let (mut path, mut kind) = (None, None);
+    let (mut path, mut kind, mut name) = (None, None, None);
     loop {
         let key = attr.word()?.to_owned();
         attr.expect("=")?;
@@ -242,22 +248,19 @@ fn link_path(t: &Tok<'_>) -> Result<String> {
         match key.as_str() {
             "path" if path.is_none() => path = Some(value),
             "kind" if kind.is_none() => kind = Some(value),
-            "path" | "kind" => {
+            "name" if name.is_none() => name = Some(value),
+            "path" | "kind" | "name" => {
                 return Err(error(
                     t.range.clone(),
                     format!("duplicate link key {key:?}"),
                 ))
             }
-            "name" => {
-                return Err(error(
-                    t.range.clone(),
-                    "portable dynamic link requires path, not a linker search name",
-                ))
-            }
             _ => {
                 return Err(error(
                     t.range.clone(),
-                    format!("unknown link key {key:?}; use path and optional kind=\"dylib\""),
+                    format!(
+                        "unknown link key {key:?}; use path or name, and optional kind=\"dylib\""
+                    ),
                 ))
             }
         }
@@ -270,16 +273,34 @@ fn link_path(t: &Tok<'_>) -> Result<String> {
         }
     }
     attr.finish()?;
-    if kind.as_deref().is_some_and(|kind| kind != "dylib") {
+    if kind
+        .as_deref()
+        .is_some_and(|kind| !matches!(kind, "dylib" | "raw-dylib"))
+    {
         return Err(error(
             t.range.clone(),
             "only kind=\"dylib\" is supported; direct native AOT has no static linker",
         ));
     }
+    if let Some(name) = name {
+        if path.is_some() {
+            return Err(error(t.range.clone(), "link takes path or name, not both"));
+        }
+        if name.is_empty()
+            || name.len() > 64
+            || name.starts_with(['.', '-'])
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.' | b'+'))
+        {
+            return Err(error(t.range.clone(), "invalid system library name"));
+        }
+        return Ok(Source::System(name));
+    }
     let path = path.ok_or_else(|| {
         error(
             t.range.clone(),
-            "link requires an explicit absolute trusted library path",
+            "link requires the absolute path of a trusted library, or the name of a system one",
         )
     })?;
     let b = path.as_bytes();
@@ -291,7 +312,7 @@ fn link_path(t: &Tok<'_>) -> Result<String> {
             "link requires an absolute POSIX or Windows drive path",
         ));
     }
-    Ok(path)
+    Ok(Source::Path(path))
 }
 fn link_name(t: &Tok<'_>) -> Result<String> {
     let Some(("link_name", rest)) = attr_name(t.text) else {
@@ -361,27 +382,66 @@ impl<'a, 's> Cursor<'a, 's> {
             ))
         }
     }
+    /// A C type. `long` and `char` stay names: their width and sign are the host's.
     fn lane(&mut self) -> Result<String> {
         let t = self.take()?;
-        // These four C names have fixed ABI widths on the supported registry
-        // hosts. In particular, c_long and c_char intentionally aren't guessed.
-        match t.text {
-            "i32" | "c_int" => Ok("i32".to_owned()),
-            "i64" | "c_longlong" => Ok("i64".to_owned()),
-            "f32" | "c_float" => Ok("f32".to_owned()),
-            "f64" | "c_double" => Ok("f64".to_owned()),
-            _ => Err(error(
-                t.range.clone(),
-                "foreign declarations require explicit homogeneous i32, i64, f32 or f64 C types (c_int, c_longlong, c_float, c_double); pointers, void and other ABI types require the Rust-backed route",
-            )),
+        if t.text.starts_with('*') {
+            // `*const T` and `*mut T`: the tokenizer may keep the star with the word.
+            let word = t.text.trim_start_matches('*').trim();
+            if word.is_empty() {
+                let qualifier = self.take()?;
+                if !matches!(qualifier.text, "const" | "mut") {
+                    return Err(error(qualifier.range.clone(), "expected *const or *mut"));
+                }
+            } else if !matches!(word, "const" | "mut") {
+                return Err(error(t.range.clone(), "expected *const or *mut"));
+            }
+            // What it points to does not change how it travels.
+            if self.peek().is_some_and(|t| t.text.starts_with('*')) {
+                self.lane()?;
+            } else {
+                let to = self.take()?;
+                if !identifier(to.text) {
+                    return Err(error(
+                        to.range.clone(),
+                        "expected the type a pointer points to",
+                    ));
+                }
+            }
+            return Ok("ptr".to_owned());
         }
+        let lane = match t.text {
+            "i32" | "c_int" => "i32",
+            "i64" | "c_longlong" => "i64",
+            "f32" | "c_float" => "f32",
+            "f64" | "c_double" => "f64",
+            "void" | "c_void" => "void",
+            "bool" => "bool",
+            "i8" | "c_schar" => "i8",
+            "u8" | "c_uchar" => "u8",
+            "c_char" => "char",
+            "i16" | "c_short" => "i16",
+            "u16" | "c_ushort" => "u16",
+            "u32" | "c_uint" => "u32",
+            "u64" | "c_ulonglong" => "u64",
+            "c_long" => "long",
+            "c_ulong" => "ulong",
+            "isize" => "isize",
+            "usize" => "usize",
+            _ => {
+                return Err(error(
+                    t.range.clone(),
+                    "unknown C type; use a fixed-width integer, f32, f64, bool, void, a c_ name or a *const/*mut pointer (structs go by pointer)",
+                ))
+            }
+        };
+        Ok(lane.to_owned())
     }
 }
 fn native_type(lane: &str) -> &str {
-    if matches!(lane, "i32" | "i64") {
-        "int"
-    } else {
-        lane
+    match lane {
+        "f32" | "f64" | "bool" | "void" => lane,
+        _ => "int",
     }
 }
 fn method_lane(lane: &str) -> &str {
@@ -397,6 +457,7 @@ struct Decl {
     symbol: String,
     lane: String,
     args: Vec<String>,
+    types: Vec<String>,
     at: Range<usize>,
 }
 fn declaration(c: &mut Cursor<'_, '_>) -> Result<Decl> {
@@ -429,10 +490,10 @@ fn declaration(c: &mut Cursor<'_, '_>) -> Result<Decl> {
             c.expect(":")?;
             arg_types.push(c.lane()?);
             args.push(arg);
-            if args.len() > 3 {
+            if args.len() > 16 {
                 return Err(error(
                     start..c.peek().map_or(start, |t| t.range.end),
-                    "C link arity must be 0 through 3",
+                    "a C function takes at most 16 arguments",
                 ));
             }
             if c.eat(")") {
@@ -446,6 +507,8 @@ fn declaration(c: &mut Cursor<'_, '_>) -> Result<Decl> {
     }
     let lane = if let Some(ty) = declared_return {
         ty
+    } else if c.peek().is_some_and(|t| t.text == ";") {
+        "void".to_owned()
     } else {
         if !c.eat("->") {
             c.expect("-")?;
@@ -453,10 +516,10 @@ fn declaration(c: &mut Cursor<'_, '_>) -> Result<Decl> {
         }
         c.lane()?
     };
-    if arg_types.iter().any(|arg| arg != &lane) {
+    if arg_types.iter().any(|arg| arg == "void") {
         return Err(error(
             start..c.peek().map_or(start, |t| t.range.end),
-            "mixed C signatures are not supported; use a trusted homogeneous scalar wrapper",
+            "void is only a result type; use *mut c_void for an address",
         ));
     }
     c.expect(";")?;
@@ -466,11 +529,12 @@ fn declaration(c: &mut Cursor<'_, '_>) -> Result<Decl> {
         name,
         lane,
         args,
+        types: arg_types,
         at: start..end,
     })
 }
 
-fn c_import_exists(tokens: &[Tok<'_>]) -> bool {
+fn c_import_exists(tokens: &[Tok<'_>], wanted: &str) -> bool {
     // Named imports use the same textual @c or canonical module spelling.
     for t in tokens
         .windows(2)
@@ -484,7 +548,7 @@ fn c_import_exists(tokens: &[Tok<'_>]) -> bool {
         else {
             continue;
         };
-        if !tokens[t + 2..end].iter().any(|t| t.text == "CLibrary") {
+        if !tokens[t + 2..end].iter().any(|t| t.text == wanted) {
             continue;
         }
         if tokens.get(end + 1).is_none_or(|t| t.text != "from") {
@@ -502,6 +566,79 @@ fn c_import_exists(tokens: &[Tok<'_>]) -> bool {
     false
 }
 
+impl Decl {
+    /// The first four types with up to three equal arguments keep their direct route.
+    fn direct(&self) -> bool {
+        matches!(self.lane.as_str(), "i32" | "i64" | "f32" | "f64")
+            && self.args.len() <= 3
+            && self.types.iter().all(|t| *t == self.lane)
+    }
+    fn signature(&self) -> String {
+        format!("{}({})", self.lane, self.types.join(","))
+    }
+    /// The Mikasa function that makes the call.
+    fn wrapper(&self, source: &Source) -> String {
+        let ty = native_type(&self.lane);
+        let params = self
+            .args
+            .iter()
+            .zip(&self.types)
+            .map(|(a, t)| format!("{a}: {}", native_type(t)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let open = match source {
+            Source::Path(path) => format!("open_linked({path:?})"),
+            Source::System(name) => format!("open_system({name:?})"),
+        };
+        let mut out = format!(
+            "func {ty} {}({params}) {{\n    __mika_link_lib = CLibrary::{open}\n",
+            self.name
+        );
+        if self.direct() {
+            out.push_str(&format!(
+                "    __mika_link_fn = __mika_link_lib.bind_linked_{}({:?},{})\n    return __mika_link_fn.call{}({})\n}}\n",
+                method_lane(&self.lane), self.symbol, self.args.len(), self.args.len(), self.args.join(", ")
+            ));
+            return out;
+        }
+        out.push_str(&format!(
+            "    __mika_link_fn = __mika_link_lib.bind_linked({:?},{:?})\n",
+            self.symbol,
+            self.signature()
+        ));
+        let mut words = Vec::new();
+        for (i, (arg, lane)) in self.args.iter().zip(&self.types).enumerate() {
+            words.push(match lane.as_str() {
+                "f32" | "f64" => format!("CBits::of_{lane}({arg})"),
+                "bool" => {
+                    out.push_str(&format!(
+                        "    mut __mika_link_bit{i} = 0\n    if {arg} {{ __mika_link_bit{i} = 1 }}\n"
+                    ));
+                    format!("__mika_link_bit{i}")
+                }
+                _ => arg.clone(),
+            });
+        }
+        let last = if words.is_empty() {
+            0
+        } else {
+            (words.len() - 1) % 3 + 1
+        };
+        let (first, rest) = words.split_at(words.len() - last);
+        for three in first.chunks(3) {
+            out.push_str(&format!("    __mika_link_fn.push({})\n", three.join(",")));
+        }
+        let call = format!("__mika_link_fn.call{last}({})", rest.join(","));
+        out.push_str(&match self.lane.as_str() {
+            "void" => format!("    _done = {call}\n}}\n"),
+            "bool" => format!("    return {call} == 1\n}}\n"),
+            "f32" | "f64" => format!("    return CBits::to_{}({call})\n}}\n", self.lane),
+            _ => format!("    return {call}\n}}\n"),
+        });
+        out
+    }
+}
+
 pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
     if !source.contains("link") && !source.contains("extern") {
         return Ok(Lowered {
@@ -516,9 +653,10 @@ pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
     let mut i = 0;
     let mut depth = 0usize;
     let mut linked_names = BTreeSet::new();
-    let mut signatures: BTreeMap<(String, String), (String, usize)> = BTreeMap::new();
+    let mut signatures: BTreeMap<(Source, String), String> = BTreeMap::new();
     let mut ordinary = BTreeMap::<String, Range<usize>>::new();
-    let mut have_import = c_import_exists(&tokens);
+    let mut have_import = c_import_exists(&tokens, "CLibrary");
+    let mut have_bits = c_import_exists(&tokens, "CBits");
     while i < tokens.len() {
         let t = &tokens[i];
         if t.kind == TokenKind::Attribute
@@ -547,7 +685,7 @@ pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
                     "only #[config] can precede a #[link] block",
                 ));
             }
-            let path = link_path(t)?;
+            let source_library = link_source(t)?;
             let mut c = Cursor {
                 tokens: &tokens,
                 pos: i + 1,
@@ -555,7 +693,10 @@ pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
             };
             c.eat("unsafe");
             c.expect("extern")?;
-            c.expect("\"C\"")?;
+            // On the supported 64-bit hosts "system" is the C ABI.
+            if !c.eat("\"system\"") {
+                c.expect("\"C\"")?;
+            }
             c.expect("{")?;
             let mut declarations = Vec::new();
             while !c.eat("}") {
@@ -563,8 +704,8 @@ pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
                 if !linked_names.insert(d.name.clone()) {
                     return Err(error(d.at.clone(), "duplicate linked function name"));
                 }
-                let key = (path.clone(), d.symbol.clone());
-                let signature = (d.lane.clone(), d.args.len());
+                let key = (source_library.clone(), d.symbol.clone());
+                let signature = d.signature();
                 if signatures
                     .insert(key, signature.clone())
                     .is_some_and(|s| s != signature)
@@ -594,17 +735,22 @@ pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
                 ranges.push((start..out.len(), t.range.clone(), true));
                 have_import = true;
             }
+            let floats = |d: &Decl| {
+                !d.direct()
+                    && d.types
+                        .iter()
+                        .chain([&d.lane])
+                        .any(|t| t == "f32" || t == "f64")
+            };
+            if !have_bits && declarations.iter().any(floats) {
+                let start = out.len();
+                out.push_str("import { CBits } from @c\n");
+                ranges.push((start..out.len(), t.range.clone(), true));
+                have_bits = true;
+            }
             for d in declarations {
                 let start = out.len();
-                let ty = native_type(&d.lane);
-                let params = d
-                    .args
-                    .iter()
-                    .map(|a| format!("{a}: {ty}"))
-                    .collect::<Vec<_>>()
-                    .join(", ");
-                let args = d.args.join(", ");
-                out.push_str(&format!("func {ty} {}({params}) {{\n    __mika_link_lib = CLibrary::open_linked({path:?})\n    __mika_link_fn = __mika_link_lib.bind_linked_{}({:?},{})\n    return __mika_link_fn.call{}({args})\n}}\n",d.name,method_lane(&d.lane),d.symbol,d.args.len(),d.args.len()));
+                out.push_str(&d.wrapper(&source_library));
                 ranges.push((start..out.len(), d.at, true));
             }
             copied = end;
@@ -701,9 +847,36 @@ extern "C" {
         for name in ["i32", "i64", "f32", "f64"] {
             assert!(lowered.contains(&format!("bind_linked_{name}")));
         }
-        for ty in ["c_void", "c_char", "c_long", "c_uint", "*mut c_void"] {
+        for ty in ["c_wchar", "String", "*c_void", "*mut", "&i32"] {
             let src = format!(r#"#[link(path="/tmp/example.so")] extern "C" {{ func {ty} f(); }}"#);
-            assert!(lower_source(&src).is_err());
+            assert!(lower_source(&src).is_err(), "{ty}");
+        }
+    }
+
+    #[test]
+    fn mixed_signatures_pointers_and_system_names_use_the_general_route() {
+        let src = r#"#[link(name="user32",kind="raw-dylib")]
+extern "system" {
+    func i32 GetWindowTextW(window: *mut c_void, text: *mut u16, size: c_int);
+    fn post(window: isize, message: u32, a: usize, b: isize) -> bool;
+    fn scale(x: f32, y: f64, on: bool, names: *const *const c_char) -> f64;
+    fn touch(at: *mut c_void);
+}"#;
+        let out = lower_source(src).unwrap().source.into_owned();
+        for part in [
+            "import { CBits } from @c",
+            "CLibrary::open_system(\"user32\")",
+            "func int GetWindowTextW(window: int, text: int, size: int)",
+            "bind_linked(\"GetWindowTextW\",\"i32(ptr,ptr,i32)\")",
+            "func bool post(window: int, message: int, a: int, b: int)",
+            "\"bool(isize,u32,usize,isize)\"",
+            "__mika_link_fn.push(window,message,a)",
+            "__mika_link_fn.call1(b) == 1",
+            "\"f64(f32,f64,bool,ptr)\"",
+            "CBits::to_f64(",
+            "func void touch(at: int)",
+        ] {
+            assert!(out.contains(part), "{part}: {out}");
         }
     }
 
@@ -722,16 +895,18 @@ extern "C" {
     fn invalid_link_blocks_are_not_silently_ignored() {
         for bad in [
             r#"#[link(name="m",kind="static")] extern "C" {func f64 sin(x:f64);}"#,
+            r#"#[link(name="../evil")] extern "C" {func f64 sin(x:f64);}"#,
+            r#"#[link(name="m",path="/tmp/lib.so")] extern "C" {func f64 sin(x:f64);}"#,
             r#"#[link(path="relative.so")] extern "C" {func i32 f();}"#,
             r#"#[link(path="/tmp/lib.so",kind="static")] extern "C" {func i32 f();}"#,
             r#"#[link(path="/tmp/lib.so",bogus="x")] extern "C" {func i32 f();}"#,
-            r#"#[link(path="/tmp/lib.so")] extern "system" {func i32 f();}"#,
-            r#"#[link(path="/tmp/lib.so")] extern "C" {func i32 f(x:i64);}"#,
-            r#"#[link(path="/tmp/lib.so")] extern "C" {func i32 f(x:i32,y:i32,z:i32,w:i32);}"#,
+            r#"#[link(path="/tmp/lib.so")] extern "stdcall" {func i32 f();}"#,
+            r#"#[link(path="/tmp/lib.so")] extern "C" {func i32 f(x:void);}"#,
+            r#"#[link(path="/tmp/lib.so")] extern "C" {func i32 f(a:i32,b:i32,c:i32,d:i32,e:i32,f:i32,g:i32,h:i32,i:i32,j:i32,k:i32,l:i32,m:i32,n:i32,o:i32,p:i32,q:i32);}"#,
             r#"#[link(path="/tmp/lib.so")] extern "C" {#[unknown] func i32 f();}"#,
             r#"#[link(path="/tmp/lib.so")] func int f(){return 0}"#,
             r#"#[link_name="actual"] func int f(){return 0}"#,
-            r#"#[link(path="/tmp/lib.so")] extern "C" {func i32 f();fn y();}"#,
+            r#"#[link(path="/tmp/lib.so")] extern "C" {func i32 f();fn y()}"#,
             r#"extern "C" {func i32 f();}"#,
             r#"func main(){#[link(path="/tmp/lib.so")] extern "C" {func i32 f();}}"#,
             r#"#[link(path="/tmp/lib.so")] extern "C" {func i32 f();func i32 f();}"#,

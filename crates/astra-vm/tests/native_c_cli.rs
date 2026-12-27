@@ -50,6 +50,13 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
         );
     let combined = include_str!("../../../examples/native/c_link_repr.mika")
         .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
+    let abi = include_str!("../../../examples/native/c_abi.mika")
+        .replace("/absolute/path/to/libmikasa_c_fixture.so", &path);
+    let system = if cfg!(windows) {
+        "#[link(name=\"kernel32\")] extern \"system\" { func u32 GetCurrentProcessId(); }\nfunc main() { println(GetCurrentProcessId() > 0) }\n"
+    } else {
+        "#[link(name=\"m\")] extern \"C\" { func f64 hypot(a: f64, b: f64); fn ldexp(x: f64, n: i32) -> f64; }\nfunc main() { println(hypot(3.0,4.0)+ldexp(1.0,3) == 13.0) }\n"
+    };
     #[allow(unused_mut)]
     let mut modes = vec![
         vec!["run"],
@@ -72,6 +79,21 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
             String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
             "true\n".repeat(16)
         );
+        for (source, lines) in [(abi.as_str(), 15), (system, 1)] {
+            fs::write(&main, source).unwrap();
+            let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+                .current_dir(&f.0)
+                .args(&mode)
+                .arg(&main)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{mode:?}: {out:?}");
+            assert_eq!(
+                String::from_utf8(out.stdout).unwrap().replace("\r\n", "\n"),
+                "true\n".repeat(lines),
+                "{mode:?}"
+            );
+        }
         fs::write(&main, &extended).unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_astra"))
             .current_dir(&f.0)
@@ -122,7 +144,7 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
         );
         // These declarations are rejected before calling foreign code.
         for block in [
-            format!("#[link(path={path:?})] extern \"C\" {{func i32 broken(x:i64);}}"),
+            format!("#[link(path={path:?})] extern \"C\" {{func i32 broken(x:Rect);}}"),
             format!("#[link(path={path:?},kind=\"static\")] extern \"C\" {{func i32 broken();}}"),
             format!("#[link(path={path:?})] extern \"C\" {{#[unknown] func i32 broken();}}"),
         ] {
@@ -150,6 +172,11 @@ fn trusted_c_libraries_use_all_scalar_signatures_and_checked_lifetimes() {
             "f=lib.bind_i32(\"mika_i32_1\",1)\n println(f.call2(1,2))",
             "f=lib.bind_i32(\"mika_i32_1\",1)\n println(f.call1(2147483648))",
             "f=lib.bind_i64(\"mika_i64_1\",1)\n f.close()\n println(f.call1(1))",
+            "f=lib.bind(\"mika_i32_1\",\"i32(i32)\")\n println(f.call2(1,2))",
+            "f=lib.bind(\"mika_i32_2\",\"i32(i32,i32)\")\n println(f.call1(1))",
+            "f=lib.bind(\"mika_i32_1\",\"i32(i32)\")\n println(f.call1(2147483648))",
+            "f=lib.bind(\"mika_i32_1\",\"i32(what)\")\n println(1)",
+            "f=CLibrary::open_system(\"../evil\")\n println(1)",
             "f=lib.bind_i64(\"mika_i64_1\",1)\n lib.close()\n println(f.call1(1))",
         ] {
             fs::write(&main, format!("import {{ CLibrary, CI32, CI64, CVoid, CF64I32 }} from @c\nfunc main() {{\n lib=CLibrary::open_trusted({path:?})\n {body}\n}}\n")).unwrap();

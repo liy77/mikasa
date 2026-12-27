@@ -1,0 +1,64 @@
+// Mixed C signatures, pointers, structs, text, callbacks and COM-style methods.
+// Change the path to a trusted library built from c_ffi_fixture.rs.
+import { CFunction, CMemory, CCallback, CLibrary } from @c
+
+#[link(path = "/absolute/path/to/libmikasa_c_fixture.so")]
+extern "C" {
+    fn mika_many(a: i8, b: f32, c: u64, d: f64, e: i16, f: i32, g: i64, h: u8, i: f32, j: f64,
+        k: i32, l: f64, m: f64, n: f64, o: f64, p: f64) -> f64;
+    func bool mika_grow(rect: *mut Rect, by: i32);
+    func u32 mika_upper(text: *mut u16, size: u32);
+    func i32 mika_each(call: *const c_void, data: isize);
+    func *const c_char mika_name();
+    func *mut c_void mika_object();
+    func u32 mika_u32();
+    func void mika_void_set(value: c_int);
+    func c_int mika_void_get();
+}
+
+func f32 lane32(x: f32) { return x }
+
+func main() {
+    sum = mika_many(-1,lane32(0.5),2,1.5,-3,4,5,6,lane32(2.5),7.0,8,1.0,2.0,3.0,4.0,5.0)
+    println(sum == 504.5)
+
+    rect = CMemory::alloc(16)
+    rect.set_i32(0,10)
+    rect.set_i32(8,110)
+    rect.set_i32(12,50)
+    println(mika_grow(rect.address(),5))
+    println(rect.get_i32(8) == 115 && rect.get_i32(12) == 45)
+    println(!mika_grow(0,5))
+    rect.free()
+
+    title = CMemory::alloc(64)
+    units = title.set_utf16(0,"olá lua")
+    println(units == 7)
+    println(mika_upper(title.address(),32) == 7)
+    println(title.get_utf16(0,32) == "OLá LUA")
+    title.free()
+
+    each = CCallback::returning_for(1,2,0)
+    println(mika_each(each.address(),42) == 3)
+    println(each.calls() == 3)
+    mut total = 0
+    while each.waiting() > 0 {
+        total += each.argument(0)+each.argument(1)
+        each.next()
+    }
+    println(total == 303+126)
+    each.close()
+
+    name = CMemory::trusted(mika_name())
+    println(name.get_text(0,16) == "luna")
+
+    object = mika_object()
+    add_ref = CFunction::method(object,1,"u32(ptr)")
+    println(add_ref.call1(object) == 7)
+    println(add_ref.call1(object) == 8)
+    add_ref.close()
+
+    println(mika_u32() == 4294967295)
+    mika_void_set(-9)
+    println(mika_void_get() == -9)
+}

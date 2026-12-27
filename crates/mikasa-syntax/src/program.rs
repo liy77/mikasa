@@ -401,6 +401,26 @@ pub(crate) fn parse_effect_tokens(source: &str, tokens: Vec<Token>) -> Program {
     program
 }
 
+/// Attributes that only advise the Rust compiler or its lints. They never change what a
+/// program does, so every backend may ignore them.
+fn is_hint(attribute: &str) -> bool {
+    let Some(rest) = attribute
+        .strip_prefix("#![")
+        .or_else(|| attribute.strip_prefix("#["))
+    else {
+        return false;
+    };
+    let name: String = rest
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    matches!(
+        name.as_str(),
+        "inline" | "cold" | "must_use" | "allow" | "warn" | "expect" | "doc"
+    )
+}
+
 fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async: bool) -> Program {
     let field_schemas = contracts::FieldSchemas::scan(&raw);
     let toks: Vec<Token> = raw
@@ -408,8 +428,8 @@ fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async
         .filter(|t| {
             let trivia = matches!(
                 t.kind,
-                TokenKind::Whitespace | TokenKind::Comment | TokenKind::Eof
-            );
+                TokenKind::Whitespace | TokenKind::Comment | TokenKind::DocComment | TokenKind::Eof
+            ) || (t.kind == TokenKind::Attribute && is_hint(&t.value));
             let empty_nl = t.kind != TokenKind::Newline && t.value.trim().is_empty();
             !(trivia || empty_nl)
         })
@@ -1713,6 +1733,19 @@ fn span_of(t: &Token) -> Span {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn doc_comments_and_compiler_hints_are_not_statements() {
+        let program = parse_native_program(
+            "//! About the file.\n/// A point.\npub struct Point { x: int }\n#[inline]\n/// Doubles.\n#[must_use]\npub(crate) func int twice(x: int) {\n    /// inside\n    return x*2\n}\n",
+        );
+        assert!(program.errors.is_empty(), "{:?}", program.errors);
+        assert_eq!(program.items.len(), 2);
+        // An attribute that would change the program is still refused.
+        let program = parse_native_program("#[transform]\nfunc int f() { return 1 }\n");
+        assert!(!program.errors.is_empty());
+    }
+
     use crate::expr::Stmt;
 
     #[test]

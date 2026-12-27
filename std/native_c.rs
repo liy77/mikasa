@@ -33,6 +33,24 @@ impl CLibrary {
             handle: c_require(c_registry().open_verified_linked(path)),
         }
     }
+    pub fn open_system(name: &str) -> Self {
+        Self {
+            handle: c_require(c_registry().open_system(name)),
+        }
+    }
+    pub fn bind(&self, symbol: &str, signature: &str) -> CFunction {
+        CFunction {
+            handle: c_require(c_registry().bind_signature(self.handle, symbol, signature, false)),
+        }
+    }
+    pub fn bind_linked(&self, symbol: &str, signature: &str) -> CFunction {
+        CFunction {
+            handle: c_require(c_registry().bind_signature(self.handle, symbol, signature, true)),
+        }
+    }
+    pub fn symbol(&self, name: &str) -> i64 {
+        c_require(c_registry().symbol(self.handle, name))
+    }
     pub fn bind_i32(&self, symbol: &str, arity: i64) -> CI32 {
         assert!((0..=3).contains(&arity), "C: arity must be 0..=3");
         CI32 {
@@ -215,7 +233,6 @@ impl CF64 {
 }
 
 // Actual target-dependent C ABI types for the generated Rust backend.
-// The hosted scalar registry still never passes raw pointers or guesses ABI.
 pub use std::ffi::{
     c_char, c_double, c_float, c_int, c_long, c_longlong, c_schar, c_short, c_uchar, c_uint,
     c_ulong, c_ulonglong, c_ushort, c_void, CStr, CString,
@@ -264,5 +281,206 @@ impl CI32F64 {
     }
     pub fn close(&self) {
         c_require(c_registry().close_function(self.handle));
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct CBits {}
+impl CBits {
+    pub fn of_f32(value: f32) -> i64 {
+        i64::from(value.to_bits())
+    }
+    pub fn of_f64(value: f64) -> i64 {
+        value.to_bits() as i64
+    }
+    pub fn to_f32(bits: i64) -> f32 {
+        f32::from_bits(bits as u32)
+    }
+    pub fn to_f64(bits: i64) -> f64 {
+        f64::from_bits(bits as u64)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct CFunction {
+    handle: i64,
+}
+impl CFunction {
+    pub fn at(address: i64, signature: &str) -> Self {
+        Self {
+            handle: c_require(c_registry().bind_address(address, signature)),
+        }
+    }
+    pub fn method(object: i64, index: i64, signature: &str) -> Self {
+        let table = c_require(c_registry().read(object, "ptr", true));
+        let entry = c_require(c_registry().read(table + index * 8, "ptr", true));
+        Self::at(entry, signature)
+    }
+    pub fn push(&self, a: i64, b: i64, c: i64) {
+        c_require(c_registry().push(self.handle, [a, b, c]));
+    }
+    pub fn call0(&self) -> i64 {
+        c_require(c_registry().invoke_general(self.handle, 0, [0; 3]))
+    }
+    pub fn call1(&self, a: i64) -> i64 {
+        c_require(c_registry().invoke_general(self.handle, 1, [a, 0, 0]))
+    }
+    pub fn call2(&self, a: i64, b: i64) -> i64 {
+        c_require(c_registry().invoke_general(self.handle, 2, [a, b, 0]))
+    }
+    pub fn call3(&self, a: i64, b: i64, c: i64) -> i64 {
+        c_require(c_registry().invoke_general(self.handle, 3, [a, b, c]))
+    }
+    pub fn close(&self) {
+        c_require(c_registry().close_function(self.handle));
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct CMemory {
+    start: i64,
+    trust: bool,
+}
+impl CMemory {
+    pub fn alloc(size: i64) -> Self {
+        Self {
+            start: c_require(c_registry().alloc(size)),
+            trust: false,
+        }
+    }
+    pub fn trusted(address: i64) -> Self {
+        Self {
+            start: address,
+            trust: true,
+        }
+    }
+    pub fn address(&self) -> i64 {
+        self.start
+    }
+    pub fn free(&self) {
+        c_require(c_registry().free(self.start));
+    }
+    fn read(&self, offset: i64, lane: &str) -> i64 {
+        c_require(c_registry().read(self.start + offset, lane, self.trust))
+    }
+    fn write(&self, offset: i64, lane: &str, value: i64) {
+        c_require(c_registry().write(self.start + offset, lane, value, self.trust));
+    }
+    pub fn get_bool(&self, offset: i64) -> bool {
+        self.read(offset, "bool") == 1
+    }
+    pub fn set_bool(&self, offset: i64, value: bool) {
+        self.write(offset, "bool", i64::from(value));
+    }
+    pub fn get_i8(&self, offset: i64) -> i64 {
+        self.read(offset, "i8")
+    }
+    pub fn set_i8(&self, offset: i64, value: i64) {
+        self.write(offset, "i8", value);
+    }
+    pub fn get_u8(&self, offset: i64) -> i64 {
+        self.read(offset, "u8")
+    }
+    pub fn set_u8(&self, offset: i64, value: i64) {
+        self.write(offset, "u8", value);
+    }
+    pub fn get_i16(&self, offset: i64) -> i64 {
+        self.read(offset, "i16")
+    }
+    pub fn set_i16(&self, offset: i64, value: i64) {
+        self.write(offset, "i16", value);
+    }
+    pub fn get_u16(&self, offset: i64) -> i64 {
+        self.read(offset, "u16")
+    }
+    pub fn set_u16(&self, offset: i64, value: i64) {
+        self.write(offset, "u16", value);
+    }
+    pub fn get_i32(&self, offset: i64) -> i64 {
+        self.read(offset, "i32")
+    }
+    pub fn set_i32(&self, offset: i64, value: i64) {
+        self.write(offset, "i32", value);
+    }
+    pub fn get_u32(&self, offset: i64) -> i64 {
+        self.read(offset, "u32")
+    }
+    pub fn set_u32(&self, offset: i64, value: i64) {
+        self.write(offset, "u32", value);
+    }
+    pub fn get_i64(&self, offset: i64) -> i64 {
+        self.read(offset, "i64")
+    }
+    pub fn set_i64(&self, offset: i64, value: i64) {
+        self.write(offset, "i64", value);
+    }
+    pub fn get_u64(&self, offset: i64) -> i64 {
+        self.read(offset, "u64")
+    }
+    pub fn set_u64(&self, offset: i64, value: i64) {
+        self.write(offset, "u64", value);
+    }
+    pub fn get_f32(&self, offset: i64) -> f32 {
+        CBits::to_f32(self.read(offset, "f32"))
+    }
+    pub fn set_f32(&self, offset: i64, value: f32) {
+        self.write(offset, "f32", CBits::of_f32(value));
+    }
+    pub fn get_f64(&self, offset: i64) -> f64 {
+        CBits::to_f64(self.read(offset, "f64"))
+    }
+    pub fn set_f64(&self, offset: i64, value: f64) {
+        self.write(offset, "f64", CBits::of_f64(value));
+    }
+    pub fn get_ptr(&self, offset: i64) -> i64 {
+        self.read(offset, "ptr")
+    }
+    pub fn set_ptr(&self, offset: i64, value: i64) {
+        self.write(offset, "ptr", value);
+    }
+    pub fn set_text(&self, offset: i64, value: &str) -> i64 {
+        c_require(c_registry().write_text(self.start + offset, value, false, self.trust))
+    }
+    pub fn set_utf16(&self, offset: i64, value: &str) -> i64 {
+        c_require(c_registry().write_text(self.start + offset, value, true, self.trust))
+    }
+    pub fn get_text(&self, offset: i64, units: i64) -> String {
+        c_require(c_registry().read_text(self.start + offset, units, false, self.trust))
+    }
+    pub fn get_utf16(&self, offset: i64, units: i64) -> String {
+        c_require(c_registry().read_text(self.start + offset, units, true, self.trust))
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct CCallback {
+    id: i64,
+}
+impl CCallback {
+    pub fn returning(value: i64) -> Self {
+        Self::returning_for(value, 0, value)
+    }
+    pub fn returning_for(value: i64, calls: i64, after: i64) -> Self {
+        Self {
+            id: c_require(c_registry().callback(value, calls, after)),
+        }
+    }
+    pub fn address(&self) -> i64 {
+        c_require(c_registry().callback_address(self.id))
+    }
+    pub fn waiting(&self) -> i64 {
+        c_require(c_registry().callback_waiting(self.id))
+    }
+    pub fn calls(&self) -> i64 {
+        c_require(c_registry().callback_calls(self.id))
+    }
+    pub fn argument(&self, index: i64) -> i64 {
+        c_require(c_registry().callback_argument(self.id, index))
+    }
+    pub fn next(&self) {
+        c_require(c_registry().callback_next(self.id));
+    }
+    pub fn close(&self) {
+        c_require(c_registry().callback_close(self.id));
     }
 }

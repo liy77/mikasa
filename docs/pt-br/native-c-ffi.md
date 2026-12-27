@@ -31,7 +31,7 @@ gerado também fornece essas importações de tipos. Endereços brutos, callback
 tipos sem sinal e assinaturas misturadas arbitrárias **não** são expostos pelo broker
 escalar Astra. Nas declarações `#[link]` hospedadas de VM/AOT, use diretamente
 os aliases exatos `c_int` (i32), `c_longlong` (i64), `c_float` (f32) e
-`c_double` (f64), sem importá-los, para assinaturas homogêneas.
+`c_double` (f64), sem importá-los, e os demais tipos de [qualquer assinatura C](#qualquer-assinatura-c).
 As outras grafias de ABI são rejeitadas, não aproximadas. As funções Mikasa
 geradas conservam os tipos de valores int/f32/f64 existentes. No [Precise](precise-stdlib.md), o compilador Rust resolve os nomes públicos de todo o módulo std::ffi; o broker escalar continua separado.
 
@@ -66,13 +66,45 @@ Use o caminho absoluto real de uma biblioteca compartilhada (`.dll` no Windows, 
 | function.close() | Invalida o vínculo, inclusive suas cópias. |
 | library.close() | Invalida os vínculos da biblioteca antes de descarregar sua referência. |
 
-As quatro classes originais exigem o mesmo tipo escalar para cada argumento e retorno, com aridade de 0 a 3. CI32 e CI64 retornam int Mikasa; CI32 confere o intervalo antes de converter os argumentos. CF32 e CF64 usam f32 e f64. A API não passa endereços, ponteiros C, strings, structs, inteiros sem sinal, tipos misturados arbitrários, símbolos C++ mangled, funções variádicas, callbacks. Para adaptar outra API, faça uma pequena função C intermediária confiável com a assinatura admitida. Nunca presuma a largura de `long`, pois ela varia entre plataformas; prefira inteiros C de largura fixa.
+As quatro classes originais exigem o mesmo tipo escalar para cada argumento e retorno, com aridade de 0 a 3. CI32 e CI64 retornam int Mikasa; CI32 confere o intervalo antes de converter os argumentos. CF32 e CF64 usam f32 e f64. Para qualquer outra função, use [qualquer assinatura C](#qualquer-assinatura-c), abaixo.
 
 Limites por registro: 32 bibliotecas abertas e 256 vínculos; caminhos UTF-8 de até 4096 bytes, nomes de símbolos de até 255 letras/dígitos ASCII e underscores, sem busca por ordinal. IDs são monotônicos e não representam ponteiros. Fechar uma biblioteca invalida todos os seus vínculos, inclusive cópias. Caminhos, símbolos, aridade, intervalo e handles inválidos interrompem a execução com um diagnóstico. Bibliotecas distintas são independentes. O registro mantém o ponteiro tipado internamente após a vinculação, sem adivinhar funções ou assinaturas.
 
 ### Assinaturas escalares adicionais
 
-`lib.bind_void(symbol,0)` retorna CVoid para `void(void)`; com aridade 1 aceita `void(int32_t)`. Use `call0()` ou `call1(value)`, sem retorno. `lib.bind_f64_i32(symbol)` e `lib.bind_i32_f64(symbol)` vinculam `double(double,int32_t)` e `double(int32_t,double)`; ambos fornecem `call2`. As conversões i32 são verificadas antes da chamada. Esta extensão manual da biblioteca não permite qualquer ABI arbitrária nem novas assinaturas em #[link]. Consulte o [exemplo](../../examples/native/c_ffi_extended.mika).
+`lib.bind_void(symbol,0)` retorna CVoid para `void(void)`; com aridade 1 aceita `void(int32_t)`. Use `call0()` ou `call1(value)`, sem retorno. `lib.bind_f64_i32(symbol)` e `lib.bind_i32_f64(symbol)` vinculam `double(double,int32_t)` e `double(int32_t,double)`; ambos fornecem `call2`. As conversões i32 são verificadas antes da chamada. Consulte o [exemplo](../../examples/native/c_ffi_extended.mika).
+
+## Qualquer assinatura C
+
+`CLibrary::bind(symbol, signature)` aceita até 16 argumentos de tipos misturados na VM, VM checada, JIT, AOT com serviços e Rust gerado. Escreva o resultado e depois os argumentos: `"i32(ptr,u32,f64)"`. Os tipos são `void` (só como resultado), `bool`, de `i8`/`u8` a `i64`/`u64`, `isize`, `usize`, `char`, `long`, `ulong`, `f32`, `f64` e `ptr`. A largura de `long` e o sinal de `char` são os do sistema. Os inteiros têm o intervalo verificado antes da chamada; `u64` e ponteiros usam os 64 bits de um `int`.
+
+Um bloco `#[link]` aceita os mesmos tipos com os nomes usuais, inclusive `*mut T`, `*const T` e os nomes `c_`, e gera as funções para você. Use `name` para uma biblioteca do sistema operacional: só as pastas do próprio sistema são consultadas. `extern "system"` é aceito nos sistemas de 64 bits suportados, onde equivale à ABI C.
+
+```mikasa
+import { CMemory } from @c
+
+#[link(name = "user32")]
+extern "system" {
+    func isize GetForegroundWindow();
+    func i32 GetWindowTextW(window: isize, text: *mut u16, size: i32);
+}
+
+func main() {
+    title = CMemory::alloc(512)
+    _size = GetWindowTextW(GetForegroundWindow(),title.address(),256)
+    println(title.get_utf16(0,256))
+    title.free()
+}
+```
+
+| Classe | Uso |
+| --- | --- |
+| CFunction | `call0` a `call3`; com mais argumentos, envie os primeiros de três em três com `push(a,b,c)` e chame com os últimos. `CFunction::at(address,signature)` usa um ponteiro de função; `CFunction::method(object,index,signature)`, uma entrada de interface no estilo COM. |
+| CBits | Números reais vão para uma CFunction como bits: `of_f32`, `of_f64`, `to_f32`, `to_f64`. O `#[link]` faz isso sozinho. |
+| CMemory | `alloc(size)` cria memória zerada para structs e vetores, com checagem de limites. `trusted(address)` lê e escreve num endereço dado pelo código C, sem checagem. Os métodos `get_`/`set_` de cada tipo recebem deslocamentos em bytes; `set_text`, `get_text`, `set_utf16` e `get_utf16` tratam textos terminados em zero. |
+| CCallback | Um ponteiro de função para o C. Guarda até quatro argumentos inteiros ou ponteiros de cada chamada, que o programa lê depois que a função C termina, e responde um valor escolhido antes: `returning(value)`, ou `returning_for(value,calls,after)` para encerrar uma enumeração. |
+
+Passe structs por ponteiro e calcule os deslocamentos dos campos como o compilador C faz. Structs por valor, funções variádicas e callbacks que precisem executar código Mikasa antes de responder não são suportados. No AOT com serviços, a memória e os callbacks pertencem ao processo auxiliar, e cada acesso é uma chamada a ele. Veja o [exemplo completo](../../examples/native/c_abi.mika).
 
 ## Compile e execute o teste
 
@@ -113,7 +145,7 @@ func main() {
 
 Com o exemplo C confiável, as três saídas são 42, 1 e 2. O runtime carrega a biblioteca na primeira chamada, mantém o símbolo tipado em cache e preserva a referência da biblioteca até o fim do registro. Assim variáveis globais C persistem entre as chamadas. `#[link_name = "export"]` é opcional; sem ele, o nome Mikasa é o nome exato da função C exportada. As declarações especificam i32, i64, f32 ou f64 e aridade de 0 a 3 parâmetros do mesmo tipo. As funções Mikasa geradas disponibilizam inteiros C das duas larguras como int (CI32 continua checando o intervalo) e preservam f32/f64. Cada função termina com ponto e vírgula, não com corpo Mikasa. Você também pode usar a grafia Rust `fn add(a: i32,b: i32) -> i32;` ou escrever `unsafe extern "C"` explicitamente.
 
-`path` é obrigatório: informe o caminho absoluto da biblioteca confiável; `kind = "dylib"` é opcional. Nomes para busca do linker, vínculos estáticos, outras ABIs, funções variádicas, ponteiros, tipos misturados e atributos desconhecidos são recusados. O atributo implementa **carregamento dinâmico**, não a diretiva Rust de vinculação estática em compilação. Astra AOT independente não chama linker externo; no nativo com serviços, a biblioteca C real é chamada pelo host.
+Informe `path`, o caminho absoluto da biblioteca confiável, ou `name`, uma biblioteca do sistema operacional; `kind = "dylib"` é opcional. Vínculos estáticos, outras ABIs, funções variádicas e atributos desconhecidos são recusados. O atributo implementa **carregamento dinâmico**, não a diretiva Rust de vinculação estática em compilação. Astra AOT independente não chama linker externo; no nativo com serviços, a biblioteca C real é chamada pelo host.
 Em hosts nativos suportados, use `mikasa run --services ARQUIVO.mika`; escolha `--backend vm` ou `--backend rust` para os outros caminhos. O [exemplo completo de vínculo](../../examples/native/c_link.mika) verifica os quatro tipos e várias chamadas que preservam estado C. Para gerenciar o registro diretamente, `CLibrary::open_linked(path)` e `bind_linked_i32/I64/F32/F64(symbol,arity)` expõem os mesmos handles dinâmicos em cache. Fechar um desses handles o invalida; chamadas posteriores reabrem/revinculam se necessário. Para controlar a vida útil de cada objeto independentemente, utilize `open_trusted` e `bind_i32/I64/F32/F64` comuns.
 
 Os tipos declarados são uma promessa sobre a **ABI C real**. Os símbolos não permitem verificar essa promessa. Nunca carregue bibliotecas não confiáveis nem teste assinaturas por tentativa e erro.

@@ -6,6 +6,8 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- `@c`: any C signature with up to 16 mixed arguments, pointers, structs in checked memory, UTF-8 and UTF-16 text, callbacks and COM-style methods, in the VM, the JIT, hosted AOT and generated Rust. `#[link(name = "user32")]` opens a library of the operating system, and `extern "system"` is accepted.
+- Doc comments (`///`, `//!`) and compiler hints such as `#[inline]` no longer stop a program from building with the VM and AOT.
 - `@http`: connection reuse, HTTP/2, `start`/`wait`/`read_line` for streamed and side by side requests, `download`, `body_file`, `append_body`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connect_ahead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
 
 ### Changed
