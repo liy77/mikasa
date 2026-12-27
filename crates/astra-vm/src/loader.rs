@@ -2139,7 +2139,11 @@ fn merge_source_library(
         visited
             .imported_sources
             .push((path.to_path_buf(), program.source));
-        out.extend(program.items);
+        // Fx is a compiler namespace, not a runtime record.
+        out.extend(program.items.into_iter().filter(|item| {
+            library.name != "native_effect"
+                || !matches!(item, Item::Class { name, .. } if name == "Fx")
+        }));
         visited.bundled_sources.push(library.name);
     }
     Ok(())
@@ -2856,7 +2860,9 @@ fn collect(
 ) -> Result<Option<LoadOutcome>, String> {
     for mut item in items {
         if let Item::Import {
-            path: module, kind, ..
+            path: module,
+            kind,
+            span,
         } = &item
         {
             // item imports with a simple module (not path/url, not "./x.rs")
@@ -3237,6 +3243,24 @@ fn collect(
                     kind
                 };
                 if library.name == "native_effect" {
+                    // Pure Fx only needs a marker for specialization. Linking the
+                    // task wrappers would require host services even for arithmetic.
+                    if let ImportKind::Items(names) = kind {
+                        if names.iter().any(|name| name == "Fx") {
+                            let marker = crate::generics::FX_MARKER;
+                            if !visited.bundled_sources.contains(&marker) {
+                                out.push(Item::Class {
+                                    name: marker.into(),
+                                    members: vec![],
+                                    span: *span,
+                                });
+                                visited.bundled_sources.push(marker);
+                            }
+                            if names.iter().all(|name| name == "Fx") {
+                                continue;
+                            }
+                        }
+                    }
                     merge_buffer_object(out, visited)?;
                     let tasks = &EASY_SERVICES
                         .iter()

@@ -146,7 +146,10 @@ fn effect_composition_and_races_preserve_outcomes_and_ownership() {
             target_arch = "x86_64",
             any(target_os = "windows", target_os = "linux")
         )) {
-            modes.push(&["native-services"]);
+            // The pure fixture runs as a standalone executable in transpiler_effect.
+            if file != "effect_generic.mika" {
+                modes.push(&["native-services"]);
+            }
             if cfg!(feature = "jit") {
                 modes.push(&["jit"]);
             }

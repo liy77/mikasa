@@ -733,18 +733,18 @@ impl Pass {
         Ok(())
     }
 }
+pub(crate) const FX_MARKER: &str = "@effect::Fx";
+fn is_marker(item: &Item) -> bool {
+    matches!(item, Item::Class{name,..} if name==FX_MARKER)
+}
 pub(crate) fn has_fx(program: &Program) -> bool {
-    ["Fx", "EffectRuntime"].iter().all(|wanted| {
-        program
-            .items
-            .iter()
-            .any(|i| matches!(i, Item::Class{name,..} if name==wanted))
-    })
+    program.items.iter().any(is_marker)
 }
 pub(super) fn lower(program: &mut Program) -> Check<()> {
     if !has_fx(program) {
         return Ok(());
     }
+    program.items.retain(|i| !is_marker(i));
     let mut pass = Pass::default();
     for item in &program.items {
         if let Item::Function {

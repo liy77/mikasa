@@ -3,7 +3,7 @@
 #![forbid(unsafe_code)]
 
 mod fx;
-pub(crate) use fx::has_fx;
+pub(crate) use fx::{has_fx, FX_MARKER};
 pub(crate) mod phantom;
 mod types;
 

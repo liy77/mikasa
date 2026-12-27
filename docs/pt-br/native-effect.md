@@ -291,7 +291,7 @@ O plano espera até `run(env)` ou `fold::<B>(env, erro, sucesso)`. O primeiro de
 | `tap`, `ensuring` | Observe o sucesso ou execute uma ação com o ambiente após sucesso ou erro. |
 | `Fx::apply`, `Fx::combine`, `Fx::run` | Chame imediatamente uma função com um valor, dois valores ou um ambiente que produz Result. |
 
-O Astra especializa planos locais com tipos explícitos. Use vínculos imutáveis, funções nomeadas ou closures com expressões e blocos Mikasa. Para rodar em todos os backends, prefira `int` e `bool` para sucesso e erro. A ABI de Result restringe outros tipos. Não devolva o próprio plano de uma função nem armazene closures na sessão. O navegador executa casos pré-compilados em WebAssembly. Para editar a lógica, copie o código para `main.mika` e use `mikasa run --services main.mika`.
+O Astra especializa planos locais com tipos explícitos. Use vínculos imutáveis, funções nomeadas ou closures com expressões e blocos Mikasa. Para rodar em todos os backends, prefira `int` e `bool` para sucesso e erro. A ABI de Result restringe outros tipos. Não devolva o próprio plano de uma função nem armazene closures na sessão. O navegador executa casos pré-compilados em WebAssembly. Para editar a lógica, copie o código para `main.mika` e execute `mikasa run main.mika`. Os exemplos que importam apenas `Fx` e fazem cálculos puros funcionam sem `--services`.
 
 ### Exemplos interativos
 

@@ -1035,6 +1035,4 @@ class EffectRuntime {
 }
 
 // Generic plans are specialized by Astra at their call sites.
-class Fx {
-    marker: int
-}
+class Fx {}

@@ -134,3 +134,27 @@ fn effect_plans_and_tasks_share_real_rust_runtime() {
         "true\n".repeat(8)
     );
 }
+
+#[test]
+#[cfg(all(
+    target_arch = "x86_64",
+    any(target_os = "linux", target_os = "windows")
+))]
+fn pure_fx_runs_without_service_companion() {
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples/native/effect_generic.mika");
+    let out = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .arg("run")
+        .arg(source)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).replace("\r\n", "\n"),
+        "true\n".repeat(23)
+    );
+}

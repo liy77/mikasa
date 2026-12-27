@@ -291,7 +291,7 @@ A plan waits for `run(env)` or `fold::<B>(env, error, success)`. The first retur
 | `tap`, `ensuring` | Observe success or run an action with the environment after success or failure. |
 | `Fx::apply`, `Fx::combine`, `Fx::run` | Immediately call a function with one value, two values or an environment producing Result. |
 
-Astra specializes local plans with explicit types. Use immutable bindings and named functions or closures with Mikasa expressions and blocks. For portability prefer `int` and `bool` for success and error. The Result ABI restricts other payloads. Keep plans local and closures outside the session registry. The browser runs precompiled cases in WebAssembly. To change the logic, copy the code to `main.mika` and run `mikasa run --services main.mika`.
+Astra specializes local plans with explicit types. Use immutable bindings and named functions or closures with Mikasa expressions and blocks. For portability prefer `int` and `bool` for success and error. The Result ABI restricts other payloads. Keep plans local and closures outside the session registry. The browser runs precompiled cases in WebAssembly. To change the logic, copy the code to `main.mika` and run `mikasa run main.mika`. Pure examples importing only `Fx` run without `--services`.
 
 ### Interactive examples
 
