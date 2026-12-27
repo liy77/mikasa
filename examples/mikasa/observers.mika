@@ -1,26 +1,26 @@
-// Property observers on `class` fields (`willSet` / `didSet`).
+// Property observers on `class` fields (`will_set` / `did_set`).
 // Storage is `__name`; use `name()` / `set_name(…)`.
 
 class Thermometer {
     temp: f64 {
-        willSet {
-            println!("willSet → {}", newValue)
+        will_set {
+            println!("will_set → {}", new_value)
         }
-        didSet {
-            println!("didSet  {} (was {})", self.temp(), oldValue)
+        did_set {
+            println!("did_set  {} (was {})", self.temp(), old_value)
         }
     }
 }
 
 class Score {
     points: int {
-        willSet {
-            if newValue < 0 {
-                println!("warning: negative score {}", newValue)
+        will_set {
+            if new_value < 0 {
+                println!("warning: negative score {}", new_value)
             }
         }
-        didSet {
-            println!("score {} (was {})", self.points(), oldValue)
+        did_set {
+            println!("score {} (was {})", self.points(), old_value)
         }
     }
 }

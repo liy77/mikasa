@@ -4,7 +4,7 @@ use mikasa_syntax::tokenizer::{
     tokenizer::Tokenizer,
     tokens::{Data, Token},
 };
-use mikasa_syntax::{portable_data, portable_std};
+use mikasa_syntax::{old_names, portable_data, portable_std};
 use std::collections::HashSet;
 use std::vec;
 
@@ -2945,7 +2945,7 @@ impl Parser {
             };
             let has_observers = class_tokens
                 .iter()
-                .any(|t| matches!(t.value.as_str(), "willSet" | "didSet"));
+                .any(|t| matches!(old_names::word(&t.value), "will_set" | "did_set"));
             if !has_inline_ctor_or_methods && !has_observers {
                 return self.parse_struct_or_class_fields(true);
             }
@@ -3303,8 +3303,8 @@ impl Parser {
                 i += 1;
                 continue;
             }
-            if body[i].value == "willSet" || body[i].value == "didSet" {
-                let kind = body[i].value.clone();
+            let kind = old_names::word(&body[i].value);
+            if matches!(kind, "will_set" | "did_set") {
                 let mut j = i + 1;
                 while j < body.len()
                     && matches!(
@@ -3343,7 +3343,7 @@ impl Parser {
                         .map(|t| t.value.clone())
                         .collect::<Vec<_>>()
                         .join(" ");
-                    if kind == "willSet" {
+                    if kind == "will_set" {
                         will = Some(src);
                     } else {
                         did = Some(src);
@@ -3550,7 +3550,7 @@ impl Parser {
                     break;
                 }
                 let raw_type = Self::join_type_tokens(&type_toks);
-                // Optional `willSet` / `didSet` observer block.
+                // Optional `will_set` / `did_set` observer block.
                 let mut will_set: Option<String> = None;
                 let mut did_set: Option<String> = None;
                 if j < inner.len() && inner[j].kind == TokenKind::BraceStart {
@@ -3821,21 +3821,32 @@ impl Parser {
                 continue;
             }
             let storage = format!("__{}", name);
+            // Observers written before the names were snake_case keep the ones they read.
+            let named = |old: &'static str, new: &'static str| {
+                let used = will.iter().chain(did).any(|body| body.contains(old));
+                if used {
+                    old
+                } else {
+                    new
+                }
+            };
+            let new_value = named("newValue", "new_value");
+            let old_value = named("oldValue", "old_value");
             output.push_str(&format!(
                 "    pub fn {}(&self) -> {} {{ self.{} }}\n",
                 name, ty, storage
             ));
             output.push_str(&format!(
-                "    pub fn set_{}(&mut self, newValue: {}) {{\n",
-                name, ty
+                "    pub fn set_{}(&mut self, {}: {}) {{\n",
+                name, new_value, ty
             ));
-            output.push_str(&format!("        let oldValue = self.{};\n", storage));
+            output.push_str(&format!("        let {} = self.{};\n", old_value, storage));
             if let Some(w) = will {
                 output.push_str("        {\n");
                 output.push_str(w);
                 output.push_str("\n        }\n");
             }
-            output.push_str(&format!("        self.{} = newValue;\n", storage));
+            output.push_str(&format!("        self.{} = {};\n", storage, new_value));
             if let Some(d) = did {
                 output.push_str("        {\n");
                 output.push_str(d);

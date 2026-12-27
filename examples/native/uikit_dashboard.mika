@@ -1,6 +1,6 @@
 import { Window, Text, Checkbox, RadioButton, Input, ProgressBar, SliderEvent, ButtonEvent, VStack, Align, Color } from @uikit
 
-func renderSummary(app: Window) {
+func render_summary(app: Window) {
     app.widget(Text::bold("Dashboard", 26, Color::white()))
     app.begin_grid(2, 12, 36)
     app.widget(Checkbox::new("Notifications", true))
@@ -14,7 +14,7 @@ func main() {
     app = Window::new("Mikasa UIKit dashboard", 640, 620)
     app.background(Color::rgb(22,27,25))
     app.layout(VStack::fill(12, 16, Align::stretch()))
-    renderSummary(app)
+    render_summary(app)
     app.widget(Input::new("Project name", 580, 40))
     app.widget(Text::new("Storage usage", 18, Color::white()))
     app.widget(ProgressBar::new(64, 100, 580, 14))

@@ -3,7 +3,7 @@ import { TlsConfig } from @tls
 import { Buffer } from @buffer
 import { File } from @io
 
-func Buffer loadBytes(path: &str) {
+func Buffer load_bytes(path: &str) {
     data = Buffer::alloc(65536)
     file = File::open_read(path)
     if !file.valid() { data.free(); return data }
@@ -20,8 +20,8 @@ func Buffer loadBytes(path: &str) {
 }
 
 func main() {
-    chain = loadBytes("chain.pem")
-    key = loadBytes("key.pem")
+    chain = load_bytes("chain.pem")
+    key = load_bytes("key.pem")
     if !chain.valid() || !key.valid() { println("Cannot read TLS files"); return }
     config = TlsConfig::server_pem(chain,key)
     key.fill(0)

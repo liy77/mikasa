@@ -1,7 +1,7 @@
 import { Window } from @uikit
 
 // Reusable component assembled entirely from ordinary Mikasa source.
-func renderSummary(app: Window) {
+func render_summary(app: Window) {
     _title = app.widget_json("Text","Dashboard","{\"id\":\"heading\",\"size\":26,\"color\":\"#f8fafc\",\"weight\":\"bold\"}")
     _grid = app.begin_container("Grid","{\"columns\":2,\"gap\":12,\"width\":580,\"cellHeight\":36}")
     _a = app.widget_json("Checkbox","Notifications","{\"value\":true,\"textColor\":\"#e2e8f0\"}")
@@ -15,7 +15,7 @@ func main() {
     app = Window::new("Mikasa UIKit dashboard",640,620)
     println(app.valid())
     println(app.background(1448729) == 0)
-    renderSummary(app)
+    render_summary(app)
     println(app.widget_json("Input","","{\"id\":\"name\",\"placeholder\":\"Project name\",\"value\":\"Mikasa\",\"width\":580,\"height\":40,\"background\":\"#232936\",\"textColor\":\"#f8fafc\"}") == 0)
     println(app.widget_json("Text","Storage usage","{\"size\":18,\"color\":\"#f8fafc\"}") == 0)
     println(app.widget_json("ProgressBar","","{\"value\":64,\"max\":100,\"width\":580,\"height\":14,\"fillColor\":\"#6495ed\"}") == 0)

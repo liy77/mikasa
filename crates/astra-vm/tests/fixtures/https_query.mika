@@ -3,7 +3,7 @@ import { TlsConfig } from @tls
 import { Buffer } from @buffer
 import { File } from @io
 
-func Buffer loadBytes(path: &str) {
+func Buffer load_bytes(path: &str) {
     data = Buffer::alloc(65536)
     file = File::open_read(path)
     if !file.valid() { data.free(); return data }
@@ -20,8 +20,8 @@ func Buffer loadBytes(path: &str) {
 }
 
 func main() {
-    chain = loadBytes("chain.pem")
-    key = loadBytes("key.pem")
+    chain = load_bytes("chain.pem")
+    key = load_bytes("key.pem")
     config = TlsConfig::server_pem(chain,key)
     chain.free()
     key.free()
@@ -30,15 +30,15 @@ func main() {
     config.close()
     println(server.valid())
     endpoint = server.address()
-    urlBytes = Buffer::alloc(256)
-    urlBytes.write("https://",0)
-    urlBytes.write(endpoint,8)
-    urlBytes.write("/filter",8 + endpoint.byte_len())
-    urlBytes.truncate(15 + endpoint.byte_len())
-    url = urlBytes.to_string()
-    urlBytes.free()
+    url_bytes = Buffer::alloc(256)
+    url_bytes.write("https://",0)
+    url_bytes.write(endpoint,8)
+    url_bytes.write("/filter",8 + endpoint.byte_len())
+    url_bytes.truncate(15 + endpoint.byte_len())
+    url = url_bytes.to_string()
+    url_bytes.free()
     request = HttpRequest::query_request(url)
-    ca = loadBytes("ca.der")
+    ca = load_bytes("ca.der")
     println(request.add_root(ca) == 0)
     ca.free()
     println(request.protocol(2) == 0)

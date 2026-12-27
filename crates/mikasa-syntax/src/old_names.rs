@@ -28,6 +28,16 @@ pub fn current(name: &str) -> Option<&'static str> {
     NAMES.get(name).copied()
 }
 
+/// The present spelling of a word of the language itself, for the property
+/// observers that were camelCase. Any other word comes back as it is.
+pub fn word(text: &str) -> &str {
+    match text {
+        "willSet" => "will_set",
+        "didSet" => "did_set",
+        _ => text,
+    }
+}
+
 /// Members and functions that `items` declare.
 pub fn declared(items: &[Item], own: &mut BTreeSet<String>) {
     for item in items {

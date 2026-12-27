@@ -323,6 +323,8 @@ const MIKASA_KEYWORDS: &[&str] = &[
     "public", // Language features
     "codable",
     "actor",
+    "will_set",
+    "did_set",
     "willSet",
     "didSet",
 ];

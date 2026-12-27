@@ -125,8 +125,11 @@ pub(super) fn rewrite_property_wrappers(tokens: Vec<Token>) -> Vec<Token> {
 }
 
 /// `@BuilderName func Ret name() { e1; e2; e3 }` → body becomes
-/// `return BuilderName::buildBlock(vec![e1, e2, e3])`.
+/// `return BuilderName::build_block(vec![e1, e2, e3])`.
 pub(super) fn rewrite_result_builders(tokens: Vec<Token>) -> Vec<Token> {
+    // A builder written before the names were snake_case declares `buildBlock`.
+    let old = tokens.iter().any(|t| t.value == "buildBlock");
+    let block = if old { "buildBlock" } else { "build_block" };
     let mut out = Vec::with_capacity(tokens.len());
     let mut i = 0usize;
     while i < tokens.len() {
@@ -166,7 +169,7 @@ pub(super) fn rewrite_result_builders(tokens: Vec<Token>) -> Vec<Token> {
                             // rewritten body, then `}`.
                             out.extend(tokens[func_i..=open].iter().cloned());
                             let joined = exprs.join(", ");
-                            let ret = format!("return {builder}::buildBlock(vec![{joined}]);");
+                            let ret = format!("return {builder}::{block}(vec![{joined}]);");
                             out.push(synth(TokenKind::Identifier, &ret));
                             out.push(tokens[close].clone());
                             i = close + 1;
@@ -253,7 +256,7 @@ fn collect_builder_exprs(body: &[Token]) -> Vec<String> {
     exprs
 }
 
-/// Observers (`willSet`/`didSet`) are lowered in `process_class_members`.
+/// Observers (`will_set`/`did_set`) are lowered in `process_class_members`.
 pub(super) fn rewrite_observers(tokens: Vec<Token>) -> Vec<Token> {
     tokens
 }

@@ -1,11 +1,11 @@
 // Result builders: annotate a function with `@Builder` and write bare
-// expressions in the body — they become `Builder::buildBlock([…])`.
+// expressions in the body — they become `Builder::build_block([…])`.
 
 @resultBuilder
 struct IntList {}
 
 impl IntList {
-    func Vec<i64> buildBlock(parts: Vec<i64>) {
+    func Vec<i64> build_block(parts: Vec<i64>) {
         return parts
     }
 }
@@ -14,7 +14,7 @@ impl IntList {
 struct StrList {}
 
 impl StrList {
-    func Vec<String> buildBlock(parts: Vec<String>) {
+    func Vec<String> build_block(parts: Vec<String>) {
         return parts
     }
 }

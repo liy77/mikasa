@@ -10,6 +10,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 
 ### Changed
 - The library is named in `snake_case`: `Fs::read_bytes`, `Buffer::from_bytes`, `text.to_bytes()`. The camelCase names still build; each prints one warning a file with the present name. A name the program declares itself is left alone.
+- The words of the language are `snake_case` too: `will_set`, `did_set`, `new_value`, `old_value` and `build_block`. The old spellings still build. Markers keep theirs: `@propertyWrapper`, `@resultBuilder`.
 - Native: a vector takes its storage from a pool of freed pages instead of asking the system each time. 100,000 short vectors went from 1,582 ms to 2 ms on Windows.
 - Native services on Windows: calls travel through shared memory, as they already did on Linux. One call went from 16 µs to under 1 µs.
 - Native: a contract that does not hold names its function.

@@ -15,7 +15,7 @@ class Base {
     count: int
     Base(initial: int) { self.count = initial }
     virtual int value() { return self.count }
-    final int baseOnly() { return self.count + 1 }
+    final int base_only() { return self.count + 1 }
 }
 
 class Child extends Base implements Readable {
@@ -30,7 +30,7 @@ class Child extends Base implements Readable {
 func main() {
     child = Child::new(40,2)
     println(child.value())     // 42
-    println(child.baseOnly())  // 41
+    println(child.base_only())  // 41
 }
 ```
 
@@ -83,7 +83,7 @@ func main() {
 
 To run, create a project with `mikasa init`, save this example as `main.mika`, and use `mikasa run --backend rust main.mika` with Cargo on your PATH. It prints `42` and then `0`. The [complete example](../../examples/mikasa/classes.mika) is also in the repository.
 
-For observed properties, see the [separate `willSet`/`didSet` example](../../examples/mikasa/observers.mika). For Rust source and dependency integration, see [the Cargo bridge](astra-cargo-bridge.md).
+For observed properties, see the [separate `will_set`/`did_set` example](../../examples/mikasa/observers.mika). For Rust source and dependency integration, see [the Cargo bridge](astra-cargo-bridge.md).
 
 ## Generic classes
 

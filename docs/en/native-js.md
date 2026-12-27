@@ -301,7 +301,7 @@ func int add(a: int, b: int) {
 
 #[js.export("greet")]
 #[needs()]
-func string sayHello(name: string) {
+func string say_hello(name: string) {
     return "Hello ${name}"
 }
 ```
@@ -314,7 +314,7 @@ mikasa js-lib math.mika
 
 The annotation selects exports directly in the source. Use `#[js.export]`
 for the original function name or `#[js.export("greet")]` for a JavaScript
-alias. Unannotated helpers stay private. A checked `--export add,sayHello`
+alias. Unannotated helpers stay private. A checked `--export add,say_hello`
 list remains available for manual/AI-generated commands; it adds unannotated
 functions and preserves any annotated aliases. Duplicate public names are errors.
 

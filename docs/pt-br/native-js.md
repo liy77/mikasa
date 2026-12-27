@@ -299,7 +299,7 @@ func int add(a: int, b: int) {
 
 #[js.export("greet")]
 #[needs()]
-func string sayHello(name: string) {
+func string say_hello(name: string) {
     return "Hello ${name}"
 }
 ```
@@ -313,7 +313,7 @@ mikasa js-lib math.mika
 A anotação seleciona as exportações no próprio código. Use `#[js.export]`
 para manter o nome da função ou `#[js.export("greet")]` para dar um nome
 no JavaScript. Funções auxiliares sem anotação ficam privadas. A lista
-`--export add,sayHello` continua disponível para comandos manuais ou feitos por
+`--export add,say_hello` continua disponível para comandos manuais ou feitos por
 IA; acrescenta funções sem anotação e preserva os aliases já declarados.
 Nomes públicos duplicados são erros.
 

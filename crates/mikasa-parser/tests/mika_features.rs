@@ -80,7 +80,7 @@ fn result_builder_rewrites_body() {
         "@resultBuilder\n\
          struct IntList {}\n\
          impl IntList {\n\
-           func Vec<int> buildBlock(parts: Vec<int>) { return parts }\n\
+           func Vec<int> build_block(parts: Vec<int>) { return parts }\n\
          }\n\
          @IntList\n\
          func Vec<int> demo() {\n\
@@ -89,7 +89,7 @@ fn result_builder_rewrites_body() {
          }\n",
     );
     assert!(
-        rust.contains("IntList::buildBlock"),
+        rust.contains("IntList::build_block"),
         "builder call missing: {rust}"
     );
 }
@@ -101,19 +101,35 @@ fn property_wrapper_lowers_checked_writes_instead_of_changing_field_type() {
     assert!(rust.contains("__mika_wrapped_Form_age"), "{rust}");
     assert!(rust.contains("__mika_wrapped_clamp"), "{rust}");
     assert!(
-        transpile("@propertyWrapper\nstruct Old { wrappedValue:int }\n").contains("compile_error")
+        transpile("@propertyWrapper\nstruct Old { wrapped_value:int }\n").contains("compile_error")
     );
 }
+/// Programs written before the names were snake_case still build.
+#[test]
+fn old_spellings_of_markers_and_observers_still_work() {
+    let rust = transpile(
+        "@resultBuilder\nstruct IntList {}\nimpl IntList { func Vec<int> buildBlock(parts: Vec<int>) { return parts } }\n@IntList\nfunc Vec<int> demo() {\n 1\n 2\n}\nclass T {\n temp: String {\n willSet { println!(\"{}\", newValue) }\n didSet { println!(\"{}\", oldValue) }\n }\n}\n",
+    );
+    assert!(rust.contains("IntList::buildBlock"), "{rust}");
+    assert!(rust.contains("newValue: String"), "{rust}");
+    assert!(rust.contains("let oldValue ="), "{rust}");
+    let source = "@propertyWrapper(field)\nfunc int Twice(value: int) { return value+value }\nstruct R { @Twice n: int }\nfunc main() { r = R { n: 2 }\n println(r.n) }\n";
+    let rust = mikasa_parser::transpile_source(source);
+    assert!(!rust.contains("compile_error"), "{rust}");
+}
+
 #[test]
 fn observers_emit_getter_setter() {
     let rust = transpile(
         "class Thermometer {\n\
            temp: f64 {\n\
-             willSet { println!(\"{}\", newValue) }\n\
-             didSet { println!(\"{}\", oldValue) }\n\
+             will_set {\n println!(\"{}\", new_value)\n }\n\
+             did_set { println!(\"{}\", old_value) }\n\
            }\n\
          }\n",
     );
+    let tight = rust.replace(' ', "");
+    assert!(!tight.contains("),}") && !tight.contains("),\n"), "{rust}");
     assert!(rust.contains("__temp"), "storage missing: {rust}");
     assert!(rust.contains("fn temp(&self)"), "getter missing: {rust}");
     assert!(

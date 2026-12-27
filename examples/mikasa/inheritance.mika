@@ -14,7 +14,7 @@ class Base {
     }
 
     virtual int value() { return self.count }
-    final int baseOnly() { return self.count + 1 }
+    final int base_only() { return self.count + 1 }
     void set(mut self, n: int) { self.count = n }
 }
 
@@ -49,10 +49,10 @@ func main() {
     mut child = Child::new(40,2)
     grandchild = Grandchild::new(40,2)
     println(child.value())
-    println(child.baseOnly())
+    println(child.base_only())
     println(child.id())
     println(grandchild.value())
-    println(grandchild.baseOnly())
+    println(grandchild.base_only())
     child.set(9)
     println(child.value())
     square = Square::new(3)
