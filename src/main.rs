@@ -518,7 +518,7 @@ fn backend_flag() -> Arg {
     Arg::new("backend")
         .long("backend")
         .value_parser(["native", "vm", "rust", "jit"])
-        .help("Execution backend (default: native)")
+        .help("Execution backend (default: native); --jit is short for --backend jit")
 }
 
 fn release_flag() -> Arg {
@@ -1229,6 +1229,11 @@ fn main() -> std::process::ExitCode {
             *first = name;
         }
     }
+    argv = astra_vm::cli_tools::short_run(
+        argv,
+        |name| BASE_CMD.find_subcommand(name).is_some(),
+        &["run", "--backend", "jit"],
+    );
     if let Some(status) = astra_vm::cli_tools::Tool::run_direct(&argv) {
         return status;
     }

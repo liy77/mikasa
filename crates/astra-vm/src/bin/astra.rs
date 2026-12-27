@@ -33,7 +33,8 @@ mod property;
     about = "Run, verify, and compile Mikasa programs",
     styles = cli_styles(),
     after_help = "Examples:
-  astra run main.mika                  Run source in the VM
+  astra main.mika                      Run source in the VM
+  astra --jit main.mika                Run it with the JIT
   astra check --owned main.mika        Verify ownership without running
   astra build --owned main.mika        Package checked sources into main.ast
   astra native main.mika               Build a standalone executable
@@ -488,7 +489,12 @@ fn parse_cli() -> Cli {
     // args vector without treating the last explicit FILE as an argument
     // when allow_missing_positional is enabled. Only intercept the deliberate
     // no-FILE spelling; let Clap handle all ordinary positional invocations.
-    let mut raw = std::env::args_os();
+    let argv = astra_vm::cli_tools::short_run(
+        std::env::args_os().collect(),
+        |name| <Cli as clap::CommandFactory>::command().find_subcommand(name).is_some(),
+        &["jit"],
+    );
+    let mut raw = argv.into_iter();
     let executable = raw.next();
     let command = raw.next();
     let first = raw.next();

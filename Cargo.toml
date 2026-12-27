@@ -14,6 +14,7 @@ build = "build.rs"
 authors = ["Liy", "Mikasa Authors"]
 
 [features]
+default = ["jit"]
 jit = ["astra-vm/jit"]
 
 [[bin]]
