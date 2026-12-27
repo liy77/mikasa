@@ -1,7 +1,7 @@
 /* Effect lab — UI for the exact std/native_effect.rs WebAssembly adapter.
    No network requests, user-code execution, synthetic task or retry runner. */
 const initial=Object.freeze({
-  outcome:{mode:2,status:7,value:10,nextStatus:0,nextValue:42,sourceKind:0,mapOperation:0,operation:0,left:21,right:2,operation2:2,left2:6,right2:7,duration:350,timeout:1000,cleanup:0,attempts:3,initial:20,maximum:100,index:0},
+  outcome:{mode:6,status:7,value:10,nextStatus:0,nextValue:42,sourceKind:0,mapOperation:0,operation:0,left:21,right:2,operation2:2,left2:6,right2:7,duration:350,timeout:1000,cleanup:0,attempts:3,initial:20,maximum:100,index:0},
   cleanup:{status:7,value:10,cleanup:-5,cleanupAgain:-6,nextValue:42,mode:3},
   retry:{mode:50,attempts:5,initial:100,maximum:250,status:7,cleanup:0,sourceKind:0,attempt:1},
   deadline:{mode:60,duration:1500},
@@ -537,6 +537,7 @@ export async function mount(root){
     node.dataset.resultKind=kind;
     output.replaceChildren(node);
     output.dataset.resultKind=kind;
+    root.dataset.phase=kind;
   }
   function stagger(node,index){
     // A 64-row policy must not create an unreasonably long animation queue.
@@ -546,9 +547,84 @@ export async function mount(root){
   }
   function refreshCode(){
     codeText=exampleCode(tab,states[tab]);
-    if(highlight)code.innerHTML=highlight(codeText,'mikasa');else code.textContent=codeText;
+    if(!highlight){code.textContent=codeText;return;}
+    // Each generated statement is a complete line, with no multiline literals.
+    const lines=codeText.split('\n');
+    const focus=lines.findLastIndex(line=>/^\s*(?:result|policy|deadline) = /.test(line));
+    code.innerHTML=lines.map((line,i)=>{
+      const html=highlight(line,'mikasa');
+      return i===focus?'<span class="effect-current">'+html+'</span>':html;
+    }).join('\n');
+  }
+  const shortcuts=find('[data-effect-shortcuts]');
+  const featured={outcome:[6,5,2,16],cleanup:[3,4],retry:[50,51,52,53],deadline:[60,61,62,63]};
+  function refreshMethods(){
+    const mode=options.querySelector('[data-effect-field="mode"]');
+    const chosen=mode.selectedOptions[0]?.textContent??'';
+    find('[data-effect-method]').textContent=chosen;
+    const active=Number(mode.value);
+    const ids=[...featured[tab]];
+    if(!ids.includes(active))ids[ids.length-1]=active;
+    const key=tab+'-'+ids.join('-');
+    if(shortcuts.dataset.key!==key){
+      shortcuts.dataset.key=key;
+      shortcuts.replaceChildren();
+      for(const id of ids){
+        const option=mode.querySelector('option[value="'+id+'"]');
+        if(!option)continue;
+        const link=create('button',{type:'button','data-mode':String(id)},option.textContent);
+        link.addEventListener('click',event=>{
+          const picker=options.querySelector('[data-effect-field="mode"]');
+          if(picker.value===String(id))return;
+          feedback('click',event);
+          picker.value=String(id);
+          picker.dispatchEvent(new Event('change',{bubbles:true}));
+          if(!link.isConnected)shortcuts.querySelector('[aria-pressed=true]')?.focus();
+        });
+        shortcuts.append(link);
+      }
+    }
+    for(const item of shortcuts.children)item.setAttribute('aria-pressed',String(item.dataset.mode===mode.value));
+  }
+
+  // Only display the input fields used by this operation. The terminal node
+  // comes from the same completed WASM result as the detailed values below.
+  function diagram(result,kind){
+    const row=create('div',{class:'effect-flow'});
+    const node=(caption,value,state)=>{
+      const cell=create('div',{class:'effect-node','data-state':state});
+      const tile=create('b',{},String(value));
+      if(String(value).length>4)tile.classList.add('long-value');
+      cell.append(tile,create('span',{},caption));row.append(cell);
+    };
+    const state=states[tab];
+    const visible=key=>options.querySelector('[data-field="'+key+'"]:not([hidden])');
+    if(visible('status')){
+      const defect=(visible('sourceKind')&&state.sourceKind===1)||[7,26].includes(state.mode);
+      node(defect?'defect':'status',state.status,defect?'fatal':state.status?'failure':'input');
+    }else if(visible('value'))node('value',state.value,'input');
+    else if(visible('left')){
+      node('left',state.left,'input');node('right',state.right,'input');
+    }else if(visible('duration'))node('ms',state.duration,'input');
+    if(visible('cleanup'))node('cleanup',state.cleanup,'input');
+    else if(visible('nextValue'))node(t('next','próximo'),state.nextValue,'input');
+    if(row.children.length)row.append(create('span',{class:'effect-arrow','aria-hidden':'true'},'➜'));
+    const value=kind==='success'?result.value??result.count:result.defect||result.cleanup_status||result.status;
+    node(t('result','resultado'),value??'✓',kind);
+    return row;
+  }
+  function policyTimeline(data){
+    const chart=create('div',{class:'effect-policy-line','aria-hidden':'true'});
+    for(const row of data.rows){
+      const mark=create('span',{'data-retry':String(row.retry)});
+      mark.title='#'+row.attempt+(row.delay>=0?' · '+row.delay+' ms':'');
+      mark.style.flexGrow=String(Math.max(1,row.delay));
+      chart.append(mark);
+    }
+    return chart;
   }
   function updateOperationControls(){
+    refreshMethods();
     const host=tab==='outcome'&&nativeOnly.has(states.outcome.mode),web=tab==='outcome'&&browserAsync.has(states.outcome.mode);
     const badge=find('.effect-engine-badge');badge.dataset.engine=host?'native':web?'browser':'wasm';badge.lastChild.textContent=host?' '+t('Native example','Exemplo nativo'):web?' '+t('Browser host + WASM','Host do navegador + WASM'):' WebAssembly';
     run.disabled=!engine||host;
@@ -565,6 +641,7 @@ export async function mount(root){
     if(tab==='outcome'&&operationNotes[states.outcome.mode])description.textContent=t(...operationNotes[states.outcome.mode]);
   }
   function hideUnused(){
+    updateOperationControls();
     if(tab==='outcome'){
       const mode=states.outcome.mode;
       const visible=new Set(['modeOutcome']);
@@ -597,7 +674,6 @@ export async function mount(root){
       else if([12,13,27].includes(mode))rename('nextValue','Operand','Operando');
       else rename('nextValue','Next / fallback value','Próximo valor / recuperação');
 
-      updateOperationControls();
     } else if(tab==='retry'){
       const method=states.retry.mode;
       for(const wrapper of options.querySelectorAll('[data-field]')){const key=wrapper.dataset.field;wrapper.hidden=key==='attempt'?![52,53].includes(method):['sourceKind','status','cleanup'].includes(key)&&[51,53].includes(method);}
@@ -632,7 +708,7 @@ export async function mount(root){
       label.append(control);options.append(label);
       if(choices)mountOperationPicker(label,control,caption,choices,commit,t,key==='sourceKind'?sourceIcons:spec.options?mathIcons:operationIcons);
     }
-    hideUnused();updateOperationControls();
+    hideUnused();
   }
   const resultNames={
     success:['Success','Sucesso'],failure:['Failure','Falha'],fatal:['Fatal defect','Defeito fatal'],
@@ -659,7 +735,7 @@ export async function mount(root){
     for(const key of keys){
       const entry=create('div');entry.append(create('dt',{},key),create('dd',{},String(result[key])));dl.append(stagger(entry,dl.children.length+1));
     }
-    wrapper.append(stagger(badge,0),dl);return wrapper;
+    wrapper.append(diagram(result,kind),stagger(badge,0),dl);return wrapper;
   }
   function retryPanel(data){
     const section=create('div',{class:'effect-retry-result'});
@@ -675,7 +751,7 @@ export async function mount(root){
       tr.append(create('td',{},String(row.attempt)),create('td',row.retry?{class:'effect-yes'}:{},row.retry?t('Yes','Sim'):t('No','Não')),create('td',{},row.delay<0?'—':row.delay+' ms'));
       rows.append(stagger(tr,row.attempt+1));
     }
-    table.append(rows);section.append(table);return section;
+    table.append(rows);section.append(policyTimeline(data),table);return section;
   }
   function tickDeadline(){
     const duration=states.deadline.duration,now=Math.floor(performance.now());
@@ -705,7 +781,7 @@ export async function mount(root){
     const phaseChanged=wrapper.dataset.phase!==phase;
     if(phaseChanged){
       wrapper.dataset.phase=phase;title.replaceChildren(resultBadge(result.valid?'expired':'failure',label));
-      wrapper.dataset.resultKind=output.dataset.resultKind=result.valid?'expired':'failure';
+      root.dataset.phase=wrapper.dataset.resultKind=output.dataset.resultKind=result.valid?'expired':'failure';
     }
     const time=result.remaining<0?'-':result.remaining+' ms';
     if(remaining.textContent!==time)remaining.textContent=time;
@@ -791,7 +867,7 @@ export async function mount(root){
     }
   }
   function select(next,focus=false){
-    if(!fields[next])return;stop();tab=next;
+    if(!fields[next])return;stop();tab=next;root.dataset.tab=tab;
     for(const button of tabs){
       const active=button.dataset.effectTab===tab;
       button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
@@ -852,7 +928,7 @@ export async function mount(root){
     const results=create('div',{class:'effect-matches'});
     const count=create('span',{'aria-live':'polite'});
     library.append(search,count,results);
-    find('.effect-frame').before(library);
+    find('.effect-playground-header').insertBefore(library,find('.effect-header-tools'));
     function filterExamples(){
       const query=search.value.trim().toLowerCase().replace(/[_ ]/g,'');
       const matches=catalog.filter(item=>[item.title,item.tab,item.engine].join(' ').toLowerCase().replace(/[_ ]/g,'').includes(query));
@@ -880,6 +956,7 @@ export async function mount(root){
       if((event.ctrlKey||event.metaKey)&&event.key==='Enter'&&!run.disabled){event.preventDefault();run.click();}
     });
     run.title=t('Run · Ctrl/⌘ + Enter','Executar · Ctrl/⌘ + Enter');
+    cancel.title=t('Cancel','Cancelar');
     filterExamples();
     run.disabled=reset.disabled=copy.disabled=false;select('outcome');
   }catch(error){

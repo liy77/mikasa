@@ -31,24 +31,24 @@ export async function renderEffectPlayground(stage) {
     ];
     const markup=`<section class="effect-playground" id="effect-playground" data-effect-playground data-language="${pt?'pt':'en'}" aria-labelledby="effect-playground-title">
   <header class="effect-playground-header">
-    <div><p class="effect-kicker">${t('LEARN BY RUNNING','APRENDA EXECUTANDO')}</p><h2 id="effect-playground-title">${t('Effect lab','Laboratório Effect')}</h2></div>
+    <div><h2 id="effect-playground-title">${t('Effect lab','Laboratório Effect')}</h2></div>
     <div class="effect-header-tools"><button type="button" data-effect-sound aria-pressed="true" aria-label="${t('Sound feedback','Feedback sonoro')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 9h4l5-4v14l-5-4H3zM16 9a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg><span>${t('Sound on','Som ligado')}</span></button><span class="effect-engine-badge"><span aria-hidden="true"></span> WebAssembly</span></div>
   </header>
-  <p class="effect-intro">${t('Choose an operation and edit its inputs to see the result and matching code.','Escolha a operação e edite os valores para ver o resultado e o código correspondente.')}</p>
   <div class="effect-frame">
     <div class="effect-tabs" role="tablist" aria-label="${t('Effect examples','Exemplos de Effect')}">
       ${tabs.map(([key,label],i)=>`<button type="button" role="tab" id="effect-tab-${key}" aria-controls="effect-panel" aria-selected="${i===0}" tabindex="${i===0?'0':'-1'}" data-effect-tab="${key}">${icon(key)}<span>${label}</span></button>`).join('')}
     </div>
     <div id="effect-panel" role="tabpanel" aria-labelledby="effect-tab-outcome" class="effect-panel">
       <div class="effect-controls">
-        <p class="effect-description" data-effect-description></p>
-        <div class="effect-fields" data-effect-fields></div>
-        <div class="effect-actions">
-          <button type="button" data-effect-run disabled>${icon('play')}<span>${t('Run example','Executar exemplo')}</span></button>
-          <button type="button" data-effect-cancel hidden disabled><span>${t('Cancel','Cancelar')}</span></button>
-          <button type="button" data-effect-reset disabled>${t('Reset','Restaurar')}</button>
+        <div class="effect-shortcuts" role="group" aria-label="${t('Quick examples','Exemplos rápidos')}" data-effect-shortcuts></div>
+        <div class="effect-hero">
+          <div class="effect-actions"><button type="button" data-effect-run disabled>${icon('play')}<span>${t('Run example','Executar exemplo')}</span></button><button type="button" data-effect-cancel hidden disabled><span>${t('Cancel','Cancelar')}</span></button></div>
+          <div><strong class="effect-method" data-effect-method></strong>
+            <p class="effect-description" data-effect-description></p>
+          </div>
+          <div class="effect-actions"><button type="button" data-effect-reset disabled>${t('Reset','Restaurar')}</button></div>
         </div>
-        <p class="effect-note" data-effect-note></p>
+        <div class="effect-fields" data-effect-fields></div>
       </div>
       <div class="effect-results">
         <div class="effect-code-header"><strong>${t('Mikasa example','Exemplo em Mikasa')}</strong><button type="button" data-effect-copy disabled>${icon('copy')}<span>${t('Copy','Copiar')}</span></button></div>
@@ -58,8 +58,12 @@ export async function renderEffectPlayground(stage) {
       </div>
     </div>
   </div>
+  <footer class="effect-credit">${t('Inspired by','Inspirado em')} <a href="https://effect.kitlangton.com/">Visual Effect</a> · Kit Langton</footer>
+  <details class="effect-notes"><summary>${t('About this example and its runtime','Sobre o exemplo e a execução')}</summary>
+  <p class="effect-note" data-effect-note></p>
   <p class="bench-note">${t('Pure examples run through the shared WebAssembly Effect implementation. Live browser timers and Promises produce real host events and use the same WASM terminal constructors. Native-only examples are explicitly labeled; OS task workers are not emulated.','Exemplos puros executam com a implementação compartilhada de Effect em WebAssembly. Temporizadores e Promises reais do navegador produzem eventos do host e utilizam os mesmos construtores finais WASM. Exemplos exclusivos do nativo são identificados; workers do SO não são emulados.')}</p>
   <p class="bench-note">${t('The new retry_within, RetryPolicy::fixed and RetryPolicy::immediate examples run locally with native Mikasa; this browser WASM build does not execute these new methods.','Os novos exemplos retry_within, RetryPolicy::fixed e RetryPolicy::immediate são executados localmente com o Mikasa nativo; esta versão WASM do navegador não executa esses métodos novos.')}</p>
+  </details>
   <noscript><p>${t('JavaScript is required for the interactive lab. The complete examples below remain readable.','O laboratório interativo exige JavaScript. Os exemplos completos abaixo continuam disponíveis.')}</p></noscript>
 </section>`;
     const heading=/<h1\b[^>]*>[\s\S]*?<\/h1>/;

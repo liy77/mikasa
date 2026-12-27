@@ -79,6 +79,12 @@ try {
        await eventually(()=>js('!document.fullscreenElement'),'exit lab full screen');
      }
    }
+   assert.deepEqual(await outcome(),[0,10,0,0]);
+   assert.equal(await js('document.querySelector(".effect-method").textContent'),'Effect::succeed');
+   assert.equal(await js('document.querySelector(".effect-node:last-child b").textContent'),'10');
+   await js('document.querySelector("[data-mode=\\"2\\"]").click()');
+   assert.equal(await js('document.querySelector(".effect-method").textContent'),'recover');
+   assert.equal(await js('document.querySelector(".effect-node:last-child b").textContent'),'42');
    assert.deepEqual(await outcome(),[0,42,0,0]);
    assert.equal(await js('window.effectPlayed.length'),0);
    await run();
@@ -109,7 +115,7 @@ try {
    await press('Home');await press('Escape');
    assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'false');
    assert.deepEqual(await outcome(),[0,42,0,0]);
-   // Actual trusted keyboard event executes original rendered audio media.
+   // Actual trusted keyboard event executes rendered Visual Effect cues.
    await press('Enter');await press('Home');for(let i=0;i<4;i++)await press('ArrowDown');await press('Enter');
    assert.deepEqual(await outcome(),[7,0,0,0]);
    assert.equal(await js('document.querySelector(".effect-picker-button").textContent'),'and_then');

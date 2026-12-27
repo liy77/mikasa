@@ -195,7 +195,7 @@ test('both locales expose the accessible lab and local assets',async()=>{
 
 test('vendored nonmusical UI feedback is WAV with explicit CC0 provenance',async()=>{
  for(const file of ['effect-click.wav','effect-run.wav','effect-success.wav','effect-failure.wav','effect-fatal.wav']){const wave=await readFile(new URL('./assets/'+file,import.meta.url));assert.equal(wave.subarray(0,4).toString(),'RIFF');assert.equal(wave.subarray(8,12).toString(),'WAVE');}
- const license=await readFile(new URL('./assets/effect-sounds-LICENSE.txt',import.meta.url),'utf8');assert.match(license,/CC0 1.0 Universal/);assert.match(license,/9950fe66f993a6660dab9c2651dcbcd899ffd83b/);
+ const license=await readFile(new URL('./assets/effect-sounds-LICENSE.txt',import.meta.url),'utf8');assert.match(license,/Kit Langton/);assert.match(license,/MIT License/);assert.match(license,/CC0 1.0 Universal/);assert.match(license,/9950fe66f993a6660dab9c2651dcbcd899ffd83b/);
 });
 
 test('deadline expiration uses the warning cue, not the success chime',()=>{
@@ -214,7 +214,7 @@ test('primary UI transients are bounded PCM, with explicit CC0 fallback routes',
   assert.equal(bytes.readUInt16LE(22),1);
   assert.equal(bytes.readUInt32LE(24),24000);
   assert.equal(bytes.readUInt16LE(34),16);
-  assert.ok(bytes.length>2000&&bytes.length<13000);
+  assert.ok(bytes.length>2000&&bytes.length<=48044);
   let peak=0;
   for(let i=44;i<bytes.length;i+=2)peak=Math.max(peak,Math.abs(bytes.readInt16LE(i)));
   assert.ok(peak>1000&&peak<9000);

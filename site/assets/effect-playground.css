@@ -197,35 +197,91 @@
 .effect-matches button{display:grid;gap:.22rem;text-align:start;cursor:pointer;overflow-wrap:anywhere;font:600 .8rem/1.4 var(--mono);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.65rem}
 .effect-matches button:hover,.effect-library :focus-visible{outline:2px solid var(--accent-strong);outline-offset:0}
 
-/* Effect workspace */
-.effect-playground .effect-kicker{display:none}
-.effect-playground .effect-playground-header{align-items:center;margin-block-end:.4rem}
-.effect-playground .effect-playground-header h2{margin:0;font-size:1.35rem;letter-spacing:-.035em}
-.effect-playground .effect-intro{color:var(--muted);font-size:.94rem;line-height:1.5}
-.effect-playground .effect-library{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0;position:relative;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:7px;margin:.85rem 0}
-.effect-library input[type=search]{padding:.8rem 1rem;border:none;background:transparent;color:var(--ink);font-size:.95rem}
-.effect-library>span{padding-inline:1rem;color:var(--muted)}
+/* Visual Effect. The editor, live values and program share one reading order. */
+.effect-playground{container:effect / inline-size;--fx-blue:#338aff;--fx-quiet:color-mix(in srgb,var(--ink) 72%,var(--paper))}
+.effect-playground .effect-playground-header{align-items:center;margin-bottom:.9rem;gap:.75rem}
+.effect-playground .effect-playground-header h2{margin:0!important;font:700 1.16rem/1.2 var(--mono);letter-spacing:-.04em}
+.effect-playground .effect-library{position:relative;flex:1;min-width:9rem;max-width:25rem;margin:0 0 0 auto;padding:0;gap:0;border:1px solid var(--line);background:var(--paper);border-radius:6px}
+.effect-library input[type=search]{font:.8rem var(--mono);padding:.6rem .75rem;background:transparent;border:none;color:var(--ink)}
+.effect-library>span{color:var(--fx-quiet);padding-right:.75rem}
 .effect-library .effect-matches[hidden]{display:none}
-.effect-library .effect-matches{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));border-top:1px solid var(--line);padding:.5rem}
-.effect-library .effect-matches button{background:transparent;border:none;gap:.15rem;border-radius:4px}
-.effect-library .effect-matches button:hover{background:var(--surface-muted)}
-.effect-playground .effect-frame{border-radius:9px;box-shadow:none}
-.effect-playground .effect-tabs{background:var(--surface);gap:0;padding:0 .5rem}
-.effect-playground .effect-tabs button{background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;box-shadow:none;color:var(--muted);font-size:.88rem;min-height:3.35rem}
-.effect-playground .effect-tabs button[aria-selected=true]{color:var(--accent-strong);background:transparent;border-bottom-color:currentColor;box-shadow:none}
-.effect-playground .effect-tabs button:hover{background:var(--surface-muted);color:var(--ink)}
-.effect-playground .effect-controls,.effect-playground .effect-results{padding:clamp(.9rem,1.65vw,1.5rem)}
-.effect-playground .effect-controls{background:var(--surface)}
-.effect-playground .effect-description{font-size:.92rem;line-height:1.55}
-.effect-playground .effect-fields label{font-size:.81rem}
-.effect-playground .effect-fields :is(input,select,.effect-picker-button),.effect-playground .effect-actions button{border-radius:6px}
-.effect-playground .effect-actions button[data-effect-run]{background:#b92037;color:white;border-color:transparent}
-.effect-playground .effect-actions button[data-effect-run]:hover{background:#94182c;color:white}
-.effect-playground .effect-output{border-radius:6px;background:var(--paper);box-shadow:none}
-.effect-playground .effect-values{gap:0;border-top:1px solid var(--line);margin-top:.55rem}
-.effect-playground .effect-values div{background:transparent;border:0;border-radius:0;padding:.55rem .35rem;display:flex;align-items:baseline;justify-content:space-between;gap:.3rem}
-.effect-playground .effect-values dt{font-size:.76rem}
-.effect-playground .effect-values dd{font:600 .92rem var(--mono)}
-.effect-playground .effect-code{font-size:.88rem;line-height:1.6;background:var(--paper);border-radius:6px;box-shadow:none}
-@media(min-width:961px){.effect-playground .effect-panel{grid-template-columns:minmax(18rem,.85fr) minmax(0,1.35fr)}}
-@media(max-width:560px){.effect-playground .effect-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.effect-playground .effect-tabs button{font-size:.82rem;min-height:2.8rem}.effect-playground .effect-values div{display:grid}.effect-playground .effect-results{padding:.8rem}}
+.effect-library .effect-matches{position:absolute;inset:100% 0 auto 0;z-index:15;background:var(--surface);box-shadow:0 10px 28px #0003;border:1px solid var(--line);padding:.45rem}
+.effect-playground .effect-frame{border-radius:10px;box-shadow:none;background:var(--paper)}
+.effect-playground .effect-tabs,.effect-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--paper);gap:0;border-bottom:1px solid var(--line);padding:0;border-radius:10px 10px 0 0}
+.effect-shortcuts{display:flex;flex-wrap:wrap}
+.effect-playground .effect-tabs button,.effect-shortcuts button{border:none;border-radius:0;min-width:0;overflow-wrap:anywhere;cursor:pointer;color:var(--fx-quiet);background:transparent;padding:.86rem .5rem;font:600 .8rem/1.35 var(--mono);letter-spacing:.045em;text-transform:uppercase}
+.effect-playground .effect-tabs button svg{display:none}
+.effect-playground .effect-tabs button:first-child{border-start-start-radius:10px}
+.effect-playground .effect-tabs button:last-child{border-start-end-radius:10px}
+.effect-shortcuts button{flex:1 1 9rem;text-transform:none;font-weight:500;padding:.65rem .45rem;letter-spacing:-.02em}
+.effect-playground .effect-tabs button:is(:hover,[aria-selected=true]),.effect-shortcuts button:is(:hover,[aria-pressed=true]){background:var(--surface-muted);color:var(--ink)}
+.effect-shortcuts button[aria-pressed=true]{font-weight:700;box-shadow:inset 0 -2px var(--fx-blue)}
+.effect-playground .effect-panel{display:block}
+.effect-playground :is(.effect-controls,.effect-results){padding:0;border:0}
+.effect-hero{background:var(--surface-muted);display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.85rem;padding:1.1rem 1.25rem;border-bottom:1px solid var(--line)}
+.effect-hero .effect-actions{margin:0}
+.effect-method{font:700 1.04rem/1.35 var(--mono);color:var(--ink);overflow-wrap:anywhere}
+.effect-hero p.effect-description{margin:.17rem 0 0!important;font:400 .86rem/1.4 var(--sans);color:var(--fx-quiet)}
+.effect-hero .effect-actions button[data-effect-run],.effect-hero .effect-actions button[data-effect-cancel]{display:grid;place-items:center;width:2.75rem;height:2.75rem;padding:0;border:0;background:#087c42;color:#fff;border-radius:9px}
+.effect-hero .effect-actions button[data-effect-cancel]{background:#2579e8}
+.effect-hero .effect-actions button[data-effect-cancel]::before{content:"";width:1rem;height:1rem;background:white;border-radius:3px}
+.effect-hero .effect-actions button[hidden],.effect-hero .effect-actions:has([data-effect-cancel]:not([hidden])) [data-effect-run]{display:none}
+.effect-hero .effect-actions button[data-effect-run] svg{width:1.65rem;height:1.65rem}
+.effect-hero .effect-actions button:hover{filter:brightness(1.13)}
+.effect-hero .effect-actions button[data-effect-reset]{padding:.5rem .7rem;color:var(--fx-quiet);border:1px solid var(--line);background:var(--paper)}
+.effect-hero .effect-actions button span{position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
+.effect-playground .effect-fields{padding:.95rem 1.25rem;display:flex;align-items:end;flex-wrap:wrap;gap:.7rem;background:var(--surface);border-bottom:1px solid var(--line)}
+.effect-playground .effect-fields>[data-field]{flex:1 1 8.6rem;min-width:0}
+.effect-playground .effect-fields>.is-wide{flex:1.45 1 13rem}
+.effect-playground .effect-fields :is(input,.effect-picker-button){font:500 .83rem var(--mono);padding:.5rem .6rem;min-height:2.45rem;border-radius:6px;background:var(--paper)}
+.effect-playground .effect-fields [data-field]{color:var(--fx-quiet);font-size:.72rem}
+.effect-playground .effect-picker-list{min-width:min(17rem,100%)}
+.effect-playground .effect-output-header{padding:.8rem 1.25rem 0}
+.effect-playground .effect-output{padding:.5rem 1.25rem .9rem;background:transparent;border:0;border-radius:0;margin:0}
+.effect-flow{display:flex;flex-wrap:wrap;align-items:center;gap:.95rem;padding:.75rem 0;min-width:0}
+.effect-node{display:grid;justify-items:center;gap:.46rem;min-width:0;font:500 .73rem/1.3 var(--mono);color:var(--fx-quiet)}
+.effect-node b{min-width:3.7rem;min-height:3.7rem;display:grid;place-items:center;border-radius:10px;background:#435575;color:#fff;font:700 1.26rem var(--mono);box-shadow:inset 0 1px 1px #ffffff25}
+.effect-node b.long-value{padding-inline:.5rem;font-size:.85rem}
+.effect-node[data-state=success] b{background:#008545}
+.effect-node:is([data-state=failure],[data-state=cleanup],[data-state=timeout]) b{background:#bd394a}
+.effect-node[data-state=fatal] b{background:#9847b3}
+.effect-arrow{font-size:1.35rem;color:var(--fx-quiet);margin-bottom:1.35rem}
+.effect-playground .effect-outcome{display:flex;align-items:center;flex-wrap:wrap;justify-content:space-between;gap:.4rem}
+.effect-playground .effect-values{display:flex;flex:1 0 100%;gap:.3rem .95rem;flex-wrap:wrap;margin:0!important;border-top:1px solid var(--line);padding-top:.55rem}
+.effect-playground .effect-values div{display:flex;align-items:baseline;gap:.38rem;padding:0;background:none;border:none}
+.effect-playground .effect-values :is(dt,dd){font:500 .75rem/1.5 var(--mono);margin:0;color:var(--fx-quiet)}
+.effect-playground .effect-values dd{font-weight:700;color:var(--ink)}
+.effect-policy-line{display:flex;margin:.75rem 0;height:2rem;align-items:center;background:repeating-linear-gradient(90deg,var(--line) 0 1px,transparent 1px 5%)}
+.effect-policy-line span{height:3px;background:var(--line);position:relative;min-width:3px}
+.effect-policy-line span::before{content:'';position:absolute;inset:-.37rem auto auto 0;border-radius:4px;height:.95rem;width:3px;background:var(--fx-quiet)}
+.effect-policy-line span[data-retry=true]::before{background:var(--fx-blue)}
+.effect-playground .effect-code-header{padding:.75rem 1.25rem 0;border-top:1px solid var(--line);margin:0;color:var(--fx-quiet);font:500 .77rem var(--mono)}
+.effect-playground pre.effect-code{margin:0!important;border:0;box-shadow:none;background:transparent;padding:.8rem 1.25rem 1.25rem;border-radius:0 0 10px 10px;font-size:.86rem;line-height:1.65}
+.effect-credit{text-align:center;font:500 .7rem/1.5 var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--fx-quiet);margin:1rem auto}
+.effect-notes summary{font-size:.82rem;cursor:pointer;color:var(--fx-quiet)}
+.effect-current{background:color-mix(in srgb,var(--fx-blue) 10%,transparent);box-shadow:0 0 0 1px #338aff38,0 0 14px #338aff18;border-radius:3px;padding-block:.13rem}
+@container effect (min-width:55rem){
+ .effect-playground .effect-fields>[data-field]{flex-basis:7rem}
+ .effect-playground .effect-fields>.is-wide{flex-basis:11rem}
+}
+@media(prefers-reduced-motion:no-preference){
+ .effect-node:last-child b{animation:effect-resolve .42s cubic-bezier(.2,.7,.16,1.14)}
+ @keyframes effect-resolve{0%,22%{color:transparent;background:var(--fx-blue);transform:scale(.91,.36);border-radius:1.8rem;box-shadow:0 0 18px #338aff77}75%{transform:scale(1.045)}}
+}
+@container effect (max-width: 43rem){
+ .effect-playground .effect-library{order:3;max-width:100%;flex-basis:100%}
+ .effect-playground .effect-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .effect-shortcuts button{flex-basis:45%;font-size:.74rem}
+ .effect-hero{gap:.65rem;grid-template-columns:auto minmax(0,1fr);padding:.9rem}
+ .effect-hero>div:nth-child(2){display:contents}
+ .effect-hero p.effect-description{grid-column:1/4;grid-row:2}
+ .effect-hero .effect-actions:last-child{grid-column:3;grid-row:1}
+ .effect-playground .effect-fields{padding:.8rem;gap:.6rem}
+ .effect-playground .effect-fields>[data-field]{flex-basis:7rem}
+ .effect-playground .effect-fields>.is-wide{flex-basis:100%}
+ .effect-playground .effect-output{padding:.5rem .8rem .8rem}
+ .effect-flow{gap:.62rem}
+ .effect-node b{min-width:2.85rem;min-height:2.85rem;font-size:1rem}
+ .effect-playground .effect-output-header,.effect-playground .effect-code-header{padding:.75rem .8rem 0}
+ .effect-playground pre.effect-code{padding:.7rem .8rem 1rem}
+}
