@@ -136,6 +136,7 @@ fn effect_composition_and_races_preserve_outcomes_and_ownership() {
         ("effect_race.mika", 31),
         ("effect_operators.mika", 27),
         ("effect_runtime.mika", 28),
+        ("effect_generic.mika", 23),
     ] {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/native")
@@ -168,4 +169,31 @@ fn effect_composition_and_races_preserve_outcomes_and_ownership() {
             );
         }
     }
+}
+
+#[test]
+fn fx_rejects_wrong_closure_types_and_arity() {
+    let file = std::env::temp_dir().join(format!("fx-negative-{}.mika", std::process::id()));
+    for (expr, reason) in [
+        ("Fx::apply::<int,bool>(1, |x| x + 1)", "bool"),
+        ("Fx::apply::<int,int>(1, |x,y| x + y)", "parameter"),
+        ("Fx::apply::<int>(1, |x| x)", "type argument"),
+    ] {
+        std::fs::write(
+            &file,
+            format!("import {{ Fx }} from @effect\nfunc main() {{\n    println({expr})\n}}\n"),
+        )
+        .unwrap();
+        let result = Command::new(env!("CARGO_BIN_EXE_astra"))
+            .arg("run")
+            .arg(&file)
+            .output()
+            .unwrap();
+        let message = String::from_utf8_lossy(&result.stderr).to_lowercase();
+        assert!(
+            !result.status.success() && message.contains(reason),
+            "{expr}: {message}"
+        );
+    }
+    std::fs::remove_file(file).unwrap();
 }

@@ -1033,3 +1033,8 @@ class EffectRuntime {
     EffectResult match_value(failure: int, success: int) { return __effect_step(self.handle,234,failure,success) }
     EffectResult match_cause(failure: int, success: int) { return __effect_step(self.handle,235,failure,success) }
 }
+
+// Generic plans are specialized by Astra at their call sites.
+class Fx {
+    marker: int
+}

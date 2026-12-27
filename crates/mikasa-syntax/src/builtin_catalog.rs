@@ -86,7 +86,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_schema" {
         "Bounded JSON schema validation, defaults, constraints and JSON Pointer error paths. Shared Astra hosted and Rust implementation."
     } else if canonical == "native_effect" {
-        "EffectRuntime with native plans, cooperative fibers, contexts, transactions, queues, streams, metrics and spans. Explicit outcomes with defect handling, deferred checked integer/real task and sleep operations, ordered bounded collections, retry/cleanup, monotonic deadlines. Host plans use Astra tasks or Tokio; no arbitrary lazy closures."
+        "EffectRuntime with native plans, cooperative fibers, contexts, transactions, queues, streams, metrics and spans. Explicit outcomes with defect handling, deferred checked integer/real task and sleep operations, ordered bounded collections, retry/cleanup, monotonic deadlines. Host plans use Astra tasks or Tokio. Fx specializes generic local plans with typed Mikasa closures and captures."
     } else if canonical == "native_container" {
         "ContainerEngine executes an explicitly selected Docker/Podman CLI and returns captured process results. VM, owned VM, JIT, service-backed AOT and Rust; the external container engine remains required."
     } else if canonical == "native_c" {

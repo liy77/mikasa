@@ -585,3 +585,12 @@
  .effect-companion .effect-live-flow .effect-node{max-width:100%;min-width:0;font-size:.69rem}
  .effect-companion .effect-rt-result{font-size:.68rem;padding-inline:.5rem}
 }
+
+/* Keep generated snippets legible in the guide and the standalone lab. */
+.effect-playground .effect-code code[data-lang] .tok-keyword{color:var(--code-keyword,#bca1ff)}
+.effect-playground .effect-code code[data-lang] .tok-function{color:var(--code-function,#ffcd78)}
+.effect-playground .effect-code code[data-lang] .tok-type{color:var(--code-type,#8adaff)}
+.effect-playground .effect-code code[data-lang] .tok-number{color:var(--code-number,#ff9867)}
+.effect-playground .effect-code code[data-lang] .tok-string{color:var(--code-string,#47e6ac)}
+.effect-playground .effect-code code[data-lang] .tok-property{color:var(--code-attribute,#ffaa77)}
+.effect-playground .effect-code code[data-lang] .tok-operator{color:var(--code-operator,#b4a7ec)}

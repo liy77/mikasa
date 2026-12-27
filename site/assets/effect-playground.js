@@ -1069,10 +1069,11 @@ export async function mount(root){
     const native=find('.effect-frame'),badge=find('.effect-engine-badge');
     const bar=create('div',{class:'effect-switch',role:'group','aria-label':t('Runtime','Motor')});
     const local=create('button',{type:'button','aria-pressed':'true'},'Mikasa · @effect');
-    const advanced=create('button',{type:'button','aria-pressed':'false'},t('EffectRuntime · Advanced','EffectRuntime · Avançado'));
+    const advanced=create('button',{type:'button','aria-pressed':'false'},t('State & tasks','Estado e tarefas'));
     const host=create('div',{class:'effect-companion'});
-    bar.append(local,advanced);native.before(bar);native.after(host);host.hidden=true;
-    let runtime,pending,serial=0;
+    const typed=create('button',{type:'button','aria-pressed':'false'},t('Generics & closures','Genéricos e closures'));
+    bar.append(local,advanced,typed);native.before(bar);native.after(host);host.hidden=true;
+    let runtime,pending,serial=0,catalog=[],generic=false;
     const categories={
       create:t('Create','Criar'), errors:t('Errors','Erros'),time:t('Time','Tempo'),
       concurrency:t('Concurrency','Concorrência'),scope:t('Services','Serviços'),runtime:t('Runtime','Execução')
@@ -1097,20 +1098,21 @@ export async function mount(root){
     const flow=create('div',{class:'effect-live-flow effect-scene','aria-live':'polite'});
     const outcome=create('div',{class:'effect-rt-result','aria-live':'polite'});
     const examples=create('div',{class:'effect-rt-code'});
-    const source=create('pre',{class:'effect-code'}),language=create('code');
+    const source=create('pre',{class:'effect-code'}),language=create('code',{'data-lang':'mikasa'});
     const copyCode=button(t('Copy','Copiar'),async()=>{
       try{await navigator.clipboard.writeText(language.textContent);copyCode.textContent=t('Copied','Copiado');}
       catch{const range=document.createRange();range.selectNodeContents(language);window.getSelection().removeAllRanges();window.getSelection().addRange(range);}
     });
     source.append(language);examples.append(create('strong',{},'Mikasa · @effect'),copyCode);
     const explanation=create('p',{class:'effect-rt-help'});
+    const intro=create('p',{class:'effect-rt-help'});
     let sample,rows=[],active=-1;
     function showSource(){
       if(!sample)return;
       copyCode.textContent=t('Copy','Copiar');
       const snippet=runtime.program(sample,integer(number.value,1,50));
       language.innerHTML=highlight(snippet,'mikasa');
-      explanation.textContent=t('Each pair of lines prints status and value. The last line closes the runtime. Times are logical milliseconds.',
+      explanation.textContent=generic?t('For Fx::access and Fx::make, the types are success, error and environment. Change n to see the three printed values.','Em Fx::access e Fx::make, os tipos indicam sucesso, erro e ambiente. Mude n para ver os três valores impressos.'):t('Each pair of lines prints status and value. The last line closes the runtime. Times are logical milliseconds.',
         'Cada par de linhas imprime o status e o valor. A última linha fecha o ambiente. Os tempos são milissegundos do relógio lógico.');
     }
     function errorName(code){
@@ -1127,7 +1129,7 @@ export async function mount(root){
       else if(state==='failure'||state==='fatal'){
         errorTile(box,state,value);
         const hint=box.querySelector('.effect-kaboom');
-        hint.textContent=state==='fatal'?t('Defect','Defeito'):errorName(value);
+        hint.textContent=state==='fatal'?t('Defect','Defeito'):generic&&sample.id==='catch'?t('Out of stock','Sem estoque'):errorName(value);
       }else if(state==='cancelled')box.innerHTML=glyph(resultGlyphs.cancelled);
       else if(state==='waiting')box.innerHTML=glyph('<path fill="currentColor" stroke="none" d="M12 1Q13 1 14 9Q23 11 23 12T14 15Q13 23 12 23T10 15Q1 13 1 12T10 9Q11 1 12 1"/>');
       else box.textContent=String(value);
@@ -1149,7 +1151,7 @@ export async function mount(root){
       action.setAttribute('aria-label',phase==='running'?t('Stop','Parar'):t('Run','Executar'));
       host.dataset.state=phase;
       summary.textContent=(phase==='running'?t('Step ','Etapa ')+(active+1)+' / '+total+' · ':'')+
-        'EffectRuntime.'+sample.steps[Math.max(0,active)][0];
+        (generic?'Fx · ':'EffectRuntime.')+sample.steps[Math.max(0,active)][0];
       if(rows.length){
         outcome.replaceChildren(...rows.map((r,i)=>{
           const line=create('span',{class:'effect-rt-row','data-state':stateOf(r)});
@@ -1165,7 +1167,7 @@ export async function mount(root){
     }
     function selectSample(){
       cancelRun();
-      sample=runtime.catalog.find(item=>item.id===picker.value);
+      sample=catalog.find(item=>item.id===picker.value);
       for(const node of nav.children)node.setAttribute('aria-pressed',String(node.dataset.group===sample?.group));
       for(const node of [hero,flow,examples,source,explanation])node.hidden=!sample;
       if(!sample){outcome.textContent=t('No matches','Nenhum exemplo encontrado');return;}
@@ -1176,7 +1178,7 @@ export async function mount(root){
       const normalize=s=>s.toLowerCase().replace(/^effect(runtime)?[.:]+/,'').replaceAll('_','');
       const query=normalize(search.value);
       picker.replaceChildren();
-      for(const item of runtime.catalog){
+      for(const item of catalog){
         if(group&&item.group!==group)continue;
         if(query&&![item.id,item.pt,item.en,...item.names].some(label=>normalize(label).includes(query)))continue;
         picker.append(create('option',{value:item.id},pt?item.pt:item.en));
@@ -1214,10 +1216,12 @@ export async function mount(root){
     picker.addEventListener('change',selectSample);
     number.addEventListener('change',()=>{number.value=integer(number.value,1,50);selectSample();});
     const nativeNote=find('.effect-notes');
-    async function switchTo(enabled,id){
+    async function switchTo(enabled,id,useFx=false){
+      generic=useFx;
       const ticket=++serial;
       cancelRun();stop();
-      local.setAttribute('aria-pressed',String(!enabled));advanced.setAttribute('aria-pressed',String(enabled));
+      local.setAttribute('aria-pressed',String(!enabled));advanced.setAttribute('aria-pressed',String(enabled&&!generic));
+      typed.setAttribute('aria-pressed',String(generic));
       native.hidden=library.hidden=nativeNote.hidden=enabled;host.hidden=!enabled;
       if(!enabled){select(tab);return;}
       badge.dataset.engine='wasm';badge.lastChild.textContent=' WASM · @effect';
@@ -1225,15 +1229,23 @@ export async function mount(root){
       try{
         runtime??=await import(versionedAsset('./effect-runtime.js').href);
         if(ticket!==serial)return;
-        host.replaceChildren(nav,choices,hero,flow,outcome,examples,source,explanation);
+        catalog=generic?runtime.typedCatalog:runtime.catalog;
+        intro.textContent=generic?t('Fx builds a reusable plan. A closure like |x| x + fee reads fee from its surroundings. Run the plan with run or fold.',
+          'Fx cria um plano reutilizável. Uma closure como |x| x + taxa usa a taxa definida fora dela. Execute o plano com run ou fold.'):
+          t('EffectRuntime is a local session for tasks, queues and services. open creates the session and close releases it.',
+            'EffectRuntime é uma sessão local para tarefas, filas e serviços. open cria a sessão e close libera os recursos.');
+        search.placeholder=generic?t('Find e.g. map','Busque por map'):t('Find e.g. forkChild','Busque por forkChild');
+        host.replaceChildren(intro,...(generic?[]:[nav]),choices,hero,flow,outcome,examples,source,explanation);
         search.value='';filter(null,id??sample?.id);
       }catch(error){host.textContent=t('Could not load the native examples.','Não foi possível carregar os exemplos nativos.');console.error(error);}
     }
     local.addEventListener('click',()=>switchTo(false));
+    typed.addEventListener('click',()=>switchTo(true,undefined,true));
     advanced.addEventListener('click',()=>switchTo(true));
     window.addEventListener('pagehide',cancelRun);
     const query=new URL(location.href).searchParams.get('effect');
-    if(/^(rt|ts)\./.test(query))void switchTo(true,query.slice(3));
+    if(query?.startsWith('fx.'))void switchTo(true,query.slice(3),true);
+    else if(/^(rt|ts)\./.test(query))void switchTo(true,query.slice(3));
     return {active:()=>!host.hidden,play};
   }
   const setStatus=(en,br,state='idle')=>{

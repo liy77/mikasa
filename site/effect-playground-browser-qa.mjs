@@ -376,6 +376,13 @@ try {
    await js('document.querySelector("[data-effect-tab=outcome]").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));');
    assert.equal(await js('document.querySelector("[data-effect-tab=cleanup]").getAttribute("aria-selected")'),'true');
    await select('outcome');
+   for(const [index,count] of [[1,75],[2,10]]){
+    await js('document.querySelectorAll(".effect-switch button")['+index+'].click()');
+    await eventually(()=>js('document.querySelector(".effect-companion select")?.options.length === '+count),'native examples');
+    const palette=await js('new Set(Array.from(document.querySelectorAll(".effect-companion code[data-lang=mikasa] span"),n=>getComputedStyle(n).color)).size');
+    assert.ok(palette>=4,'Mikasa example syntax colors');
+   }
+   await js('document.querySelector(".effect-switch button").click()');
    if(process.env.MIKASA_EFFECT_QA_SCREENSHOTS){
     const out=process.env.MIKASA_EFFECT_QA_SCREENSHOTS;await fs.mkdir(out,{recursive:true});
     await js('document.querySelector("[data-effect-playground]").scrollIntoView({block:"start"})');

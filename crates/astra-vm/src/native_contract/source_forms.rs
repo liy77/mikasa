@@ -2928,7 +2928,10 @@ fn walk_stmt(stmt: &Stmt, visit: &mut dyn FnMut(&Expr) -> Check<()>) -> Check<()
     Ok(())
 }
 
-fn walk_expr_mut(expr: &mut Expr, visit: &mut dyn FnMut(&mut Expr) -> Check<()>) -> Check<()> {
+pub(crate) fn walk_expr_mut(
+    expr: &mut Expr,
+    visit: &mut dyn FnMut(&mut Expr) -> Check<()>,
+) -> Check<()> {
     match &mut expr.kind {
         E::Member { base, .. } => visit(base)?,
         E::Call { callee, args, .. } => {
@@ -3011,7 +3014,10 @@ fn walk_expr_mut(expr: &mut Expr, visit: &mut dyn FnMut(&mut Expr) -> Check<()>)
     Ok(())
 }
 
-fn walk_stmt_mut(stmt: &mut Stmt, visit: &mut dyn FnMut(&mut Expr) -> Check<()>) -> Check<()> {
+pub(crate) fn walk_stmt_mut(
+    stmt: &mut Stmt,
+    visit: &mut dyn FnMut(&mut Expr) -> Check<()>,
+) -> Check<()> {
     match stmt {
         Stmt::Let {
             value: Some(value), ..

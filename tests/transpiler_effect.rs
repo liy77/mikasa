@@ -82,6 +82,7 @@ fn effect_plans_and_tasks_share_real_rust_runtime() {
         (include_str!("../examples/native/effect_race.mika"), 31),
         (include_str!("../examples/native/effect_operators.mika"), 27),
         (include_str!("../examples/native/effect_runtime.mika"), 28),
+        (include_str!("../examples/native/effect_generic.mika"), 23),
     ] {
         fs::write(f.0.join("main.mika"), example).unwrap();
         let out = Command::new(cli)

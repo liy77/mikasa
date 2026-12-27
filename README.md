@@ -149,7 +149,7 @@ func main() {
 }
 ```
 
-Run with `mikasa run --services main.mika`. Output: `42`. The current [Effect API](./docs/en/native-effect.md) is a small, synchronous, explicit result-and-policy library; it does not implement TypeScript Effect's generic lazy runtime.
+Run with `mikasa run --services main.mika`. Output: `42`. The [Effect API](./docs/en/native-effect.md) includes [generic Fx plans with captured Mikasa closures](./examples/native/effect_generic.mika). Use EffectRuntime for stateful tasks, queues and services.
 
 ### Real network messaging
 

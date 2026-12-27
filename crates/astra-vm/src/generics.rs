@@ -2,6 +2,8 @@
 //! No type erasure, host-language fallback or implicit trait dispatch.
 #![forbid(unsafe_code)]
 
+mod fx;
+pub(crate) use fx::has_fx;
 pub(crate) mod phantom;
 mod types;
 
@@ -170,6 +172,7 @@ struct Key {
 }
 
 struct State {
+    fx: bool,
     templates: Vec<Template>,
     aliases: types::Aliases,
     phantom: phantom::Records,
@@ -195,7 +198,7 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
                 "generic methods and nested type aliases are not supported by Astra".into(),
             );
         }
-        return Ok(());
+        return fx::lower(program);
     }
     let concrete_names: HashSet<_> = program
         .items
@@ -221,6 +224,7 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
         })
         .collect();
     let mut state = State {
+        fx: has_fx(program),
         templates: Vec::new(),
         aliases: HashMap::new(),
         phantom,
@@ -425,7 +429,7 @@ pub(crate) fn expand(program: &mut Program) -> Check<()> {
     }
     items.extend(state.phantom.finish());
     program.items = items;
-    Ok(())
+    fx::lower(program)
 }
 
 fn nested_generic(item: &Item) -> bool {
@@ -771,6 +775,25 @@ impl Walk<'_> {
                         }
                     }
                 } else {
+                    if !self.types.is_empty()
+                        && !self.validate_only
+                        && self.state.fx
+                        && (matches!(&callee.kind,ExprKind::Path{segments} if segments.first().is_some_and(|name| name=="Fx"))
+                            || matches!(&callee.kind,ExprKind::Member{field,..} if matches!(field.as_str(),"map"|"map_error"|"recover"|"fold"|"flat_map"|"provide"|"zip_with")))
+                    {
+                        if let Some(raw) = turbofish {
+                            let mut args = Vec::new();
+                            for name in type_list(raw, e.span)? {
+                                args.push(match self.types.iter().find(|(key, _)| key == name) {
+                                    Some((_, Type::Int)) => "int",
+                                    Some((_, Type::Bool)) => "bool",
+                                    Some((_, Type::Str)) => "str",
+                                    _ => name,
+                                });
+                            }
+                            *raw = format!("<{}>", args.join(","));
+                        }
+                    }
                     self.expr(callee)?;
                 }
             }

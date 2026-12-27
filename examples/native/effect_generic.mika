@@ -1,0 +1,61 @@
+import { Fx } from @effect
+
+func<T> T through(value: T) {
+    return Fx::apply::<T,T>(value, |x| x)
+}
+
+func int twice(n: int) {
+    return n * 2
+}
+
+func observe(value: bool) {
+    println(value)
+}
+
+func main() {
+    println(through::<int>(19) == 19)
+    println(through::<bool>(true))
+    println(Fx::apply::<int,int>(2, |x| Fx::apply::<int,int>(1, |z| z + x)) == 3)
+    fee = 3
+    limit = 10
+    price = Fx::access::<int,int,int>(|env| env + fee)
+    println(price.map::<int>(twice).fold::<int>(3, |e| e, |v| v) == 12)
+    doubled = price.map::<int>(|x| twice(x))
+    check = doubled.map::<bool>(|x| x >= limit)
+    println(check.fold::<bool>(4, |e| false, |ok| ok))
+    println(check.fold::<bool>(1, |e| true, |ok| !ok))
+    denied = Fx::fail::<int,int,int>(-7)
+    cleanup = denied.ensuring(|r| observe(r == 9))
+    println(cleanup.fold::<int>(9, |e| e, |x| x) == -7)
+    fixed = denied.catch_all(|e| fee - e)
+    println(fixed.fold::<int>(1, |e| e, |x| x) == 10)
+    println(Fx::apply::<int,int>(4, |x| x * x + fee) == 19)
+    _env = 5
+    _x = 7
+    edge = price.map::<int>(|x| x + _env + _x)
+    println(edge.fold::<int>(4, |e| e, |x| x) == 19)
+    factor = |x| x * fee
+    println(Fx::apply::<int,int>(4, factor) == 12)
+    println(Fx::combine::<int,bool,int>(4, true, |x, b| { if b { return x + fee } return x }) == 7)
+    small = Fx::make::<int,int,int>(|x| {
+        if x > limit { return Err(-1) }
+        return Ok(x)
+    })
+    next = small.flat_map::<int>(|x| price.run(x))
+    println(next.fold::<int>(5, |e| e, |x| x) == 8)
+    println(next.fold::<int>(18, |e| e, |x| x) == -1)
+    changed = denied.map_error::<bool>(|e| e < 0)
+    println(changed.fold::<bool>(1, |e| e, |x| false))
+    fallback = denied.recover::<bool>(|e| Ok(0 - e))
+    println(fallback.fold::<int>(4, |e| 0, |x| x) == 7)
+    adapted = price.provide::<bool>(|b| { if b { return 4 } return 0 })
+    println(adapted.fold::<int>(true, |e| e, |x| x) == 7)
+    add = Fx::succeed::<int,int,int>(5)
+    total = price.zip_with::<int,int>(add, |x, y| x + y)
+    println(total.fold::<int>(2, |e| e, |x| x) == 10)
+    enough = price.filter_or_fail(|x| x >= limit, |x| x - limit)
+    println(enough.fold::<int>(3, |e| e, |x| x) == -4)
+    tapped = price.tap(|x| observe(x == 6))
+    done = tapped.ensuring(|r| observe(r == 3))
+    println(done.fold::<int>(3, |e| e, |x| x) == 6)
+}

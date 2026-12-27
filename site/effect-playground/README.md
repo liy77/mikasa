@@ -21,4 +21,6 @@ The standalone crate has no dependencies; the committed WASM allows Pages
 builds without a Rust toolchain or network access. Tests instantiate the
 actual WASM, validate outcomes and preserve the native policy semantics.
 
-The advanced tab runs 75 native programs with 219 EffectRuntime commands plus open and close. The module effect-runtime.js contains integer arguments and method names. The same Rust implementation in std/native_effect_runtime.rs handles Astra, generated Rust and WASM. The interactive tests check catalog coverage, resource release, bounds and failure paths. Rebuild the committed WASM after changing this shared file. The capsule stays horizontal. Only its highlight moves when motion is enabled.
+The State & tasks tab runs 75 native programs with 219 EffectRuntime commands plus open and close. The module effect-runtime.js contains integer arguments and method names. The same Rust implementation in std/native_effect_runtime.rs handles Astra, generated Rust and WASM. The interactive tests check catalog coverage, resource release, bounds and failure paths. Rebuild the committed WASM after changing this shared file. The capsule stays horizontal. Only its highlight moves when motion is enabled.
+
+The Generics & closures tab pairs ten copyable Mikasa programs with compiled examples using std/native_effect_fx.rs. The typed_demo WASM export evaluates the closures. The UI selects an input, formats boolean values and animates the three printed lines. Keep the lesson numbers in sync with typedCatalog in assets/effect-runtime.js.

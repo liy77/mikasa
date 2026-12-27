@@ -452,3 +452,25 @@ test('runtime captures plans at fork and registration, and pending fibers are ca
  assert.equal(rows[7].value,7);assert.equal(rows[8].value,7);assert.equal(rows[9].value,7);
  assert.equal(rows[12].status,-8);assert.equal(rows[14].status,-10);
 });
+
+test('typed Fx examples execute closures with captures and distinct success and error types in WASM',async()=>{
+ const {typedCatalog,execute,program}=await import('./assets/effect-runtime.js');
+ assert.equal(typedCatalog.length,10);
+ for(const n of [1,4,8,10,12,13,50]){
+   const expected={map:[n,n+3,2*(n+3)],bool:[n,10,n>=10],apply:[n,3,n*n+3],
+     catch:[n,n>12?-7:5*n,n>12?0:5*n],flat_map:[n,n+1,5*(n+1)],zip_with:[n,n*3,n*3+5],
+     filter:[n,8,n<8?n-8:n],provide:[n,n*5,(n+2)*5],recover:[-7,true,n],combine:[n,n>=10,n>=10?n+3:n]};
+   for(const demo of typedCatalog){
+     assert.deepEqual((await execute(e,demo,n)).map(r=>r.value),expected[demo.id],demo.id);
+     const code=program(demo,n);
+     assert.ok(code.startsWith('import { Fx } from @effect'));
+     assert.ok(code.includes('n = '+n+'\n'));
+     assert.doesNotMatch(code,/@js|EffectRuntime/);
+   }
+ }
+ const recovered=await execute(e,typedCatalog.find(s=>s.id==='catch'),13);
+ assert.deepEqual(recovered.map(row=>row.status),[0,-7,0]);
+ assert.throws(()=>program(typedCatalog[0],0),RangeError);
+ await assert.rejects(execute(e,typedCatalog[0],51),RangeError);
+ assert.equal(e.typed_demo(-1,1n,0),-(1n<<63n));
+});

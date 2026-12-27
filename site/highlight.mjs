@@ -238,7 +238,7 @@ function highlightSource(source, language, emit) {
       if (constants.has(value) && (code || /^(true|false|null)$/.test(value))) kind = 'constant';
       else if (code && keyword.has(value)) kind = 'keyword';
       else if (code && (types.has(value) || typeName.test(value))) kind = 'type';
-      else if (code && at(call, source, end)) kind = 'function';
+      else if (code && (at(call, source, end) || source.startsWith('::<', end))) kind = 'function';
       else if (inInterpolation) kind = 'variable';
       i = emit(kind, end);
     } else if (code && (token = at(operator, source, i))) {

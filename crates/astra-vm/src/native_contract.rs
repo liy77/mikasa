@@ -24,7 +24,7 @@ mod reference_calls;
 mod reserved_libraries;
 mod resource_drop;
 mod result;
-mod source_forms;
+pub(crate) mod source_forms;
 pub(crate) use source_forms::link_sync;
 mod tuple_vector;
 use liveness::{Liveness, Point};
@@ -345,8 +345,16 @@ fn prepare_backend_inner(
     reserved_libraries::reject_unsupported_imports(&program.items)?;
     mikasa_syntax::repr::expand_astra(&mut program).map_err(|e| error(e.span, &e.message))?;
     crate::native_derives::expand(&mut program)?;
+    // Fx.map is a plan combinator. Specialize it before source_forms
+    // infers a vector type for ordinary map/filter closures.
+    let fx = crate::generics::has_fx(&program);
+    if fx {
+        crate::generics::expand(&mut program)?;
+    }
     checked_source::prepare_early(&mut program, jit)?;
-    crate::generics::expand(&mut program)?;
+    if !fx {
+        crate::generics::expand(&mut program)?;
+    }
     let checked_results = result::lower(&mut program, native_text)?;
     resource_drop::lower(&mut program)?;
     let named_adts = named_adt::lower(&mut program)?;

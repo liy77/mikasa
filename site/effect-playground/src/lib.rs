@@ -3,6 +3,7 @@
 mod effect {
     include!("../../../std/native_effect.rs");
     include!("../../../std/native_effect_collections.rs");
+    include!("../../../std/native_effect_fx.rs");
     pub mod runtime {
         include!("../../../std/native_effect_runtime.rs");
     }
@@ -339,4 +340,84 @@ pub extern "C" fn session(id: i64, op: i64, a: i64, b: i64) -> i64 {
     } else {
         sessions.dispatch(id, op, a, b)
     }
+}
+
+// These examples execute statically compiled native closures. The browser
+// selects a lesson, its input and one of the three observable values.
+#[no_mangle]
+pub extern "C" fn typed_demo(mode: i32, n: i64, field: i32) -> i64 {
+    use effect::Fx;
+    if !(1..=50).contains(&n) || !(0..=2).contains(&field) {
+        return i64::MIN;
+    }
+    let row = match mode {
+        0 => {
+            let fee = 3;
+            let price = Fx::access::<i64, i64, i64>(|env| env + fee);
+            let total = price.map::<i64>(|x| x * 2);
+            [n, price.run(n).unwrap(), total.run(n).unwrap()]
+        }
+        1 => {
+            let limit = 10;
+            let base = Fx::succeed::<i64, i64, i64>(n);
+            let check = base.map::<bool>(|x| x >= limit);
+            [n, limit, check.fold(0, |_| -1, i64::from)]
+        }
+        2 => {
+            let fee = 3;
+            let square = |x| x * x + fee;
+            [n, fee, Fx::apply::<i64, i64>(n, square)]
+        }
+        3 => {
+            let stock = 12;
+            let bill = Fx::make::<i64, i64, i64>(|x| if x > stock { Err(-7) } else { Ok(x * 5) });
+            let safe = bill.catch_all(|_| 0);
+            [n, bill.run(n).unwrap_or_else(|e| e), safe.run(n).unwrap()]
+        }
+        4 => {
+            let rate = 5;
+            let quantity = Fx::access::<i64, i64, i64>(|r| r + 1);
+            let bill = Fx::access::<i64, i64, i64>(|x| x * rate);
+            let total = quantity.flat_map::<i64>(|x| bill.run(x));
+            [n, quantity.run(n).unwrap(), total.run(n).unwrap()]
+        }
+        5 => {
+            let cost = Fx::access::<i64, i64, i64>(|x| x * 3);
+            let shipping = Fx::succeed::<i64, i64, i64>(5);
+            let sum = cost.zip_with(shipping, |a, b| a + b);
+            [n, cost.run(n).unwrap(), sum.run(n).unwrap()]
+        }
+        6 => {
+            let min = 8;
+            let base = Fx::succeed::<i64, i64, i64>(n);
+            let valid = base.filter_or_fail(|x| x >= min, |x| x - min);
+            [n, min, valid.fold(0, |e| e, |v| v)]
+        }
+        7 => {
+            let price = Fx::access::<i64, i64, i64>(|x| x * 5);
+            let local = price.provide::<i64>(|x| x + 2);
+            [n, price.run(n).unwrap(), local.run(n).unwrap()]
+        }
+        8 => {
+            let failed = Fx::fail::<i64, i64, i64>(-7);
+            let error = failed.map_error::<bool>(|e| e < 0);
+            let fixed = error.recover::<i64>(|b| if b { Ok(n) } else { Err(-2) });
+            [
+                -7,
+                i64::from(error.run(0).unwrap_err()),
+                fixed.run(0).unwrap(),
+            ]
+        }
+        9 => {
+            let bonus = 3;
+            let enabled = n >= 10;
+            [
+                n,
+                i64::from(enabled),
+                Fx::combine(n, enabled, |x, b| if b { x + bonus } else { x }),
+            ]
+        }
+        _ => return i64::MIN,
+    };
+    row[field as usize]
 }

@@ -304,14 +304,97 @@ export const catalog = [
   return {id,group,en,pt,steps,names};
 });
 
-function calls(sample,n){
+// Each source prints the same three values produced by the compiled lesson.
+export const typedCatalog=[
+  ["map","Map a price with a captured fee","Some a taxa capturada e dobre o preço","n access map",`fee = 3
+price = Fx::access::<int,int,int>(|env| env + fee)
+total = price.map::<int>(|x| x * 2)
+println(n)
+println(price.fold::<int>(n, |e| e, |x| x))
+println(total.fold::<int>(n, |e| e, |x| x))`],
+  ["bool","Change the success type to bool","Transforme o sucesso de int em bool","n limit map",`limit = 10
+base = Fx::succeed::<int,int,int>(n)
+check = base.map::<bool>(|x| x >= limit)
+println(n)
+println(limit)
+println(check.fold::<bool>(0, |e| false, |b| b))`, [2]],
+  ["apply","Pass a local closure as an argument","Passe uma closure local como argumento","n fee apply",`fee = 3
+square = |x| x * x + fee
+println(n)
+println(fee)
+println(Fx::apply::<int,int>(n, square))`],
+  ["catch","Recover when stock runs out","Recupere a falha de estoque","n make catch_all",`stock = 12
+bill = Fx::make::<int,int,int>(|x| {
+    if x > stock { return Err(-7) }
+    return Ok(x * 5)
+})
+safe = bill.catch_all(|e| 0)
+println(n)
+println(bill.fold::<int>(n, |e| e, |x| x))
+println(safe.fold::<int>(n, |e| e, |x| x))`],
+  ["flat_map","Run a second plan with the first result","Use o resultado como entrada de outro plano","n access flat_map",`rate = 5
+quantity = Fx::access::<int,int,int>(|r| r + 1)
+bill = Fx::access::<int,int,int>(|x| x * rate)
+total = quantity.flat_map::<int>(|x| bill.run(x))
+println(n)
+println(quantity.fold::<int>(n, |e| e, |x| x))
+println(total.fold::<int>(n, |e| e, |x| x))`],
+  ["zip_with","Add shipping with a two-argument closure","Some o frete com uma closure de dois argumentos","n cost zip_with",`cost = Fx::access::<int,int,int>(|x| x * 3)
+shipping = Fx::succeed::<int,int,int>(5)
+sum = cost.zip_with::<int,int>(shipping, |a, b| a + b)
+println(n)
+println(cost.fold::<int>(n, |e| e, |x| x))
+println(sum.fold::<int>(n, |e| e, |x| x))`],
+  ["filter","Return the missing quantity below eight","Calcule quanto falta para oito unidades","n min fold",`min = 8
+base = Fx::succeed::<int,int,int>(n)
+valid = base.filter_or_fail(|x| x >= min, |x| x - min)
+println(n)
+println(min)
+println(valid.fold::<int>(0, |e| e, |x| x))`],
+  ["provide","Adapt the input environment","Adapte o ambiente de entrada","n price provide",`price = Fx::access::<int,int,int>(|x| x * 5)
+local = price.provide::<int>(|x| x + 2)
+println(n)
+println(price.fold::<int>(n, |e| e, |x| x))
+println(local.fold::<int>(n, |e| e, |x| x))`],
+  ["recover","Convert the error type and recover","Mude o tipo do erro e recupere o valor","fail map_error recover",`failed = Fx::fail::<int,int,int>(-7)
+error = failed.map_error::<bool>(|e| e < 0)
+fixed = error.recover::<int>(|b| {
+    if b { return Ok(n) }
+    return Err(-2)
+})
+println(failed.fold::<int>(0, |e| e, |x| x))
+println(error.fold::<bool>(0, |b| b, |x| false))
+println(fixed.fold::<int>(0, |e| e, |x| x))`, [1]],
+  ["combine","Apply a bonus starting at ten","Aplique um bônus a partir de dez","n enabled combine",`bonus = 3
+enabled = n >= 10
+value = Fx::combine::<int,bool,int>(n, enabled, |x, b| {
+    if b { return x + bonus }
+    return x
+})
+println(n)
+println(enabled)
+println(value)`, [1]],
+].map(([id,en,pt,labels,body,booleans=[]],lesson)=>({
+  id,en,pt,body,lesson,booleans,steps:labels.split(' ').map(x=>[x]),names:[body]
+}));
+
+function validateInput(n){
   if(!Number.isSafeInteger(n)||n<1||n>50)throw RangeError('n');
+}
+
+function calls(sample,n){
+  validateInput(n);
   return sample.steps.map(([name,...values])=>({
     name,op:methods[name],args:values.map(x=>x==='n'?n:Number(x))
   }));
 }
 
 export function program(sample,n){
+  if(sample.lesson!==undefined){
+    validateInput(n);
+    return ['import { Fx } from @effect','','func main() {','    n = '+n,
+      ...sample.body.split('\n').map(line=>'    '+line),'}'].join('\n');
+  }
   const lines=['import { EffectRuntime } from @effect','','func main() {','    rt = EffectRuntime::open()',
     '    if rt.handle <= 0 {','        println(rt.handle)','        return','    }'];
   for(const [i,{name,args}] of calls(sample,n).entries()){
@@ -323,6 +406,21 @@ export function program(sample,n){
 }
 
 export async function execute(engine,sample,n,before=()=>{},after=()=>{}){
+  if(sample.lesson!==undefined){
+    validateInput(n);
+    const rows=[];
+    for(const [i,[name]] of sample.steps.entries()){
+      await before(i,name);
+      const value=Number(engine.typed_demo(sample.lesson,BigInt(n),i));
+      if(!Number.isSafeInteger(value))throw RangeError('Unknown Fx lesson');
+      // A folded error is also one of the printed values. Keep its failure tile until recovery.
+      const status=(name==='fail'||name==='make')&&value<0?value:0;
+      const row={name,status,value:sample.booleans.includes(i)?Boolean(value):value,cleanup:0,defect:0};
+      rows.push(row);
+      after(i,row);
+    }
+    return rows;
+  }
   const invoke=(id,op,a=0,b=0)=>Number(engine.session(BigInt(id),BigInt(op),BigInt(a),BigInt(b)));
   const id=invoke(0,0);
   if(id<=0)throw Error('EffectRuntime.open '+id);

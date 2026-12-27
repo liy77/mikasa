@@ -2,7 +2,7 @@
 
 [Português (Brasil)](pt-br/native-effect.md)
 
-Inspired by [Effect v4: Creating Effects](https://effect.website/docs/v4/getting-started/creating-effects), Mikasa models integer results, recoverable failures and defects separately, and provides deferred checked operations, real task waits, sleep, ordered collections, retry policies, cleanup and deadlines. Native effects run on Astra's existing task workers; generated Rust effects use the same Tokio registry as `@async`. It is not a port of TypeScript's generic `Effect<A,E,R>` or arbitrary callback runtime.
+Inspired by [Effect v4: Creating Effects](https://effect.website/docs/v4/getting-started/creating-effects), Mikasa models integer results, recoverable failures and defects separately, and provides deferred checked operations, real task waits, sleep, ordered collections, retry policies, cleanup and deadlines. Native effects run on Astra's existing task workers; generated Rust effects use the same Tokio registry as `@async`. Use `Fx` to describe generic computations with closures.
 
 ## Succeed, fail, die and recover
 
@@ -35,7 +35,7 @@ func main() {
 }
 ```
 
-`sync(op,a,b)` and `try_sync(op,a,b)` construct an `EffectPlan` without starting work. Operations: `0` checked addition, `1` subtraction, `2` multiplication, `3` division, `4` inclusive sum (at most 10,000 terms). Overflow returns failure -1, divide-by-zero -2, invalid range -3, sum limit -11, unknown selector defect -3. `run_pure()` executes only pure plans; `run()` also supports host plans. `succeed_plan(value)`, `fail_plan(code)` and `die_plan(code)` are deferred constants. `try_sync` is an explicitly checked alias, not an exception-catching arbitrary callback. Mikasa's current native ABI does not support general first-class effect closures. `map(op,operand)` supports selectors 0–3 on an already successful value; `map_add`, `map_multiply` and `as_value` are convenient alternatives. `flat_map(next)`, `and_then(next)` and `tap(next)` compose already evaluated results (not lazy callback chains); `tap` retains the first value if the second succeeds. Use a branch or deferred list for lazy sequencing.
+`sync(op,a,b)` and `try_sync(op,a,b)` construct an `EffectPlan` without starting work. Operations: `0` checked addition, `1` subtraction, `2` multiplication, `3` division, `4` inclusive sum (at most 10,000 terms). Overflow returns failure -1, divide-by-zero -2, invalid range -3, sum limit -11, unknown selector defect -3. `run_pure()` executes only pure plans; `run()` also supports host plans. `succeed_plan(value)`, `fail_plan(code)` and `die_plan(code)` are deferred constants. `try_sync` is an explicitly checked alias, not an exception-catching arbitrary callback. For deferred callbacks use `Fx::make`. `map(op,operand)` supports selectors 0–3 on an already successful value; `map_add`, `map_multiply` and `as_value` are convenient alternatives. `flat_map(next)`, `and_then(next)` and `tap(next)` compose already evaluated results (not lazy callback chains); `tap` retains the first value if the second succeeds. Use a branch or deferred list for lazy sequencing.
 
 ## Promise, try_promise and sleep
 
@@ -261,9 +261,56 @@ func main() {
 | [`Effect::exit(plan)`](https://liy77.github.io/mikasa/docs/native-effect/?effect=Effect%3A%3Aexit#effect-playground) | Observe status, value, defect and cleanup in one result. |
 | [`Effect::sandbox(plan)`](https://liy77.github.io/mikasa/docs/native-effect/?effect=Effect%3A%3Asandbox#effect-playground) | Expose a defect code as a recoverable failure. |
 
+## Generics and closures with Fx
+
+[Run the price example](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.map#effect-playground) and change `n` from 4 to 10. The fee stays at 3. The total changes from 14 to 26. The expression `|env| env + fee` is a closure. It reads `fee` from its surrounding scope and receives `env` on each run.
+
+In `Fx::access::<A,E,R>`, **A** is the success value, **E** is the error and **R** is the environment supplied at execution. Here all three are integers. Use `map::<bool>` to change just the success type.
+
+```mikasa
+import { Fx } from @effect
+
+func main() {
+    fee = 3
+    price = Fx::access::<int,int,int>(|env| env + fee)
+    total = price.map::<int>(|x| x * 2)
+    println(total.fold::<int>(4, |e| e, |x| x))
+}
+```
+
+A plan waits for `run(env)` or `fold::<B>(env, error, success)`. The first returns `Result<A,E>`. The second calls only the selected branch and produces a B. Each run repeats the computation. No session is required.
+
+| Operation | Usage |
+| --- | --- |
+| `Fx::succeed`, `Fx::fail` | Store an already computed value or error. |
+| `Fx::access`, `Fx::make` | Read the environment. For make, return Ok or Err. |
+| `map`, `flat_map` | Transform A into B or return Result<B,E> from the next step. |
+| `filter_or_fail`, `zip_with` | Validate a value or combine two successes. Stop on the first failure. |
+| `map_error`, `catch_all`, `recover` | Change the error type, supply a fallback or try another result. |
+| `provide` | Convert a new input into the original environment. |
+| `tap`, `ensuring` | Observe success or run an action with the environment after success or failure. |
+| `Fx::apply`, `Fx::combine`, `Fx::run` | Immediately call a function with one value, two values or an environment producing Result. |
+
+Astra specializes local plans with explicit types. Use immutable bindings and named functions or closures with Mikasa expressions and blocks. For portability prefer `int` and `bool` for success and error. The Result ABI restricts other payloads. Keep plans local and closures outside the session registry. The browser runs precompiled cases in WebAssembly. To change the logic, copy the code to `main.mika` and run `mikasa run --services main.mika`.
+
+### Interactive examples
+
+- [Map a price with a captured fee](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.map#effect-playground)
+- [Change the success type to bool](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.bool#effect-playground)
+- [Pass a local closure as an argument](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.apply#effect-playground)
+- [Recover when stock runs out](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.catch#effect-playground)
+- [Run a second plan with the first result](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.flat_map#effect-playground)
+- [Add shipping with a two-argument closure](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.zip_with#effect-playground)
+- [Return the missing quantity below eight](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.filter#effect-playground)
+- [Adapt the input environment](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.provide#effect-playground)
+- [Convert the error type and recover](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.recover#effect-playground)
+- [Apply a bonus starting at ten](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.combine#effect-playground)
+
 ## Native EffectRuntime
 
-Open **EffectRuntime · Advanced** to run 75 programs. Enter an integer from 1 to 50, press Play and inspect each step. The browser uses the same Rust implementation compiled to WebAssembly. Copied programs use only the built-in Mikasa module. Run them with a recent Mikasa build using `mikasa run --services main.mika` or `mikasa run --backend vm main.mika`.
+**What is EffectRuntime?** It is a local Mikasa session holding queues, tasks, services and the clock across calls. `open()` creates it, `handle` identifies it and `close()` releases resources. Use `Fx` for computations that only need inputs and captures.
+
+Open **State & tasks** to run 75 programs. Enter an integer from 1 to 50, press Play and inspect each step. The browser uses the same Rust implementation compiled to WebAssembly. Copied programs use only the built-in Mikasa module. Run them with a recent Mikasa build using `mikasa run --services main.mika` or `mikasa run --backend vm main.mika`.
 
 Try a stream with input 4. The sequence 4, 5, 6 becomes 8, 10, 12. Taking one item returns 8.
 
@@ -285,7 +332,7 @@ func main() {
 }
 ```
 
-Each operation below returns EffectResult with status, value, defect and cleanup_status. A red step can be part of the exercise. The following handler can still recover. Close every session with rt.close(), which returns a status code. The session has a bounded integer interface, one local queue, one stream, a semaphore and a deferred cell. Use separate sessions for isolated state. Plans and sessions are limited to 64 entries per registry and plans to 64 steps. Each time increment is between 0 and 60000 ms. Callback and fiber APIs use plan IDs and cooperative scheduling. They do not implement arbitrary user closures or generic type inference.
+Each operation below returns EffectResult with status, value, defect and cleanup_status. A red step can be part of the exercise. The following handler can still recover. Close every session with rt.close(), which returns a status code. The session has a bounded integer interface, one local queue, one stream, a semaphore and a deferred cell. Use separate sessions for isolated state. Plans and sessions are limited to 64 entries per registry and plans to 64 steps. Each time increment is between 0 and 60000 ms. Callback and fiber APIs use plan IDs and cooperative scheduling. Use local `Fx` plans for closures with captures.
 
 Common codes include −2 for a closed resource or invalid state, −3 for an invalid argument, −4 for a missing key, −8 for a pending read or timeout, −10 for interruption, −11 for capacity and −12 for a transaction conflict. See `examples/native/effect_runtime.mika` for ownership, overflow and cleanup checks.
 
