@@ -848,18 +848,18 @@ export async function mount(root){
     const catalog=exampleCatalog();
     const library=create('div',{class:'effect-library'});
     const hint=t('Find an example','Buscar exemplo');
-    const search=create('input',{type:'search',placeholder:hint+' · map, retry, timeout…','aria-label':hint,autocomplete:'off'});
+    const search=create('input',{type:'search',placeholder:hint,'aria-label':hint,autocomplete:'off'});
     const results=create('div',{class:'effect-matches'});
     const count=create('span',{'aria-live':'polite'});
     library.append(search,count,results);
     find('.effect-frame').before(library);
     function filterExamples(){
-      const query=search.value.trim().toLowerCase();
-      const matches=catalog.filter(item=>[item.title,item.tab,item.engine].join(' ').toLowerCase().includes(query));
+      const query=search.value.trim().toLowerCase().replace(/[_ ]/g,'');
+      const matches=catalog.filter(item=>[item.title,item.tab,item.engine].join(' ').toLowerCase().replace(/[_ ]/g,'').includes(query));
       count.textContent=matches.length+' / '+catalog.length;
       results.replaceChildren();
-      const featured=['recover','Effect::all_pure','plan.timeout','RetryPolicy::exponential'];
-      const shown=query?matches:featured.map(title=>catalog.find(item=>item.title===title));
+      const shown=query?matches:[];
+      results.hidden=!query;
       for(const item of shown){
         const link=create('button',{type:'button'},item.title);
         link.append(create('small',{},item.engine==='native'?t('Native code','Código nativo'):item.engine==='browser'?t('Browser','Navegador'):'WASM'));
@@ -869,7 +869,7 @@ export async function mount(root){
         });
         results.append(link);
       }
-      if(!matches.length)results.append(create('span',{},t('No examples found','Nenhum exemplo encontrado')));
+      if(query&&!matches.length)results.append(create('span',{},t('No examples found','Nenhum exemplo encontrado')));
     }
     search.addEventListener('input',filterExamples);
     search.addEventListener('keydown',event=>{

@@ -196,3 +196,36 @@
 .effect-matches{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.45rem;max-height:14rem;overflow:auto;padding:.2rem}
 .effect-matches button{display:grid;gap:.22rem;text-align:start;cursor:pointer;overflow-wrap:anywhere;font:600 .8rem/1.4 var(--mono);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.65rem}
 .effect-matches button:hover,.effect-library :focus-visible{outline:2px solid var(--accent-strong);outline-offset:0}
+
+/* Effect workspace */
+.effect-playground .effect-kicker{display:none}
+.effect-playground .effect-playground-header{align-items:center;margin-block-end:.4rem}
+.effect-playground .effect-playground-header h2{margin:0;font-size:1.35rem;letter-spacing:-.035em}
+.effect-playground .effect-intro{color:var(--muted);font-size:.94rem;line-height:1.5}
+.effect-playground .effect-library{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0;position:relative;padding:0;background:var(--surface);border:1px solid var(--line);border-radius:7px;margin:.85rem 0}
+.effect-library input[type=search]{padding:.8rem 1rem;border:none;background:transparent;color:var(--ink);font-size:.95rem}
+.effect-library>span{padding-inline:1rem;color:var(--muted)}
+.effect-library .effect-matches[hidden]{display:none}
+.effect-library .effect-matches{grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));border-top:1px solid var(--line);padding:.5rem}
+.effect-library .effect-matches button{background:transparent;border:none;gap:.15rem;border-radius:4px}
+.effect-library .effect-matches button:hover{background:var(--surface-muted)}
+.effect-playground .effect-frame{border-radius:9px;box-shadow:none}
+.effect-playground .effect-tabs{background:var(--surface);gap:0;padding:0 .5rem}
+.effect-playground .effect-tabs button{background:transparent;border:0;border-bottom:2px solid transparent;border-radius:0;box-shadow:none;color:var(--muted);font-size:.88rem;min-height:3.35rem}
+.effect-playground .effect-tabs button[aria-selected=true]{color:var(--accent-strong);background:transparent;border-bottom-color:currentColor;box-shadow:none}
+.effect-playground .effect-tabs button:hover{background:var(--surface-muted);color:var(--ink)}
+.effect-playground .effect-controls,.effect-playground .effect-results{padding:clamp(.9rem,1.65vw,1.5rem)}
+.effect-playground .effect-controls{background:var(--surface)}
+.effect-playground .effect-description{font-size:.92rem;line-height:1.55}
+.effect-playground .effect-fields label{font-size:.81rem}
+.effect-playground .effect-fields :is(input,select,.effect-picker-button),.effect-playground .effect-actions button{border-radius:6px}
+.effect-playground .effect-actions button[data-effect-run]{background:#b92037;color:white;border-color:transparent}
+.effect-playground .effect-actions button[data-effect-run]:hover{background:#94182c;color:white}
+.effect-playground .effect-output{border-radius:6px;background:var(--paper);box-shadow:none}
+.effect-playground .effect-values{gap:0;border-top:1px solid var(--line);margin-top:.55rem}
+.effect-playground .effect-values div{background:transparent;border:0;border-radius:0;padding:.55rem .35rem;display:flex;align-items:baseline;justify-content:space-between;gap:.3rem}
+.effect-playground .effect-values dt{font-size:.76rem}
+.effect-playground .effect-values dd{font:600 .92rem var(--mono)}
+.effect-playground .effect-code{font-size:.88rem;line-height:1.6;background:var(--paper);border-radius:6px;box-shadow:none}
+@media(min-width:961px){.effect-playground .effect-panel{grid-template-columns:minmax(18rem,.85fr) minmax(0,1.35fr)}}
+@media(max-width:560px){.effect-playground .effect-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}.effect-playground .effect-tabs button{font-size:.82rem;min-height:2.8rem}.effect-playground .effect-values div{display:grid}.effect-playground .effect-results{padding:.8rem}}

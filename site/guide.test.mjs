@@ -46,7 +46,7 @@ test('native guide search focuses, filters and navigates before optional WASM mo
  const empty={setAttribute(){}};
  const labels=[{},{}];
  let links=[{textContent:'Números e coleções',click(){clicks++}},{textContent:'Threads nativas e sync',click(){clicks++}}];
- const guideNav={querySelectorAll(){return links},after(node){assert.equal(node,empty)}};
+ const guideNav={classList:{toggle(name,active){assert.equal(name,'guide-filtering');assert.equal(active,!!field.value)}},querySelectorAll(q){return q==='.docs-group'?[]:links},after(node){assert.equal(node,empty)}};
  const body={};
  const sidebar={querySelector(q){return ({'.guide-search':box,'.docs-guide-list':guideNav,'.guide-disclosure':disclosure,'.guide-body':body})[q]},querySelectorAll(){return labels}};
  runInNewContext(script,{navigator:{},document:{

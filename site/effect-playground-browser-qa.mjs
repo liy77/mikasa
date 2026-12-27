@@ -68,6 +68,17 @@ try {
    await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'},{name:'prefers-color-scheme',value:'dark'}]});
    await call('Page.navigate',{url:base+(locale==='pt-br'?'pt-br/':'')+'native-effect/'});
    await eventually(()=>js('Boolean(document.querySelector("[data-effect-run]:not([disabled])") && document.querySelector(".effect-values"))'),'WASM '+locale+' '+width);
+   if(width===1440){
+     assert.ok(await js('document.querySelector(".docs-guide-list a[aria-current]").getBoundingClientRect().height > 0'));
+     assert.ok(await js('(()=>{const button=document.querySelector(".guide-section-toggle"), link=button.parentElement.nextElementSibling;button.click();const collapsed=getComputedStyle(link).display==="none";button.click();return collapsed&&getComputedStyle(link).display!=="none"})()'));
+     if(await js('document.fullscreenEnabled')){
+       const toggle=()=>call('Runtime.evaluate',{expression:'document.querySelector(".effect-playground .playground-expand").click()',userGesture:true});
+       await toggle();
+       await eventually(()=>js('document.fullscreenElement?.id==="effect-playground"'),'enter lab full screen');
+       await toggle();
+       await eventually(()=>js('!document.fullscreenElement'),'exit lab full screen');
+     }
+   }
    assert.deepEqual(await outcome(),[0,42,0,0]);
    assert.equal(await js('window.effectPlayed.length'),0);
    await run();

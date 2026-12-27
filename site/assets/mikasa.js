@@ -3,6 +3,25 @@
 // The text and every route work without JavaScript. Enable copy only when the
 // browser offers the clipboard API, without adding a permission prompt on load.
 const copyAvailable = navigator.clipboard && typeof navigator.clipboard.writeText === "function";
+if (copyAvailable && document.body?.classList.contains('docs-page')) {
+  const pt = document.documentElement.lang.startsWith('pt');
+  const snippets = document.querySelectorAll('.prose > pre > code[data-lang]');
+  snippets.forEach((code, index) => {
+    if (!code.id) code.id = 'guide-snippet-' + index;
+    const bar = document.createElement('div');
+    bar.className = 'guide-code-header';
+    const label = document.createElement('span');
+    label.textContent = code.dataset.lang === 'mikasa' ? 'Mikasa' : code.dataset.lang;
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.textContent = pt ? 'Copiar' : 'Copy';
+    copy.dataset.copy = '#' + code.id;
+    copy.dataset.copySuccess = pt ? 'Copiado' : 'Copied';
+    copy.dataset.copySelected = pt ? 'Selecionado' : 'Selected';
+    bar.append(label, copy);
+    code.parentElement.before(bar);
+  });
+}
 for (const button of document.querySelectorAll("[data-copy]")) {
   const comparison = button.closest("[data-code-comparison]");
   if (!copyAvailable && !comparison) continue;
@@ -480,8 +499,52 @@ function setupGuideSearch() {
   const disclosure=sidebar?.querySelector('.guide-disclosure');
   const guideBody=sidebar?.querySelector('.guide-body');
   if(!field || !guideNav || !disclosure || !guideBody) return;
+  // Keep the complete link list available without JavaScript. Search can
+  // temporarily reveal links without modifying a reader's open sections.
+  const groups = [...guideNav.querySelectorAll('.docs-group')];
+  for (const [index, heading] of groups.entries()) {
+    const links = [];
+    for (let el = heading.nextElementSibling; el && !el.matches('.docs-group'); el = el.nextElementSibling) {
+      if (el.matches('a')) links.push(el);
+    }
+    if (!links.length) continue;
+    const trigger = document.createElement('button');
+    trigger.type = 'button';
+    trigger.className = 'guide-section-toggle';
+    trigger.textContent = heading.textContent;
+    const update = open => {
+      trigger.setAttribute('aria-expanded', String(open));
+      for (const link of links) link.classList.toggle('group-folded', !open);
+    };
+    update(index === 0 || links.some(link => link.hasAttribute('aria-current')));
+    trigger.addEventListener('click', () => update(trigger.getAttribute('aria-expanded') !== 'true'));
+    heading.replaceChildren(trigger);
+  }
   const clear=box.querySelector('button');
   const portuguese=document.documentElement.lang.toLowerCase().startsWith('pt');
+  if (document.fullscreenEnabled) {
+    for (const lab of document.querySelectorAll('.effect-playground, .uikit-playground, .image-playground')) {
+      const tools = lab.querySelector('.effect-header-tools, .uikit-toolbar, .image-playground-toolbar');
+      if (!tools || !lab.requestFullscreen) continue;
+      const expand = document.createElement('button');
+      expand.type = 'button';
+      expand.className = 'playground-expand';
+      const sync = () => {
+        const active = document.fullscreenElement === lab;
+        expand.textContent = active ? (portuguese ? 'Sair da tela cheia' : 'Exit full screen') : (portuguese ? 'Tela cheia' : 'Full screen');
+        expand.setAttribute('aria-pressed', String(active));
+      };
+      expand.addEventListener('click', async () => {
+        try {
+          if (document.fullscreenElement === lab) await document.exitFullscreen();
+          else await lab.requestFullscreen();
+        } catch { expand.hidden = true; }
+      });
+      document.addEventListener('fullscreenchange', sync);
+      sync();
+      tools.append(expand);
+    }
+  }
   const indexUrl=document.querySelector('meta[name="mikasa-doc-search"]')?.content;
   const prompt=portuguese?(indexUrl?'Buscar na documentação':'Buscar guias'):(indexUrl?'Search documentation':'Search guides');
   const stickyHeader=document.querySelector('.site-header');
@@ -558,6 +621,7 @@ function setupGuideSearch() {
   const filter=()=>{
     const q=normalize(field.value);
     if(q){if(!disclosure.open){disclosure.open=true;scroll.restore();}scroll.filter(true);}
+    guideNav.classList.toggle('guide-filtering', !!q);
     sidebar.querySelectorAll('.docs-group').forEach(label=>label.hidden=!!q);
     // Title-only fallback remains instantaneous and works without network.
     fallback(q);

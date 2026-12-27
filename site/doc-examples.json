@@ -1,7 +1,7 @@
 {
   "format": 1,
-  "toolchainVersion": "mikasa v0.26.12 (build 2026-12-25, commit f8f6d7a)\nMikasa v0.26.12 (build 2026-12-25, commit f8f6d7a)",
-  "toolchainSha256": "cf91a9702e8a965815520cc60d1bb8d96cd979b2c5994d64093a0ac2ee098c4a",
+  "toolchainVersion": "mikasa v0.26.12 (build 2026-12-27, commit af4e73f)\nMikasa v0.26.12 (build 2026-12-27, commit af4e73f)",
+  "toolchainSha256": "43690ee12b05a8524ae924ed1d434046541644d37e7e0678bf9d00c7197d694c",
   "examples": [
     {
       "id": "deprecation-single",
@@ -353,7 +353,7 @@
         "main.mika"
       ],
       "sourceHashes": [
-        "dcd535133958d6d3f30d028dc032175789e5ea7f3fcb8e2ec59e7a87a9453bfc"
+        "5fd4e71223b06289d4ad4194873ac4093efd0800fa3528fae371b1537199ebd8"
       ],
       "backend": "vm",
       "command": "mikasa run --backend vm --no-services main.mika",
@@ -373,7 +373,7 @@
         "main.mika"
       ],
       "sourceHashes": [
-        "dcd535133958d6d3f30d028dc032175789e5ea7f3fcb8e2ec59e7a87a9453bfc"
+        "5fd4e71223b06289d4ad4194873ac4093efd0800fa3528fae371b1537199ebd8"
       ],
       "backend": "vm",
       "command": "mikasa run --backend vm --no-services main.mika",
