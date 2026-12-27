@@ -909,7 +909,7 @@ impl HttpRequest {
                         None => answer.chunk().await,
                     };
                     let Some(chunk) = next.map_err(reqwest_error)? else {
-                        return Ok(());
+                        return Ok(negotiated);
                     };
                     if chunk.len() > limit.saturating_sub(seen) {
                         return Err(TOO_LARGE);
@@ -924,8 +924,13 @@ impl HttpRequest {
                     }
                 }
             };
-            let end = work.await.err().unwrap_or(0);
-            let _ = tx.send(Part::End(end));
+            let completed = work.await;
+            // Hyper returns an HTTP/1 stream to its pool on a separate readiness
+            // task. Give it a turn before waking a caller that may send again.
+            if completed == Ok(1) {
+                tokio::task::yield_now().await;
+            }
+            let _ = tx.send(Part::End(completed.err().unwrap_or(0)));
         });
         stream.task = Some(task.abort_handle());
         stream
