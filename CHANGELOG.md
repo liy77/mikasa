@@ -6,6 +6,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- `mikasa build --backend native APP.mika` makes a Windows program from a MocidaUI app: the native host with the interface, icon and version inside, and the background programs of `<app>.sidecar` compiled ahead of time into `runtime/`. The new `mikasa-rt` runs them, so the app needs neither the compiler nor the sources.
 - `@c`: any C signature with up to 16 mixed arguments, pointers, structs in checked memory, UTF-8 and UTF-16 text, callbacks and COM-style methods, in the VM, the JIT, hosted AOT and generated Rust. `#[link(name = "user32")]` opens a library of the operating system, and `extern "system"` is accepted.
 - VM, JIT and AOT: `const` and literal `static`, `let`, `let … else`, tuple bindings, and `match` with ranges, tuples, guards, `name @ pattern`, negative numbers, `return`/`break`/`continue` arms and enum variants with named or several fields. AOT also takes `if let … { return }`. See [the example](examples/native/rust_forms.mika).
 - `mikasa jq` runs the whole jq language; the simple filters keep their faster route. `mikasa grep` has `-o`, `-l`, `-A`, `-B`, `-C` and `-r`. `mikasa sed` takes line and pattern ranges: `10,20p`, `$d`, `/from/,/to/p`.

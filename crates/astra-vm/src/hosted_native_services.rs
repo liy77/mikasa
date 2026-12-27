@@ -26,7 +26,7 @@ pub(crate) const RESPONSE: [u8; 8] = *b"MKSVR002";
 pub(crate) const OUTPUT: [u8; 8] = *b"MKSVP002";
 const BANK_LEN: usize = StreamOp::CAPACITY as usize;
 const MAX_OUTPUT_FRAME: u64 = 16 * 1024 * 1024;
-const MAX_IMAGE: u64 = 64 * 1024 * 1024;
+pub(crate) const MAX_IMAGE: u64 = 64 * 1024 * 1024;
 
 fn read_magic(r: &mut impl Read) -> Result<Option<[u8; 8]>, String> {
     let mut bytes = [0u8; 8];
@@ -454,17 +454,29 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
     } else {
         return Err("native services requires Windows x64 or Linux x86-64".into());
     };
+    // The ordinary native compiler proves that it actually emitted the
+    // service transport. A source literal that imitates a wire magic cannot
+    // trick the host into granting service operations to a standalone image.
+    let bytes = crate::native_cli::service_artifact(source, target, MAX_IMAGE)?;
+    run_image(bytes, target, wsl, timeout)
+}
+
+/// Runs an image the native compiler made for the services: now, or when the app was built.
+pub(crate) fn run_image(
+    #[cfg_attr(not(windows), allow(unused_mut))] mut bytes: Vec<u8>,
+    target: Target,
+    wsl: bool,
+    timeout: u64,
+) -> Result<u8, String> {
+    if timeout > 3600 {
+        return Err("native service timeout must be 0 (none) or 1..3600 seconds".into());
+    }
     let scratch = Scratch::new()?;
     let filename = match target {
         Target::LinuxX64 => "guest.elf",
         Target::WindowsX64 => "guest.exe",
     };
     let image = scratch.0.join(filename);
-    // The ordinary native compiler proves that it actually emitted the
-    // service transport. A source literal that imitates a wire magic cannot
-    // trick the host into granting service operations to a standalone image.
-    #[cfg_attr(not(windows), allow(unused_mut))]
-    let mut bytes = crate::native_cli::service_artifact(source, target, MAX_IMAGE)?;
     #[cfg(windows)]
     let bank_at = if wsl {
         None

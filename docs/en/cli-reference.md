@@ -1525,6 +1525,15 @@ Options:
 ```
 <!-- cli-help:end -->
 
+### A MocidaUI app as a program
+
+```sh
+mikasa build --backend native app.mika -o App.exe
+```
+
+On Windows, a source with `App()` becomes a program: the `mui-native` host carrying the interface, its icon (`assets/icons/app.ico`) and its version. Each `mikasa run FILE.mika` line of `<app>.sidecar` is compiled ahead of time into `runtime/`, where `mikasa-rt` runs it. Ship the program, `runtime/` and `assets/` together. The build looks for `mui-native.exe` and `mikasa-rt.exe` beside `mikasa.exe`; `MUI_NATIVE_BIN` names another host.
+
+
 ## mikasa format
 
 Pretty-print Mikasa (.mika/.crs) and MocidaUI (.mui / .mika with a view): indentation, spacing, blank lines (comments preserved).

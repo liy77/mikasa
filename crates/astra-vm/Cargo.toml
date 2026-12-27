@@ -7,6 +7,10 @@ edition = "2021"
 name = "astra"
 path = "src/bin/astra.rs"
 
+[[bin]]
+name = "mikasa-rt"
+path = "src/bin/mikasa_rt.rs"
+
 [lib]
 name = "astra_vm"
 path = "src/lib.rs"

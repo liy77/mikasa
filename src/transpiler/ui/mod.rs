@@ -19,7 +19,9 @@
 
 pub mod format;
 mod mocida_env;
+pub mod native_app;
 mod project_graphics;
+mod resources;
 
 use colored::Colorize;
 use sha2::{Digest, Sha256};
