@@ -260,7 +260,7 @@ URLs `ws://` e `wss://` usam DNS do SO, IPv4 ou IPv6. Não aceitam credenciais e
 
 ## Timeouts e falhas
 
-Connect/accept usam um prazo compartilhado para TCP, WSS e upgrade HTTP. DNS pode bloquear independentemente desse prazo. Aceitam 0 infinito ou 1..86.400.000 ms. As conexões iniciam com 30 s para leitura e escrita; configure com `ws_read_timeout` e `ws_write_timeout`. O prazo vale para as operações TCP subjacentes de cada chamada. O handshake possui limite adicional de 1 MiB de entrada. Um timeout de recebimento preserva o estado parcial para nova leitura. Falha durante send pode ter entregue parte do frame; a conexão fica inutilizável para evitar envio duplicado. Não repita a mensagem cegamente.
+Connect/accept usam um prazo compartilhado para TCP, WSS e upgrade HTTP. DNS pode bloquear independentemente desse prazo. Aceitam 0 infinito ou 1..86.400.000 ms. As conexões iniciam com 30 s para leitura e escrita; configure com `ws_read_timeout` e `ws_write_timeout`. O prazo vale para as operações TCP subjacentes de cada chamada. O handshake possui limite adicional de 1 MiB de entrada. Um timeout de recebimento preserva o estado parcial para nova leitura. Falha durante send pode ter entregue parte do frame; a conexão fica inutilizável para evitar envio duplicado. Não repita a mensagem cegamente. Uma mensagem recebida pode ter até 32 MiB; uma maior encerra a conexão.
 
 | Código | Significado |
 | ---: | --- |

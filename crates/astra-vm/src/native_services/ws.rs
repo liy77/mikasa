@@ -37,6 +37,9 @@ const TLS: i64 = -12;
 const PROTOCOL: i64 = -13;
 const MAX_HANDLES: usize = 64;
 const MAX_MESSAGE: usize = (1 << 20) - 16;
+/// What comes in may be larger than what one call can hold: op 769 hands it over in parts.
+/// A message above this ends the connection, so it has to leave room for real protocols.
+const MAX_INCOMING: usize = 32 << 20;
 const MAX_URL: usize = 4096;
 const MAX_CERT: usize = 65536;
 const MAX_HEADERS: usize = 8192;
@@ -134,8 +137,8 @@ fn config() -> WebSocketConfig {
         .read_buffer_size(16384)
         .write_buffer_size(0)
         .max_write_buffer_size(MAX_MESSAGE + 65536)
-        .max_message_size(Some(MAX_MESSAGE))
-        .max_frame_size(Some(MAX_MESSAGE))
+        .max_message_size(Some(MAX_INCOMING))
+        .max_frame_size(Some(MAX_INCOMING))
 }
 fn tcp_connect(host: &str, port: u16, deadline: Option<Instant>) -> io::Result<TcpStream> {
     let mut error = io::Error::from(io::ErrorKind::AddrNotAvailable);
@@ -925,6 +928,37 @@ mod tests {
     #[test]
     fn actual_verified_wss_frames_and_timeout() {
         exchange(true);
+    }
+    #[test]
+    fn a_message_larger_than_the_bank_comes_in_parts() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let sent: Vec<u8> = (0..3_000_000u32).map(|i| (i % 251) as u8).collect();
+        let copy = sent.clone();
+        let worker = thread::spawn(move || {
+            let mut ws = tungstenite::accept(listener.accept().unwrap().0).unwrap();
+            ws.send(Message::Binary(copy.into())).unwrap();
+            ws.send(Message::Text("after".into())).unwrap();
+            let _ = ws.read();
+        });
+        let mut client = H::new();
+        let h = client.connect(&format!("ws://{address}/"), false, 5000);
+        assert!(h > 0, "connect {h}");
+        assert_eq!(client.receive(h, 32), CAPACITY);
+        assert_eq!(client.op(769, [h, 0, 0, 0]), sent.len() as i64);
+        let mut got = Vec::new();
+        loop {
+            let n = client.op(769, [h, 20000, 500_000, 0]) as usize;
+            if n == 0 {
+                break;
+            }
+            got.extend_from_slice(&client.bank[20000..20000 + n]);
+        }
+        assert!(got == sent);
+        assert_eq!(client.receive(h, 32), 5, "the connection goes on");
+        assert_eq!(&client.bank[9000..9005], b"after");
+        client.op(771, [h, 0, 0, 0]);
+        worker.join().unwrap();
     }
     #[test]
     fn connect_with_headers() {
