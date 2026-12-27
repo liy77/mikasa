@@ -134,6 +134,15 @@ class HttpRequest {
     static HttpRequest create(method: &str, url: &str) {
         return HttpRequest { handle: __mika_http_request(method,url) }
     }
+    static HttpRequest head(url: &str) { return HttpRequest::create("HEAD",url) }
+    static HttpRequest put(url: &str) { return HttpRequest::create("PUT",url) }
+    static HttpRequest patch(url: &str) { return HttpRequest::create("PATCH",url) }
+    static HttpRequest delete(url: &str) { return HttpRequest::create("DELETE",url) }
+    static HttpRequest options(url: &str) { return HttpRequest::create("OPTIONS",url) }
+    static HttpRequest trace(url: &str) { return HttpRequest::create("TRACE",url) }
+    static HttpRequest connect(url: &str) { return HttpRequest::create("CONNECT",url) }
+    static HttpRequest queryRequest(url: &str) { return HttpRequest::create("QUERY",url) }
+    int protocol(version: int) { return native_service(680,self.handle,version,0,0) }
     static HttpRequest get(url: &str) {
         return HttpRequest { handle: __mika_http_request("GET",url) }
     }
@@ -332,6 +341,7 @@ class HttpRequest {
 class HttpResponse {
     handle: int
 
+    int protocol() { return native_service(681,self.handle,0,0,0) }
     bool valid() { return __mika_http_check(self.handle,2) == 0 }
     int status() {
         if self.handle < 0 { return self.handle }
@@ -397,8 +407,24 @@ func str __mika_http_server_text(handle: int, field: int) {
     out.free()
     return value
 }
+func int __mika_secure_listen(address: &str, config: int, version: int) {
+    if config <= 0 || address.byte_len() > 128 { return -3 }
+    input = __mika_http_server_buffer(address)
+    if !input.valid() { return -11 }
+    n = input.length()
+    result = native_service(1540,__mika_buffer_base(input,n),n,config,version)
+    input.free()
+    return result
+}
+
 class HttpServer {
     handle: int
+    static HttpServer listenHttps(address: &str, config: TlsConfig) {
+        return HttpServer { handle: __mika_secure_listen(address,config.handle,2) }
+    }
+    static HttpServer listenHttp3(address: &str, config: TlsConfig) {
+        return HttpServer { handle: __mika_secure_listen(address,config.handle,3) }
+    }
     static HttpServer listen(address: &str) {
         if address.byte_len() > 128 { return HttpServer { handle:-3 } }
         input = __mika_http_server_buffer(address)
@@ -426,6 +452,7 @@ class ServerRequest {
         return native_service(1547,self.handle,2,0,0)
     }
     bool valid() { return self.status() == 0 }
+    int protocol() { return native_service(1543,self.handle,3,0,0) }
     str method() { return __mika_http_server_text(self.handle,0) }
     str target() { return __mika_http_server_text(self.handle,1) }
     int bodyLength() { return native_service(1549,self.handle,0,0,0) }

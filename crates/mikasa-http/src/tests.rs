@@ -343,3 +343,61 @@ fn direct_driver_excludes_custom_policies_and_nested_runtimes() {
     q.bodyText("payload");
     assert!(!direct::eligible(&q));
 }
+
+#[test]
+fn secure_protocols_check_trust_and_report_the_negotiated_version() {
+    use rustls::pki_types::PrivateKeyDer;
+    let cert = include_bytes!("../../astra-vm/src/native_services/test_tls/server.der");
+    let key = include_bytes!("../../astra-vm/src/native_services/test_tls/test-only-key.der");
+    let root = include_bytes!("../../astra-vm/src/native_services/test_tls/ca.der");
+    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_no_client_auth()
+    .with_single_cert(
+        vec![CertificateDer::from(cert.to_vec())],
+        PrivateKeyDer::try_from(key.to_vec()).unwrap(),
+    )
+    .unwrap();
+    for protocol in [1, 2, 3] {
+        let server = secure::SecureServer::bind(
+            "127.0.0.1:0".parse().unwrap(),
+            config.clone(),
+            protocol == 3,
+        )
+        .unwrap();
+        let url = format!("https://{}/secure", server.address());
+        let mut request = HttpRequest::get(&url);
+        assert_eq!(request.timeout(5000), 0);
+        assert_eq!(request.protocol(protocol), 0);
+        assert!(request.send().status() < 0);
+        assert_eq!(request.addRoot(root), 0);
+        let client = std::thread::spawn(move || request.send());
+        let incoming = server
+            .accept(Instant::now() + Duration::from_secs(5))
+            .unwrap();
+        assert_eq!(incoming.protocol, protocol);
+        assert_eq!(incoming.method, "GET");
+        incoming
+            .reply
+            .send(200, "application/octet-stream", &vec![27; 65536], false)
+            .unwrap();
+        let response = client.join().unwrap();
+        assert_eq!(response.status(), 200);
+        assert_eq!(response.protocol(), protocol);
+        assert_eq!(response.bytes(), &[27; 65536]);
+    }
+}
+
+#[test]
+fn protocol_validation_does_not_fall_back_to_plaintext() {
+    let mut request = HttpRequest::queryRequest("http://127.0.0.1/");
+    assert_eq!(request.protocol(3), INVALID);
+    assert_eq!(request.protocol(4), INVALID);
+    let mut request = HttpRequest::get("https://127.0.0.1/");
+    assert_eq!(request.protocol(3), 0);
+    request.compressed();
+    assert_eq!(request.send().status(), INVALID);
+}

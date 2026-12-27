@@ -121,6 +121,10 @@ def main():
                       "std/native_easy_http.mika", "Cargo.lock", "crates/astra-vm/src/interp.rs",
                       "crates/astra-vm/src/env.rs", "crates/astra-vm/src/native_services/mod.rs",
                       "crates/astra-vm/src/native_services/http_client.rs",
+                      "crates/astra-vm/src/hosted_native_services.rs",
+                      "crates/astra-vm/src/hosted_native_services/mailbox.rs",
+                      "crates/astra-vm/src/loader.rs", "std/native_easy_tls.mika",
+                      "crates/mikasa-http/src/quic_client.rs", "crates/mikasa-http/src/secure.rs",
                       "crates/astra-vm/src/native/runtime/stream/service.rs")},
                   warmup=WARM, timed=COUNT, samples=args.samples, cases={}, seed=42)
     rng = random.Random(42)

@@ -352,6 +352,13 @@ impl TlsStream {
 }
 
 impl TlsState {
+    pub(super) fn https_config(&self, id: i64) -> Result<ServerConfig, i64> {
+        match self.table.get(&id) {
+            Some(Handle::Server(config)) => Ok((**config).clone()),
+            _ => Err(BAD_HANDLE),
+        }
+    }
+
     fn can_insert(&self) -> bool {
         self.table.len() < MAX_HANDLES && self.next < i64::MAX
     }
@@ -403,6 +410,36 @@ impl TlsState {
                     Some(Handle::Client(_)) => LIMIT,
                     _ => BAD_HANDLE,
                 }
+            }
+            621 => {
+                use rustls::pki_types::pem::PemObject;
+                let certificates = &bank[range(bank, a, b)?];
+                let private = &bank[range(bank, c, d)?];
+                if !self.can_insert() {
+                    return Ok(LIMIT);
+                }
+                if certificates.len() > MAX_CERT * MAX_CHAIN || private.len() > MAX_CERT {
+                    return Ok(LIMIT);
+                }
+                let mut chain = Vec::new();
+                for item in CertificateDer::pem_slice_iter(certificates) {
+                    if chain.len() == MAX_CHAIN {
+                        return Ok(LIMIT);
+                    }
+                    let Ok(cert) = item else { return Ok(TLS_ERROR) };
+                    if cert.len() > MAX_CERT {
+                        return Ok(LIMIT);
+                    }
+                    chain.push(cert);
+                }
+                if chain.is_empty() {
+                    return Ok(TLS_ERROR);
+                }
+                let Ok(key) = PrivateKeyDer::from_pem_slice(private) else {
+                    return Ok(TLS_ERROR);
+                };
+                let config = valid!(server_config(chain, key));
+                self.insert(Handle::Server(config))
             }
             602 | 619 => {
                 let certs = range(bank, a, b)?;

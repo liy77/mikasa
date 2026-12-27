@@ -173,6 +173,7 @@ impl Driver {
         };
         Ok(HttpResponse {
             head: Head {
+                protocol: 1,
                 status: i64::from(parts.status.as_u16()),
                 headers: parts.headers,
                 url: q.url.as_ref().unwrap().as_str().to_owned(),

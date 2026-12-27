@@ -1,0 +1,56 @@
+import { HttpServer, ServerRequest, HttpRequest, HttpResponse } from @http
+import { TlsConfig } from @tls
+import { Buffer } from @buffer
+import { File } from @io
+
+func Buffer loadBytes(path: &str) {
+    data = Buffer::alloc(65536)
+    file = File::openRead(path)
+    if !file.valid() { data.free(); return data }
+    mut used = 0
+    mut n = 1
+    while n > 0 && used < data.length() {
+        n = file.readIntoAt(data,used,data.length()-used)
+        if n > 0 { used += n }
+    }
+    file.close()
+    if n < 0 || used == data.length() { data.free(); return data }
+    data.truncate(used)
+    return data
+}
+
+func main() {
+    chain = loadBytes("chain.pem")
+    key = loadBytes("key.pem")
+    config = TlsConfig::serverPem(chain,key)
+    chain.free()
+    key.free()
+    println(config.valid())
+    server = HttpServer::listenHttps("127.0.0.1:0",config)
+    config.close()
+    println(server.valid())
+    url = "https://" + server.address() + "/filter"
+    request = HttpRequest::queryRequest(url)
+    ca = loadBytes("ca.der")
+    println(request.addRoot(ca) == 0)
+    ca.free()
+    println(request.protocol(2) == 0)
+    request.timeout(5000)
+    request.header("Content-Type","text/plain")
+    request.bodyText("lots")
+    response = request.start()
+    incoming = server.accept(5000)
+    println(incoming.valid())
+    println(incoming.method() == "QUERY")
+    println(incoming.protocol() == 2)
+    println(incoming.bodyLength() == 4)
+    println(incoming.respondText(200,"text/plain","found",5000) == 0)
+    println(response.status() == 200)
+    println(response.protocol() == 2)
+    out = Buffer::alloc(16)
+    println(response.readInto(out) == 5)
+    out.free()
+    response.close()
+    request.close()
+    println(server.close() == 0)
+}

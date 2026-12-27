@@ -1,4 +1,4 @@
-//! Operations 650 to 679: `@http` for the VM, the JIT and hosted AOT. The requests themselves are
+//! Operations 650 to 681: `@http` for the VM, the JIT and hosted AOT. The requests themselves are
 //! made by the `mikasa-http` crate, which precise projects use too.
 use super::{put, range, BAD_HANDLE, INVALID, TOO_SMALL};
 use mikasa_http::{HttpRequest, HttpResponse, HttpStream, NO_HEADER};
@@ -111,6 +111,12 @@ impl HttpState {
             }
             // One round trip when the caller only needs a checked byte count.
             // Keep the ordinary send path, including buffering and all limits.
+            680 => request!().protocol(b),
+            681 => match self.table.get_mut(&a) {
+                Some(Handle::Response(r)) => r.protocol(),
+                Some(Handle::Stream(s, _)) => s.protocol(),
+                _ => BAD_HANDLE,
+            },
             679 => {
                 if !(100..=599).contains(&b) || c != 0 || d != 0 {
                     return Ok(INVALID);

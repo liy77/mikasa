@@ -89,6 +89,9 @@ class TlsConfig {
     static TlsConfig server(certificate: Buffer, privateKey: Buffer) {
         return TlsConfig { handle: __mika_tls_config_server(602,certificate,privateKey) }
     }
+    static TlsConfig serverPem(chain: Buffer, privateKey: Buffer) {
+        return TlsConfig { handle: __mika_tls_config_server(621,chain,privateKey) }
+    }
     static TlsConfig serverChain(chain: Buffer, privateKey: Buffer) {
         return TlsConfig { handle: __mika_tls_config_server(619,chain,privateKey) }
     }

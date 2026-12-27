@@ -3225,6 +3225,21 @@ fn collect(
                         .collect();
                     if !selected.is_empty() {
                         merge_buffer_object(out, visited)?;
+                        // The bundled HttpServer signatures refer to TlsConfig,
+                        // including when the user imports just HttpRequest.
+                        if library.name == "native_http" {
+                            let tls = &EASY_SERVICES
+                                .iter()
+                                .find(|(name, _)| *name == "native_tls")
+                                .unwrap()
+                                .1;
+                            merge_source_library(
+                                tls,
+                                &ImportKind::Items(vec!["TlsConfig".into()]),
+                                out,
+                                visited,
+                            )?;
+                        }
                         if library.name == "native_ws" {
                             let events = &EASY_SERVICES
                                 .iter()

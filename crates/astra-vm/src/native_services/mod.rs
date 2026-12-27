@@ -55,7 +55,7 @@ pub(crate) const SCALAR_RANGES: &[(u32, u32)] = &[
     (662, 664), // length, kind
     (666, 667), // options
     (672, 673), // preconnect
-    (677, 680), // start, wait, sendChecked
+    (677, 682), // start, wait, sendChecked, set/get protocol
     (750, 754), // buffer new/size/base/free
 ];
 
@@ -143,6 +143,16 @@ impl ServiceState {
             1400..=1431 | 1433..=1434 => self.system.invoke(op, args, bank),
             1530..=1535 => Ok(kv::invoke(op, args, bank)),
             1500..=1512 => Ok(self.containers.invoke(op, args, bank)),
+            1540 if args[2] != 0 || args[3] != 0 => {
+                let config = match self.tls.https_config(args[2]) {
+                    Ok(config) => config,
+                    Err(code) => return Ok(code),
+                };
+                Ok(self
+                    .http_server
+                    .bind_secure(args, bank, config)
+                    .unwrap_or_else(|code| code))
+            }
             1540..=1549 => Ok(self.http_server.invoke(op, args, bank)),
             760..=779 => {
                 let result = self.ws.invoke(op, args, bank)?;
