@@ -1272,12 +1272,13 @@ pub fn member_note(source: &str, owner: &str, name: &str) -> Option<String> {
 
 /// Emit one diagnostic per source span in a CLI invocation. Warnings stay on
 /// stderr, preserving machine-readable program stdout.
+/// Prints the warnings of one source, each once, and says whether it has any.
 pub fn emit(
     source: &str,
     path: &Path,
     target: crate::config::ConfigTarget<'_>,
     allow_import_reads: bool,
-) {
+) -> bool {
     use std::sync::{Mutex, OnceLock};
     type EmittedWarning = (std::path::PathBuf, u32, u32, String);
     static SEEN: OnceLock<Mutex<BTreeSet<EmittedWarning>>> = OnceLock::new();
@@ -1286,6 +1287,7 @@ pub fn emit(
         .get_or_init(|| Mutex::new(BTreeSet::new()))
         .lock()
         .unwrap_or_else(|e| e.into_inner());
+    let any = !warnings.is_empty();
     for w in warnings {
         if seen.insert((
             path.to_path_buf(),
@@ -1300,6 +1302,7 @@ pub fn emit(
             eprintln!("warning: {}:{line}:{column}: {}", path.display(), w.message);
         }
     }
+    any
 }
 pub fn visible_notes(
     source: &str,

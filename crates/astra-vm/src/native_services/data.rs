@@ -350,33 +350,67 @@ fn open_file(
     })
 }
 
-/// Inflates zlib `input` and keeps only output bytes `skip..skip + cap`, so a
-/// result larger than the Buffer pool can be read in pieces. Empty past the end.
-fn zlib_range(input: &[u8], skip: usize, cap: usize) -> Result<Vec<u8>, i64> {
-    use miniz_oxide::inflate::stream::{inflate, InflateState};
-    use miniz_oxide::{DataFormat, MZFlush, MZStatus};
-    let mut state = InflateState::new_boxed(DataFormat::Zlib);
-    let mut scratch = vec![0u8; 65536];
-    let (mut at, mut produced) = (0usize, 0usize);
-    let mut out = Vec::with_capacity(cap.min(1 << 20));
-    loop {
-        let r = inflate(&mut state, &input[at..], &mut scratch, MZFlush::None);
-        at += r.bytes_consumed;
-        let chunk = &scratch[..r.bytes_written];
-        let start = skip.saturating_sub(produced).min(chunk.len());
-        let take = (chunk.len() - start).min(cap - out.len());
-        out.extend_from_slice(&chunk[start..start + take]);
-        produced += chunk.len();
-        if out.len() == cap {
-            return Ok(out);
-        }
-        match r.status {
-            Ok(MZStatus::StreamEnd) => return Ok(out),
-            Ok(_) if r.bytes_written == 0 && r.bytes_consumed == 0 => return Err(BAD_DATA),
-            Ok(_) => {}
-            Err(_) => return Err(BAD_DATA),
+/// A zlib stream that was read in part: the next piece goes on from here.
+struct Inflating {
+    input: Vec<u8>,
+    state: Box<miniz_oxide::inflate::stream::InflateState>,
+    at: usize,
+    /// Output bytes handed out or skipped, and those inflated beyond them.
+    given: usize,
+    rest: Vec<u8>,
+    done: bool,
+}
+
+impl Inflating {
+    fn new(input: Vec<u8>) -> Self {
+        use miniz_oxide::{inflate::stream::InflateState, DataFormat};
+        let state = InflateState::new_boxed(DataFormat::Zlib);
+        Self { input, state, at: 0, given: 0, rest: Vec::new(), done: false }
+    }
+
+    /// Output bytes `skip..skip + cap`; `skip` is not before what was given already.
+    fn piece(&mut self, skip: usize, cap: usize) -> Result<Vec<u8>, i64> {
+        use miniz_oxide::{inflate::stream::inflate, MZFlush, MZStatus};
+        let mut out = Vec::with_capacity(cap.min(1 << 20));
+        let mut scratch = vec![0u8; 65536];
+        loop {
+            let jump = (skip - self.given.min(skip)).min(self.rest.len());
+            let take = (self.rest.len() - jump).min(cap - out.len());
+            out.extend_from_slice(&self.rest[jump..jump + take]);
+            self.rest.drain(..jump + take);
+            self.given += jump + take;
+            if out.len() == cap || self.done {
+                return Ok(out);
+            }
+            let r = inflate(&mut self.state, &self.input[self.at..], &mut scratch, MZFlush::None);
+            self.at += r.bytes_consumed;
+            self.rest.extend_from_slice(&scratch[..r.bytes_written]);
+            match r.status {
+                Ok(MZStatus::StreamEnd) => self.done = true,
+                Ok(_) if r.bytes_written == 0 && r.bytes_consumed == 0 => return Err(BAD_DATA),
+                Ok(_) => {}
+                Err(_) => return Err(BAD_DATA),
+            }
         }
     }
+}
+
+/// Inflates zlib `input` and keeps only output bytes `skip..skip + cap`, so a
+/// result larger than the Buffer pool can be read in pieces. Empty past the end.
+/// Pieces read one after the other cost one pass over the input, not one each.
+fn zlib_range(input: Vec<u8>, skip: usize, cap: usize) -> Result<Vec<u8>, i64> {
+    thread_local!(static LAST: std::cell::RefCell<Option<Inflating>> = const { std::cell::RefCell::new(None) });
+    let kept = LAST.with(|l| l.borrow_mut().take());
+    let mut stream = match kept {
+        Some(s) if s.given <= skip && s.input == input => s,
+        _ => Inflating::new(input),
+    };
+    let out = stream.piece(skip, cap)?;
+    // A short piece is the last one: nothing stays in memory after it.
+    if out.len() == cap && cap > 0 {
+        LAST.with(|l| *l.borrow_mut() = Some(stream));
+    }
+    Ok(out)
 }
 
 /// `base^exp mod m` on big-endian unsigned integers with an odd modulus
@@ -999,7 +1033,7 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
             let Ok(skip) = <[u8; 8]>::try_from(skip.as_slice()).map(u64::from_le_bytes) else {
                 return Ok(BAD_DATA);
             };
-            match zlib_range(&data, skip as usize, dest.len()) {
+            match zlib_range(data, skip as usize, dest.len()) {
                 Ok(v) => v,
                 Err(code) => return Ok(code),
             }
@@ -1192,15 +1226,24 @@ mod tests {
         let packed = crate::zlib_bytes::zlib_compress_bytes(plain.clone()).unwrap();
         let mut joined = Vec::new();
         loop {
-            let piece = zlib_range(&packed, joined.len(), 65536).unwrap();
+            let piece = zlib_range(packed.clone(), joined.len(), 65536).unwrap();
             if piece.is_empty() {
                 break;
             }
             joined.extend_from_slice(&piece);
         }
         assert_eq!(joined, plain);
-        assert_eq!(zlib_range(&packed, 299_990, 100).unwrap(), plain[299_990..]);
-        assert_eq!(zlib_range(b"not zlib", 0, 16), Err(BAD_DATA));
+        assert_eq!(zlib_range(packed.clone(), 299_990, 100).unwrap(), plain[299_990..]);
+        assert_eq!(zlib_range(b"not zlib".to_vec(), 0, 16), Err(BAD_DATA));
+        // Any order: ahead, back, and another input in between.
+        let other = crate::zlib_bytes::zlib_compress_bytes(vec![9; 100_000]).unwrap();
+        for (skip, cap) in [(0, 10), (10, 70_000), (200_000, 33), (200_033, 1), (5, 5), (299_999, 5), (300_000, 5), (0, 0)] {
+            let end = (skip + cap).min(plain.len());
+            assert_eq!(zlib_range(packed.clone(), skip, cap).unwrap(), plain[skip..end], "{skip} {cap}");
+            if skip % 2 == 0 {
+                assert_eq!(zlib_range(other.clone(), 50_000, 10).unwrap(), [9; 10]);
+            }
+        }
     }
 
     /// NIST SP 800-38A F.2.5 first block, then PKCS#7 round trip in place.

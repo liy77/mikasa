@@ -15,6 +15,8 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - The words of the language are `snake_case` too: `will_set`, `did_set`, `new_value`, `old_value` and `build_block`. The old spellings still build. Markers keep theirs: `@propertyWrapper`, `@resultBuilder`.
 - Native: a vector takes its storage from a pool of freed pages instead of asking the system each time. 100,000 short vectors went from 1,582 ms to 2 ms on Windows.
 - Native services on Windows: calls travel through shared memory, as they already did on Linux. One call went from 16 µs to under 1 µs.
+- `mikasa run` keeps the compiled native program (in `~/.astra/cache/run`, or `ASTRA_CACHE_DIR`) and starts it at once while its sources, imports and compiler are the same. A program of 15,000 lines went from 8 s to under half a second to start. `MIKASA_NO_RUN_CACHE=1` turns it off.
+- `Binary::zlib_decompress_range_into`: pieces read one after the other go on with the same stream. A result of 12 MB read in pieces of 128 KiB is inflated once, not about fifty times over.
 - Native: a contract that does not hold names its function.
 - Mikasa built-in libraries now use the reserved `@` namespace (`@std`, `@quic`, `@mqtt`, `@tcp`, `@udp`, `@io`, `@http` and more). Previous imports retain their behavior; `@http_legacy` and `@net_legacy` select the historical APIs.
 - Moved the Rust backend to `src/transpiler/` and grouped its build, source, package, diagnostics and UI code by responsibility.
