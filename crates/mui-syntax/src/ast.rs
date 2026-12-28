@@ -458,6 +458,13 @@ fn parse_handler_action(raw: &str) -> Option<HandlerAction> {
                     value: 0,
                 });
             }
+            // `name = other` copies a text signal: the host fills the reference when it runs.
+            if is_ident(rhs[0]) {
+                return Some(HandlerAction::SetStr {
+                    name: toks[0].to_string(),
+                    value: format!("${{{}}}", rhs[0]),
+                });
+            }
             // `name = "literal"` — string signal assignment.
             if let Some(value) = string_literal(rhs[0]) {
                 return Some(HandlerAction::SetStr {
@@ -707,5 +714,24 @@ mod string_action_tests {
             })
         );
         assert_eq!(parse_handler_action("a = \"x\" + \"y\""), None);
+    }
+
+    #[test]
+    fn a_name_copies_the_text_of_the_other_signal() {
+        assert_eq!(
+            parse_handler_action("open = row_3"),
+            Some(HandlerAction::SetStr {
+                name: "open".into(),
+                value: "${row_3}".into()
+            })
+        );
+        assert_eq!(
+            parse_handler_action("open = true"),
+            Some(HandlerAction::SetInt {
+                name: "open".into(),
+                value: 1
+            })
+        );
+        assert_eq!(parse_handler_action("open = row_3 + 1"), None);
     }
 }
