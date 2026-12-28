@@ -203,14 +203,23 @@
 .effect-library input::placeholder{color:var(--fx-quiet);opacity:1}
 .effect-library kbd,.effect-library .effect-count{font:500 .73rem/1.2 var(--mono);color:var(--fx-quiet);padding:.13rem .35rem;border:1px solid var(--line);border-radius:4px;background:var(--paper)}
 .effect-library [hidden],.effect-library .effect-matches[hidden]{display:none!important}
-.effect-library .effect-matches{display:flex;flex-direction:column;position:absolute;inset:calc(100% + .45rem) 0 auto;z-index:30;max-height:min(22rem,46vh);margin:0;gap:.12rem;overflow:auto;background:var(--surface);box-shadow:0 14px 38px #0003;border:1px solid var(--line);border-radius:9px;padding:.35rem}
-.effect-library .effect-matches button{display:flex;align-items:center;width:100%;text-align:start;gap:.75rem;cursor:pointer;font:600 .8rem/1.4 var(--mono);background:transparent;border:0;border-radius:5px;padding:.66rem .7rem;min-height:2.75rem;color:var(--ink)}
-.effect-library .effect-matches [role=group]{flex:none;min-width:0}
-.effect-library .effect-matches strong{display:block;padding:.6rem .7rem .3rem;color:var(--fx-quiet);font:600 .78rem/1.4 var(--sans)}
-.effect-library .effect-matches button svg{width:1.05rem;height:1.05rem;flex:none;color:var(--fx-quiet)}
+.effect-library .effect-popup{position:absolute;inset:calc(100% + .45rem) 0 auto;z-index:30;background:var(--surface);box-shadow:0 14px 38px #0003;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.effect-category-bar{display:flex;align-items:center;justify-content:space-between;gap:.55rem;border-bottom:1px solid var(--line);padding:.45rem .65rem}
+.effect-library .effect-category-bar select{flex:1;min-width:0;width:100%;color:var(--ink);background:var(--surface);font:600 .85rem/1.4 var(--sans);padding:.35rem .2rem;min-height:2rem;border:0;border-radius:4px;cursor:pointer;text-overflow:ellipsis}
+.effect-library .effect-matches{margin:0;max-height:min(26rem,48vh);padding:0 .35rem .35rem;overflow:auto;overscroll-behavior:contain;scroll-padding-top:2.2rem}
+.effect-library .effect-matches strong{display:block;position:sticky;top:0;z-index:1;background:var(--surface);padding:.55rem .65rem .45rem;color:var(--fx-quiet);font:650 .76rem/1.4 var(--sans);border-bottom:1px solid var(--line)}
+.effect-library .effect-matches button{display:flex;align-items:flex-start;width:100%;text-align:start;gap:.65rem;cursor:pointer;background:transparent;border:0;border-radius:6px;padding:.6rem .65rem;min-height:2.75rem;color:var(--ink)}
+.effect-library .effect-matches button svg{width:1.05rem;height:1.05rem;flex:none;margin-top:.05rem;color:var(--fx-quiet)}
 .effect-library .effect-matches button[aria-selected=true] svg{color:var(--fx-blue)}
 .effect-library .effect-matches button span{overflow-wrap:anywhere;min-width:0}
-.effect-library .effect-matches{overscroll-behavior:contain}
+.effect-library .effect-matches button b{display:block;font:600 .83rem/1.4 var(--mono);color:var(--ink)}
+.effect-library .effect-matches button small{display:block;font:400 .81rem/1.4 var(--sans);margin-top:.15rem;color:var(--fx-quiet)}
+.effect-library .effect-matches>span{display:block}
+@container effect (max-width:32rem){
+ .effect-library .effect-matches button{padding:.55rem .45rem;gap:.5rem}
+ .effect-library .effect-matches{max-height:min(23rem,45dvh)}
+ .effect-library .effect-category-bar select{min-height:2.4rem}
+}
 .effect-hero{border-radius:10px 10px 0 0}
 .effect-playground .effect-fields[data-count="0"]{display:none}
 .effect-playground .effect-fields[data-count="1"]>[data-field]{grid-column:1/-1}

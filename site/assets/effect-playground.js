@@ -12,16 +12,6 @@ const labels={
   retry:{description:['Inspect a bounded exponential backoff policy for an already completed attempt. Every row is evaluated by the WASM engine.','Veja uma política de backoff exponencial limitada para uma tentativa já concluída. Cada linha é avaliada pelo motor WASM.'],note:['A retry decision is not another attempt. Your code must retry only safe operations, and handle sleeping or cancellation separately.','A decisão de repetir não executa outra tentativa. O código deve repetir apenas operações seguras e cuidar da espera ou do cancelamento separadamente.']},
   deadline:{description:['Start a real deadline using the browser monotonic clock. The remaining time is evaluated by the shared Effect deadline logic.','Inicie um prazo real com o relógio monotônico do navegador. O tempo restante é calculado pela lógica compartilhada de Deadline.'],note:['A deadline reports time remaining; it does not cancel work. The browser clock replaces the native monotonic clock only at this boundary.','Um prazo informa o tempo restante; não cancela trabalho. O relógio monotônico do navegador substitui o nativo apenas nessa fronteira.']},
 };
-const operationGroups={
-  create:['Create an outcome','Criar um resultado'],
-  compose:['Compose & recover','Composição e recuperação'],
-  transform:['Transform & inspect','Transformar e inspecionar'],
-  pure:['Pure execution · WASM','Execução pura · WASM'],
-  browser:['Browser host · live timers','Host do navegador · relógios reais'],
-  policy:['Retry & cleanup','Retentativas e liberação'],
-  operators:['Plan operators','Operadores de planos'],
-  resource:['Lists & batches','Listas e lotes'],
-};
 // Parameter names are shared by the controls and the copyable Mikasa call.
 const operators={
   80:['map',['plan','op','value'],"Apply checked arithmetic to a success.","Transforme o sucesso com aritmética verificada."],
@@ -429,18 +419,6 @@ async function runRetry(engine,state,signal,notify,start){
   throw Error('Retry policy exceeded attempt limit');
 }
 
-const demoGroups=[
-  ['Concurrency','Concorrência',[18,49,54,73,74,59]],
-  ['Schedule','Agendamento',[56,72,77,75,64,65]],
-  ['Error handling','Erros',[55,57,58,76,66,67,68]],
-  ['Constructors','Construtores',[6,5,7,14,17,16]],
-  ['Scope','Escopo',[69,70,71]],
-  ['Transform','Transformar',[80,81,82,83,84,85,86,87,88,89]],
-  ['Recovery','Recuperação',[90,91,92,93,94,95,96,97,98,99]],
-  ['Lifecycle','Execução',[100,101,102,103,104,105,106,107,108,109,110,111]],
-  ['Iteration','Iteração',[112,113,114,115,116,117,118,119,120,121]],
-  ['Routing','Seleção',[122,123,124,125,126,127,128,129,130,131]]
-];
 const visualModes=new Set([18,49,54,55,56,57,58,59,64,65,66,67,68,69,70,71,72,73,74,75,76,77]);
 const animals=['cat','dog','mouse','rabbit'];
 const faces=['🐱','🐶','🐭','🐰'];
@@ -902,39 +880,264 @@ export function exampleCatalog(){
 }
 
 
-const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[\s_:.-]/g,'');
+const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[\s_:·.-]/g,'');
 
-// Keep the visible lessons and the native recipes in one searchable list.
+// Each lesson belongs to one subject, regardless of the engine that runs it.
+// Recipes use the primary call from the copyable program as the search heading.
+const subjects=[
+  ['Concurrency','Concorrência',[18,49,54,73,74,55],[
+    ['fork','fork_child'],
+    ['runners','run_fork'],
+    ['deferred','deferred'],
+    ['semaphore','semaphore'],
+    ['supervise','with_supervisor']
+  ]],
+  ['Creating effects','Criação de efeitos',[6,5,7,0,14,29,24,25,26,113,114],[
+    ['suspend','suspend'],
+    ['values','succeed_some'],
+    ['nullable','from_nullish_or'],
+    ['types','result']
+  ]],
+  ['Promises & callbacks','Promises e callbacks',[17,30],[
+    ['promises','run_promise'],
+    ['callbacks','effectify'],
+    ['handler','run_callback'],
+    ['serviceCallback','run_callback_with']
+  ]],
+  ['Time & deadlines','Tempo e prazos',[58,76,75,16,21,60,61,62,63],[
+    ['race','timeout_option'],
+    ['clock','timed'],
+    ['clockWith','clock_with']
+  ]],
+  ['Retries','Retentativas',[56,72,77,66,22,37,38,39,50,51,52,53],[
+    ['retry','with_execution_plan']
+  ]],
+  ['Repetition & schedules','Repetição e agendamento',[64,65,115,116],[
+    ['loops','replicate'],
+    ['repeat','repeat_or_else'],
+    ['schedule','schedule'],
+    ['budget','forever']
+  ]],
+  ['Transformations','Transformação de valores',[80,81,82,83,84,11,12,13,27],[
+    ['eager','map_eager'],
+    ['bindings','bind_to']
+  ]],
+  ['Combining effects','Composição de efeitos',[85,86,102,1,8,9,15,31],[
+    ['compose','gen'],
+    ['zip','zip'],
+    ['flatten','flatten']
+  ]],
+  ['Errors & recovery','Erros e recuperação',[57,2,10,28,90,91,92,93,94,95,96,97,118,129,131],[
+    ['errors','catch_filter'],
+    ['recover','plan_recover'],
+    ['cause','fail_cause_sync']
+  ]],
+  ['Matching errors','Seleção de erros',[87,88,89,98,99,124,126,127,128],[
+    ['reasons','catch_reason'],
+    ['unwrap','unwrap_reason'],
+    ['match','match_eager'],
+    ['handlers','match_effect_eager'],
+    ['tap','tap_cause_if'],
+    ['filters','on_error_filter']
+  ]],
+  ['Filtering & validation','Filtros e validação',[67,68,100,101,112,120,121,122,123],[
+    ['conditions','filter_map_effect'],
+    ['schema','decode']
+  ]],
+  ['Execution & results','Execução e resultados',[34,35,117,19,20,33,36,103,104,130],[
+    ['sync','run_sync'],
+    ['fn','fn_traced']
+  ]],
+  ['Cancellation','Cancelamento',[125,109],[
+    ['pending','never'],
+    ['cancel','interrupt_fiber'],
+    ['masks','uninterruptible_mask'],
+    ['interrupt','interruptible_mask'],
+    ['scope','fork_scoped']
+  ]],
+  ['Scope & cleanup','Escopo e liberação',[69,70,71,3,4,23,32,105,106,107,108,110,111],[
+    ['release','close_scope'],
+    ['disposable','acquire_disposable'],
+    ['finalizers','acquire_release'],
+    ['exit','on_exit_primitive']
+  ]],
+  ['Lists & batches','Listas e lotes',[59,119,40,41,42,43,44,45,46,47,48]],
+  ['Streams & queues','Fluxos e filas',[],[
+    ['stream','stream_to_queue'],
+    ['partition','stream_filter'],
+    ['selection','find_first_filter'],
+    ['slice','stream_take'],
+    ['capacity','queue'],
+    ['pubsub','publish']
+  ]],
+  ['State & transactions','Estado e transações',[],[
+    ['state','tx_commit'],
+    ['conflict','tx_retry'],
+    ['compare','compare_and_set'],
+    ['atomic','tx']
+  ]],
+  ['Cache & requests','Cache e requisições',[],[
+    ['cache','invalidate'],
+    ['ttl','cached_with_ttl'],
+    ['resolver','request']
+  ]],
+  ['Services & context','Serviços e contexto',[],[
+    ['services','layer'],
+    ['local','update_service_scoped'],
+    ['context','context'],
+    ['merge','provide_context'],
+    ['plan','provide_service_effect'],
+    ['inject','context_with']
+  ]],
+  ['Logs, traces & metrics','Logs, rastreamento e métricas',[],[
+    ['logs','with_logger'],
+    ['logscope','with_log_span'],
+    ['tracing','make_span'],
+    ['spans','make_span_scoped'],
+    ['parent','with_parent_span'],
+    ['annotations','annotate_spans'],
+    ['metrics','track'],
+    ['duration','track_duration']
+  ]],
+  ['Generics & closures','Genéricos e closures',[],[],[
+    ['map','price.map::<int>'],
+    ['bool','base.map::<bool>'],
+    ['apply','Fx::apply'],
+    ['catch','bill.catch_all'],
+    ['flat_map','quantity.flat_map'],
+    ['zip_with','cost.zip_with'],
+    ['filter','base.filter_or_fail'],
+    ['provide','price.provide'],
+    ['recover','failed.map_error'],
+    ['combine','Fx::combine'],
+    ['closure','Fx::closure'],
+    ['dispatch','f.call'],
+    ['plan','Fx::access'],
+    ['recursive','Fx::recursive']
+  ]],
+  ['Typed results','Resultados tipados',[],[],[
+    ['record','Fx::make'],
+    ['rejection','available.catch_all'],
+    ['nested','plan.fold'],
+    ['heap_result','plan.run'],
+    ['boxed_result','Fx::boxed::<Result<int,int>>']
+  ]],
+  ['Heap & memory','Heap e memória',[],[],[
+    ['heap','FxHeap::open'],
+    ['cycle','root.link'],
+    ['collect','heap.collect'],
+    ['boxed','Fx::boxed::<Player>'],
+    ['boxed_vector','Fx::boxed::<Vec<int>>'],
+    ['boxed_closure','Fx::boxed::<FxFn<int,int>>'],
+    ['scoped','Fx::scoped'],
+    ['region','Fx::region'],
+    ['region_loop','Fx::region::<int>']
+  ]]
+];
+
+// Reuse short lesson notes. Longer explanations stay in the running example.
+const searchNotes={
+  0:['Create a result from a status code and value.','Crie um resultado com um código de status e um valor.'],
+  1:['Use the next result only if the first succeeded.','Use o próximo resultado apenas se o primeiro tiver sucesso.'],
+  2:['Replace a recoverable failure with another result.','Substitua uma falha recuperável por outro resultado.'],
+  3:['See how a cleanup error affects recovery.','Veja como um erro na liberação afeta a recuperação.'],
+  4:['Keep the first cleanup error alongside the operation status.','Preserve o primeiro erro de liberação e o status da operação.'],
+  5:['Create a failure that can be handled.','Crie uma falha que pode ser tratada.'],
+  6:['Return a successful value immediately.','Retorne um valor de sucesso imediatamente.'],
+  7:['Create a defect that bypasses ordinary recovery.','Crie um defeito que escapa do tratamento de falhas comuns.'],
+  8:['Chain two results and keep the first failure.','Encadeie dois resultados e preserve a primeira falha.'],
+  9:['Check a second result while keeping the first value.','Confira o segundo resultado e mantenha o primeiro valor.'],
+  10:['Handle ordinary errors while preserving defects.','Trate erros comuns e preserve defeitos.'],
+  11:['Replace the value of a successful result.','Troque o valor de um resultado bem-sucedido.'],
+  12:['Add a number to a successful result.','Some um número ao valor de sucesso.'],
+  13:['Multiply a successful result by a number.','Multiplique o valor de sucesso por um número.'],
+  14:['Defer a synchronous calculation until execution.','Adie um cálculo síncrono até a execução.'],
+  15:['Run two pure plans in order and stop on failure.','Execute dois planos puros em ordem e pare na primeira falha.'],
+  16:['Pause for a set number of milliseconds.','Pause por um número definido de milissegundos.'],
+  17:['Wait for a promise and treat rejection as a defect.','Aguarde uma promessa e trate a rejeição como defeito.'],
+  18:['Run several tasks and return results in input order.','Execute várias tarefas e reúna os resultados na ordem de entrada.'],
+  19:['Check whether the result is a recoverable failure.','Verifique se o resultado é uma falha recuperável.'],
+  20:['Check whether the result contains a defect.','Verifique se o resultado contém um defeito.'],
+  21:['Set a time limit for a plan.','Defina o tempo máximo de execução de um plano.'],
+  23:['Run cleanup after the plan, even on failure.','Faça a limpeza após o plano, mesmo em caso de falha.'],
+  24:['Create a plan that returns a value when run.','Crie um plano que devolve um valor ao ser executado.'],
+  25:['Create a plan that fails when run.','Crie um plano que falha ao ser executado.'],
+  26:['Create a plan that produces a defect when run.','Crie um plano que produz um defeito ao ser executado.'],
+  27:['Apply an arithmetic operation to a successful value.','Aplique uma operação aritmética ao valor de sucesso.'],
+  29:['Turn calculation errors into recoverable failures.','Converta erros de cálculo em falhas recuperáveis.'],
+  30:['Treat a rejected promise as a recoverable failure.','Trate a rejeição de uma promessa como falha recuperável.'],
+  31:['Combine two plans into an ordered pair of results.','Combine dois planos em um par ordenado de resultados.'],
+  32:['Attach a cleanup error without changing the original status.','Registre um erro de liberação sem alterar o status original.'],
+  33:['Check for success with no defect or cleanup error.','Confira se houve sucesso sem defeito nem erro de liberação.'],
+  34:['Run a pure plan without external tasks.','Execute um plano puro sem tarefas externas.'],
+  35:['Run a deferred calculation and read its result.','Execute um cálculo adiado e leia o resultado.'],
+  36:['Check whether both plans succeeded.','Verifique se os dois planos tiveram sucesso.'],
+  49:['Race two tasks and return the first success.','Execute duas tarefas em paralelo e retorne o primeiro sucesso.'],
+  50:['Double the delay between retries up to a limit.','Dobre o intervalo entre tentativas até atingir o limite.'],
+  51:['Check that the retry settings are valid.','Verifique se a política de retentativas é válida.'],
+  52:['Decide whether to retry after a failed attempt.','Decida se cabe outra tentativa após uma falha.'],
+  53:['Calculate the delay before the next attempt.','Calcule a espera até a próxima tentativa.'],
+  54:['Take the first success and cancel the remaining tasks.','Retorne o primeiro sucesso e interrompa as demais tarefas.'],
+  55:['Stop the sequence as soon as one step fails.','Interrompa a sequência na primeira etapa que falhar.'],
+  56:['Retry a failed task up to the attempt limit.','Repita uma tarefa que falhou até o limite de tentativas.'],
+  58:['Interrupt a task when its time runs out.','Interrompa a tarefa se ela ultrapassar o prazo.'],
+  59:['Apply the same operation to each item in order.','Aplique a mesma operação a cada item na ordem de entrada.'],
+  60:['Start a deadline with a duration in milliseconds.','Inicie um prazo com duração em milissegundos.'],
+  61:['Check whether the deadline is valid.','Verifique se o prazo é válido.'],
+  62:['Read how many milliseconds remain.','Consulte quantos milissegundos faltam para o prazo acabar.'],
+  63:['Check whether the deadline has passed.','Verifique se o prazo já expirou.'],
+  64:['Repeat a task after each success.','Repita a tarefa após cada sucesso.'],
+  72:['Increase the wait after each failed attempt.','Aumente a espera a cada tentativa que falhar.'],
+  73:['Take the first of two results, even on failure.','Aceite o primeiro de dois resultados, mesmo em caso de falha.'],
+  74:['Stop all tasks at the first completion, even on failure.','Encerre a corrida na primeira conclusão, mesmo se houver falha.'],
+  90:['Swap success and recoverable failure.','Troque sucesso por falha recuperável e vice-versa.'],
+  98:['Select a plan for success or recoverable failure.','Escolha um plano para sucesso ou falha recuperável.'],
+  119:['Combine inputs with an initial value, from left to right.','Acumule os itens em ordem a partir de um valor inicial.']
+};
+
 export function exampleLibrary(runtime,pt){
   const t=(en,br)=>pt?br:en;
-  const labels={cleanup:t('Cleanup','Liberação'),retry:t('Retry policy','Retentativas'),deadline:t('Deadline','Prazo'),
-    rt:t('State & tasks','Estado e tarefas'),fx:t('Generics & closures','Genéricos e closures')};
-  const topics={create:t('Create','Criar'),errors:t('Errors','Erros'),time:t('Time','Tempo'),
-    concurrency:t('Concurrency','Concorrência'),scope:t('Services','Serviços'),runtime:t('Runtime','Execução')};
+  const methods=new Map(exampleCatalog().map(item=>[item.mode,item]));
+  const recipes={rt:new Map(runtime.catalog.map(s=>[s.id,s])),fx:new Map(runtime.typedCatalog.map(s=>[s.id,s]))};
+  const library=[];
+  for(const [en,br,modes,tasks=[],typed=[]] of subjects){
+    const group=t(en,br);
+    function add(item,name,description,aliases){
+      const keys=[name,en,br,item.tab,...aliases,description].map(normalize);
+      library.push({...item,group,name,description,keys});
+    }
+    for(const id of modes){
+      const item=methods.get(id);
+      add(item,item.title,t(...(searchNotes[id]??operationNotes[id])),[item.engine]);
+    }
+    for(const [tab,entries] of [['rt',tasks],['fx',typed]]){
+      for(const [id,call] of entries){
+        const sample=recipes[tab].get(id),title=t(sample.en,sample.pt);
+        const name=tab==='rt'?'rt.'+call:call;
+        const family=tab==='rt'?['Estado e tarefas','State & tasks','EffectRuntime',...sample.names.map(n=>'EffectRuntime.'+n)]:['Genéricos e closures','Generics & closures'];
+        add({tab,sample,title},name,title,[id,tab+'.'+id,sample.en,sample.pt,...family,...sample.names,...sample.steps.map(([step])=>step)]);
+      }
+    }
+  }
+  return library;
+}
+
+// Move the entire section with an exact match so a category never appears twice.
+export function searchExamples(catalog,text,category=''){
+  const query=normalize(text);
   const groups=new Map();
-  const add=(group,item,aliases)=>{
-    if(!groups.has(group))groups.set(group,[]);
-    groups.get(group).push({...item,group,keys:[item.title,group,item.tab,...aliases].map(normalize)});
-  };
-  const byMode=new Map(exampleCatalog().map(item=>[item.mode,item]));
-  for(const [en,br,ids] of demoGroups){
-    for(const id of ids){
-      add(t(en,br),byMode.get(id),[en,br]);
-      byMode.delete(id);
-    }
+  let best;
+  for(const item of catalog){
+    if(category&&item.group!==category)continue;
+    if(query&&!item.keys.some(key=>key.includes(query)))continue;
+    if(!groups.has(item.group))groups.set(item.group,[]);
+    const exact=query&&(normalize(item.name)===query||item.sample&&normalize(item.tab+'.'+item.sample.id)===query);
+    if(exact&&!best){best=item.group;groups.get(best).unshift(item);}
+    else groups.get(item.group).push(item);
   }
-  for(const item of byMode.values()){
-    const category=outcomeChoices.find(([id])=>id===item.mode)?.[2];
-    add(labels[item.tab]??t(...operationGroups[category]),item,[item.engine]);
-  }
-  for(const [tab,recipes] of [['rt',runtime.catalog],['fx',runtime.typedCatalog]]){
-    for(const sample of recipes){
-      const group=tab==='rt'?labels.rt+' · '+topics[sample.group]:labels.fx;
-      add(group,{tab,sample,title:t(sample.en,sample.pt)},[sample.id,tab+'.'+sample.id,sample.en,sample.pt,
-        ...sample.names,...sample.steps.map(([name])=>name),...(tab==='rt'?['EffectRuntime',...sample.names.map(name=>'EffectRuntime.'+name)]:[])]);
-    }
-  }
-  return [...groups.values()].flat();
+  const first=groups.get(best)??[];
+  groups.delete(best);
+  return [...first,...[...groups.values()].flat()];
 }
 
 export function resolveExample(catalog,query){
@@ -2011,13 +2214,22 @@ export async function mount(root){
     const glass=create('span',{class:'effect-glass','aria-hidden':'true'});
     glass.innerHTML=glyph('<circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>');
     const results=create('div',{id:'effect-methods',role:'listbox','aria-label':hint,class:'effect-matches'});
+    const popup=create('div',{class:'effect-popup',hidden:''});
+    const filterBar=create('div',{class:'effect-category-bar'});
+    const category=create('select',{'aria-label':t('Filter by category','Filtrar por categoria'),'aria-controls':'effect-methods'});
+    category.append(create('option',{value:''},t('All categories','Todas as categorias')));
+    const categories=[...new Set(catalog.map(item=>item.group))];
+    categories.sort((a,b)=>a.localeCompare(b,pt?'pt-BR':'en'));
+    for(const group of categories)category.append(create('option',{value:group},group));
     const count=create('span',{class:'effect-count','aria-live':'polite'});
+    filterBar.append(category,count);
+    popup.append(filterBar,results);
     const shortcut=create('kbd',{'aria-hidden':'true'},'/');
-    library.append(glass,search,count,shortcut,results);
+    library.append(glass,search,shortcut,popup);
     find('.effect-playground-header').insertBefore(library,find('.effect-header-tools'));
     let active=-1,matches=[];
     function closeResults(){
-      results.hidden=true;active=-1;
+      popup.hidden=results.hidden=true;active=-1;
       search.setAttribute('aria-expanded','false');
       search.removeAttribute('aria-activedescendant');
     }
@@ -2030,7 +2242,7 @@ export async function mount(root){
       if(scroll)items[active].scrollIntoView({block:'nearest'});
     }
     function resetSearch(){
-      search.value='';count.hidden=true;shortcut.hidden=false;closeResults();
+      search.value='';category.value='';closeResults();
     }
     function choose(item,event){
       resetSearch();
@@ -2039,37 +2251,41 @@ export async function mount(root){
       (item.sample?find('.effect-rt-run'):run).focus({preventScroll:true});
     }
     function filterExamples(){
-      const query=normalize(search.value);
-      matches=query?catalog.filter(item=>item.keys.some(key=>key.includes(query))):catalog;
-      // Put an exact method or recipe first, keeping the remaining sections in order.
-      const exact=query?matches.findIndex(item=>normalize(item.title)===query||item.sample&&normalize(item.tab+'.'+item.sample.id)===query):-1;
-      if(exact>0)matches.unshift(...matches.splice(exact,1));
-      closeResults();results.replaceChildren();
-      count.hidden=!query;shortcut.hidden=!!query;
-      count.textContent=query?String(matches.length):'';
+      matches=searchExamples(catalog,search.value,category.value);
+      results.replaceChildren();active=-1;search.removeAttribute('aria-activedescendant');
+      count.textContent=String(matches.length);
+      count.setAttribute('aria-label',t('Matching examples','Exemplos encontrados')+' '+matches.length);
       let group,section;
       for(const [i,item] of matches.entries()){
         if(group!==item.group){
           group=item.group;
           section=create('div',{role:'group','aria-label':group});
-          section.append(create('strong',{'aria-hidden':'true'},group));
+          if(!category.value)section.append(create('strong',{'aria-hidden':'true'},group));
           results.append(section);
         }
         const link=create('button',{type:'button',id:'effect-match-'+i,role:'option',tabindex:'-1','data-kind':item.tab,'data-id':item.mode??item.sample.id});
         link.innerHTML=glyph(operationIcons[item.mode]??operationIcons[item.tab==='fx'?12:14]);
-        link.append(create('span',{},item.title));
+        const text=create('span');
+        text.append(create('b',{},item.name),create('small',{},item.description));
+        link.append(text);
         link.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse')event.preventDefault();});
         link.addEventListener('click',event=>choose(item,event));
         section.append(link);
       }
-      if(!matches.length)results.append(create('span',{},t('No matching examples','Nenhum exemplo encontrado')));
-      results.hidden=false;results.scrollTop=0;search.setAttribute('aria-expanded','true');
+      if(!matches.length)results.append(create('span',{},category.value
+        ?t('No matches here. Try all categories.','Nada nesta categoria. Tente todas as categorias.')
+        :t('No matching examples','Nenhum exemplo encontrado')));
+      popup.hidden=results.hidden=false;results.scrollTop=0;search.setAttribute('aria-expanded','true');
       highlightResult(0,false);
     }
+    category.addEventListener('change',filterExamples);
+    category.addEventListener('keydown',event=>{
+      if(event.key==='Escape'){event.preventDefault();search.focus();resetSearch();}
+    });
     search.addEventListener('input',filterExamples);
     search.addEventListener('focus',filterExamples);
     library.addEventListener('click',event=>{
-      if(!results.contains(event.target)&&results.hidden){
+      if(!popup.contains(event.target)&&results.hidden){
         search.focus();if(results.hidden)filterExamples();
       }
     });

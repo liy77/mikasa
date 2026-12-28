@@ -108,7 +108,12 @@ try {
    const press=async key=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40,ArrowUp:38})[key]});await call('Input.dispatchKeyEvent',{type:'keyUp',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40,ArrowUp:38})[key]});};
    assert.equal(await js('document.querySelector(".effect-library input").getAttribute("aria-expanded")'),'true');
    assert.equal(await js('document.querySelectorAll(".effect-matches button > svg").length'),233);
-   assert.ok(await js('document.querySelectorAll(".effect-matches [role=group]").length')>=8);
+   assert.equal(await js('document.querySelectorAll(".effect-matches [role=group]").length'),23);
+   assert.equal(await js('document.querySelectorAll(".effect-matches button small").length'),233);
+   assert.ok(await js('document.querySelector(".effect-matches").scrollWidth<=document.querySelector(".effect-matches").clientWidth+1'));
+   const filterCategory=label=>js('(()=>{const menu=document.querySelector(".effect-category-bar select");menu.value='+JSON.stringify(label)+';menu.dispatchEvent(new Event("change"));return document.querySelectorAll(".effect-matches button").length})()');
+   assert.equal(await filterCategory(locale==='en'?'Heap & memory':'Heap e memória'),9);
+   assert.equal(await filterCategory(''),233);
    assert.equal(await js('document.querySelectorAll(".effect-matches [data-kind=outcome] > svg").length'),120);
    assert.ok(await js('document.querySelector(".effect-matches").scrollHeight>document.querySelector(".effect-matches").clientHeight'));
    assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));

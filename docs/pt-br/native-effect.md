@@ -530,7 +530,7 @@ O backend Rust usa `Box<T>` genérico. O Astra verificado especializa a represen
 
 **O que é EffectRuntime?** É uma sessão local do Mikasa que mantém o estado de filas, tarefas, serviços e relógio entre chamadas. `open()` cria a sessão. `handle` identifica essa sessão e `close()` libera os recursos. Use `Fx` para um cálculo que só precisa da entrada e de valores capturados.
 
-No laboratório, use **Buscar ou escolher exemplo**. Digite `estado e tarefas` para ver os 75 programas desse grupo ou pesquise pelo nome de um método. Digite um inteiro de 1 a 50, clique em Executar e acompanhe cada etapa. O navegador usa a mesma implementação em Rust compilada para WebAssembly. Os programas copiados importam apenas o módulo integrado do Mikasa. Use uma versão recente do Mikasa com `mikasa run --services main.mika` ou `mikasa run --backend vm main.mika`.
+No laboratório, use **Buscar ou escolher exemplo**. Em **Todas as categorias**, escolha um assunto ou busque uma palavra da descrição. Digite `estado e tarefas` para ver os 75 programas desse grupo ou pesquise pelo nome de um método. Digite um inteiro de 1 a 50, clique em Executar e acompanhe cada etapa. O navegador usa a mesma implementação em Rust compilada para WebAssembly. Os programas copiados importam apenas o módulo integrado do Mikasa. Use uma versão recente do Mikasa com `mikasa run --services main.mika` ou `mikasa run --backend vm main.mika`.
 
 Experimente um fluxo com entrada 4. A sequência 4, 5, 6 vira 8, 10, 12. A primeira leitura devolve 8.
 

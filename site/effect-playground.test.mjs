@@ -4,7 +4,7 @@ import {readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {renderEffectPlayground} from './effect-playground.mjs';
-import {readExample,readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,cueFor,cueAssetName,exampleCode,exampleCatalog,exampleLibrary,resolveExample} from './assets/effect-playground.js';
+import {readExample,readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,cueFor,cueAssetName,exampleCode,exampleCatalog,exampleLibrary,resolveExample,searchExamples} from './assets/effect-playground.js';
 
 import * as runtime from './assets/effect-runtime.js';
 
@@ -25,6 +25,34 @@ test('one bilingual picker covers every method, native task and Fx recipe',()=>{
   assert.equal(resolveExample(items,'map').mode,27);
   assert.equal(resolveExample(items,'Effect::map').mode,80);
   assert.equal(resolveExample(items,'unknown').mode,18);
+ }
+});
+
+test('each search result has a short explanation and a single category in both languages',()=>{
+ for(const pt of [true,false]){
+  const library=exampleLibrary(runtime,pt);
+  const groups=new Set(library.map(row=>row.group));
+  assert.equal(groups.size,23);
+  assert.equal(library.length,233);
+  assert.equal(new Set(library.map(row=>row.tab+'.'+(row.mode??row.sample.id))).size,library.length);
+  for(const item of library){
+   assert.ok(item.description.length>8 && item.description.length<=80,item.name);
+   assert.notEqual(item.name,item.description);
+   if(item.sample)assert.ok(runtime.program(item.sample,4).includes(item.name),item.name);
+  }
+  const heap=pt?'Heap e memória':'Heap & memory';
+  const vector=pt?'vetor':'vector';
+  assert.equal(searchExamples(library,'',heap).length,9);
+  assert.deepEqual(searchExamples(library,vector,heap).map(item=>item.sample.id),['boxed_vector']);
+  assert.equal(searchExamples(library,'race',heap).length,0);
+  assert.ok(searchExamples(library,pt?'primeiro sucesso':'first success').some(row=>row.mode===49));
+  assert.ok(searchExamples(library,pt?'concorrencia':'concurrency').some(row=>row.mode===18));
+  assert.equal(searchExamples(library,'and_then')[0].mode,1);
+  for(const query of ['map','catch','race','fx.boxed_vector','rt.values','retry','timeout']){
+    const matches=searchExamples(library,query);
+    const sections=matches.map(x=>x.group).filter((v,i,a)=>i===0||a[i-1]!==v);
+    assert.equal(new Set(sections).size,sections.length,query);
+  }
  }
 });
 
