@@ -1308,6 +1308,25 @@ export async function mount(root){
     if(browserRun){browserRun.abort();browserRun=null;cancelAudio();silenceStages();liveBoard=null;}
     cancel.hidden=true;cancel.disabled=true;
   };
+  // Keep one disclosure so the reader can compare examples without reopening it.
+  const lessons=JSON.parse(find('[data-effect-lessons]')?.textContent??'{}');
+  const guide=create('details',{class:'effect-lesson'});
+  const label=t('How it works and when to use it','Como funciona e quando usar');
+  const heading=create('summary',{},label);
+  guide.addEventListener('toggle',()=>{heading.textContent=guide.open?t('Hide explanation','Ocultar explicação'):label;});
+  const how=create('dd'),when=create('dd'),body=create('dl');
+  body.append(create('dt',{},t('How it works','Como funciona')),how,create('dt',{},t('When to use it','Quando usar')),when);
+  guide.append(heading,body);
+  const mainHero=find('.effect-hero');
+  function showLesson(item,hero){
+    const key=item.sample?item.tab+'.'+item.sample.id:item.mode;
+    const entry=lessons[key];
+    if(!entry){guide.remove();return;}
+    how.textContent=entry[0];
+    when.textContent=entry[1];
+    guide.dataset.lesson=key;
+    if(guide.parentNode!==hero)hero.append(guide);
+  }
   // The extended lab loads Mikasa recipes for the shared WASM engine.
   function installCompanion(runtime){
     const native=find('.effect-frame'),host=create('div',{class:'effect-companion',hidden:''});
@@ -1435,6 +1454,7 @@ export async function mount(root){
     function switchTo(item,event){
       cancelRun();stop();
       sample=item.sample;
+      showLesson(item,sample?hero:mainHero);
       native.hidden=nativeNote.hidden=!!sample;host.hidden=!sample;
       if(!sample){
         states[item.tab].mode=item.mode;

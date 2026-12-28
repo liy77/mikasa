@@ -54,17 +54,13 @@ view Page() {
             Text("Mikasa")
           }
           Title() {
-            Text("One language for ")
+            Text("Small syntax. ")
             Emphasis() {
-              Text("native apps.")
+              Text("Native code.")
             }
           }
           Paragraph(class: "hero-lead") {
-            Text("Compile a ")
-            Code() {
-              Text(".mika")
-            }
-            Text(" file directly to machine code with Astra AOT. Build command-line tools and desktop interfaces for Windows and Linux.")
+            Text("Build command-line tools and desktop apps in Mikasa. Compile directly to machine code with Astra AOT for Windows and Linux.")
           }
           HStack(class: "hero-actions") {
             Link(href: "\x23start") {
@@ -73,6 +69,69 @@ view Page() {
             Link(href: "./docs/") {
               Text("Read the docs")
             }
+          }
+        }
+        VStack(class: "flight-art", aria_hhidden: "true") {
+          Image(class: "flight-lines", src: "./assets/flight-lines.svg", alt: "")
+          Image(class: "flight-mark", src: "./assets/mikasa-bird.png", alt: "", width: "460", height: "460")
+        }
+      }
+      Section(class: "shell start", id: "start") {
+        VStack(class: "install-guide") {
+          VStack(class: "kicker") {
+            Text("Quick start")
+          }
+          Title() {
+            Text("Install Mikasa")
+          }
+          VStack(class: "install-panel") {
+            VStack(class: "install-tabs") {
+              TextField(id: "install-terminal", name: "install-mode", type: "radio", checked: "")
+              Label(htmlFor: "install-terminal") {
+                Text("Terminal")
+              }
+              TextField(id: "install-agent", name: "install-mode", type: "radio")
+              Label(htmlFor: "install-agent") {
+                Text("Agent")
+              }
+            }
+            VStack(class: "install-pane", data_hpane: "agent") {
+              VStack(class: "install-command") {
+                Quote(id: "home-agent-prompt") {
+                  Text("Install Mikasa using https://github.com/liy77/mikasa/blob/main/INSTALL.md. Read the official Mikasa skills in https://github.com/liy77/mikasa/tree/main/skills and add them to this project.")
+                }
+                Button(class: "copy-button", type: "button", data_hcopy: "\x23home-agent-prompt", hidden: "") {
+                  Text("Copy")
+                }
+              }
+            }
+            VStack(class: "install-pane", data_hpane: "terminal") {
+              VStack(class: "install-command") {
+                Code(id: "home-install-commands") {
+                  Text("curl -fLSs --proto '=https' -o install-mikasa.sh https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh && \\\n  bash install-mikasa.sh")
+                }
+                Button(class: "copy-button", type: "button", data_hcopy: "\x23home-install-commands", hidden: "") {
+                  Text("Copy")
+                }
+              }
+            }
+          }
+          HStack(class: "hero-actions") {
+            Link(href: "./docs/install/") {
+              Text("Install guide ↗")
+            }
+            Link(href: "./docs/pt-br/install/", lang: "pt-BR") {
+              Text("Guia em português ↗")
+            }
+          }
+          Paragraph(class: "hero-note") {
+            Text("Save the example as ")
+            Code() { Text("main.mika") }
+            Text(" and run it with ")
+            Code() { Text("mikasa run main.mika") }
+            Text(". Use ")
+            Code() { Text("mikasa build main.mika") }
+            Text(" to create a standalone executable.")
           }
         }
         VStack(class: "workbench") {
@@ -144,64 +203,11 @@ view Page() {
         }
         }
       }
-      Section(class: "shell start", id: "start") {
-        VStack() {
-          VStack(class: "kicker") {
-            Text("Quick start")
-          }
-          Title() {
-            Text("Install Mikasa")
-          }
-          VStack(class: "install-panel") {
-            VStack(class: "install-tabs") {
-              TextField(id: "install-agent", name: "install-mode", type: "radio")
-              Label(htmlFor: "install-agent") {
-                Text("Agent")
-              }
-              TextField(id: "install-terminal", name: "install-mode", type: "radio", checked: "")
-              Label(htmlFor: "install-terminal") {
-                Text("Terminal")
-              }
-            }
-            VStack(class: "install-pane", data_hpane: "agent") {
-              VStack(class: "install-command") {
-                Quote(id: "home-agent-prompt") {
-                  Text("Install Mikasa using https://github.com/liy77/mikasa/blob/main/INSTALL.md. Read the official Mikasa skills in https://github.com/liy77/mikasa/tree/main/skills and add them to this project.")
-                }
-                Button(class: "copy-button", type: "button", data_hcopy: "\x23home-agent-prompt", hidden: "") {
-                  Text("Copy")
-                }
-              }
-            }
-            VStack(class: "install-pane", data_hpane: "terminal") {
-              VStack(class: "install-command") {
-                Code(id: "home-install-commands") {
-                  Text("curl -fLSs --proto '=https' -o install-mikasa.sh https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh && \\\n  bash install-mikasa.sh")
-                }
-                Button(class: "copy-button", type: "button", data_hcopy: "\x23home-install-commands", hidden: "") {
-                  Text("Copy")
-                }
-              }
-            }
-          }
-          HStack(class: "hero-actions") {
-            Link(href: "./docs/install/") {
-              Text("Install guide ↗")
-            }
-            Link(href: "./docs/pt-br/install/", lang: "pt-BR") {
-              Text("Guia em português ↗")
-            }
-          }
-          Paragraph(class: "hero-note") {
-            Text("Build native executables for Windows and Linux x86-64 with mikasa build. The installed compiler needs no Cargo subprocess for native emission.")
-          }
-        }
-        Navigation(class: "learn-index", aria_hlabel: "Explore Mikasa") {
-          Link(href: "./docs/native-effect/#effect-playground") { Text("Effect lab") Span() { Text("Run a retry policy ↗") } }
-          Link(href: "./docs/native-uikit/#uikit-playground") { Text("@uikit") Span() { Text("Edit a window ↗") } }
-          Link(href: "./docs/native-browser/") { Text("@browser") Span() { Text("Control a browser ↗") } }
-          Link(href: "\x23benchmarks") { Text("Benchmarks") Span() { Text("Inspect results ↓") } }
-        }
+      Navigation(class: "shell learn-index", aria_hlabel: "Explore Mikasa") {
+        Link(href: "./docs/native-effect/#effect-playground") { Text("Effect lab") Span() { Text("Explore native effects ↗") } }
+        Link(href: "./docs/native-uikit/#uikit-playground") { Text("@uikit") Span() { Text("Edit a window ↗") } }
+        Link(href: "./docs/native-browser/") { Text("@browser") Span() { Text("Control a browser ↗") } }
+        Link(href: "\x23benchmarks") { Text("Benchmarks") Span() { Text("Inspect results ↓") } }
       }
       Section(class: "shell kit-feature", id: "uikit", aria_hlabelledby: "kit-title") {
         VStack(class: "kit-intro") {

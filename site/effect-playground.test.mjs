@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {renderEffectPlayground} from './effect-playground.mjs';
 import {readExample,readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,cueFor,cueAssetName,exampleCode,exampleCatalog,exampleLibrary,resolveExample,searchExamples} from './assets/effect-playground.js';
 
+import {lessonsFor} from './effect-lessons.mjs';
 import * as runtime from './assets/effect-runtime.js';
 
 test('one bilingual picker covers every method, native task and Fx recipe',()=>{
@@ -52,6 +53,20 @@ test('each search result has a short explanation and a single category in both l
     const matches=searchExamples(library,query);
     const sections=matches.map(x=>x.group).filter((v,i,a)=>i===0||a[i-1]!==v);
     assert.equal(new Set(sections).size,sections.length,query);
+  }
+ }
+});
+
+test('every lesson explains the mechanism and a use case in both languages',()=>{
+ for(const pt of [true,false]){
+  const catalog=exampleLibrary(runtime,pt),lessons=lessonsFor(pt);
+  assert.equal(Object.keys(lessons).length,catalog.length);
+  for(const item of catalog){
+   const key=item.sample?item.tab+'.'+item.sample.id:item.mode;
+   const [how,when]=lessons[key];
+   assert.ok(how.length>40 && when.length>20,item.name);
+   assert.notEqual(how,item.description);
+   assert.notEqual(how,lessonsFor(!pt)[key][0]);
   }
  }
 });

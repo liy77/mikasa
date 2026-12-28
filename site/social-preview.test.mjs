@@ -36,6 +36,14 @@ test('localized docs and benchmark previews retain canonical URLs, titles and de
  assert.equal(property(page,'og:locale'),'pt_BR');
  assert.equal(property(page,'og:url'),project+'docs/pt-br/types/');
  assert.equal(property(page,'og:image'),project+'assets/social-docs-pt-br.png');
+ for(const [lang,prefix] of [['en',''],['pt-br','pt-br/']]){
+  const path='docs/'+prefix+'native-effect/';
+  const lab=renderSocialMetadata(markup(lang,'Effect','Guide',project+path),path+'index.html',{});
+  assert.equal(property(lab,'og:image'),project+'assets/social-effect-'+lang+'.png');
+  assert.equal(property(lab,'twitter:image'),property(lab,'og:image'));
+  assert.match(property(lab,'og:title'),/@effect/);
+  assert.match(property(lab,'og:description'),prefix?/concorrência/:/concurrency/);
+ }
  const bench=renderSocialMetadata(markup('pt-BR','Medições | Mikasa','antiga',project+'docs/pt-br/benchmarks/'),'docs/pt-br/benchmarks/index.html',{});
  assert.equal(property(bench,'og:title'),'Medições de desempenho | Mikasa');
  assert.match(property(bench,'description'),/Compare tempos de compilação/);
@@ -54,7 +62,7 @@ test('all social images are 1200×630 PNGs; shared English aliases are indexable
  await writeFile(join(dir,'index.html'),markup('en','Mikasa','Native machine code.',project));
  await writeFile(join(dir,'docs','index.html'),markup('en','Docs','Documentation.',project+'docs/'));
  await writeFile(join(dir,'docs','benchmarks','index.html'),markup('en','Benchmarks','Performance.',project+'docs/benchmarks/'));
- for(const card of ['home','docs-en','docs-pt-br','benchmarks-en','benchmarks-pt-br']){
+ for(const card of ['home','docs-en','docs-pt-br','effect-en','effect-pt-br','benchmarks-en','benchmarks-pt-br']){
   const asset='social-'+card+'.png';
   await cp(new URL('./assets/'+asset,import.meta.url),join(dir,'assets',asset));
   const image=await readFile(join(dir,'assets',asset));

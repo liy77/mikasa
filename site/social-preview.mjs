@@ -3,7 +3,7 @@ import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {dirname,join,relative,sep} from 'node:path';
 
 const PROJECT='https://liy77.github.io/mikasa/';
-const CARDS=['home','docs-en','docs-pt-br','benchmarks-en','benchmarks-pt-br'];
+const CARDS=['home','docs-en','docs-pt-br','effect-en','effect-pt-br','benchmarks-en','benchmarks-pt-br'];
 const decode=value=>value.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|lt|gt|nbsp);/gi,(all,key)=>{
   const normalized=key.toLowerCase();
   if(normalized.startsWith('#')){
@@ -36,18 +36,21 @@ export function renderSocialMetadata(html,path,versions){
     const locale=/<html\b[^>]*\blang=["']pt(?:-br)?["']/i.test(html)?'pt-br':'en';
     const pt=locale==='pt-br', home=canonical===PROJECT;
     const benchmark=/\/docs\/(?:pt-br\/|en\/)?benchmarks\/$/.test(new URL(canonical).pathname);
-    const card=home?'home':benchmark?'benchmarks-'+locale:'docs-'+locale;
-    const title=benchmark?(pt?'Medições de desempenho | Mikasa':'Mikasa benchmarks | Native AOT performance'):
+    const effect=/\/docs\/(?:pt-br\/|en\/)?native-effect\/$/.test(new URL(canonical).pathname);
+    const card=home?'home':effect?'effect-'+locale:benchmark?'benchmarks-'+locale:'docs-'+locale;
+    const title=effect?(pt?'Laboratório @effect | Mikasa':'@effect playground | Mikasa'):benchmark?(pt?'Medições de desempenho | Mikasa':'Mikasa benchmarks | Native AOT performance'):
       decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1]??'Mikasa').trim();
     const descriptionTag=[...head.matchAll(/<meta\b[^>]*>/gi)].map(x=>x[0]).find(x=>attribute(x,'name').toLowerCase()==='description');
-    const description=benchmark?(pt?
+    const description=effect?(pt?
+      'Explore efeitos nativos do Mikasa. Execute exemplos de concorrência, tratamento de erros e retentativas e descubra quando usar cada método.':
+      'Explore native Mikasa effects. Run concurrency, error handling and retry examples and learn when to use each method.'):benchmark?(pt?
       'Compare tempos de compilação e execução e tamanhos de binários. Consulte metodologia, resultados reais e testes reproduzíveis do Mikasa e Astra.':
       'Compare compilation and runtime measurements and binary sizes. Explore methodology, recorded results and reproducible Mikasa and Astra benchmarks.'):
       (descriptionTag&&attribute(descriptionTag,'content'))||(pt?'Documentação da linguagem Mikasa e do compilador Astra.':'Mikasa language and Astra compiler documentation.');
     const image=new URL('assets/social-'+card+'.png',PROJECT);
     if(versions?.[card])image.searchParams.set('v',versions[card]);
-    const alt=benchmark?(pt?'Mikasa: medições de desempenho, metodologia e testes reproduzíveis':'Mikasa: reproducible benchmarks, methodology and measured results'):
-      home?'Mikasa: small syntax, native machine code.':
+    const alt=effect?(pt?'@effect no Mikasa. Aprenda executando efeitos nativos.':'Mikasa @effect. Learn by running native effects.'):benchmark?(pt?'Mikasa: medições de desempenho, metodologia e testes reproduzíveis':'Mikasa: reproducible benchmarks, methodology and measured results'):
+      home?'Mikasa. Small syntax. Native code. The white Mikasa bird with its red scarf.':
       pt?'Mikasa: documentação da linguagem, bibliotecas e Astra AOT':'Mikasa: language documentation, libraries and Astra AOT';
     // Normalize pre-existing OG/Twitter tags once, preserving other head metadata.
     const cleaned=head.replace(/<meta\b[^>]*>/gi,tag=>{

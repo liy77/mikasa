@@ -1,5 +1,6 @@
 import {access,copyFile,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {lessonsFor} from './effect-lessons.mjs';
 
 const icons={
  play:'<path d="m9 5 11 7-11 7V5Z" fill="currentColor"/>',
@@ -19,6 +20,8 @@ export async function renderEffectPlayground(stage) {
       await copyFile(new URL('./highlight.mjs',import.meta.url),join(stage,'assets','effect-playground-highlight.js'));
       prepared=true;
     }
+    // Inert, localized JSON keeps the explanations available offline and out of search indexing.
+    const lessons=JSON.stringify(lessonsFor(pt)).replaceAll('<','\\u003c');
     const markup=`<section class="effect-playground" id="effect-playground" data-effect-playground data-language="${pt?'pt':'en'}" aria-labelledby="effect-playground-title">
   <header class="effect-playground-header">
     <div><h2 id="effect-playground-title">${t('Effect lab','Laboratório Effect')}</h2></div>
@@ -44,8 +47,9 @@ export async function renderEffectPlayground(stage) {
       </div>
     </div>
   </div>
+  <script type="application/json" data-effect-lessons>${lessons}</script>
   <footer class="effect-credit">${t('Inspired by','Inspirado em')} <a href="https://effect.kitlangton.com/">Visual Effect</a> · Kit Langton</footer>
-  <details class="effect-notes"><summary>${t('About this example and its runtime','Sobre o exemplo e a execução')}</summary>
+  <details class="effect-notes"><summary>${t('About the runtime','Sobre a execução')}</summary>
   <span class="effect-engine-badge"><span aria-hidden="true"></span> WebAssembly</span>
   <p class="effect-note" data-effect-note></p>
   <p class="bench-note">${t('Every example runs here. WebAssembly handles plans, policies and collections. The browser supplies Promises and timers. EffectRuntime runs the shared native core in WebAssembly. Copy any example as Mikasa source.','Todos os exemplos rodam aqui. O WebAssembly executa planos, políticas e coleções. O navegador fornece Promises e temporizadores. O EffectRuntime executa o núcleo nativo em WebAssembly. Copie qualquer exemplo em Mikasa.')}</p>

@@ -81,7 +81,13 @@ try {
        await eventually(()=>js('!document.fullscreenElement'),'exit lab full screen');
      }
    }
+   assert.equal(await js('document.querySelector(".effect-lesson").open'),false);
+   await js('document.querySelector(".effect-lesson summary").click()');
+   assert.equal(await js('document.querySelector(".effect-lesson").dataset.lesson'),'18');
+   assert.match(await js('document.querySelector(".effect-lesson dd").textContent'),locale==='en'?/London/:/Londres/);
    await change("mode",6);
+   assert.equal(await js('document.querySelector(".effect-lesson[open]").dataset.lesson'),'6');
+   await js('document.querySelector(".effect-lesson summary").click()');
    assert.deepEqual(await outcome(),[0,10,0,0]);
    assert.equal(await js('document.querySelector(".effect-method").textContent'),'Effect::succeed');
    assert.equal(await js('document.querySelector(".effect-node:last-child b").textContent'),'10');
@@ -387,6 +393,8 @@ try {
    for(const [kind,count] of [['rt',75],['fx',28]]){
     assert.equal(await js('(()=>{'+openLibrary+'return document.querySelectorAll(".effect-matches [data-kind='+kind+']").length})()'),count);
     await select(kind);
+    assert.equal(await js('document.querySelectorAll(".effect-lesson").length'),1);
+    assert.ok(await js('document.querySelector(".effect-lesson").dataset.lesson.startsWith('+JSON.stringify(kind+'.')+')'));
     await eventually(()=>js('!document.querySelector(".effect-companion").hidden'),'native examples');
     const palette=await js('new Set(Array.from(document.querySelectorAll(".effect-companion code[data-lang=mikasa] span"),n=>getComputedStyle(n).color)).size');
     assert.ok(palette>=4,'Mikasa example syntax colors');

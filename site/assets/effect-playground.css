@@ -329,7 +329,7 @@
  .effect-hero{gap:.65rem;grid-template-columns:auto minmax(0,1fr);padding:.9rem}
  .effect-hero>div:nth-child(2){display:contents}
  .effect-hero p.effect-description{grid-column:1/4;grid-row:2}
- .effect-hero .effect-actions:last-child{grid-column:3;grid-row:1}
+ .effect-hero .effect-actions:last-of-type{grid-column:3;grid-row:1}
  .effect-playground .effect-output{padding:.5rem .8rem .8rem}
  .effect-flow{gap:.62rem}
  .effect-node b{min-width:2.85rem;min-height:2.85rem;font-size:1rem}
@@ -578,3 +578,31 @@
 .effect-playground .effect-code code[data-lang] .tok-string{color:var(--code-string,#47e6ac)}
 .effect-playground .effect-code code[data-lang] .tok-property{color:var(--code-attribute,#ffaa77)}
 .effect-playground .effect-code code[data-lang] .tok-operator{color:var(--code-operator,#b4a7ec)}
+
+/* The current example owns a single, keyboard-accessible explanation. */
+.effect-playground .effect-hero .effect-lesson{
+  grid-column:2/-1;min-width:0;margin:-.6rem 0 -.35rem;padding:0;
+  border:0;background:transparent;overflow-wrap:anywhere;
+}
+.effect-lesson>summary{
+  display:flex;align-items:center;gap:.48rem;cursor:pointer;list-style:none;
+  min-height:1.9rem;width:fit-content;max-width:100%;color:var(--ink);
+  font:550 .8rem/1.4 var(--sans);
+}
+.effect-lesson>summary::-webkit-details-marker{display:none}
+.effect-lesson>summary::before{
+  content:"";width:.4rem;height:.4rem;flex:none;border:solid currentColor;
+  border-width:0 1.5px 1.5px 0;transform:rotate(-45deg);margin-inline:.12rem;
+}
+.effect-lesson[open]>summary::before{transform:rotate(45deg) translateY(-.1rem)}
+.effect-lesson>summary:hover{text-decoration:underline;text-underline-offset:.2rem}
+.effect-lesson>summary:focus-visible{outline:2px solid var(--fx-blue);outline-offset:2px;border-radius:3px}
+.effect-playground .effect-lesson dl{display:block;margin:.35rem 0 .6rem;max-inline-size:68ch}
+.effect-playground .effect-lesson dt{margin:0 0 .22rem;font:650 .8rem/1.4 var(--sans);color:var(--ink)}
+.effect-playground .effect-lesson dd{margin:0;font:400 .88rem/1.55 var(--sans);color:var(--ink)}
+.effect-playground .effect-lesson dd+dt{margin-top:.8rem}
+@container effect (max-width:43rem){
+  .effect-playground .effect-controls .effect-hero .effect-lesson{grid-column:1/4}
+  .effect-playground .effect-hero .effect-lesson{grid-column:1/-1;margin-top:-.4rem}
+  .effect-lesson>summary{min-height:2.25rem}
+}

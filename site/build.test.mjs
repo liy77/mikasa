@@ -18,6 +18,7 @@ async function fixture(t) {
   await cp(new URL('./library-comparisons.mjs', import.meta.url), join(dir, 'library-comparisons.mjs'));
   await cp(new URL('./cli-benchmarks.mjs', import.meta.url), join(dir, 'cli-benchmarks.mjs'));
   await cp(new URL('./image-playground.mjs', import.meta.url), join(dir, 'image-playground.mjs'));
+  await cp(new URL('./effect-lessons.mjs', import.meta.url), join(dir, 'effect-lessons.mjs'));
   await cp(new URL('./effect-playground.mjs', import.meta.url), join(dir, 'effect-playground.mjs'));
   await cp(new URL('./uikit-playground.mjs', import.meta.url), join(dir, 'uikit-playground.mjs'));
   await cp(new URL('./social-preview.mjs', import.meta.url), join(dir, 'social-preview.mjs'));

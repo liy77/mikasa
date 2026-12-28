@@ -64,3 +64,13 @@ the site still follows the system theme.
 
 The project site stays at [liy77.github.io/mikasa/](https://liy77.github.io/mikasa/).
 Edit source under `site/`; the generated artifact is not checked into Git.
+
+## Social cards
+
+The Pages build uses the checked-in 1200 × 630 PNG files. To regenerate them,
+build the site once, make `playwright-core` available to Node and set
+`MIKASA_BROWSER_BIN` to a Chromium executable. Run
+`node site/generate-social-previews.cjs site/dist` and rebuild to refresh the
+image URLs. The artwork reuses the compiled Mikasa bird, the landing page's
+flight lines and the local Geist and Geist Mono fonts. Both fonts use the
+SIL Open Font License in `assets/geist-LICENSE.txt`.
