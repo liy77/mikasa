@@ -140,6 +140,8 @@ fn effect_composition_and_races_preserve_outcomes_and_ownership() {
         ("effect_escaping.mika", 9),
         ("effect_recursive.mika", 7),
         ("effect_heap.mika", 29),
+        ("effect_box.mika", 8),
+        ("effect_heap_auto.mika", 8),
     ] {
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../examples/native")
@@ -152,7 +154,10 @@ fn effect_composition_and_races_preserve_outcomes_and_ownership() {
             // The pure fixtures run as a standalone executable in transpiler_effect.
             if !matches!(
                 file,
-                "effect_generic.mika" | "effect_escaping.mika" | "effect_recursive.mika"
+                "effect_generic.mika"
+                    | "effect_escaping.mika"
+                    | "effect_recursive.mika"
+                    | "effect_box.mika"
             ) {
                 modes.push(&["native-services"]);
             }
@@ -203,6 +208,23 @@ fn fx_rejects_wrong_closure_types_and_arity() {
             !result.status.success() && message.contains(reason),
             "{expr}: {message}"
         );
+    }
+    std::fs::remove_file(file).unwrap();
+}
+
+#[test]
+fn fx_box_cannot_be_consumed_twice_or_change_its_type() {
+    let file = std::env::temp_dir().join(format!("fx-box-negative-{}.mika", std::process::id()));
+    for (source,reason) in [
+        ("func main() {\n slot = Fx::boxed::<bool>(123)\n}", "payload type mismatch"),
+        ("func main() {\n slot = Fx::boxed::<int>(1)\n for i in 0..2 { println(slot.take()) }\n}", "before entering a loop"),
+        ("func main() {\n slot = Fx::boxed::<int>(1)\n a = slot.take()\n b = slot.take()\n println(a+b)\n}", "already consumed"),
+        ("func FxBox<int> make() { return Fx::boxed::<bool>(true) }\nfunc main() { item = make() }", "return type mismatch"),
+    ] {
+       std::fs::write(&file,format!("import {{ Fx, FxBox }} from @effect\n{source}\n")).unwrap();
+       let out=Command::new(env!("CARGO_BIN_EXE_astra")).arg("run").arg(&file).output().unwrap();
+       let msg=String::from_utf8_lossy(&out.stderr);
+       assert!(!out.status.success() && msg.contains(reason),"{msg}");
     }
     std::fs::remove_file(file).unwrap();
 }

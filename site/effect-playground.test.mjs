@@ -455,7 +455,7 @@ test('runtime captures plans at fork and registration, and pending fibers are ca
 
 test('typed Fx examples execute closures with captures and distinct success and error types in WASM',async()=>{
  const {typedCatalog,execute,program}=await import('./assets/effect-runtime.js');
- assert.equal(typedCatalog.length,21);
+ assert.equal(typedCatalog.length,28);
  for(const n of [1,4,8,10,12,13,50]){
    const expected={map:[n,n+3,2*(n+3)],bool:[n,10,n>=10],apply:[n,3,n*n+3],
      catch:[n,n>12?-7:5*n,n>12?0:5*n],flat_map:[n,n+1,5*(n+1)],zip_with:[n,n*3,n*3+5],
@@ -463,7 +463,9 @@ test('typed Fx examples execute closures with captures and distinct success and 
      closure:[n,n+4,n+10],dispatch:[n,n+3,n*3],plan:[n,3*n+1,4*n+2],
      record:[n,8,n>8?8-n:n*5],rejection:[n,Math.max(0,n-8),Math.min(8,n)],
      recursive:[n,3,n*3],nested:[n,n<=16,n>16?-2:n>8?-7:n*5],heap:[n,n*5,n+32],cycle:[n,n+1,n],
-     collect:[3,n>8?0:1,n>8?3:2],heap_result:[n,1,n>16?-2:n>8?-7:n*2]};
+     collect:[3,n>8?0:1,n>8?3:2],heap_result:[n,1,n>16?-2:n>8?-7:n*2],
+     boxed:[n,n+3,n<=8],boxed_vector:[n,2*n,3*n],boxed_result:[n,8,n<=8?n*5:0],
+     scoped:[n,true,true],region:[1,2,n>8?2:1],region_loop:[n,n*2,0],boxed_closure:[n,n+4,n+10]};
    for(const demo of typedCatalog){
      assert.deepEqual((await execute(e,demo,n)).map(r=>r.value),expected[demo.id],demo.id);
      const code=program(demo,n);
@@ -503,4 +505,30 @@ test('native heap preserves aliases, traces cycles and invalidates collected IDs
    assert.equal(call(h,249),1);
    assert.notEqual(call(h,240),left);
  }finally{assert.equal(call(h,1),0);assert.equal(call(second,1),0)}
+});
+
+test('automatic regions release more nodes than the heap capacity and isolate older graphs',()=>{
+ const call=(id,op,a=0,b=0)=>Number(e.session(BigInt(id),BigInt(op),BigInt(a),BigInt(b)));
+ const h=call(0,0),foreign=call(0,0);
+ try{
+   const root=call(h,240),outside=call(foreign,240);
+   for(let i=0;i<2200;i++){
+     const mark=call(h,253),a=call(h,240),b=call(h,240);
+     assert.ok(a>0 && b>a);
+     assert.equal(call(a,243,0,b),0);
+     assert.equal(call(b,243,0,a),0);
+     assert.equal(call(h,254,mark),2);
+     assert.equal(call(a,245,0),-2);
+   }
+   assert.equal(call(h,249),1);
+   assert.equal(call(foreign,249),1);
+   assert.equal(call(outside,241,1,3),0);
+   const start=call(h,253),child=call(h,240),inner=call(h,253),leaf=call(h,240);
+   assert.equal(call(child,243,1,leaf),0);
+   assert.equal(call(h,254,inner),0);
+   assert.equal(call(root,243,1,child),0);
+   assert.equal(call(h,254,start),0);
+   assert.equal(call(h,249),3);
+   assert.equal(call(h,254,-1),-2);
+ }finally{call(h,1);call(foreign,1)}
 });

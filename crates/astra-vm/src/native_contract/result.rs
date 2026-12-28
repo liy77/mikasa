@@ -324,6 +324,26 @@ fn callee(e: &Expr) -> Option<&str> {
     None
 }
 
+// Typed locals also occur in programs with no Result-returning function.
+// In particular, --owned receives an AST whose Fx imports are already expanded.
+fn has_result_local(stmt: &Stmt) -> bool {
+    match stmt {
+        Stmt::Let {
+            ty: Some(Type::Named(name, _)),
+            ..
+        } => name.starts_with("Result<"),
+        Stmt::If { then, els, .. } => {
+            then.stmts.iter().any(has_result_local) || els.as_deref().is_some_and(has_result_local)
+        }
+        Stmt::While { body, .. }
+        | Stmt::Loop { body, .. }
+        | Stmt::For { body, .. }
+        | Stmt::BlockStmt(body)
+        | Stmt::Defer { body, .. }
+        | Stmt::Unsafe { body, .. } => body.stmts.iter().any(has_result_local),
+        _ => false,
+    }
+}
 pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
     let mut records = Records::new(p);
     let mut sigs = HashMap::new();
@@ -345,7 +365,7 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
             }
         }
     }
-    if sigs.is_empty() {
+    if sigs.is_empty() && !p.items.iter().any(|item|matches!(item,Item::Function{body,..} if body.stmts.iter().any(has_result_local))) {
         return Ok(false);
     }
     for item in &p.items {
@@ -647,6 +667,33 @@ impl Lower<'_> {
         else {
             return Ok(());
         };
+        if field == "@fx_take" {
+            let E::Ident(name) = &base.kind else {
+                return Err(error(e.span, "invalid FxBox receiver"));
+            };
+            let Some((owner, p)) = self.locals.iter().rev().find_map(|l| l.get(name)).cloned()
+            else {
+                return Err(error(e.span, "missing FxBox owner"));
+            };
+            let at = e.span;
+            let slot = self.temp();
+            out.push(storage_bind(&slot, p, ident(&owner, at), at, true));
+            let result = self.temp();
+            out.push(bind(
+                &result,
+                self.records.ty(p.ok),
+                payload(self.records, &slot, p, p.ok, at),
+                at,
+            ));
+            if let Lane::Nested(id, _) = p.ok {
+                self.locals
+                    .last_mut()
+                    .unwrap()
+                    .insert(result.clone(), (result.clone(), self.records.nested[id].0));
+            }
+            *e = ident(&result, at);
+            return Ok(());
+        }
         if field != "unwrap" || !args.is_empty() {
             return Ok(());
         }

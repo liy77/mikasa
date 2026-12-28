@@ -1,0 +1,42 @@
+import { Fx, FxBox, FxFn } from @effect
+
+struct Point { x: int, y: int }
+struct Player { pos: Point, active: bool }
+
+struct Cart { count: int, active: bool }
+
+func FxBox<Cart> pack(n: int) {
+    return Fx::boxed::<Cart>(Cart { count: n, active: n > 0 })
+}
+
+func FxFn<int,int> offset(step: int) {
+    return Fx::closure::<int,int>(move |x| x + step)
+}
+
+func FxBox<FxFn<int,int>> saved(step: int) {
+    return Fx::boxed::<FxFn<int,int>>(offset(step))
+}
+
+func main() {
+    start = Point { x: 3, y: 4 }
+    slot = Fx::boxed::<Player>(Player { pos: start, active: true })
+    numbers = Fx::boxed::<Vec<int>>([10,20,30])
+    flags = Fx::boxed::<Vec<bool>>([true,false,true])
+    matrix = Fx::boxed::<Vec<Vec<int>>>([[1,2],[3,4]])
+    player = slot.take()
+    println(player.pos.x + player.pos.y == 7)
+    println(player.active)
+    xs = numbers.take()
+    println(xs[1] == 20)
+    bs = flags.take()
+    println(bs[0])
+    table = matrix.take()
+    println(table[1][0] == 3)
+    order = pack(8)
+    saved_fn = saved(3)
+    cart = order.take()
+    add = saved_fn.take()
+    println(cart.active)
+    println(cart.count == 8)
+    println(add.call(cart.count) == 11)
+}

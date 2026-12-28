@@ -1038,11 +1038,14 @@ class EffectRuntime {
 class Fx {}
 class FxPlan {}
 class FxFn {}
+class FxBox {}
 
 // A heap owns the entire graph. Only explicit links keep nodes reachable during collect.
 class FxHeap {
     handle: int
     static FxHeap open() { return FxHeap { handle: native_service(1153,0,0,0,0) } }
+    int __fx_checkpoint() { return native_service(1153,self.handle,253,0,0) }
+    int __fx_finish(mark: int) { return native_service(1153,self.handle,254,mark,0) }
     FxObject alloc() { return FxObject { id: native_service(1153,self.handle,240,0,0) } }
     int collect(root: FxObject) { return native_service(1153,self.handle,248,root.id,0) }
     int size() { return native_service(1153,self.handle,249,0,0) }

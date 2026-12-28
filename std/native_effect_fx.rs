@@ -1,6 +1,41 @@
 // Native Rust counterpart of Astra's statically specialized Fx call graphs.
 // The lifetime keeps borrowed captures alive without requiring 'static.
 pub struct Fx;
+
+/// An owned allocation. Moving out consumes the box, dropping it releases T.
+pub struct FxBox<T>(Box<T>);
+impl<T> FxBox<T> {
+    pub fn take(self) -> T {
+        *self.0
+    }
+}
+
+struct HeapGuard(FxHeap, Option<i64>);
+impl Drop for HeapGuard {
+    fn drop(&mut self) {
+        match self.1 {
+            Some(mark) => {
+                heap_dispatch(self.0.handle, 254, mark, 0);
+            }
+            None => {
+                self.0.close();
+            }
+        }
+    }
+}
+impl Fx {
+    pub fn boxed<T>(value: T) -> FxBox<T> {
+        FxBox(Box::new(value))
+    }
+    pub fn scoped<T>(body: impl FnOnce(FxHeap) -> T) -> T {
+        let guard = HeapGuard(FxHeap::open(), None);
+        body(guard.0)
+    }
+    pub fn region<T>(heap: FxHeap, body: impl FnOnce(FxHeap) -> T) -> T {
+        let guard = HeapGuard(heap, Some(heap_dispatch(heap.handle, 253, 0, 0)));
+        body(guard.0)
+    }
+}
 // Owned functions and plans can be returned and shared without borrowing
 // the factory stack. Local plans can still borrow shorter-lived inputs.
 pub type FxPlan<A, E, R> = LocalFxPlan<'static, A, E, R>;

@@ -86,6 +86,8 @@ fn effect_plans_and_tasks_share_real_rust_runtime() {
         (include_str!("../examples/native/effect_escaping.mika"), 9),
         (include_str!("../examples/native/effect_recursive.mika"), 7),
         (include_str!("../examples/native/effect_heap.mika"), 29),
+        (include_str!("../examples/native/effect_box.mika"), 8),
+        (include_str!("../examples/native/effect_heap_auto.mika"), 8),
     ] {
         fs::write(f.0.join("main.mika"), example).unwrap();
         let out = Command::new(cli)
@@ -148,6 +150,7 @@ fn pure_fx_runs_without_service_companion() {
         ("effect_generic.mika", 23),
         ("effect_escaping.mika", 9),
         ("effect_recursive.mika", 7),
+        ("effect_box.mika", 8),
     ] {
         let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("examples/native")

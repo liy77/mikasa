@@ -1,0 +1,60 @@
+import { Fx, FxHeap, FxObject } from @effect
+
+func Result<int,int> temporary(n: int) {
+    return Fx::scoped::<Result<int,int>>(|heap| {
+        node = heap.alloc()
+        node.link(1,node)
+        if n > 8 { return Err(-7) }
+        return Ok(n * 2)
+    })
+}
+
+func main() {
+    slot = Fx::boxed::<Result<int,int>>(temporary(4))
+    ok = slot.take()
+    match ok { Ok(v) => println(v == 8), Err(_) => println(false) }
+    rejected = Fx::boxed::<Result<int,int>>(temporary(12))
+    bad = rejected.take()
+    match bad { Ok(_) => println(false), Err(e) => println(e == -7) }
+    dead = Fx::scoped::<FxObject>(|heap| {
+        root = heap.alloc()
+        root.put(0,10)
+        first = Fx::region::<int>(heap, |outer| {
+            child = outer.alloc()
+            root.link(0,child)
+            child.link(1,root)
+            orphan = outer.alloc()
+            orphan.link(0,orphan)
+            peak = Fx::region::<int>(outer, |inner| {
+                linked = inner.alloc()
+                child.link(0,linked)
+                temp = inner.alloc()
+                temp.link(0,temp)
+                return inner.size()
+            })
+            println(peak == 5)
+            return outer.size()
+        })
+        println(first == 4)
+        println(heap.size() == 3)
+        a = root.child(0)
+        b = a.child(0)
+        println(b.id > 0)
+        return root
+    })
+    println(dead.kind(0) == -2)
+    n = Fx::scoped::<int>(|heap| {
+        for i in 0..80 {
+            peak = Fx::region::<int>(heap, |area| {
+                a = area.alloc()
+                b = area.alloc()
+                a.link(0,b)
+                b.link(0,a)
+                return area.size()
+            })
+            if peak != 2 { return -1 }
+        }
+        return heap.size()
+    })
+    println(n == 0)
+}

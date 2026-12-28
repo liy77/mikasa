@@ -1149,7 +1149,7 @@ impl Sessions {
         match op {
             0 => self.open(),
             1 => self.close(id),
-            240..=252 => {
+            240..=254 => {
                 let r = self.object(id, op, a, b);
                 if r.status != 0 || matches!(op, 241..=244) {
                     r.status
@@ -1195,16 +1195,33 @@ impl Sessions {
                 );
                 Ok(handle)
             }
-            248 | 249 => {
+            253 => {
+                require(self.states.contains_key(&id), -2)?;
+                Ok(self.next)
+            }
+            248 | 249 | 254 => {
                 require(self.states.contains_key(&id), -2)?;
                 let before = self.objects.values().filter(|o| o.owner == id).count();
                 if op == 249 {
                     return Ok(before as i64);
                 }
-                require(self.objects.get(&key).is_some_and(|o| o.owner == id), -2)?;
-                let mut marked = std::collections::BTreeSet::new();
-                let mut pending = vec![key];
-                marked.insert(key);
+                // A region can add edges to any older object. Follow all such
+                // edges, including those created through captured aliases. An
+                // inner region must never invalidate its parent's temporaries.
+                let mut pending = if op == 254 {
+                    require(key >= id && key <= self.next, -2)?;
+                    self.objects
+                        .range(..=key)
+                        .filter_map(|(&h, o)| (o.owner == id).then_some(h))
+                        .collect::<Vec<_>>()
+                } else {
+                    require(self.objects.get(&key).is_some_and(|o| o.owner == id), -2)?;
+                    vec![key]
+                };
+                let mut marked = pending
+                    .iter()
+                    .copied()
+                    .collect::<std::collections::BTreeSet<_>>();
                 while let Some(handle) = pending.pop() {
                     let node = self.objects.get(&handle).ok_or_else(|| err(-2))?;
                     for field in node.fields.values() {

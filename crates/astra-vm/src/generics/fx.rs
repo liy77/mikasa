@@ -30,6 +30,10 @@ struct Plan {
 }
 #[derive(Default, Clone)]
 struct Scope {
+    box_output: Option<Type>,
+    boxes: HashMap<String, (usize, Type)>,
+    // A reusable closure or loop cannot consume an outer box on every call.
+    box_boundary: usize,
     returning: Option<usize>,
     locals: BTreeMap<String, Type>,
     closures: HashMap<String, Expr>,
@@ -37,6 +41,8 @@ struct Scope {
 }
 #[derive(Default)]
 struct Pass {
+    factories: HashMap<String, Type>,
+    consumed: std::collections::HashSet<usize>,
     families: Vec<escape::Family>,
     helpers: Vec<Item>,
     signatures: HashMap<String, Type>,
@@ -90,7 +96,9 @@ fn types(raw: Option<&str>, arity: usize, at: Span) -> Check<Vec<Type>> {
             "int" | "i64" | "int64" => Ok(Type::Int),
             "bool" => Ok(Type::Bool),
             "string" | "str" | "&str" | "String" => Ok(Type::Str),
-            "Vec<int>" | "Vec<i64>" | "Vec<bool>" => Ok(type_from_source(s)),
+            "Vec<int>" | "Vec<i64>" | "Vec<bool>" | "Vec<Vec<int>>" | "Vec<Vec<bool>>" => {
+                Ok(type_from_source(s))
+            }
             _ if s.starts_with("Result<") && s.ends_with('>') => {
                 Ok(Type::Named(s.replace(' ', ""), vec![]))
             }
@@ -149,6 +157,73 @@ fn collect_captures(fns: &[&Lifted]) -> Vec<Capture> {
     captures
 }
 impl Pass {
+    fn box_type(&mut self, raw: Option<&str>, at: Span) -> Check<Type> {
+        let raw = raw.ok_or_else(|| error(at, "FxBox requires an explicit type"))?;
+        let params = type_list(raw, at)?;
+        let [ty] = params.as_slice() else {
+            return Err(error(at, "expected one FxBox type"));
+        };
+        if ty.starts_with("FxFn<") || ty.starts_with("FxPlan<") {
+            let mut payload = Type::Named(ty.to_string(), vec![]);
+            self.normalize(&mut payload, at)?;
+            return Ok(payload);
+        }
+        Ok(types(Some(raw), 1, at)?.remove(0))
+    }
+    fn box_storage(payload: &Type, at: Span) -> Check<Type> {
+        // Vectors already own an allocation. Other types share Result's
+        // inline record and nested tag layout, with only the Ok variant.
+        if matches!(payload, Type::Vec(_)) {
+            Ok(payload.clone())
+        } else {
+            outcome(payload, &Type::Bool, at)
+        }
+    }
+    fn check_box_input(&self, scope: &Scope, arg: &Expr, expected: &Type) -> Check<()> {
+        // The dynamic VM does not otherwise check the payload of Ok.
+        if let (Type::Vec(inner), E::Array(items)) = (expected, &arg.kind) {
+            for item in items {
+                self.check_box_input(scope, item, inner)?;
+            }
+        } else if let Some(found) = self.infer(arg, scope) {
+            let comparable = |t: &Type| {
+                matches!(t, Type::Int | Type::Bool | Type::Str)
+                    || matches!(t,Type::Named(name,_) if !name.contains('<'))
+            };
+            if comparable(expected) && comparable(&found) && &found != expected {
+                return Err(error(arg.span, "FxBox payload type mismatch"));
+            }
+        }
+        Ok(())
+    }
+    fn box_value(&mut self, scope: &Scope, expr: &mut Expr) -> Check<Type> {
+        let at = expr.span;
+        let E::Call {
+            callee,
+            args,
+            turbofish,
+        } = &mut expr.kind
+        else {
+            return Err(error(at, "expected a call to Fx::boxed"));
+        };
+        if associated(callee) != Some("boxed") {
+            return Err(error(
+                at,
+                "return Fx::boxed::<T>(value) from an FxBox factory",
+            ));
+        }
+        check_args(args, 1, at)?;
+        let payload = self.box_type(turbofish.as_deref(), at)?;
+        self.rewrite(&mut args[0], scope)?;
+        self.check_box_input(scope, &args[0], &payload)?;
+        if matches!(&payload, Type::Vec(_)) {
+            *expr = args.remove(0);
+        } else {
+            **callee = var("Ok", at);
+            *turbofish = None;
+        }
+        Ok(payload)
+    }
     fn fresh(&mut self) -> String {
         self.serial += 1;
         format!("@fx{}", self.serial)
@@ -237,7 +312,10 @@ impl Pass {
         let args: Vec<_> = params.iter().cloned().zip(inputs.iter().cloned()).collect();
         let mut inner = scope.clone();
         inner.returning = None;
+        inner.box_output = None;
+        inner.box_boundary = self.serial;
         for (n, t) in &args {
+            inner.boxes.remove(n);
             inner.locals.insert(n.clone(), t.clone());
             inner.plans.remove(n);
             inner.closures.remove(n);
@@ -559,6 +637,36 @@ impl Pass {
                 optional: false,
             } = &callee.kind
             {
+                if field == "take" {
+                    if let Some((id, payload)) = ident(base).and_then(|n| scope.boxes.get(n)) {
+                        check_args(args, 0, at)?;
+                        if *id <= scope.box_boundary {
+                            return Err(error(
+                                at,
+                                "take the FxBox before entering a loop or closure",
+                            ));
+                        }
+                        if !self.consumed.insert(*id) {
+                            return Err(error(at, "FxBox already consumed"));
+                        }
+                        if matches!(payload, Type::Vec(_)) {
+                            *e = (**base).clone();
+                            return Ok(());
+                        }
+                        let receiver = base.clone();
+                        // The VM stores an Ok enum, the checked lowering moves
+                        // the private owner instead of copying its header.
+                        **callee = Expr::new(
+                            E::Member {
+                                base: receiver,
+                                field: "@fx_take".into(),
+                                optional: false,
+                            },
+                            at,
+                        );
+                        return Ok(());
+                    }
+                }
                 if field == "call" {
                     if let Some(value) = self.call(scope, base, args, at)? {
                         *e = value;
@@ -616,6 +724,48 @@ impl Pass {
                     return Ok(());
                 }
             }
+            if let Some(kind @ ("scoped" | "region")) = associated(callee) {
+                let region = kind == "region";
+                let index = usize::from(region);
+                check_args(args, index + 1, at)?;
+                let output = types(turbofish.as_deref(), 1, at)?.remove(0);
+                let heap = Type::Named("FxHeap".into(), vec![]);
+                let body = self.lift(
+                    scope,
+                    &args[index],
+                    std::slice::from_ref(&heap),
+                    output.clone(),
+                )?;
+                let source = if region {
+                    "_mark = _env.__fx_checkpoint(); _out = _fn0(_env); _env.__fx_finish(_mark); return _out"
+                } else {
+                    "_out = _fn0(_env); _env.close(); return _out"
+                };
+                let wrapper = self.wrapper(&heap, output, source, &[&body], at)?;
+                let value = if region {
+                    self.rewrite(&mut args[0], scope)?;
+                    args[0].clone()
+                } else {
+                    Expr::new(
+                        E::Call {
+                            callee: Box::new(Expr::new(
+                                E::Path {
+                                    segments: vec!["FxHeap".into(), "open".into()],
+                                },
+                                at,
+                            )),
+                            args: vec![],
+                            turbofish: None,
+                        },
+                        at,
+                    )
+                };
+                *e = invoke(&wrapper, vec![value], at);
+                return Ok(());
+            }
+            if associated(callee) == Some("boxed") {
+                return Err(error(at, "bind Fx::boxed to a fresh immutable local"));
+            }
             if associated(callee) == Some("recursive") {
                 *e = self.recursive(scope, args, turbofish.as_deref(), at)?;
                 return Ok(());
@@ -649,6 +799,12 @@ impl Pass {
             return self.block(body, &mut scope.clone());
         }
         if let Some(n) = ident(e) {
+            if scope.boxes.contains_key(n) {
+                return Err(error(
+                    at,
+                    "consume the FxBox with take() before using its value",
+                ));
+            }
             if scope.plans.contains_key(n) && !scope.locals.contains_key(n) {
                 return Err(error(
                     at,
@@ -666,6 +822,9 @@ impl Pass {
             E::Ident(n) => scope.locals.get(n).cloned(),
             E::StructLit { name, .. } => Some(Type::Named(name.clone(), vec![])),
             E::Call { callee, .. } => match &callee.kind {
+                E::Member { base, field, .. } if field == "@fx_take" => {
+                    scope.boxes.get(ident(base)?).map(|(_, t)| t.clone())
+                }
                 E::Member { base, field, .. }
                     if matches!(field.as_str(), "alloc" | "child")
                         && matches!(self.infer(base,scope),Some(Type::Named(n,_)) if n=="FxHeap"||n=="FxObject") =>
@@ -688,6 +847,11 @@ impl Pass {
             _ => expr.ty.clone(),
         }
     }
+    fn repeated_body(&mut self, body: &mut Block, scope: &Scope) -> Check<()> {
+        let mut repeated = scope.clone();
+        repeated.box_boundary = self.serial;
+        self.block(body, &mut repeated)
+    }
     fn block(&mut self, b: &mut Block, scope: &mut Scope) -> Check<()> {
         let mut out = vec![];
         for mut stmt in std::mem::take(&mut b.stmts) {
@@ -699,6 +863,31 @@ impl Pass {
                     mutable,
                     span,
                 } => {
+                    if let E::Call { callee, args, .. } = &mut expr.kind {
+                        let factory = ident(callee).and_then(|n| self.factories.get(n)).cloned();
+                        if factory.is_some() || associated(callee) == Some("boxed") {
+                            if *mutable
+                                || ty.is_some()
+                                || scope.locals.contains_key(name)
+                                || scope.boxes.contains_key(name)
+                            {
+                                return Err(error(*span, "FxBox needs a fresh immutable binding"));
+                            }
+                            let payload = if let Some(t) = factory {
+                                for arg in args {
+                                    self.rewrite(arg, scope)?;
+                                }
+                                t
+                            } else {
+                                self.box_value(scope, expr)?
+                            };
+                            *ty = Some(Self::box_storage(&payload, *span)?);
+                            self.serial += 1;
+                            scope.boxes.insert(name.clone(), (self.serial, payload));
+                            out.push(stmt);
+                            continue;
+                        }
+                    }
                     if matches!(expr.kind, E::Closure { .. }) {
                         if *mutable {
                             return Err(error(*span, "local Fx closures must be immutable"));
@@ -727,6 +916,14 @@ impl Pass {
                 }
                 Stmt::Return {
                     value: Some(value), ..
+                } if scope.box_output.is_some() => {
+                    let actual = self.box_value(scope, value)?;
+                    if Some(&actual) != scope.box_output.as_ref() {
+                        return Err(error(value.span, "FxBox return type mismatch"));
+                    }
+                }
+                Stmt::Return {
+                    value: Some(value), ..
                 } if scope.returning.is_some() => self.escape(scope, value, &mut out)?,
                 Stmt::If {
                     cond, then, els, ..
@@ -738,16 +935,18 @@ impl Pass {
                     }
                 }
                 Stmt::While { cond, body, .. } => {
-                    self.rewrite(cond, scope)?;
-                    self.block(body, &mut scope.clone())?;
+                    let mut repeated = scope.clone();
+                    repeated.box_boundary = self.serial;
+                    self.rewrite(cond, &repeated)?;
+                    self.block(body, &mut repeated)?;
                 }
-                Stmt::Loop { body, .. }
-                | Stmt::BlockStmt(body)
-                | Stmt::Defer { body, .. }
-                | Stmt::Unsafe { body, .. } => self.block(body, &mut scope.clone())?,
+                Stmt::Loop { body, .. } => self.repeated_body(body, scope)?,
+                Stmt::BlockStmt(body) | Stmt::Defer { body, .. } | Stmt::Unsafe { body, .. } => {
+                    self.block(body, &mut scope.clone())?
+                }
                 Stmt::For { iter, body, .. } => {
                     self.rewrite(iter, scope)?;
-                    self.block(body, &mut scope.clone())?;
+                    self.repeated_body(body, scope)?;
                 }
                 _ => walk_stmt_mut(&mut stmt, &mut |e| self.rewrite(e, scope))?,
             }
@@ -755,7 +954,12 @@ impl Pass {
         }
 
         if let Some(tail) = &mut b.tail {
-            if scope.returning.is_some() {
+            if scope.box_output.is_some() {
+                let actual = self.box_value(scope, tail)?;
+                if Some(&actual) != scope.box_output.as_ref() {
+                    return Err(error(tail.span, "FxBox return type mismatch"));
+                }
+            } else if scope.returning.is_some() {
                 self.escape(scope, tail, &mut out)?
             } else {
                 self.rewrite(tail, scope)?
@@ -799,6 +1003,13 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
         } = item
         {
             if let Some(t) = return_type {
+                if let Type::Named(n, _) = t {
+                    if let Some(raw) = n.strip_prefix("FxBox").filter(|s| s.starts_with('<')) {
+                        let payload = pass.box_type(Some(raw), *span)?;
+                        *t = Pass::box_storage(&payload, *span)?;
+                        pass.factories.insert(name.clone(), payload);
+                    }
+                }
                 pass.normalize(t, *span)?;
             }
             for param in params {
@@ -813,6 +1024,7 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
     for item in &mut program.items {
         if let Item::Function {
             body,
+            name,
             params,
             return_type,
             ..
@@ -833,10 +1045,11 @@ pub(super) fn lower(program: &mut Program) -> Check<()> {
                 contains_fx(e, &mut found)?
             }
             pass.used_closures.clear();
-            if !found && pass.families.is_empty() {
+            if !found && pass.families.is_empty() && pass.factories.is_empty() {
                 continue;
             }
             let mut scope = Scope {
+                box_output: pass.factories.get(name).cloned(),
                 returning: return_type.as_ref().and_then(|t| pass.family_of(t)),
                 ..Scope::default()
             };

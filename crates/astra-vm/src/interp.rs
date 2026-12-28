@@ -3547,7 +3547,7 @@ fn builtin_method(
             "is_none" => Some(Ok(Value::Bool(variant == "None"))),
             "is_ok" => Some(Ok(Value::Bool(variant == "Ok"))),
             "is_err" => Some(Ok(Value::Bool(variant == "Err"))),
-            "unwrap" | "expect" => {
+            "unwrap" | "expect" | "@fx_take" => {
                 if matches!(variant.as_str(), "Some" | "Ok") {
                     Some(Ok(payload.first().cloned().unwrap_or(Value::Unit)))
                 } else {

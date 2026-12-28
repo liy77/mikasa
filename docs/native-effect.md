@@ -425,6 +425,94 @@ Errors include invalid or foreign references (-2), incorrect type or range (-3),
 - [Collect an unreachable cycle](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.collect#effect-playground)
 - [Return a heap object through nested Results](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.heap_result#effect-playground)
 
+### Automatic memory management
+
+For a graph with a fixed lifetime, use `Fx::scoped::<T>`. It opens a fresh heap, runs the callback, and closes the heap when the callback returns, including early returns and `Err`. Return an independent value such as an amount or a count. A copied `FxObject` ID in a closure, box or Result still belongs to the original heap and expires when it closes.
+
+For a loop or a batch of temporary allocations, use `Fx::region::<T>` inside the scope. The collector records which objects existed before the callback. When it returns, the collector follows links from all those objects, then releases every new object it did not reach. Cycles are safe. You can nest regions. No explicit call to `collect` or `close` is needed here.
+
+```mikasa
+import { Fx, FxHeap, FxObject } from @effect
+
+func main() {
+    n = 4
+    kept = Fx::scoped::<int>(|heap| {
+        root = heap.alloc()
+        println(heap.size())
+        peak = Fx::region::<int>(heap, |area| {
+            temp = area.alloc()
+            temp.link(0, temp)
+            if n > 8 {
+                root.link(1, temp)
+            }
+            return area.size()
+        })
+        println(peak)
+        return heap.size()
+    })
+    println(kept)
+}
+```
+
+Run `mikasa run --services main.mika`. With 4, the output is 1, 2, 1. A self-reference alone cannot keep the new object alive. Change the input to 12 to see 1, 2, 2. The older root now links to the new object. To keep a new node after a region, link it to an older node before returning. The collector does not scan local variables.
+
+Collection runs at callback boundaries. Put the region inside the loop to bound peak memory. Allocations within one region still count toward the 4096-object limit. For explicit control over a long-lived graph, `FxHeap::open()` still uses manual `collect(root)` and `close()`.
+
+- [Release a whole heap automatically](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.scoped#effect-playground)
+- [Collect temporary objects](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.region#effect-playground)
+- [Reuse memory between iterations](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.region_loop#effect-playground)
+
+### Owned heap values with FxBox<T>
+
+Use `Fx::boxed::<T>(value)` to store a typed value without choosing integer keys or encoding fields as bytes. Bind the box to a fresh immutable local. Call `take()` once to transfer ownership of the value. If the box leaves scope unused, the owner releases it automatically. These examples run with `mikasa run main.mika`.
+
+```mikasa
+import { Fx } from @effect
+
+struct Point { x: int, y: int }
+struct Player { pos: Point, active: bool }
+
+func main() {
+    n = 4
+    pos = Point { x: n, y: n + 3 }
+    slot = Fx::boxed::<Player>(Player { pos: pos, active: n <= 8 })
+    player = slot.take()
+    println(player.pos.x)
+    println(player.pos.y)
+    println(player.active)
+}
+```
+
+A function can return `FxBox<T>` directly from `Fx::boxed`. In this example the captured step survives the return. Calling `take()` consumes only the box. The function inside can be called repeatedly.
+
+```mikasa
+import { Fx, FxBox, FxFn } from @effect
+
+func FxFn<int,int> offset(step: int) {
+    return Fx::closure::<int,int>(move |x| x + step)
+}
+
+func FxBox<FxFn<int,int>> saved(step: int) {
+    return Fx::boxed::<FxFn<int,int>>(offset(step))
+}
+
+func main() {
+    n = 4
+    slot = saved(n)
+    add = slot.take()
+    println(n)
+    println(add.call(4))
+    println(add.call(10))
+}
+```
+
+The Rust backend uses a generic `Box<T>`. Checked Astra specializes the layout for supported types, including integers, booleans, custom records with nested scalar fields, integer and boolean vectors and matrices, supported Result payloads and typed Fx closures. Native text requires a text backend. The [record and Result limits](./astra-result.md) still apply. Foreign pointers, recursive records stored by value and records containing vectors are outside this layout. For a cyclic graph, use object links. A box owns its value separately from the graph.
+
+- [Store a custom record](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.boxed#effect-playground)
+- [Move an owned vector](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.boxed_vector#effect-playground)
+- [Keep a typed error in a box](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.boxed_result#effect-playground)
+- [Return a boxed closure](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.boxed_closure#effect-playground)
+
 ### Interactive examples
 
 - [Map a price with a captured fee](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.map#effect-playground)

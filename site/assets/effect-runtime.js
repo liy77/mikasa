@@ -558,6 +558,84 @@ func int inspect_node(root: FxObject, n: int) {
         Err(code) => code,
     }
 }`,"Try 6, 9 and 17. Only Ok(Ok(node)) reads the stored field.","Teste 6, 9 e 17. Somente Ok(Ok(node)) lê o campo armazenado."],
+  ["boxed","Store a custom record","Guarde um registro personalizado","x y active",`pos = Point { x: n, y: n + 3 }
+slot = Fx::boxed::<Player>(Player { pos: pos, active: n <= 8 })
+player = slot.take()
+println(player.pos.x)
+println(player.pos.y)
+println(player.active)`,[2],"Fx",`struct Point { x: int, y: int }
+struct Player { pos: Point, active: bool }`,"The box owns a Player and its Point. Try 4 and 12 to change the flag. take() moves the record out once.","A caixa contém um Player com um Point. Tente 4 e 12 para mudar o campo active. take() retira o registro uma única vez."],
+  ["boxed_vector","Move an owned vector","Transfira a posse de um vetor","first second third",`slot = Fx::boxed::<Vec<int>>([n, n * 2, n * 3])
+values = slot.take()
+println(values[0])
+println(values[1])
+println(values[2])`,[],"Fx","","After take(), values owns the vector. At the end of main the compiler releases it.","Depois de take(), o vetor pertence a values. O compilador o libera ao final de main."],
+  ["boxed_result","Keep a typed error in a box","Guarde um erro tipado na caixa","n limit price",`println(n)
+println(8)
+println(total(n))`,[],"Fx",`func Result<int,int> price(n: int) {
+    if n > 8 { return Err(-7) }
+    return Ok(n * 5)
+}
+
+func int total(n: int) {
+    slot = Fx::boxed::<Result<int,int>>(price(n))
+    outcome = slot.take()
+    return match outcome {
+        Ok(v) => v,
+        Err(_) => 0,
+    }
+}`,"Use 4 to get 20 or 12 to recover with zero. The box preserves the Result tag.","Use 4 para obter 20 ou 12 para recuperar com zero. A caixa preserva o ramo do Result."],
+  ["scoped","Release a whole heap automatically","Libere o heap automaticamente","n saved released",`node = Fx::scoped::<FxObject>(|heap| {
+    item = heap.alloc()
+    item.put(0, n)
+    item.link(1, item)
+    return item
+})
+println(n)
+println(node.id > 0)
+println(node.kind(0) == -2)`,[1,2],"Fx, FxHeap, FxObject","","Even a cycle is released when the callback returns. The returned ID is deliberately stale. Return a value instead to keep data.","Até um ciclo é liberado ao sair da função. Aqui o identificador volta inválido de propósito. Para preservar o dado, devolva o valor."],
+  ["region","Collect temporary objects","Recolha objetos temporários","start peak kept",`kept = Fx::scoped::<int>(|heap| {
+    root = heap.alloc()
+    println(heap.size())
+    peak = Fx::region::<int>(heap, |area| {
+        temp = area.alloc()
+        temp.link(0, temp)
+        if n > 8 {
+            root.link(1, temp)
+        }
+        return area.size()
+    })
+    println(peak)
+    return heap.size()
+})
+println(kept)`,[],"Fx, FxHeap, FxObject","","With 4 the cycle vanishes. With 12 the older root keeps it alive. Neither path calls collect or close.","Com 4 o ciclo é recolhido. Com 12 a raiz anterior mantém o ciclo vivo. Nenhum dos caminhos chama collect ou close."],
+  ["region_loop","Reuse memory between iterations","Reutilize memória entre iterações","rounds created live",`live = Fx::scoped::<int>(|heap| {
+    for i in 0..n {
+        peak = Fx::region::<int>(heap, |area| {
+            a = area.alloc()
+            b = area.alloc()
+            a.link(0, b)
+            b.link(0, a)
+            return area.size()
+        })
+        if peak != 2 { return -1 }
+    }
+    return heap.size()
+})
+println(n)
+println(n * 2)
+println(live)`,[],"Fx, FxHeap, FxObject","","Each round creates two objects that reference each other. Check that live stays zero at 50 rounds.","Cada rodada cria dois objetos que apontam um para o outro. Experimente 50 rodadas e confira que live continua em zero."],
+  ["boxed_closure","Return a boxed closure","Retorne uma closure na caixa","step first second",`slot = saved(n)
+add = slot.take()
+println(n)
+println(add.call(4))
+println(add.call(10))`,[],"Fx, FxBox, FxFn",`func FxFn<int,int> offset(step: int) {
+    return Fx::closure::<int,int>(move |x| x + step)
+}
+
+func FxBox<FxFn<int,int>> saved(step: int) {
+    return Fx::boxed::<FxFn<int,int>>(offset(step))
+}`,"The closure keeps its step after the factory and the box are gone. Try 3 and 7.","A closure preserva o passo após sair da função e da caixa. Experimente 3 e 7."],
 ].map(([id,en,pt,labels,body,booleans=[],imports='Fx',prefix='',helpEN,helpPT],lesson)=>({
   id,en,pt,body,lesson,booleans,imports,prefix,helpEN,helpPT,steps:labels.split(' ').map(x=>[x]),names:[body,prefix,imports]
 }));

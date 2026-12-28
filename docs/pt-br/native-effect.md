@@ -425,6 +425,94 @@ Os erros indicam referência inválida ou de outro heap (-2), tipo ou faixa inco
 - [Libere um ciclo inacessível](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.collect#effect-playground)
 - [Retorne um objeto em Results aninhados](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.heap_result#effect-playground)
 
+### Coleta automática de memória
+
+Para um grafo com tempo de vida definido, use `Fx::scoped::<T>`. Ele abre um heap exclusivo, executa a função e fecha o heap quando ela termina, inclusive em retornos antecipados e em `Err`. Retorne um valor independente, como um preço ou uma contagem. Mesmo dentro de uma closure, caixa ou Result, o identificador de um `FxObject` pertence ao heap original e perde a validade quando ele fecha.
+
+Para um laço ou um lote de alocações temporárias, use `Fx::region::<T>` dentro do escopo. O coletor identifica os objetos que já existiam antes da chamada. Ao final, percorre as ligações de todos eles e libera os objetos novos que não conseguiu alcançar, inclusive ciclos. Uma região pode conter outra. O código abaixo dispensa chamadas a `collect` e `close`.
+
+```mikasa
+import { Fx, FxHeap, FxObject } from @effect
+
+func main() {
+    n = 4
+    kept = Fx::scoped::<int>(|heap| {
+        root = heap.alloc()
+        println(heap.size())
+        peak = Fx::region::<int>(heap, |area| {
+            temp = area.alloc()
+            temp.link(0, temp)
+            if n > 8 {
+                root.link(1, temp)
+            }
+            return area.size()
+        })
+        println(peak)
+        return heap.size()
+    })
+    println(kept)
+}
+```
+
+Execute `mikasa run --services main.mika`. Com 4, a saída é 1, 2, 1. A ligação do objeto consigo mesmo é insuficiente para mantê-lo vivo. Mude a entrada para 12 e observe 1, 2, 2. Agora a raiz anterior aponta para o objeto novo. Para preservar um nó após a região, ligue-o a um nó anterior antes do retorno. O coletor não examina as variáveis locais.
+
+A coleta acontece ao sair de cada função passada a essas APIs. Coloque a região dentro do laço para limitar o pico de memória. As alocações de uma mesma região continuam sujeitas ao limite de 4096 objetos simultâneos. Para gerenciar um grafo de longa duração diretamente, `FxHeap::open()` mantém as operações manuais `collect(root)` e `close()`.
+
+- [Libere o heap automaticamente](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.scoped#effect-playground)
+- [Recolha objetos temporários](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.region#effect-playground)
+- [Reutilize memória entre iterações](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.region_loop#effect-playground)
+
+### Valores com posse no heap usando FxBox<T>
+
+Use `Fx::boxed::<T>(valor)` para guardar um valor tipado sem escolher chaves inteiras nem codificar os campos em bytes. Associe a caixa a uma variável local imutável nova. Use `take()` uma vez para transferir a posse do conteúdo. Uma caixa que sai do escopo sem ser usada é liberada automaticamente. Execute estes exemplos com `mikasa run main.mika`.
+
+```mikasa
+import { Fx } from @effect
+
+struct Point { x: int, y: int }
+struct Player { pos: Point, active: bool }
+
+func main() {
+    n = 4
+    pos = Point { x: n, y: n + 3 }
+    slot = Fx::boxed::<Player>(Player { pos: pos, active: n <= 8 })
+    player = slot.take()
+    println(player.pos.x)
+    println(player.pos.y)
+    println(player.active)
+}
+```
+
+Uma função pode devolver `FxBox<T>` diretamente com `return Fx::boxed::<T>(valor)`. Aqui o passo capturado sobrevive ao retorno. A chamada a `take()` consome a caixa. A função extraída pode ser chamada várias vezes.
+
+```mikasa
+import { Fx, FxBox, FxFn } from @effect
+
+func FxFn<int,int> offset(step: int) {
+    return Fx::closure::<int,int>(move |x| x + step)
+}
+
+func FxBox<FxFn<int,int>> saved(step: int) {
+    return Fx::boxed::<FxFn<int,int>>(offset(step))
+}
+
+func main() {
+    n = 4
+    slot = saved(n)
+    add = slot.take()
+    println(n)
+    println(add.call(4))
+    println(add.call(10))
+}
+```
+
+O backend Rust usa `Box<T>` genérico. O Astra verificado especializa a representação dos tipos compatíveis, incluindo inteiros, booleanos, registros personalizados com campos escalares aninhados, vetores e matrizes de inteiros e booleanos, conteúdos compatíveis de Result e closures tipadas de Fx. Texto nativo exige um backend com suporte a texto. Valem os [limites de registros e Result](./astra-result.md). Ponteiros externos, registros recursivos por valor e registros com vetores ficam fora dessa representação. Para um grafo cíclico, use ligações entre objetos. A caixa possui seu valor separadamente do grafo.
+
+- [Guarde um registro personalizado](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.boxed#effect-playground)
+- [Transfira a posse de um vetor](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.boxed_vector#effect-playground)
+- [Guarde um erro tipado na caixa](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.boxed_result#effect-playground)
+- [Retorne uma closure na caixa](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.boxed_closure#effect-playground)
+
 ### Exemplos interativos
 
 - [Some a taxa capturada e dobre o preço](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.map#effect-playground)

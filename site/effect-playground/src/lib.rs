@@ -421,6 +421,7 @@ pub extern "C" fn typed_demo(mode: i32, n: i64, field: i32) -> i64 {
         }
         10..=14 => saved::values(mode, n),
         15..=20 => graphs::values(mode, n),
+        21..=27 => memory::values(mode, n),
         _ => return i64::MIN,
     };
     row[field as usize]
@@ -581,6 +582,86 @@ mod graphs {
             row
         } else {
             [i64::MIN; 3]
+        }
+    }
+}
+
+mod memory {
+    use super::effect::{Fx, FxBox, FxFn};
+    fn saved(step: i64) -> FxBox<FxFn<i64, i64>> {
+        Fx::boxed(Fx::closure(move |x| x + step))
+    }
+    struct Point {
+        x: i64,
+        y: i64,
+    }
+    struct Player {
+        pos: Point,
+        active: bool,
+    }
+    pub(super) fn values(mode: i32, n: i64) -> [i64; 3] {
+        match mode {
+            21 => {
+                let slot = Fx::boxed(Player {
+                    pos: Point { x: n, y: n + 3 },
+                    active: n <= 8,
+                });
+                let player = slot.take();
+                [player.pos.x, player.pos.y, i64::from(player.active)]
+            }
+            22 => {
+                let v = Fx::boxed(vec![n, n * 2, n * 3]).take();
+                [v[0], v[1], v[2]]
+            }
+            23 => {
+                let slot = Fx::boxed(if n > 8 { Err(-7) } else { Ok(n * 5) });
+                [n, 8, slot.take().unwrap_or(0)]
+            }
+            24 => {
+                let node = Fx::scoped(|heap| {
+                    let item = heap.alloc();
+                    item.put(0, n);
+                    item.link(1, item);
+                    item
+                });
+                [n, i64::from(node.id > 0), i64::from(node.kind(0) == -2)]
+            }
+            25 => Fx::scoped(|heap| {
+                let root = heap.alloc();
+                let start = heap.size();
+                let peak = Fx::region(heap, |area| {
+                    let temp = area.alloc();
+                    temp.link(0, temp);
+                    if n > 8 {
+                        root.link(1, temp);
+                    }
+                    area.size()
+                });
+                [start, peak, heap.size()]
+            }),
+            26 => {
+                let live = Fx::scoped(|heap| {
+                    for _ in 0..n {
+                        let peak = Fx::region(heap, |area| {
+                            let a = area.alloc();
+                            let b = area.alloc();
+                            a.link(0, b);
+                            b.link(0, a);
+                            area.size()
+                        });
+                        if peak != 2 {
+                            return -1;
+                        }
+                    }
+                    heap.size()
+                });
+                [n, n * 2, live]
+            }
+            27 => {
+                let add = saved(n).take();
+                [n, add.call(4), add.call(10)]
+            }
+            _ => [i64::MIN; 3],
         }
     }
 }
