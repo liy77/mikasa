@@ -719,7 +719,81 @@ function setupGuideSearch() {
   }
   scroll.restore();
 }
+// Use the same measured rows for the visual comparison and accessible tables.
+// Static tables stay available without scripting and retain the complete receipts.
+function setupGrepComparison() {
+  const section = document.querySelector('.prose #compact-grep[data-compact-grep]');
+  if (!section || section.closest('.library-benchmark-section')) return;
+  const tables = [...section.querySelectorAll('.grep-verification-table')];
+  if (!tables.length || !tables.every(t => t.querySelector('td[data-median]'))) return;
+  const pt = document.documentElement.lang.startsWith('pt');
+  const t = (en, br) => pt ? br : en;
+  const make = (tag, cls, text) => {
+    const el = document.createElement(tag);
+    if (cls) el.className = cls;
+    if (text) el.textContent = text;
+    return el;
+  };
+  const chart = make('figure', 'bench-compare');
+  const header = make('figcaption');
+  header.append(make('strong', '', t('Execution time', 'Tempo de execução')),
+    make('span', '', t('Lower is better', 'Quanto menor, melhor')));
+  const filters = make('div', 'bench-filters');
+  function select(name, choices) {
+    const input = make('select');
+    input.setAttribute('aria-label', name);
+    choices.forEach(label => input.add(new Option(label)));
+    input.addEventListener('change', draw);
+    filters.append(input);
+    return input;
+  }
+  const round = select(t('Round', 'Rodada'), tables.map((_, i) => t('Round ', 'Rodada ') + (i+1)));
+  const workload = select(t('Workload', 'Carga'), [...tables[0].tBodies[0].rows].map(row => row.cells[0].firstChild.textContent));
+  const metric = make('div', 'bench-metric');
+  metric.role = 'group';
+  metric.setAttribute('aria-label', t('Metric', 'Métrica'));
+  let field = 'median';
+  for (const key of ['median', 'p95']) {
+    const button = make('button', '', key === 'median' ? t('Median', 'Mediana') : 'p95');
+    button.type = 'button';
+    button.dataset.metric = key;
+    button.addEventListener('click', () => { field = key; draw(); });
+    metric.append(button);
+  }
+  filters.append(metric);
+  const plot = make('div', 'bench-plot');
+  plot.setAttribute('aria-live', 'polite');
+  plot.setAttribute('aria-atomic', 'true');
+  const meta = make('div', 'bench-context');
+  function draw() {
+    for (const button of metric.children) button.setAttribute('aria-pressed', String(button.dataset.metric === field));
+    const table = tables[round.selectedIndex];
+    const row = [...table.tBodies[0].rows].find(r => r.cells[0].firstChild.textContent === workload.value);
+    const cells = [...row.cells].slice(1);
+    const values = cells.map(cell => Number(cell.dataset[field]));
+    const best = Math.min(...values), slowest = Math.max(...values);
+    const time = new Intl.NumberFormat(pt ? 'pt-BR' : 'en-US', {minimumFractionDigits:2, maximumFractionDigits:2});
+    plot.replaceChildren(...cells.map((cell,i) => {
+      const line = make('div', 'bench-series');
+      if (values[i] === best) line.classList.add('is-best');
+      const track = make('div', 'bench-scale');
+      const bar = make('i');
+      bar.style.width = (slowest ? 100 * values[i] / slowest : 0) + '%';
+      track.append(bar);
+      line.append(table.tHead.rows[0].cells[i+1].firstElementChild.cloneNode(true),
+        track, make('strong', '', time.format(values[i]) + ' ms'));
+      return line;
+    }));
+    meta.replaceChildren(make('span', '', row.querySelector('.grep-workload-meta').textContent),
+      make('span', '', field === 'median' ? t('Median time', 'Tempo mediano') : t('95th percentile', 'Percentil 95')));
+  }
+  chart.append(header, filters, plot, meta);
+  draw();
+  section.querySelector('h2 + p').after(chart);
+}
+
 setupGuideSearch();
+setupGrepComparison();
 
 // Runtime examples: show every example if scripts are unavailable, otherwise
 // provide a single keyboard-navigable, automatically activated ARIA tablist.

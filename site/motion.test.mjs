@@ -18,7 +18,7 @@ function boot({ reduced = false, supported = true, withFlow = true, withBenchmar
     navigator: {},
     document: {
       querySelector(selector) {
-        assert.ok(['.guide-disclosure','.docs-sidebar','.source-switch'].includes(selector));
+        assert.ok(['.guide-disclosure','.docs-sidebar','.source-switch','.prose #compact-grep[data-compact-grep]'].includes(selector));
         return null;
       },
       querySelectorAll(selector) {

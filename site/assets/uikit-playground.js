@@ -13,7 +13,10 @@ const translations={
 for(const section of document.querySelectorAll('[data-uikit-playground]')){
   if(section.dataset.initialized)continue;
   section.dataset.initialized='true';
-  const locale=section.dataset.language==='pt'?'pt':'en',t=translations[locale],samples=examples(locale);
+  const locale=section.dataset.language==='pt'?'pt':'en',t=translations[locale];
+  const systemTheme=matchMedia('(prefers-color-scheme: light)');
+  const theme=()=>document.documentElement.dataset.theme || (systemTheme.matches?'light':'dark');
+  let samples=examples(locale,theme());
   const find=s=>section.querySelector('[data-uikit-'+s+']');
   const editor=find('editor'),preset=find('preset'),reset=find('reset'),viewport=find('viewport'),surface=find('surface'),status=find('status'),eventStatus=find('event');
   let revision=0,scheduled=false,busy=false,timer=0,active=null,disposed=false,observer,preparing=null;
@@ -53,6 +56,8 @@ for(const section of document.querySelectorAll('[data-uikit-playground]')){
       if(disposed||ticket!==revision){isolated.destroy();return}
       staged=document.createElement('div');
       staged.className='uikit-preview-root';
+      const [r,g,b]=frame.background;
+      staged.dataset.tone=(r*299+g*587+b*114)>150000?'light':'dark';
       staged.style.visibility='hidden';staged.style.width=model.width+'px';
       staged.style.height=model.height+'px';surface.append(staged);
       const last=new Map(model.events.map(e=>[e.signal,e.initial]));
@@ -92,8 +97,19 @@ for(const section of document.querySelectorAll('[data-uikit-playground]')){
     if(event.key==='Escape'){event.preventDefault();editor.blur()}
   });
   preset.addEventListener('change',load);reset.addEventListener('click',load);
+  // A theme change can refresh the supplied source, never a reader's edits.
+  function refreshTheme(){
+    const original=samples.find(sample=>sample.id===preset.value);
+    samples=examples(locale,theme());
+    const replacement=samples.find(sample=>sample.id===preset.value);
+    if(original && editor.value===original.code && original.code!==replacement.code)load();
+  }
+  const themes=new MutationObserver(refreshTheme);
+  themes.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+  systemTheme.addEventListener('change',refreshTheme);
   observer=new ResizeObserver(fit);observer.observe(viewport);
   window.addEventListener('pagehide',()=>{
+    themes.disconnect();systemTheme.removeEventListener('change',refreshTheme);
     disposed=true;revision++;clearTimeout(timer);observer.disconnect();
     preparing?.destroy();active?.handle.destroy();active?.root.remove();active=null;
   },{once:true});

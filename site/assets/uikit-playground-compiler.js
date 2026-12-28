@@ -314,31 +314,55 @@ export function compileUIKit(input){
 }
 // These examples are actual straight-line programmatic UIKit syntax. Some
 // native convenience controls are lowered to a native-form-compatible row.
-export function examples(locale='en'){
-  const pt=locale==='pt';
+export function examples(locale='en',theme='dark'){
+  const pt=locale==='pt',light=theme==='light';
+  const paper=light?'241,236,228':'18,18,21';
+  const ink=light?'22,19,17':'246,246,247';
+  const muted=light?'94,86,79':'172,174,184';
+  const rule=light?'207,198,185':'52,52,60';
+  const red=light?'157,21,38':'255,88,109';
+  const heading=(name,title,height,width=420)=>`    app = Window::new("${name}", ${width}, ${height})
+    app.background(Color::rgb(${paper}))
+    app.layout(VStack::fill(12, 24, Align::stretch()))
+    app.widget(Text::bold(
+        "//  MIKASA", 12, Color::rgb(${red})))
+    app.widget(Text::bold(
+        "${title}", 26, Color::rgb(${ink})))`;
   return [
-    {id:'form',name:pt?'Formulário':'Form',code:`import { Window, Text, Input, Checkbox, SliderEvent, ProgressBar, ButtonEvent, Color } from @uikit
+    {id:'form',name:pt?'Formulário':'Form',code:`import {
+    Window, Text, Input, Checkbox, SliderEvent,
+    ProgressBar, ButtonEvent, Color, VStack, Align
+} from @uikit
+
 func main() {
-    app = Window::new("${pt?'Painel':'Dashboard'}", 480, 440)
-    app.background(Color::rgb(30,31,43))
-    app.widget(Text::new("${pt?'Preferências':'Preferences'}", 28, Color::white()))
-    app.widget(Text::new("${pt?'Edite o código e teste os controles.':'Edit the code and try the controls.'}", 14, Color::rgb(176,185,192)))
-    app.widget(Input::new("${pt?'Seu nome':'Your name'}", 260, 40))
+${heading(pt?'Painel':'Dashboard',pt?'Preferências':'Preferences',414)}
+    app.widget(Input::new("${pt?'Seu nome':'Your name'}", 372, 42))
     app.widget(Checkbox::new("${pt?'Notificações':'Notifications'}", true))
+    app.widget(Text::new(
+        "Volume", 14, Color::rgb(${muted})))
     app.widget(SliderEvent::new(0, 100, 65, 42))
-    app.widget(ProgressBar::new(65, 100, 260, 12))
-    app.widget(ButtonEvent::new("${pt?'Salvar':'Save'}", 180, 40, 7))
+    app.widget(Text::new(
+        "${pt?'Perfil completo · 65%':'Profile completion · 65%'}",
+        14, Color::rgb(${muted})))
+    app.widget(ProgressBar::new(65, 100, 372, 8))
+    app.widget(ButtonEvent::new("${pt?'Salvar':'Save'}", 372, 42, 7))
     app.show()
     app.wait(60000)
     app.close()
 }`},
-    {id:'counter',name:pt?'Contador e layout':'Counter and layout',code:`import { Window, Text, Counter, Button, ButtonEvent, VStack, HStack, Align, Color, FlexSpacer, StretchDivider } from @uikit
+    {id:'counter',name:pt?'Contador e layout':'Counter and layout',code:`import {
+    Window, Text, Counter, Button, ButtonEvent,
+    VStack, HStack, Align, Color, FlexSpacer,
+    StretchDivider
+} from @uikit
+
 func main() {
-    app = Window::new("${pt?'Contador':'Counter'}", 480, 320)
-    app.layout(VStack::new(12, 16, Align::stretch()))
-    app.widget(Text::new("${pt?'Contador reativo':'Reactive counter'}", 28, Color::white()))
-    app.widget(Counter::new("${pt?'Total':'Total'}", 3))
-    app.widget(StretchDivider::new(1, Color::gray()))
+${heading(pt?'Contador':'Counter',pt?'Contador reativo':'Reactive counter',274)}
+    app.widget(StretchDivider::new(
+        1, Color::rgb(${rule})))
+    app.widget(Counter::new("Total", 3))
+    app.widget(StretchDivider::new(
+        1, Color::rgb(${rule})))
     app.begin(HStack::new(8, 4, Align::center()))
     app.widget(Button::new("${pt?'Voltar':'Back'}", 100, 40))
     app.widget(FlexSpacer::new(12))
@@ -348,13 +372,26 @@ func main() {
     app.wait(60000)
     app.close()
 }`},
-    {id:'anchor',name:pt?'Camadas e alinhamento':'Layers and alignment',code:`import { Window, Text, Rectangle, ZStack, Align, Color } from @uikit
+    {id:'anchor',name:pt?'Camadas e alinhamento':'Layers and alignment',code:`import {
+    Window, Text, Rectangle, ZStack, Align,
+    Color, VStack
+} from @uikit
+
 func main() {
-    app = Window::new("${pt?'Camadas':'Layers'}", 480, 340)
-    app.widget(Text::new("ZStack", 28, Color::white()))
-    app.begin(ZStack::new(180, Align::bottom_trailing(), 12))
-    app.widget(Rectangle::rounded(160, 80, Color::rgb(37,99,235), 16))
-    app.widget(Text::centered("${pt?'Camada':'Layer'}", 18, Color::white(), 112, 38))
+${heading(pt?'Camadas':'Layers','ZStack',338,456)}
+    app.widget(Text::new(
+        "${pt?'Alinhamento inferior direito':'Bottom trailing alignment'}",
+        14, Color::rgb(${muted})))
+    app.begin(ZStack::new(
+        160, Align::bottom_trailing(), 12))
+    app.widget(Rectangle::rounded(
+        308, 136, Color::rgb(${rule}), 8))
+    app.widget(Rectangle::rounded(
+        234, 108, Color::rgb(144,27,49), 8))
+    app.widget(Rectangle::rounded(
+        160, 80, Color::rgb(213,29,59), 8))
+    app.widget(Text::centered(
+        "${pt?'Camada':'Layer'}", 18, Color::white(), 112, 38))
     app.end()
     app.show()
     app.wait(60000)

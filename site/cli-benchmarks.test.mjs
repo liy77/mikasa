@@ -356,6 +356,11 @@ test('compact grep shows selected static CRT, both complete winning rounds, and 
  const rounds=await Promise.all(provenance.selected.map(read));
  const validated=validateCompactGrep(provenance,rounds);
  const html=renderCompactGrep(validated,true);
+ const series=Array.from(html.matchAll(/data-median="([^"]+)" data-p95="([^"]+)"/g),m=>[Number(m[1]),Number(m[2])]);
+ assert.deepEqual(series,rounds.flatMap(r=>r.workloads.flatMap(w=>['mikasa','bgrep','ripgrep'].map(key=>{
+   const {median_ms,p95_ms}=w.results[key];
+   return [median_ms,p95_ms];
+ }))));
  assert.match(html,/13\/13 na primeira rodada e 13\/13 na segunda/);
  assert.match(html,/CRT estática/);
  assert.match(html,/Linux x86-64 \(tmpfs\)/);

@@ -39,6 +39,16 @@ test('real WASM mounts localized form, counter and aligned layers from actual UI
     }
   }
 });
+test('both palettes fit the WASM form and keep explicit sample colors',async()=>{
+  for(const theme of ['dark','light'])for(const locale of ['en','pt'])for(const sample of examples(locale,theme)){
+    const {model}=await runtime(sample.code);
+    assert.deepEqual(model.background.slice(0,3),theme==='dark'?[18,18,21]:[241,236,228]);
+    for(const n of model.nodes){
+      assert.ok(n.x>=0 && n.x+n.w<=model.width && n.y>=0 && n.y+n.h<=model.height,sample.id);
+    }
+    if(sample.id==='anchor')assert.ok(model.nodes.some(n=>n.kind===70&&n.color===0xffd51d3b));
+  }
+});
 test('counter, button event, slider event and text input mutate actual WASM signals',async()=>{
   let r=await runtime(examples('en')[1].code);
   let index=r.model.nodes.findIndex(n=>n.text==='+');

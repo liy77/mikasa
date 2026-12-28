@@ -16,7 +16,7 @@ const place = (el,b) => {
 };
 const make = (tag, cls='') => Object.assign(document.createElement(tag), {className:cls});
 
-function paintFallback(layer, boxes) {
+function paintFallback(layer, boxes, formTheme=false) {
   const gradients = [null,null,'linear-gradient(to bottom','linear-gradient(to right',
     'linear-gradient(to bottom right','linear-gradient(to bottom left',
     'radial-gradient(ellipse closest-side','conic-gradient(from 270deg'];
@@ -25,6 +25,10 @@ function paintFallback(layer, boxes) {
     place(item,b);
     const gradient = gradients[b.mode];
     item.style.background = gradient ? gradient+', '+color(b.from)+', '+color(b.to)+')' : color(b.from);
+    // The embedded form may theme default controls. Explicit Rectangle colors
+    // continue to come directly from the program.
+    if (formTheme && b.kind === 2) item.dataset.paint = b.value ? 'disabled' : 'button';
+    if (formTheme && b.kind === 7) item.dataset.paint = b.progressFill ? 'progress' : 'track';
     item.style.borderRadius = px(b.radius);
     if (b.border) item.style.boxShadow = 'inset 0 0 0 '+px(b.border)+' '+color(b.stroke);
     return item;
@@ -46,7 +50,7 @@ function paintBoxes(model) {
       // rounded rectangle beneath it doubles the edge coverage.
       case 7:
         solid(c,0x408393a8,c.h/2);
-        if (c.value) solid({...c,w:c.w*c.value/c.max},0xff1564be,c.h/2);
+        if (c.value) solid({...c,progressFill:true,w:c.w*c.value/c.max},0xff1564be,c.h/2);
         break;
     }
   }
@@ -604,7 +608,7 @@ export function presentSimpleForm(root, initial, send, onSignals) {
   function render(frame){
     view.style.width=px(frame.width);view.style.height=px(frame.height);
     frame.nodes.forEach((c,i)=>sync(controls[i],c,()=>{}));
-    paintFallback(fallback,paintBoxes(frame));
+    paintFallback(fallback,paintBoxes(frame),true);
     onSignals?.(frame.signals);
   }
   render(initial);
