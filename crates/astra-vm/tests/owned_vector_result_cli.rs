@@ -211,3 +211,32 @@ func main() {
         assert_eq!(success(s.astra(&["jit", "main.mika"])), expected);
     }
 }
+
+#[test]
+fn nested_results_move_only_the_selected_child() {
+    let s = Scratch::new(
+        r#"func Result<Result<Vec<int>,int>,bool> vec_nested(n: int) {
+    if n < 0 { return Err(false) }
+    if n == 0 { return Ok(Err(7)) }
+    return Ok(Ok([n, n + 1]))
+}
+func Result<int,bool> take(n: int) {
+    v = vec_nested(n)?
+    return match v {
+        Ok(data) => Ok(data[1]),
+        Err(code) => Ok(code),
+    }
+}
+func main() {
+    match take(4) { Ok(x) => println(x), Err(_) => println(-1) }
+    match take(0) { Ok(x) => println(x), Err(_) => println(-1) }
+    match take(-1) { Ok(x) => println(x), Err(_) => println(-1) }
+}"#,
+    );
+    let expected = "5\n7\n-1\n";
+    assert_eq!(success(s.astra(&["run", "main.mika"])), expected);
+    assert_eq!(success(s.astra(&["run", "--owned", "main.mika"])), expected);
+    assert_eq!(success(s.windows_or_linux()), expected);
+    #[cfg(feature = "jit")]
+    assert_eq!(success(s.astra(&["jit", "main.mika"])), expected);
+}

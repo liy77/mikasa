@@ -466,6 +466,98 @@ func Result<Receipt,Rejection> reserve(n: int, stock: int) {
 func FxPlan<Receipt,Rejection,int> warehouse(stock: int) {
     return Fx::make::<Receipt,Rejection,int>(move |n| reserve(n, stock))
 }`,"For n above 8, subtract the missing quantity from the order.","Acima de 8, subtraia do pedido a quantidade que faltou."],
+  ["recursive","Reuse a recursive environment","Reutilize um ambiente recursivo","n step sum",`step = 3
+count = counter(step)
+println(n)
+println(step)
+println(count.call(n))`,[],"Fx, FxFn",`func FxFn<int,int> counter(step: int) {
+    return Fx::recursive::<int,int>(move |again, x| {
+        if x <= 0 { return 0 }
+        return step + again.call(x - 1)
+    })
+}`,"Each recursive call reuses step. At zero the function stops. Try 4 and 7.","A cada chamada, a closure reutiliza o passo 3 e para ao chegar a zero. Experimente 4 e 7."],
+  ["nested","Distinguish two layers of Result","Diferencie duas camadas de Result","n outer inner",`println(n)
+println(n <= 16)
+println(total(n))`,[1],"Fx",`func Result<Result<int,int>,int> order(n: int) {
+    if n > 16 { return Err(-2) }
+    if n > 8 { return Ok(Err(-7)) }
+    return Ok(Ok(n * 5))
+}
+
+func int total(n: int) {
+    plan = Fx::make::<Result<int,int>,int,int>(|x| order(x))
+    return plan.fold::<int>(n, |code| code, |inner| {
+        return match inner {
+            Ok(v) => v,
+            Err(e) => e,
+        }
+    })
+}`,"Try 4 for success, 12 for Ok(Err(-7)) and 20 for the outer Err(-2).","Experimente 4 para sucesso, 12 para Ok(Err(-7)) e 20 para o Err(-2) externo."],
+  ["heap","Store fields and bytes in a heap object","Guarde campos e bytes em um objeto","n field byte",`heap = FxHeap::open()
+node = heap.alloc()
+node.put(1, n * 5)
+node.flag(2, true)
+node.append_byte(n + 32)
+field = node.read(1)
+println(n)
+println(field.value)
+println(node.byte_at(0))
+closed = heap.close()`,[],"FxHeap, FxObject",``,"Change n to update a numeric field and the first byte of a binary payload.","Altere n para mudar o campo numérico e o primeiro byte dos dados binários."],
+  ["cycle","Follow a cycle back to its root","Siga um ciclo de volta à raiz","root child back",`heap = FxHeap::open()
+root = heap.alloc()
+leaf = heap.alloc()
+root.put(0, n)
+leaf.put(0, n + 1)
+root.link(1, leaf)
+leaf.link(1, root)
+next = root.child(1)
+back = next.child(1)
+first = next.read(0)
+last = back.read(0)
+println(n)
+println(first.value)
+println(last.value)
+closed = heap.close()`,[],"FxHeap, FxObject",``,"Follow the link twice. The last read uses the original object.","Siga a referência duas vezes. A última leitura usa o objeto original."],
+  ["collect","Collect an unreachable cycle","Libere um ciclo inacessível","before freed kept",`heap = FxHeap::open()
+root = heap.alloc()
+child = heap.alloc()
+orphan = heap.alloc()
+root.link(0, child)
+orphan.link(0, orphan)
+if n > 8 {
+    root.link(1, orphan)
+}
+println(heap.size())
+println(heap.collect(root))
+println(heap.size())
+closed = heap.close()`,[],"FxHeap, FxObject",``,"At 8, an object points only to itself. At 9, the root keeps it alive.","Com 8, um objeto aponta só para si. Com 9, uma referência na raiz mantém o objeto vivo."],
+  ["heap_result","Return a heap object through nested Results","Retorne um objeto em Results aninhados","n objects lookup",`heap = FxHeap::open()
+root = heap.alloc()
+root.put(0, n * 2)
+println(n)
+println(heap.size())
+println(inspect_node(root, n))
+closed = heap.close()`,[],"Fx, FxHeap, FxObject",`func Result<Result<FxObject,int>,int> select_node(root: FxObject, n: int) {
+    if n > 16 { return Err(-2) }
+    if n > 8 { return Ok(Err(-7)) }
+    return Ok(Ok(root))
+}
+func int node_value(node: FxObject) {
+    v = node.read(0)
+    return v.value
+}
+
+func int inspect_node(root: FxObject, n: int) {
+    plan = Fx::make::<Result<FxObject,int>,int,int>(|x| select_node(root, x))
+    outcome = plan.run(n)
+    return match outcome {
+        Ok(inner) => match inner {
+            Ok(node) => node_value(node),
+            Err(reason) => reason,
+        },
+        Err(code) => code,
+    }
+}`,"Try 6, 9 and 17. Only Ok(Ok(node)) reads the stored field.","Teste 6, 9 e 17. Somente Ok(Ok(node)) lê o campo armazenado."],
 ].map(([id,en,pt,labels,body,booleans=[],imports='Fx',prefix='',helpEN,helpPT],lesson)=>({
   id,en,pt,body,lesson,booleans,imports,prefix,helpEN,helpPT,steps:labels.split(' ').map(x=>[x]),names:[body,prefix,imports]
 }));
@@ -506,7 +598,7 @@ export async function execute(engine,sample,n,before=()=>{},after=()=>{}){
       const value=Number(engine.typed_demo(sample.lesson,BigInt(n),i));
       if(!Number.isSafeInteger(value))throw RangeError('Unknown Fx lesson');
       // A folded error is also one of the printed values. Keep its failure tile until recovery.
-      const status=(name==='fail'||name==='make'||name==='reserve')&&value<0?value:0;
+      const status=(name==='fail'||name==='make'||name==='reserve'||name==='inner'||name==='lookup')&&value<0?value:0;
       const row={name,status,value:sample.booleans.includes(i)?Boolean(value):value,cleanup:0,defect:0};
       rows.push(row);
       after(i,row);

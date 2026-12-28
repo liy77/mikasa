@@ -1085,6 +1085,7 @@ impl State {
 
 #[derive(Default)]
 pub struct Sessions {
+    objects: Map<i64, Object>,
     next: i64,
     states: Map<i64, (State, EffectResult)>,
 }
@@ -1105,6 +1106,7 @@ impl Sessions {
         let Some((mut state, _)) = self.states.remove(&id) else {
             return -2;
         };
+        self.objects.retain(|_, o| o.owner != id);
         let mut status = 0;
         while !state.frames.is_empty() {
             if let Err(r) = state.close() {
@@ -1129,7 +1131,12 @@ impl Sessions {
         *last
     }
     pub fn field(&self, id: i64, field: i64) -> i64 {
-        let r = self.states.get(&id).map(|s| s.1).unwrap_or_else(|| err(-2));
+        let r = self
+            .states
+            .get(&id)
+            .map(|s| s.1)
+            .or_else(|| self.objects.get(&id).map(|o| o.last))
+            .unwrap_or_else(|| err(-2));
         match field {
             0 => r.status,
             1 => r.value,
@@ -1142,7 +1149,136 @@ impl Sessions {
         match op {
             0 => self.open(),
             1 => self.close(id),
+            240..=252 => {
+                let r = self.object(id, op, a, b);
+                if r.status != 0 || matches!(op, 241..=244) {
+                    r.status
+                } else {
+                    r.value
+                }
+            }
             _ => self.call(id, op, a, b).status,
         }
+    }
+}
+
+// All edges are arena IDs. A cycle never holds a Rust reference count alive.
+// IDs and session handles use one monotonic counter and cannot alias after collection.
+#[derive(Clone, Copy)]
+enum Property {
+    Number(i64),
+    Flag(bool),
+    Ref(i64),
+}
+struct Object {
+    owner: i64,
+    fields: Map<i64, Property>,
+    bytes: Vec<u8>,
+    last: EffectResult,
+}
+impl Sessions {
+    fn object_command(&mut self, id: i64, op: i64, key: i64, value: i64) -> Outcome {
+        match op {
+            240 => {
+                require(self.states.contains_key(&id), -2)?;
+                require(self.objects.len() < 4096, -11)?;
+                let handle = add(self.next, 1)?;
+                self.next = handle;
+                self.objects.insert(
+                    handle,
+                    Object {
+                        owner: id,
+                        fields: Map::new(),
+                        bytes: vec![],
+                        last: Effect::succeed(0),
+                    },
+                );
+                Ok(handle)
+            }
+            248 | 249 => {
+                require(self.states.contains_key(&id), -2)?;
+                let before = self.objects.values().filter(|o| o.owner == id).count();
+                if op == 249 {
+                    return Ok(before as i64);
+                }
+                require(self.objects.get(&key).is_some_and(|o| o.owner == id), -2)?;
+                let mut marked = std::collections::BTreeSet::new();
+                let mut pending = vec![key];
+                marked.insert(key);
+                while let Some(handle) = pending.pop() {
+                    let node = self.objects.get(&handle).ok_or_else(|| err(-2))?;
+                    for field in node.fields.values() {
+                        if let Property::Ref(next) = field {
+                            if marked.insert(*next) {
+                                pending.push(*next)
+                            }
+                        }
+                    }
+                }
+                self.objects
+                    .retain(|handle, obj| obj.owner != id || marked.contains(handle));
+                Ok((before - marked.len()) as i64)
+            }
+            _ => {
+                let owner = self.objects.get(&id).ok_or_else(|| err(-2))?.owner;
+                if op == 243 {
+                    require(
+                        self.objects.get(&value).is_some_and(|o| o.owner == owner),
+                        -2,
+                    )?
+                }
+                let node = self.objects.get_mut(&id).ok_or_else(|| err(-2))?;
+                match op {
+                    241..=243 => {
+                        require(
+                            node.fields.len() < 256 || node.fields.contains_key(&key),
+                            -11,
+                        )?;
+                        let property = match op {
+                            241 => Property::Number(value),
+                            242 => {
+                                require(matches!(value, 0 | 1), -3)?;
+                                Property::Flag(value == 1)
+                            }
+                            _ => Property::Ref(value),
+                        };
+                        node.fields.insert(key, property);
+                        Ok(value)
+                    }
+                    244..=246 => {
+                        let prop = node.fields.get(&key).ok_or_else(|| err(-4))?;
+                        match (op, prop) {
+                            (244, Property::Number(n)) => Ok(*n),
+                            (244, Property::Flag(b)) => Ok(i64::from(*b)),
+                            (245, Property::Number(_)) => Ok(1),
+                            (245, Property::Flag(_)) => Ok(2),
+                            (245, Property::Ref(_)) => Ok(3),
+                            (246, Property::Ref(other)) => Ok(*other),
+                            _ => Err(err(-3)),
+                        }
+                    }
+                    247 => Ok(i64::from(node.fields.remove(&key).is_some())),
+                    250 => {
+                        require(node.bytes.len() < 16384, -11)?;
+                        node.bytes.push(u8::try_from(key).map_err(|_| err(-3))?);
+                        Ok(node.bytes.len() as i64)
+                    }
+                    251 => node
+                        .bytes
+                        .get(usize::try_from(key).map_err(|_| err(-3))?)
+                        .map(|x| i64::from(*x))
+                        .ok_or_else(|| err(-4)),
+                    252 => Ok(node.bytes.len() as i64),
+                    _ => Err(err(-3)),
+                }
+            }
+        }
+    }
+    pub fn object(&mut self, id: i64, op: i64, key: i64, value: i64) -> EffectResult {
+        let reply = result(self.object_command(id, op, key, value));
+        if let Some(o) = self.objects.get_mut(&id) {
+            o.last = reply;
+        }
+        reply
     }
 }

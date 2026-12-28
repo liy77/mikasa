@@ -1392,6 +1392,8 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "Fx",
             "FxPlan",
             "FxFn",
+            "FxHeap",
+            "FxObject",
         ],
     },
     SourceModule {

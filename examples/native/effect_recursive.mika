@@ -1,0 +1,49 @@
+import { Fx, FxFn } from @effect
+
+func FxFn<int,int> counter(step: int) {
+    return Fx::recursive::<int,int>(move |again, x| {
+        if x <= 0 { return 0 }
+        return step + again.call(x - 1)
+    })
+}
+
+func Result<Result<int,int>,int> order(n: int) {
+    if n > 16 { return Err(-2) }
+    if n > 8 { return Ok(Err(-7)) }
+    return Ok(Ok(n * 5))
+}
+
+func int total(n: int) {
+    plan = Fx::make::<Result<int,int>,int,int>(|x| order(x))
+    return plan.fold::<int>(n, |code| code, |inner| {
+        return match inner {
+            Ok(v) => v,
+            Err(e) => e,
+        }
+    })
+}
+
+func Result<int,Result<int,bool>> rejected(ok: bool) {
+    if ok { return Err(Ok(7)) }
+    return Err(Err(true))
+}
+
+func main() {
+    double = counter(2)
+    triple = counter(3)
+    println(double.call(5) == 10)
+    println(triple.call(3) == 9)
+    println(double.call(0) == 0)
+    println(total(4) == 20)
+    println(total(9) == -7)
+    println(total(17) == -2)
+    match rejected(false) {
+        Ok(_) => println(false)
+        Err(detail) => {
+            match detail {
+                Ok(_) => println(false)
+                Err(flag) => println(flag)
+            }
+        }
+    }
+}

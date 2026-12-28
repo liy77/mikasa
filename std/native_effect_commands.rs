@@ -259,3 +259,76 @@ runtime_commands! {
     match_value(failure, success) = 234;
     match_cause(failure, success) = 235;
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FxHeap {
+    pub handle: i64,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FxObject {
+    pub id: i64,
+}
+fn heap_dispatch(id: i64, op: i64, a: i64, b: i64) -> i64 {
+    runtime_sessions()
+        .lock()
+        .map(|mut s| s.dispatch(id, op, a, b))
+        .unwrap_or(-2)
+}
+impl FxHeap {
+    pub fn open() -> Self {
+        Self {
+            handle: heap_dispatch(0, 0, 0, 0),
+        }
+    }
+    pub fn alloc(&self) -> FxObject {
+        FxObject {
+            id: heap_dispatch(self.handle, 240, 0, 0),
+        }
+    }
+    pub fn collect(&self, root: FxObject) -> i64 {
+        heap_dispatch(self.handle, 248, root.id, 0)
+    }
+    pub fn size(&self) -> i64 {
+        heap_dispatch(self.handle, 249, 0, 0)
+    }
+    pub fn close(&self) -> i64 {
+        heap_dispatch(self.handle, 1, 0, 0)
+    }
+}
+impl FxObject {
+    pub fn put(&self, key: i64, value: i64) -> i64 {
+        heap_dispatch(self.id, 241, key, value)
+    }
+    pub fn flag(&self, key: i64, value: bool) -> i64 {
+        heap_dispatch(self.id, 242, key, i64::from(value))
+    }
+    pub fn link(&self, key: i64, other: Self) -> i64 {
+        heap_dispatch(self.id, 243, key, other.id)
+    }
+    pub fn read(&self, key: i64) -> EffectResult {
+        runtime_sessions()
+            .lock()
+            .map(|mut s| s.object(self.id, 244, key, 0))
+            .unwrap_or_else(|_| Effect::fail(-2))
+    }
+    pub fn kind(&self, key: i64) -> i64 {
+        heap_dispatch(self.id, 245, key, 0)
+    }
+    pub fn child(&self, key: i64) -> Self {
+        Self {
+            id: heap_dispatch(self.id, 246, key, 0),
+        }
+    }
+    pub fn remove(&self, key: i64) -> i64 {
+        heap_dispatch(self.id, 247, key, 0)
+    }
+    pub fn append_byte(&self, byte: i64) -> i64 {
+        heap_dispatch(self.id, 250, byte, 0)
+    }
+    pub fn byte_at(&self, index: i64) -> i64 {
+        heap_dispatch(self.id, 251, index, 0)
+    }
+    pub fn byte_len(&self) -> i64 {
+        heap_dispatch(self.id, 252, 0, 0)
+    }
+}

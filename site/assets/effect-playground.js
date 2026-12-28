@@ -1112,10 +1112,11 @@ export async function mount(root){
       copyCode.textContent=t('Copy','Copiar');
       const snippet=runtime.program(sample,integer(number.value,1,50));
       language.innerHTML=highlight(snippet,'mikasa');
-      explanation.textContent=sample.helpEN?t('Change n and run again. The three tiles match the printed values.', 'Mude n e execute novamente. Os três blocos mostram os valores impressos.'):generic?t('For Fx::access and Fx::make, the types are success, error and environment. Change n to see the three printed values.','Em Fx::access e Fx::make, os tipos indicam sucesso, erro e ambiente. Mude n para ver os três valores impressos.'):t('Each pair of lines prints status and value. The last line closes the runtime. Times are logical milliseconds.',
+      explanation.textContent=sample.imports?.includes('FxHeap')?t('In the terminal, use mikasa run --services main.mika. The browser runs this heap in WebAssembly.', 'No terminal, use mikasa run --services main.mika. No navegador, o heap roda em WebAssembly.'):sample.helpEN?t('Change n and run again. The three tiles match the printed values.', 'Mude n e execute novamente. Os três blocos mostram os valores impressos.'):generic?t('For Fx::access and Fx::make, the types are success, error and environment. Change n to see the three printed values.','Em Fx::access e Fx::make, os tipos indicam sucesso, erro e ambiente. Mude n para ver os três valores impressos.'):t('Each pair of lines prints status and value. The last line closes the runtime. Times are logical milliseconds.',
         'Cada par de linhas imprime o status e o valor. A última linha fecha o ambiente. Os tempos são milissegundos do relógio lógico.');
     }
     function errorName(code){
+      if(generic&&['nested','heap_result'].includes(sample.id))return code===-7?t('Inner error','Erro interno'):t('Outer error','Erro externo');
       if(generic&&sample.id==='record')return t('Missing units','Unidades em falta');
       return ({
         '-1':t('Overflow','Estouro'),'-2':t('Invalid state','Estado inválido'),'-3':t('Invalid input','Valor inválido'),

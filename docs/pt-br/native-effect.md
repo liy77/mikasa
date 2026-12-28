@@ -317,13 +317,113 @@ Para devolver um cálculo que pode falhar, declare `FxPlan<A,E,R>`. Monte o plan
 
 O exemplo de estoque retorna `Result<Receipt,Rejection>`. Com 4 unidades, leia `r.amount.cents` no ramo de sucesso para obter 20. Com 11, o ramo de erro recebe `e.code` igual a 7 e `e.missing` igual a 3. A recuperação usa esse campo para atender 8 unidades.
 
-O Astra guarda as capturas por valor. Use vínculos imutáveis e registros com campos escalares. Closures com a mesma assinatura podem capturar inteiros e booleanos diferentes. Para capturas de texto ou registros, use os mesmos tipos em todas as variantes da assinatura. Ambientes recursivos e referências à pilha de uma função encerrada ficam fora desse modelo. Consulte os limites de [Result verificado](./astra-result.md).
+O Astra guarda as capturas por valor. Use vínculos imutáveis e registros com campos escalares. Closures com a mesma assinatura podem capturar inteiros e booleanos diferentes. Para capturas de texto ou registros, use os mesmos tipos em todas as variantes da assinatura. Para autorrecursão, use `Fx::recursive`. Nunca capture referências à pilha de uma função encerrada. Consulte os limites de [Result verificado](./astra-result.md).
 
 - [Retorne uma closure e chame duas vezes](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.closure#effect-playground)
 - [Passe uma closure retornada para outra função](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.dispatch#effect-playground)
 - [Guarde dois preços após o retorno da função](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.plan#effect-playground)
 - [Leia um recibo aninhado ou um erro de estoque](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.record#effect-playground)
 - [Recupere um erro com vários campos](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.rejection#effect-playground)
+
+### Recursão após o retorno
+
+O primeiro parâmetro da closure em `Fx::recursive` representa a própria função. Cada chamada de `counter` cria um ambiente independente. A chamada recursiva lê o mesmo `step`, mesmo depois que a função criadora termina. Pare em zero porque cada chamada usa espaço na pilha.
+
+```mikasa
+import { Fx, FxFn } from @effect
+
+func FxFn<int,int> counter(step: int) {
+    return Fx::recursive::<int,int>(move |again, x| {
+        if x <= 0 { return 0 }
+        return step + again.call(x - 1)
+    })
+}
+
+func main() {
+    n = 4
+    step = 3
+    count = counter(step)
+    println(n)
+    println(step)
+    println(count.call(n))
+}
+```
+
+- [Reutilize um ambiente recursivo](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.recursive#effect-playground)
+
+### Uma requisição bem-sucedida pode conter uma recusa
+
+Em `Result<Result<int,int>,int>`, a camada externa indica se a requisição terminou. A interna informa se o pedido foi aprovado. A função de sucesso em `fold` recebe o resultado interno inteiro. Experimente 4 para `Ok(Ok(20))`, 12 para `Ok(Err(-7))` e 20 para `Err(-2)`. Só a última entrada aciona o tratamento do erro externo.
+
+```mikasa
+import { Fx } from @effect
+
+func Result<Result<int,int>,int> order(n: int) {
+    if n > 16 { return Err(-2) }
+    if n > 8 { return Ok(Err(-7)) }
+    return Ok(Ok(n * 5))
+}
+
+func int total(n: int) {
+    plan = Fx::make::<Result<int,int>,int,int>(|x| order(x))
+    return plan.fold::<int>(n, |code| code, |inner| {
+        return match inner {
+            Ok(v) => v,
+            Err(e) => e,
+        }
+    })
+}
+
+func main() {
+    n = 4
+    println(n)
+    println(n <= 16)
+    println(total(n))
+}
+```
+
+- [Diferencie duas camadas de Result](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.nested#effect-playground)
+
+### Objetos, ligações e ciclos
+
+Use `mikasa run --services main.mika` para acessar o heap nativo. Cada chamada de `alloc` cria um objeto. A cópia de um `FxObject` aponta para o mesmo objeto, inclusive em uma captura ou em um resultado aninhado. Use chaves inteiras para campos dinâmicos e bytes para dados personalizados. O heap gerencia as ligações entre seus objetos, sem expor ponteiros brutos ou converter automaticamente tipos arbitrários do sistema.
+
+```mikasa
+import { FxHeap, FxObject } from @effect
+
+func main() {
+    n = 4
+    heap = FxHeap::open()
+    root = heap.alloc()
+    child = heap.alloc()
+    orphan = heap.alloc()
+    root.link(0, child)
+    orphan.link(0, orphan)
+    if n > 8 {
+        root.link(1, orphan)
+    }
+    println(heap.size())
+    println(heap.collect(root))
+    println(heap.size())
+    closed = heap.close()
+}
+```
+
+Com 4, o programa imprime 3, 1, 2. O objeto órfão só aponta para si mesmo. Com 12, a raiz também aponta para ele e a saída é 3, 0, 3. Só sobrevivem a raiz passada a `collect` e os objetos alcançáveis a partir dela. Variáveis locais não mantêm o objeto vivo. Ligue os objetos que deseja preservar à raiz antes da coleta. Chame `close` para liberar todo o heap.
+
+| Operação | Resultado |
+| --- | --- |
+| `put(k,n)`, `flag(k,b)`, `link(k,node)` | Gravam um inteiro, um booleano ou uma ligação. Zero indica sucesso. |
+| `kind(k)`, `read(k)`, `child(k)` | Para tipos 1 e 2, use `read` e confira `status` antes de ler `value`. Para tipo 3, use `child` e verifique se o `id` é positivo. |
+| `remove(k)` | 1 se removeu o campo, 0 se ele estava ausente. |
+| `append_byte(n)`, `byte_at(i)`, `byte_len()` | Adicione um byte de 0 a 255 e receba o novo tamanho, leia pelo índice a partir de zero ou consulte o tamanho. |
+
+Os erros indicam referência inválida ou de outro heap (-2), tipo ou faixa incorreta (-3), campo ou byte ausente (-4) e capacidade excedida (-11). Cada registro de execução admite 4096 objetos, com até 256 campos e 16384 bytes por objeto.
+
+- [Guarde campos e bytes em um objeto](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.heap#effect-playground)
+- [Siga um ciclo de volta à raiz](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.cycle#effect-playground)
+- [Libere um ciclo inacessível](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.collect#effect-playground)
+- [Retorne um objeto em Results aninhados](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.heap_result#effect-playground)
 
 ### Exemplos interativos
 

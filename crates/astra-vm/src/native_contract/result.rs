@@ -20,12 +20,13 @@ enum Lane {
     LiteralText,
     JsonDocument,
     Record(usize),
+    Nested(usize, bool),
 }
 
 impl Lane {
     fn ty(self) -> Type {
         match self {
-            Self::Record(_) => unreachable!("record type needs its layout"),
+            Self::Nested(..) | Self::Record(_) => unreachable!("record type needs its layout"),
             Self::Int => Type::Int,
             Self::Bool => Type::Bool,
             Self::IntVector => Type::Vec(Box::new(Type::Int)),
@@ -51,7 +52,9 @@ impl Pair {
     }
 
     fn owns_payload(self) -> bool {
-        self.ok == Lane::IntVector || self.err == Lane::IntVector
+        [self.ok, self.err]
+            .iter()
+            .any(|l| matches!(l, Lane::IntVector | Lane::Nested(_, true)))
     }
 
     fn storage_type(self) -> Type {
@@ -82,11 +85,43 @@ fn pair(
             "checked Result requires a supported scalar, record or Vec<int> in each branch",
         )
     };
-    let (a, b) = args.split_once(',').ok_or_else(fail)?;
+    // Only a comma outside an inner type application separates Ok and Err.
+    let mut depth = 0usize;
+    let mut split = None;
+    for (i, byte) in args.bytes().enumerate() {
+        match byte {
+            b'<' => {
+                depth += 1;
+                if depth > 16 {
+                    return Err(error(
+                        span,
+                        "checked Result nesting exceeds 16 inner levels",
+                    ));
+                }
+            }
+            b'>' => depth = depth.checked_sub(1).ok_or_else(fail)?,
+            b',' if depth == 0 => {
+                if split.replace(i).is_some() {
+                    return Err(fail());
+                }
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return Err(fail());
+    }
+    let i = split.ok_or_else(fail)?;
+    let (a, b) = (&args[..i], &args[i + 1..]);
     let mut scalar = |s: &str| match s {
         "i64" | "int" => Ok(Lane::Int),
         "bool" => Ok(Lane::Bool),
         "Vec<int>" | "Vec<i64>" => Ok(Lane::IntVector),
+        _ if s.starts_with("Result<") => {
+            let t = Type::Named(s.to_owned(), vec![]);
+            let inner = pair(records, Some(&t), span, native_text)?.ok_or_else(fail)?;
+            Ok(records.nested(inner))
+        }
         _ if s.contains('<') => Err(fail()),
         _ => records.resolve(s, span, native_text),
     };
@@ -204,14 +239,40 @@ fn invoke(name: &str, args: Vec<Expr>, at: Span) -> Expr {
     )
 }
 
+fn header_at(s: &str, p: Pair, i: i64, at: Span) -> Expr {
+    if p.owns_payload() {
+        index_expr(index(s, 0, at), i, at)
+    } else {
+        index(s, i, at)
+    }
+}
+fn take_child(slot: &str, at: Span) -> Expr {
+    method(method(ident(slot, at), "pop", at), "unwrap", at)
+}
 fn payload(records: &Records, s: &str, pair: Pair, lane: Lane, at: Span) -> Expr {
+    if let Lane::Nested(i, owns) = lane {
+        let width = records.nested[i].1;
+        let inner = Expr::new(
+            E::Array(
+                (1..=width)
+                    .map(|j| header_at(s, pair, j as i64, at))
+                    .collect(),
+            ),
+            at,
+        );
+        return if owns {
+            Expr::new(E::Array(vec![inner, take_child(s, at)]), at)
+        } else {
+            inner
+        };
+    }
     if matches!(lane, Lane::Record(_)) {
         return records.read(lane, s, pair.owns_payload(), &mut 1, at);
     }
     if lane == Lane::IntVector {
         // Only generated Ok branches can extract the child. Removing it
         // transfers ownership; recursive drop now sees just the header.
-        return method(method(ident(s, at), "pop", at), "unwrap", at);
+        return take_child(s, at);
     }
     let v = if pair.owns_payload() {
         index_expr(index(s, 0, at), 1, at)
@@ -307,6 +368,17 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
             ..
         } = item
         {
+            let mut input_results = HashMap::new();
+            // Only generated callbacks have a statically established inner
+            // Result argument. Keep ordinary source parameters checked.
+            if name.starts_with("@fx") {
+                for p in params.iter_mut() {
+                    if let Some(inner) = pair(&mut records, p.ty.as_ref(), p.span, native_text)? {
+                        input_results.insert(p.name.clone(), (p.name.clone(), inner));
+                        p.ty = Some(inner.storage_type());
+                    }
+                }
+            }
             let result = sigs.get(name).copied();
             if let Some(pair) = result {
                 *name = hidden(name);
@@ -319,14 +391,20 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
                 next: 0,
                 scalars: params.iter().map(|p| p.name.clone()).collect(),
                 results: HashSet::new(),
-                locals: vec![],
+                locals: vec![input_results],
                 texts: &mut texts,
                 native_text,
             };
             l.block(body, true)?;
         }
     }
-    if !texts.is_empty() || sigs.values().any(|pair| pair.err == Lane::LiteralText) {
+    if !texts.is_empty()
+        || records
+            .nested
+            .iter()
+            .any(|(p, _)| p.err == Lane::LiteralText)
+        || sigs.values().any(|pair| pair.err == Lane::LiteralText)
+    {
         p.items.push(text_lookup(texts));
     }
     Ok(true)
@@ -461,6 +539,9 @@ impl Lower<'_> {
         }
         let mut arg = args.pop().unwrap();
         self.try_binding(&mut arg, out)?;
+        if let Lane::Nested(id, _) = if err { p.err } else { p.ok } {
+            arg = self.returning(arg, self.records.nested[id].0, out)?;
+        }
         if err && p.err == Lane::LiteralText {
             let E::Literal(Literal::Str(text)) = arg.kind else {
                 return Err(error(
@@ -495,7 +576,10 @@ impl Lower<'_> {
     fn pack(&mut self, p: Pair, err: bool, arg: Expr, out: &mut Vec<Stmt>, at: Span) -> Expr {
         let lane = if err { p.error_storage_lane() } else { p.ok };
         let n = self.temp();
-        let (stored, lane) = if lane == Lane::JsonDocument {
+        let (stored, lane) = if let Lane::Nested(id, _) = lane {
+            out.push(storage_bind(&n, self.records.nested[id].0, arg, at, true));
+            (n, lane)
+        } else if lane == Lane::JsonDocument {
             out.push(bind(
                 &n,
                 Type::Named("JsonDocument".into(), vec![]),
@@ -510,19 +594,31 @@ impl Lower<'_> {
             (n, lane)
         };
         let mut header = vec![int(i64::from(err), at)];
-        let members = if lane == Lane::IntVector {
-            vec![Expr::new(E::Array(header), at), ident(&stored, at)]
-        } else {
-            self.records.pack(lane, ident(&stored, at), at, &mut header);
-            if p.owns_payload() {
-                vec![Expr::new(E::Array(header), at)]
-            } else {
-                header.resize_with(
-                    1 + self.records.width(p.ok).max(self.records.width(p.err)),
-                    || int(0, at),
-                );
-                header
+        // The first row holds all discriminants and inline fields. At
+        // most one path can own a vector. Keep that child in the last row.
+        let child = match lane {
+            Lane::IntVector => Some(ident(&stored, at)),
+            Lane::Nested(i, owns) => {
+                let (inner, width) = self.records.nested[i];
+                header.extend((0..width).map(|j| header_at(&stored, inner, j as i64, at)));
+                owns.then(|| take_child(&stored, at))
             }
+            _ => {
+                self.records.pack(lane, ident(&stored, at), at, &mut header);
+                None
+            }
+        };
+        header.resize_with(
+            1 + self.records.width(p.ok).max(self.records.width(p.err)),
+            || int(0, at),
+        );
+        let members = if p.owns_payload() {
+            vec![
+                Expr::new(E::Array(header), at),
+                child.unwrap_or_else(|| Expr::new(E::Array(vec![]), at)),
+            ]
+        } else {
+            header
         };
         let slot = self.temp();
         out.push(storage_bind(
@@ -707,7 +803,22 @@ impl Lower<'_> {
             els: None,
             span: at,
         });
-        if p.owns_payload() || matches!(p.ok, Lane::Record(_)) {
+        if let Lane::Nested(i, _) = p.ok {
+            let slot = self.temp();
+            let inner = self.records.nested[i].0;
+            out.push(storage_bind(
+                &slot,
+                inner,
+                payload(self.records, &n, p, p.ok, at),
+                at,
+                false,
+            ));
+            self.locals
+                .last_mut()
+                .unwrap()
+                .insert(slot.clone(), (slot.clone(), inner));
+            *e = ident(&slot, at);
+        } else if p.owns_payload() || matches!(p.ok, Lane::Record(_)) {
             // A take must occur in a typed owner initializer, not as an
             // untyped inline expression. Later use moves this fresh owner.
             let value = self.temp();
@@ -865,6 +976,11 @@ impl Lower<'_> {
                         }
                         let mut body = vec![];
                         let lane = if i == 1 { p.err } else { p.ok };
+                        let mut bindings = HashMap::new();
+                        if let (Pattern::Ident(name), Lane::Nested(id, _)) = (&elems[0], lane) {
+                            bindings
+                                .insert(name.clone(), (name.clone(), self.records.nested[id].0));
+                        }
                         match &elems[0] {
                             Pattern::Wildcard => {}
                             Pattern::Ident(v) => body.push(bind(
@@ -896,7 +1012,9 @@ impl Lower<'_> {
                             Stmt::Expr(a.body.clone())
                         });
                         let mut branch = block(body, at);
+                        self.locals.push(bindings);
                         self.block(&mut branch, false)?;
+                        self.locals.pop();
                         branches[i] = Some(branch);
                     }
                     let [Some(ok), Some(err)] = branches else {

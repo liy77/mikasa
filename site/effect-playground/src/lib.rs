@@ -7,6 +7,8 @@ mod effect {
     pub mod runtime {
         include!("../../../std/native_effect_runtime.rs");
     }
+    use runtime as effect_runtime;
+    include!("../../../std/native_effect_commands.rs");
     impl EffectPlan {
         pub fn run(&self) -> EffectResult {
             self.run_pure()
@@ -418,6 +420,7 @@ pub extern "C" fn typed_demo(mode: i32, n: i64, field: i32) -> i64 {
             ]
         }
         10..=14 => saved::values(mode, n),
+        15..=20 => graphs::values(mode, n),
         _ => return i64::MIN,
     };
     row[field as usize]
@@ -505,6 +508,79 @@ mod saved {
                 ]
             }
             _ => [i64::MIN; 3],
+        }
+    }
+}
+
+mod graphs {
+    use super::effect::{Fx, FxFn, FxHeap, FxObject};
+    fn counter(step: i64) -> FxFn<i64, i64> {
+        Fx::recursive(move |again, x| if x <= 0 { 0 } else { step + again.call(x - 1) })
+    }
+    fn order<T>(n: i64, item: T) -> Result<Result<T, i64>, i64> {
+        if n > 16 {
+            Err(-2)
+        } else if n > 8 {
+            Ok(Err(-7))
+        } else {
+            Ok(Ok(item))
+        }
+    }
+    pub(super) fn values(mode: i32, n: i64) -> [i64; 3] {
+        if mode == 15 {
+            return [n, 3, counter(3).call(n)];
+        }
+        if mode == 16 {
+            let plan = Fx::make(|x| order(x, x * 5));
+            return [
+                n,
+                i64::from(n <= 16),
+                plan.fold(n, |e| e, |inner| inner.unwrap_or_else(|e| e)),
+            ];
+        }
+        let heap = FxHeap::open();
+        let root = heap.alloc();
+        let row = match mode {
+            17 => {
+                root.put(1, n * 5);
+                root.flag(2, true);
+                root.append_byte(n + 32);
+                [n, root.read(1).value, root.byte_at(0)]
+            }
+            18 => {
+                let leaf = heap.alloc();
+                root.put(0, n);
+                leaf.put(0, n + 1);
+                root.link(1, leaf);
+                leaf.link(1, root);
+                let next = root.child(1);
+                [n, next.read(0).value, next.child(1).read(0).value]
+            }
+            19 => {
+                let child = heap.alloc();
+                let orphan = heap.alloc();
+                root.link(0, child);
+                orphan.link(0, orphan);
+                if n > 8 {
+                    root.link(1, orphan);
+                }
+                [heap.size(), heap.collect(root), heap.size()]
+            }
+            20 => {
+                root.put(0, n * 2);
+                let plan = Fx::make::<Result<FxObject, i64>, i64, i64>(|x| order(x, root));
+                let result = match plan.run(n) {
+                    Ok(Ok(node)) => node.read(0).value,
+                    Ok(Err(e)) | Err(e) => e,
+                };
+                [n, heap.size(), result]
+            }
+            _ => [i64::MIN; 3],
+        };
+        if heap.close() == 0 {
+            row
+        } else {
+            [i64::MIN; 3]
         }
     }
 }

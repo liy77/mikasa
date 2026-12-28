@@ -1,0 +1,86 @@
+import { Fx, FxFn, FxHeap, FxObject } from @effect
+
+func Result<FxObject,int> lookup(root: FxObject, key: int) {
+    next = root.child(key)
+    if next.id < 0 { return Err(next.id) }
+    return Ok(next)
+}
+
+func Result<Result<FxObject,int>,int> select_node(root: FxObject, n: int) {
+    if n > 16 { return Err(-2) }
+    if n > 8 { return Ok(Err(-7)) }
+    return Ok(Ok(root))
+}
+
+func int node_value(node: FxObject) {
+    v = node.read(0)
+    return v.value
+}
+
+func int inspect_node(root: FxObject, n: int) {
+    plan = Fx::make::<Result<FxObject,int>,int,int>(|x| select_node(root, x))
+    outcome = plan.run(n)
+    return match outcome {
+        Ok(inner) => match inner {
+            Ok(node) => node_value(node),
+            Err(reason) => reason,
+        },
+        Err(code) => code,
+    }
+}
+
+// Follow a ring whose last link points back to start.
+func FxFn<FxObject,int> sum_cycle(start: FxObject) {
+    return Fx::recursive::<FxObject,int>(move |again, node| {
+        next = node.child(1)
+        if next.id < 0 { return next.id }
+        if next.id == start.id { return node_value(node) }
+        return node_value(node) + again.call(next)
+    })
+}
+
+func main() {
+    heap = FxHeap::open()
+    root = heap.alloc()
+    child = heap.alloc()
+    println(root.put(0, 10) == 0)
+    println(child.put(0, 32) == 0)
+    println(root.link(1, child) == 0)
+    println(child.link(1, root) == 0)
+    walk = sum_cycle(root)
+    println(walk.call(root) == 42)
+    first = root.child(1)
+    second = first.child(1)
+    println(second.id == root.id)
+    left = first.read(0)
+    right = second.read(0)
+    println(left.value + right.value == 42)
+    println(root.flag(2, true) == 0)
+    println(root.kind(2) == 2)
+    println(root.append_byte(255) == 1)
+    println(root.byte_at(0) == 255)
+    println(root.byte_len() == 1)
+    match lookup(root, 1) {
+        Ok(node) => println(node.id == child.id)
+        Err(_) => println(false)
+    }
+    println(inspect_node(root, 4) == 10)
+    println(inspect_node(root, 12) == -7)
+    println(inspect_node(root, 20) == -2)
+    other = FxHeap::open()
+    outsider = other.alloc()
+    println(child.link(2, outsider) == -2)
+    println(heap.collect(outsider) == -2)
+    println(other.close() == 0)
+    orphan = heap.alloc()
+    println(orphan.link(1, orphan) == 0)
+    println(heap.size() == 3)
+    println(heap.collect(root) == 1)
+    println(orphan.kind(1) == -2)
+    println(root.remove(1) == 1)
+    println(heap.collect(root) == 1)
+    println(heap.size() == 1)
+    println(walk.call(root) == -4)
+    println(heap.close() == 0)
+    println(root.put(0, 1) == -2)
+}

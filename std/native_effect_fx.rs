@@ -16,6 +16,24 @@ impl<A, B> Clone for FxFn<A, B> {
     }
 }
 impl Fx {
+    pub fn recursive<A: 'static, B: 'static>(
+        f: impl Fn(&FxFn<A, B>, A) -> B + 'static,
+    ) -> FxFn<A, B> {
+        // A weak back edge keeps the callback alive only during invocation.
+        type Callback<A, B> = std::rc::Rc<dyn Fn(A) -> B>;
+        let weak = std::rc::Rc::new(std::cell::OnceCell::<std::rc::Weak<dyn Fn(A) -> B>>::new());
+        let slot = weak.clone();
+        let run: Callback<A, B> = std::rc::Rc::new(move |x| {
+            let this = FxFn(
+                slot.get()
+                    .and_then(std::rc::Weak::upgrade)
+                    .expect("active Fx callback"),
+            );
+            f(&this, x)
+        });
+        let _ = weak.set(std::rc::Rc::downgrade(&run));
+        FxFn(run)
+    }
     pub fn closure<A, B>(f: impl Fn(A) -> B + 'static) -> FxFn<A, B> {
         FxFn(std::rc::Rc::new(f))
     }

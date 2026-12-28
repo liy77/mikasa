@@ -276,6 +276,62 @@ impl Pass {
         });
         Ok(value)
     }
+    // A fixpoint reuses the lifted function with exactly the same captured
+    // arguments. No environment stores a by-value copy of itself.
+    pub(super) fn recursive(
+        &mut self,
+        scope: &Scope,
+        args: &[Expr],
+        raw: Option<&str>,
+        at: Span,
+    ) -> Check<Expr> {
+        check_args(args, 1, at)?;
+        let ts = types(raw, 2, at)?;
+        let mut lambda = args[0].clone();
+        let E::Closure { params, .. } = &mut lambda.kind else {
+            return Err(error(at, "recursive expects |again, value| ..."));
+        };
+        if params.len() != 2 || params[0] == params[1] {
+            return Err(error(at, "recursive needs two distinct parameters"));
+        }
+        let again = params.remove(0);
+        let mut inner = scope.clone();
+        inner.locals.remove(&again);
+        inner.plans.remove(&again);
+        inner.closures.remove(&again);
+        let target = self.lift(&inner, &lambda, &ts[..1], ts[1].clone())?;
+        fn link(e: &mut Expr, recur: &str, target: &Lifted) -> Check<()> {
+            if let E::Call {
+                callee,
+                args,
+                turbofish: None,
+            } = &mut e.kind
+            {
+                if matches!(&callee.kind,E::Member{base,field,optional:false} if ident(base)==Some(recur)&&field=="call")
+                {
+                    check_args(args, 1, e.span)?;
+                    link(&mut args[0], recur, target)?;
+                    *e = invoke(target, std::mem::take(args), e.span);
+                    return Ok(());
+                }
+            }
+            if ident(e) == Some(recur) {
+                return Err(error(
+                    e.span,
+                    "use the recursion parameter only as again.call(value)",
+                ));
+            }
+            walk_expr_mut(e, &mut |v| link(v, recur, target))
+        }
+        let Some(Item::Function { body, .. }) = self.helpers.last_mut() else {
+            return Err(error(at, "missing recursive closure body"));
+        };
+        for s in &mut body.stmts {
+            walk_stmt_mut(s, &mut |v| link(v, &again, &target))?;
+        }
+        let id = self.family(ts, at);
+        self.freeze(id, target, at)
+    }
     pub(super) fn closure(
         &mut self,
         scope: &Scope,

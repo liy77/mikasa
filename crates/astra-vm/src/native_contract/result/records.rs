@@ -6,6 +6,7 @@ use super::*;
 pub(super) struct Records {
     defs: HashMap<String, Vec<(String, Type)>>,
     layouts: Vec<Layout>,
+    pub(super) nested: Vec<(Pair, usize)>,
 }
 struct Layout {
     name: String,
@@ -86,14 +87,29 @@ impl Records {
         });
         Ok(Lane::Record(id))
     }
+    pub(super) fn nested(&mut self, p: Pair) -> Lane {
+        let id = self
+            .nested
+            .iter()
+            .position(|(known, _)| known == &p)
+            .unwrap_or_else(|| {
+                let i = self.nested.len();
+                self.nested
+                    .push((p, 1 + self.width(p.ok).max(self.width(p.err))));
+                i
+            });
+        Lane::Nested(id, p.owns_payload())
+    }
     pub(super) fn width(&self, lane: Lane) -> usize {
         match lane {
+            Lane::Nested(id, _) => self.nested[id].1,
             Lane::Record(i) => self.layouts[i].width,
             _ => 1,
         }
     }
     pub(super) fn ty(&self, lane: Lane) -> Type {
         match lane {
+            Lane::Nested(id, _) => self.nested[id].0.storage_type(),
             Lane::Record(i) => Type::Named(self.layouts[i].name.clone(), vec![]),
             _ => lane.ty(),
         }

@@ -455,13 +455,15 @@ test('runtime captures plans at fork and registration, and pending fibers are ca
 
 test('typed Fx examples execute closures with captures and distinct success and error types in WASM',async()=>{
  const {typedCatalog,execute,program}=await import('./assets/effect-runtime.js');
- assert.equal(typedCatalog.length,15);
+ assert.equal(typedCatalog.length,21);
  for(const n of [1,4,8,10,12,13,50]){
    const expected={map:[n,n+3,2*(n+3)],bool:[n,10,n>=10],apply:[n,3,n*n+3],
      catch:[n,n>12?-7:5*n,n>12?0:5*n],flat_map:[n,n+1,5*(n+1)],zip_with:[n,n*3,n*3+5],
      filter:[n,8,n<8?n-8:n],provide:[n,n*5,(n+2)*5],recover:[-7,true,n],combine:[n,n>=10,n>=10?n+3:n],
      closure:[n,n+4,n+10],dispatch:[n,n+3,n*3],plan:[n,3*n+1,4*n+2],
-     record:[n,8,n>8?8-n:n*5],rejection:[n,Math.max(0,n-8),Math.min(8,n)]};
+     record:[n,8,n>8?8-n:n*5],rejection:[n,Math.max(0,n-8),Math.min(8,n)],
+     recursive:[n,3,n*3],nested:[n,n<=16,n>16?-2:n>8?-7:n*5],heap:[n,n*5,n+32],cycle:[n,n+1,n],
+     collect:[3,n>8?0:1,n>8?3:2],heap_result:[n,1,n>16?-2:n>8?-7:n*2]};
    for(const demo of typedCatalog){
      assert.deepEqual((await execute(e,demo,n)).map(r=>r.value),expected[demo.id],demo.id);
      const code=program(demo,n);
@@ -475,4 +477,30 @@ test('typed Fx examples execute closures with captures and distinct success and 
  assert.throws(()=>program(typedCatalog[0],0),RangeError);
  await assert.rejects(execute(e,typedCatalog[0],51),RangeError);
  assert.equal(e.typed_demo(-1,1n,0),-(1n<<63n));
+});
+
+test('native heap preserves aliases, traces cycles and invalidates collected IDs',()=>{
+ const call=(id,op,a=0,b=0)=>Number(e.session(BigInt(id),BigInt(op),BigInt(a),BigInt(b)));
+ const h=call(0,0),second=call(0,0);
+ try{
+   const root=call(h,240),left=call(h,240),right=call(h,240),foreign=call(second,240);
+   assert.equal(call(root,243,0,foreign),-2);
+   assert.equal(call(h,248,foreign),-2);
+   assert.equal(call(left,243,0,right),0);
+   assert.equal(call(right,243,0,left),0);
+   assert.equal(call(root,243,1,left),0);
+   assert.equal(call(left,241,1,99),0);
+   assert.equal(call(h,248,root),0);
+   assert.equal(call(root,246,1),left);
+   assert.equal(call(left,244,1),0);
+   assert.equal(call(left,-1,1),99);
+   assert.equal(call(left,250,256),-3);
+   assert.equal(call(left,250,255),1);
+   assert.equal(call(left,251,0),255);
+   assert.equal(call(root,247,1),1);
+   assert.equal(call(h,248,root),2);
+   assert.equal(call(left,241,2,1),-2);
+   assert.equal(call(h,249),1);
+   assert.notEqual(call(h,240),left);
+ }finally{assert.equal(call(h,1),0);assert.equal(call(second,1),0)}
 });

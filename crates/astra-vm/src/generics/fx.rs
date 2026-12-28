@@ -91,6 +91,9 @@ fn types(raw: Option<&str>, arity: usize, at: Span) -> Check<Vec<Type>> {
             "bool" => Ok(Type::Bool),
             "string" | "str" | "&str" | "String" => Ok(Type::Str),
             "Vec<int>" | "Vec<i64>" | "Vec<bool>" => Ok(type_from_source(s)),
+            _ if s.starts_with("Result<") && s.ends_with('>') => {
+                Ok(Type::Named(s.replace(' ', ""), vec![]))
+            }
             _ if s.chars().next().is_some_and(char::is_uppercase)
                 && s.chars().all(|c| c.is_alphanumeric() || c == '_') =>
             {
@@ -613,6 +616,10 @@ impl Pass {
                     return Ok(());
                 }
             }
+            if associated(callee) == Some("recursive") {
+                *e = self.recursive(scope, args, turbofish.as_deref(), at)?;
+                return Ok(());
+            }
             if associated(callee) == Some("closure") {
                 *e = self.closure(scope, args, turbofish.as_deref(), at)?;
                 return Ok(());
@@ -658,7 +665,18 @@ impl Pass {
             E::Literal(Literal::Str(_)) => Some(Type::Str),
             E::Ident(n) => scope.locals.get(n).cloned(),
             E::StructLit { name, .. } => Some(Type::Named(name.clone(), vec![])),
-            E::Call { callee, .. } => self.signatures.get(ident(callee)?).cloned(),
+            E::Call { callee, .. } => match &callee.kind {
+                E::Member { base, field, .. }
+                    if matches!(field.as_str(), "alloc" | "child")
+                        && matches!(self.infer(base,scope),Some(Type::Named(n,_)) if n=="FxHeap"||n=="FxObject") =>
+                {
+                    Some(Type::Named("FxObject".into(), vec![]))
+                }
+                E::Path { segments } if segments == &["FxHeap", "open"] => {
+                    Some(Type::Named("FxHeap".into(), vec![]))
+                }
+                _ => self.signatures.get(ident(callee)?).cloned(),
+            },
             E::Binary { op, lhs, .. } => {
                 use mikasa_syntax::expr::BinOp::*;
                 if matches!(op, Eq | Ne | Lt | Le | Gt | Ge | And | Or) {

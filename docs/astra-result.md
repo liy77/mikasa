@@ -10,7 +10,7 @@ Nested lexical Drop resources and heap owners follow the ordinary return path.
 
 See [the executable example](../examples/mikasa/result-propagation.mika).
 Use `astra run --owned`, `astra native`, `astra jit` (with the JIT feature),
-or transpile to Rust. This is the checked subset, not a change to the dynamic VM.
+or transpile to Rust. The dynamic VM also supports direct bindings like `v = f()?` in functions declared to return Result.
 
 Results may also be held in fresh immutable local bindings and matched
 with one unguarded `Ok(name)` and one `Err(name)` arm (or `_` for a payload).
@@ -22,9 +22,14 @@ and exactly once. An error skips all remaining operands and performs
 ordinary lexical cleanup. With `&&` and `||`, a skipped operand makes no
 call and cannot propagate an error. See [operand evaluation](../examples/mikasa/result-operands.mika)
 for an executable trace. Bind intermediate values explicitly for function
-arguments. Result parameters, nested Result types, arbitrary heap objects and implicit
-error conversions are not part of this subset. Checked code must not rename or shadow the built-in
-type or its constructors.
+arguments. Ordinary function parameters of type Result and implicit error conversions remain unsupported in checked code. Keep the built-in names for the type and its constructors.
+
+## Nested results
+
+Both branches accept another Result. Each level has its own tag. In `inner = order(n)?`, only the outer `Err` returns early. With `Ok(Err(-7))`, `inner` is still `Err(-7)`. Match each layer in turn. The error branch may also carry a result, as in `Result<int,Result<int,bool>>`. The checked parser allows 16 inner levels of angle brackets. An active vector still has one owner. An `FxObject` is a handle that remains valid only while its heap retains the object.
+
+- [Distinguish two layers of Result](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.nested#effect-playground)
+- [Return a heap object through nested Results](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.heap_result#effect-playground)
 
 ## Records and vectors
 

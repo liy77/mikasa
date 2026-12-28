@@ -124,6 +124,7 @@ pub struct Interpreter {
     owned_vectors: Option<crate::native_ir::vector::host::Heap>,
     gateway: crate::native_ir::service::Gateway,
     pure_gateway_depth: usize,
+    returns_result: bool,
     /// The cells of the program's static items.
     statics: Vec<i64>,
     globals: Option<Rc<RefCell<Env>>>,
@@ -962,7 +963,12 @@ impl Interpreter {
         let pure = matches!(&def.return_type, Some(Type::Named(name, args))
             if args.is_empty() && name.starts_with("Pure<") && name.ends_with('>'));
         self.pure_gateway_depth += usize::from(pure);
+        let outer_result = std::mem::replace(
+            &mut self.returns_result,
+            matches!(&def.return_type,Some(Type::Named(n,_)) if n.starts_with("Result<")),
+        );
         let result = self.invoke_bound_inner(def, scope, span, checked_owned);
+        self.returns_result = outer_result;
         self.pure_gateway_depth -= usize::from(pure);
         result
     }
@@ -2810,6 +2816,33 @@ impl Interpreter {
                 ..
             } => {
                 let v = match value {
+                    // A direct let binding peels exactly one layer. An inner
+                    // Err is a valid success value here and must stay wrapped.
+                    Some(Expr {
+                        kind: ExprKind::Try { expr },
+                        ..
+                    }) if self.returns_result => {
+                        let result = self.eval_expr(expr, env)?;
+                        match &result {
+                            Value::Enum { ty, variant, .. }
+                                if ty == "Result" && variant == "Err" =>
+                            {
+                                return Ok(Outcome::Return(result))
+                            }
+                            Value::Enum {
+                                variant, payload, ..
+                            } if matches!(variant.as_str(), "Some" | "Ok") => {
+                                payload.first().cloned().unwrap_or(Value::Unit)
+                            }
+                            Value::Enum { variant, .. } => {
+                                return Err(RuntimeError::new(
+                                    format!("question mark on {variant}"),
+                                    expr.span,
+                                ))
+                            }
+                            _ => result,
+                        }
+                    }
                     Some(e) => self.eval_expr(e, env)?,
                     None => Value::Unit,
                 };

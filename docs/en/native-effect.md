@@ -317,13 +317,113 @@ To return a computation that may fail, declare `FxPlan<A,E,R>`. Build the plan w
 
 The stock example returns `Result<Receipt,Rejection>`. For 4 units, read `r.amount.cents` in the success branch to get 20. For 11 units, the error branch receives `e.code` equal to 7 and `e.missing` equal to 3. Recovery uses this field to fulfil 8 units.
 
-Astra stores captures by value. Use immutable bindings and records with scalar fields. Closures with the same signature can capture different integers and booleans. For text and record captures use matching types across all variants of that signature. Recursive environments and references to a returned stack frame are unsupported. See [checked Result](./astra-result.md) for payload limits.
+Astra stores captures by value. Use immutable bindings and records with scalar fields. Closures with the same signature can capture different integers and booleans. For text and record captures use matching types across all variants of that signature. For self-recursion use `Fx::recursive`. Never capture references into a returned stack frame. See [checked Result](./astra-result.md) for payload limits.
 
 - [Return a closure and call it twice](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.closure#effect-playground)
 - [Pass a returned closure to another function](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.dispatch#effect-playground)
 - [Keep two prices after the factory returns](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.plan#effect-playground)
 - [Read a nested receipt or a stock error](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.record#effect-playground)
 - [Recover from a structured error](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.rejection#effect-playground)
+
+### Recursion after return
+
+The first argument to `Fx::recursive` inside the callback is the function itself. Each call to `counter` creates a new environment. The recursive call sees the same `step`, even after the factory returns. Stop at zero because each call consumes stack space.
+
+```mikasa
+import { Fx, FxFn } from @effect
+
+func FxFn<int,int> counter(step: int) {
+    return Fx::recursive::<int,int>(move |again, x| {
+        if x <= 0 { return 0 }
+        return step + again.call(x - 1)
+    })
+}
+
+func main() {
+    n = 4
+    step = 3
+    count = counter(step)
+    println(n)
+    println(step)
+    println(count.call(n))
+}
+```
+
+- [Reuse a recursive environment](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.recursive#effect-playground)
+
+### A successful request can contain a rejection
+
+In `Result<Result<int,int>,int>`, the outer layer tells you whether the request completed. The inner layer tells you whether the order was approved. The success callback in `fold` receives the entire inner result. Try 4 for `Ok(Ok(20))`, 12 for `Ok(Err(-7))` and 20 for `Err(-2)`. Only the last input takes the outer error path.
+
+```mikasa
+import { Fx } from @effect
+
+func Result<Result<int,int>,int> order(n: int) {
+    if n > 16 { return Err(-2) }
+    if n > 8 { return Ok(Err(-7)) }
+    return Ok(Ok(n * 5))
+}
+
+func int total(n: int) {
+    plan = Fx::make::<Result<int,int>,int,int>(|x| order(x))
+    return plan.fold::<int>(n, |code| code, |inner| {
+        return match inner {
+            Ok(v) => v,
+            Err(e) => e,
+        }
+    })
+}
+
+func main() {
+    n = 4
+    println(n)
+    println(n <= 16)
+    println(total(n))
+}
+```
+
+- [Distinguish two layers of Result](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.nested#effect-playground)
+
+### Objects, links and cycles
+
+Run `mikasa run --services main.mika` for the native heap. Each call to `alloc` creates an object. A copy of an `FxObject` refers to the same object, including in a captured environment or a nested result. Use integer keys for dynamic fields and bytes for custom data. The heap manages links within the same heap. It does not expose raw pointers or automatically convert arbitrary host types.
+
+```mikasa
+import { FxHeap, FxObject } from @effect
+
+func main() {
+    n = 4
+    heap = FxHeap::open()
+    root = heap.alloc()
+    child = heap.alloc()
+    orphan = heap.alloc()
+    root.link(0, child)
+    orphan.link(0, orphan)
+    if n > 8 {
+        root.link(1, orphan)
+    }
+    println(heap.size())
+    println(heap.collect(root))
+    println(heap.size())
+    closed = heap.close()
+}
+```
+
+With 4, the program prints 3, 1, 2. The orphan only points to itself. With 12, the root also points to it and the output is 3, 0, 3. Only the root passed to `collect` and objects reachable from it survive. Local variables do not keep an object alive. Link all live objects to that root before collecting. Call `close` to release the whole heap.
+
+| Operation | Result |
+| --- | --- |
+| `put(k,n)`, `flag(k,b)`, `link(k,node)` | Write an integer, boolean or link. Zero means success. |
+| `kind(k)`, `read(k)`, `child(k)` | Kind 1 or 2 gives a scalar via `read` (check `status` before using `value`). Kind 3 gives an object via `child`. Check that its `id` is positive. |
+| `remove(k)` | 1 if removed, 0 if absent. |
+| `append_byte(n)`, `byte_at(i)`, `byte_len()` | Append 0–255 and get the new length, read at a zero-based index or get the length. |
+
+Errors include invalid or foreign references (-2), incorrect type or range (-3), missing field or byte (-4) and capacity exceeded (-11). A runtime registry supports 4096 objects, each with up to 256 fields and 16384 bytes.
+
+- [Store fields and bytes in a heap object](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.heap#effect-playground)
+- [Follow a cycle back to its root](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.cycle#effect-playground)
+- [Collect an unreachable cycle](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.collect#effect-playground)
+- [Return a heap object through nested Results](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.heap_result#effect-playground)
 
 ### Interactive examples
 

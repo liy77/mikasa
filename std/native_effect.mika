@@ -1038,3 +1038,30 @@ class EffectRuntime {
 class Fx {}
 class FxPlan {}
 class FxFn {}
+
+// A heap owns the entire graph. Only explicit links keep nodes reachable during collect.
+class FxHeap {
+    handle: int
+    static FxHeap open() { return FxHeap { handle: native_service(1153,0,0,0,0) } }
+    FxObject alloc() { return FxObject { id: native_service(1153,self.handle,240,0,0) } }
+    int collect(root: FxObject) { return native_service(1153,self.handle,248,root.id,0) }
+    int size() { return native_service(1153,self.handle,249,0,0) }
+    int close() { return native_service(1153,self.handle,1,0,0) }
+}
+
+class FxObject {
+    id: int
+    int put(key: int, value: int) { return native_service(1153,self.id,241,key,value) }
+    int flag(key: int, value: bool) {
+        if value { return native_service(1153,self.id,242,key,1) }
+        return native_service(1153,self.id,242,key,0)
+    }
+    int link(key: int, other: FxObject) { return native_service(1153,self.id,243,key,other.id) }
+    EffectResult read(key: int) { return __effect_step(self.id,244,key,0) }
+    int kind(key: int) { return native_service(1153,self.id,245,key,0) }
+    FxObject child(key: int) { return FxObject { id: native_service(1153,self.id,246,key,0) } }
+    int remove(key: int) { return native_service(1153,self.id,247,key,0) }
+    int append_byte(byte: int) { return native_service(1153,self.id,250,byte,0) }
+    int byte_at(index: int) { return native_service(1153,self.id,251,index,0) }
+    int byte_len() { return native_service(1153,self.id,252,0,0) }
+}
