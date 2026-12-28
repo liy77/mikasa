@@ -110,6 +110,23 @@ fn client(server: &Server, wire: &str) -> AiClient {
     ai
 }
 
+#[test]
+fn request_quota_requires_both_headers_in_the_same_window() {
+    let server = serve(|_, _, out| {
+        plain(out, "200 OK", "X-RateLimit-Limit-Requests: 120\r\nX-RateLimit-Remaining-Requests: 45\r\n", r#"{"choices":[{"message":{"content":"ok"}}]}"#);
+    });
+    let mut request = client(&server, "chat").request();
+    request.user("test");
+    assert_eq!(request.start().finish().request_quota(), Some((45, 120)));
+
+    let bad = serve(|_, _, out| {
+        plain(out, "200 OK", "Anthropic-RateLimit-Requests-Limit: 8\r\nAnthropic-RateLimit-Requests-Remaining: 9\r\n", "{}");
+    });
+    let mut request = client(&bad, "chat").request();
+    request.user("test");
+    assert_eq!(request.start().finish().request_quota(), None);
+}
+
 const SCHEMA: &str = r#"{"type":"object","properties":{"city":{"type":"string"}}}"#;
 
 #[test]

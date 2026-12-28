@@ -105,12 +105,19 @@ pub struct AiResult {
     object: String,
     list: Vec<Value>,
     retry_after: Option<Duration>,
+    request_quota: Option<(u64, u64)>,
     first: Option<Duration>,
     total: Duration,
     winner: usize,
 }
 
 impl AiResult {
+    /// Remaining and total requests reported for this response's rate window.
+    /// This does not describe an account balance or a monthly plan.
+    pub fn request_quota(&self) -> Option<(u64, u64)> {
+        self.request_quota
+    }
+
     pub(crate) fn failed(message: impl Into<String>) -> Self {
         Self {
             error: message.into(),
@@ -511,6 +518,17 @@ impl Live {
             .filter(|s| (0.0..1e6).contains(s))
             .map(Duration::from_secs_f64);
         self.out.retry_after = after;
+        // Retain two validated numbers only, never cookies or other headers.
+        self.out.request_quota = [
+            ("x-ratelimit-remaining-requests", "x-ratelimit-limit-requests"),
+            ("anthropic-ratelimit-requests-remaining", "anthropic-ratelimit-requests-limit"),
+        ]
+        .iter()
+        .find_map(|(remaining, limit)| {
+            let left = stream.header(remaining)?.trim().parse::<u64>().ok()?;
+            let total = stream.header(limit)?.trim().parse::<u64>().ok()?;
+            (left <= total && total > 0).then_some((left, total))
+        });
         let events = stream.header("content-type").is_some_and(|kind| {
             let kind = kind.split(';').next().unwrap_or("").trim();
             kind.eq_ignore_ascii_case("text/event-stream")
