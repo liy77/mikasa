@@ -93,6 +93,13 @@ fn beside_me(name: &str) -> Option<PathBuf> {
 #[cfg(all(windows, target_arch = "x86_64"))]
 fn host() -> Result<PathBuf, String> {
     let named = std::env::var_os("MUI_NATIVE_BIN").map(PathBuf::from);
+    // Honour a configured SDK before an older host shipped with the CLI.
+    // Its sibling bin contains the hardware-accelerated host for this build.
+    let sdk = std::env::var_os("MOCIDA_LIB_DIR")
+        .filter(|dir| !dir.is_empty())
+        .map(PathBuf::from)
+        .filter(|lib| lib.join("mocida_native.lib").is_file())
+        .and_then(|lib| Some(lib.parent()?.join("bin/mui-native.exe")));
     let built = super::find_mocida_rs().into_iter().flat_map(|ws| {
         [
             ws.join("target/native/mui-native.exe"),
@@ -103,6 +110,7 @@ fn host() -> Result<PathBuf, String> {
     first(
         named
             .into_iter()
+            .chain(sdk)
             .chain(beside_me("mui-native.exe"))
             .chain(built),
     )

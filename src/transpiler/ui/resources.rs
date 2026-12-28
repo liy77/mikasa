@@ -165,7 +165,11 @@ pub fn write(path: &Path, entries: &[Entry]) -> Result<(), String> {
             std::io::Error::last_os_error()
         )
     };
-    let file = wide(&path.to_string_lossy());
+    // BeginUpdateResourceW can fail on relative paths with forward slashes.
+    // Resolve exactly the file written by the packager, even outside the cwd.
+    use std::os::windows::ffi::OsStrExt;
+    let absolute = std::path::absolute(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let file: Vec<u16> = absolute.as_os_str().encode_wide().chain([0]).collect();
     // SAFETY: `file` is NUL-terminated; the handle is ended once, on both ways out.
     let update = unsafe { BeginUpdateResourceW(file.as_ptr(), 0) };
     if update.is_null() {
@@ -231,6 +235,22 @@ mod tests {
         assert_eq!(out[2].bytes.len(), 6 + 2 * 14);
         assert_eq!((out[2].bytes[18], out[2].bytes[32]), (1, 2));
         assert!(icon(&ico[..40]).is_err() && icon(b"\x89PNG").is_err());
+    }
+
+    #[test]
+    #[cfg(all(windows, target_arch = "x86_64"))]
+    fn embeds_resources_at_a_relative_output_path() {
+        let folder = format!("mikasa-resource-test-{}", std::process::id());
+        std::fs::create_dir(&folder).unwrap();
+        let file = format!("{folder}/app.new");
+        std::fs::copy(std::env::current_exe().unwrap(), &file).unwrap();
+        let result = write(
+            Path::new(&file),
+            &[Entry::data("MIKA_UI", b"view {}".to_vec())],
+        );
+        std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir(&folder).unwrap();
+        result.unwrap();
     }
 
     #[test]
