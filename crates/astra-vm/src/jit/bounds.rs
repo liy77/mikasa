@@ -157,7 +157,7 @@ fn expr(e: &Expr<'_>, l: &[Bounds], out: &mut [Bounds]) {
         | E::Vector(_, _, args)
         | E::TextData(_, args)
         | E::Service(_, args)
-        | E::NativeText(args) => {
+        | E::NativeText(_, args) => {
             for a in args {
                 expr(a, l, out);
             }

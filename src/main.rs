@@ -368,7 +368,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("web").long("web")
                 .action(clap::ArgAction::SetTrue)
                 .help("Build browser package <name>_web/ for a MocidaUI file"))
-            .arg(target_flag("Native windows-x86_64/linux-x86_64; napi addon; Rust target with --backend rust"))
+            .arg(target_flag("Native windows-x86_64/linux-x86_64, or an object for ios-arm64/ios-simulator-arm64/macos-arm64/linux-arm64; napi addon; Rust target with --backend rust"))
             .arg(Arg::new("max-bytes").long("max-bytes").value_name("BYTES").value_parser(clap::value_parser!(u64).range(1..)).help("Refuse native executable exceeding this size"))
             .arg(Arg::new("locked").long("locked").action(clap::ArgAction::SetTrue).help("Verify native source lock"))
             .arg(Arg::new("lockfile").long("lockfile").requires("locked").value_name("FILE").value_parser(clap::value_parser!(path::PathBuf)))
@@ -422,7 +422,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                     .action(clap::ArgAction::SetTrue)
                     .help("Verify and package source for 'mikasa vm run --owned'"))
                 .arg(Arg::new("target").long("target").requires("native")
-                    .value_parser(clap::builder::PossibleValuesParser::new(astra_vm::native_cli::TARGETS)))
+                    .value_parser(clap::builder::PossibleValuesParser::new(astra_vm::native_cli::BUILD_TARGETS)))
                 .arg(Arg::new("max-bytes").long("max-bytes").requires("native").value_name("BYTES")
                     .value_parser(clap::value_parser!(u64).range(1..))
                     .help("Refuse to write a native executable larger than this many bytes"))
@@ -1214,7 +1214,7 @@ fn doctor() -> i32 {
     transpiler::diagnostics::pretty::field("Astra VM", "built in");
     transpiler::diagnostics::pretty::field(
         "Astra native targets",
-        astra_vm::native_cli::TARGETS.join(", "),
+        astra_vm::native_cli::BUILD_TARGETS.join(", "),
     );
     i32::from(result.is_err())
 }
@@ -1829,10 +1829,8 @@ async fn compiler_main(matches: clap::ArgMatches) {
     // mistaken for a Rust target; an explicitly selected Rust target (including
     // legacy project settings) remains a Rust build.
     let native_target_name = |target: &str| {
-        matches!(
-            target,
-            "linux-x86_64" | "windows-x86_64" | "linux" | "windows"
-        )
+        matches!(target, "linux" | "windows")
+            || astra_vm::native_cli::BUILD_TARGETS.contains(&target)
     };
     let backend = requested_backend.unwrap_or_else(|| {
         if run && is_artifact {
@@ -1852,6 +1850,13 @@ async fn compiler_main(matches: clap::ArgMatches) {
             "native"
         }
     });
+    if ui
+        && option(&matches, sub, "target").is_some_and(|target| {
+            astra_vm::native_cli::BUILD_TARGETS.contains(&target) && target.ends_with("arm64")
+        })
+    {
+        fail("an arm64 object holds a plain program, not a MocidaUI document; call Mocida's views from it through extern \"C\"");
+    }
     if backend != "rust" {
         if ui && !run && backend == "native" {
             let sub = sub.expect("backend option belongs to run/build");
@@ -1959,6 +1964,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
             Some("linux" | "linux-x86_64") => "native",
             None if cfg!(windows) => "exe",
             None => "native",
+            Some(other) if astra_vm::native_cli::BUILD_TARGETS.contains(&other) => "o",
             Some(other) => fail(format!("unsupported native target: {other}")),
         };
         let output = backend_output(&project, &input, explicit_output, extension);

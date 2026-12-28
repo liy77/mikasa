@@ -28,6 +28,7 @@ mod lifetimes;
 pub mod loader;
 pub mod named_tests;
 pub mod native;
+pub mod native_arm64;
 pub mod native_cli;
 pub mod native_contract;
 mod native_derives;

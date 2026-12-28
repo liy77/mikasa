@@ -1322,7 +1322,30 @@ impl Tokenizer {
         let kind = TokenKind::Number;
 
         if self.current_char().is_numeric() {
-            while self.current_char().is_numeric() {
+            // `0xFF`, `0o17` and `0b101`, up to where the digits end.
+            let rest = &self.chunk.as_bytes()[self.chunk_column..];
+            let radix = match rest.get(..2) {
+                Some(b"0x") => 16,
+                Some(b"0o") => 8,
+                Some(b"0b") => 2,
+                _ => 0,
+            };
+            if radix > 0 && rest.get(2).is_some_and(|b| (*b as char).is_digit(radix)) {
+                let digits = rest[2..]
+                    .iter()
+                    .take_while(|b| **b == b'_' || (**b as char).is_digit(radix))
+                    .count();
+                for _ in 0..digits + 2 {
+                    value.push(self.current_char());
+                    self.next_char();
+                    consumed += 1;
+                }
+                self.token(kind, value);
+                return Consumed::consume(consumed);
+            }
+            while self.current_char().is_numeric()
+                || (self.current_char() == '_' && self.peek().is_ascii_digit())
+            {
                 value.push(self.current_char());
                 self.next_char();
                 consumed += 1;

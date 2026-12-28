@@ -14,6 +14,7 @@ Mikasa é o comando principal para programas e ferramentas. AOT nativo é o padr
 | Executar nativo com serviços gerenciados | `mikasa run --services main.mika` |
 | Gerar executável independente | `mikasa build main.mika -o app` |
 | Compilar PE Windows | `mikasa build main.mika --target windows-x86_64 -o app.exe` |
+| Objeto para um app de iPhone | `mikasa build main.mika --target ios-arm64 -o main.o` |
 | Interpretar na VM | `mikasa run --backend vm main.mika` |
 | Gerar artefato VM | `mikasa build --backend vm main.mika -o app.ast` |
 | Rodar via Rust/Cargo | `mikasa run --backend rust main.mika` |
@@ -21,6 +22,30 @@ Mikasa é o comando principal para programas e ferramentas. AOT nativo é o padr
 | Rodar JIT (feature habilitada) | `mikasa run --backend jit main.mika` |
 
 O modo de serviços executa código de máquina PE/ELF real com um host explícito para E/S gerenciada. Não é um binário independente nem sandbox. Para outras arquiteturas de host, selecione um backend de execução suportado. Consulte `--help` e a [referência da CLI](cli-reference.md).
+
+## Objetos arm64 para iOS, macOS e Linux
+
+`--target ios-arm64`, `ios-simulator-arm64`, `macos-arm64` e `linux-arm64` geram um arquivo objeto em vez de um executável, em qualquer host. O linker da própria plataforma termina o trabalho; por isso um app de iPhone ainda é vinculado e assinado em um Mac.
+
+```mika
+#[link(name = "host", kind = "static")]
+extern "C" {
+    func i64 host_add(a: i64, b: i32);
+    func str host_name(text: str);
+    func void host_show(text: str);
+}
+func main() { host_show(host_name("Mikasa")) }
+```
+
+```sh
+mikasa build main.mika --target ios-arm64 -o main.o
+xcrun --sdk iphoneos clang -target arm64-apple-ios16.0 main.o mikasa_aot_rt.c host.m -framework UIKit -o App
+```
+
+- `mikasa_aot_rt.c`, gravado ao lado do objeto, tem `int mikasa_run(void)`, que executa `main`. Chame-a em uma thread com pelo menos 4 MiB de pilha ou compile o arquivo com `-DMIKASA_AOT_MAIN` para um programa de terminal.
+- `kind = "static"` declara funções que o linker encontra. Elas recebem até oito valores `i32`, `i64`, `f32`, `f64`, `bool` ou `str` e devolvem um deles ou nada. O texto é UTF-8 terminado em zero: C não deve guardar o ponteiro que recebe, e Mikasa copia o que recebe.
+- Contratos, limites, divisão e overflow param o programa como nos outros alvos nativos. Serviços, imports de Rust e WebAssembly, locks de fonte e documentos MocidaUI são recusados.
+- `#[cfg(target_os = "ios")]` e `#[cfg(target_arch = "aarch64")]` escolhem código para eles.
 
 ## Trabalhe com dados pelo terminal
 
@@ -59,6 +84,6 @@ Prefira caminhos explícitos e `--format json` / `--format compact` em inspect e
 
 ## Edição de linhas com sed
 
-Use `mikasa sed 's/antigo/novo/g' arquivo.txt` ou envie texto por pipe para `mikasa sed -n '/WARN/p'`. A expressão `/padrão/d` exclui as linhas correspondentes da saída. Com `-i` o resultado é gravado nos próprios arquivos, como em `mikasa sed -i 's/antigo/novo/' arquivo.txt`. A substituição aceita outro delimitador, `i` para ignorar maiúsculas, `g` para todas as ocorrências, `&` para o trecho completo e `\1` a `\9` para os grupos. Os padrões usam a sintaxe regex do Rust. O comando aceita uma expressão, preserva as terminações de linha e escreve na saída padrão. A edição direta de arquivos e a execução de comandos externos ficam fora desse subconjunto.
+Use `mikasa sed 's/antigo/novo/g' arquivo.txt` ou envie texto por pipe para `mikasa sed -n '/WARN/p'`. A expressão `/padrão/d` exclui as linhas correspondentes da saída. Com `-i` o resultado é gravado nos próprios arquivos, como em `mikasa sed -i 's/antigo/novo/' arquivo.txt`. A substituição aceita outro delimitador, `i` para ignorar maiúsculas, `g` para todas as ocorrências, `&` para o trecho completo e `\1` a `\9` para os grupos. Os padrões usam a sintaxe regex do Rust. Use `;` entre os comandos para aplicar vários a cada linha: `mikasa sed 's/a/b/; /c/d' arquivo.txt`. O comando preserva as terminações de linha e, sem `-i`, escreve na saída padrão. A execução de comandos externos fica fora desse subconjunto.
 
 Para usar os comandos separadamente, compile com `cargo build --release --locked -p mikasa-tools`. Execute `mikasa-tools grep`, `mikasa-tools awk` ou `mikasa-tools sed` com os argumentos desejados. Copie o executável com o nome do comando em uma pasta do PATH, por exemplo `sed.exe` no Windows.

@@ -1231,7 +1231,10 @@ impl<'a> Checker<'a> {
                     }
                     return Ok(Bounds::ANY);
                 }
-                if is_output(name) {
+                if name == mikasa_syntax::link::STATIC_LINK {
+                    // Foreign code can do anything, so no Pure function reaches it.
+                    self.output = true;
+                } else if is_output(name) {
                     self.output = true;
                     for arg in args {
                         self.expr(arg)?;

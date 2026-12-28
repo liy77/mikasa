@@ -984,6 +984,11 @@ impl<'ast> Compiler<'ast> {
                     }
                     _ => {}
                 }
+                if name == mikasa_syntax::link::STATIC_LINK {
+                    return Err(
+                        "#[link(kind=\"static\")] needs an object target such as ios-arm64".into(),
+                    );
+                }
                 if name == "dbg" {
                     return self.debug_output(callee.span, args);
                 }

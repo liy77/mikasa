@@ -62,10 +62,10 @@ impl Runtime {
             }
         }
         if let Some(target) = self.native_target.as_deref() {
-            if !astra_vm::native_cli::TARGETS.contains(&target) {
+            if !astra_vm::native_cli::BUILD_TARGETS.contains(&target) {
                 return Err(format!(
                     "runtime.native_target must be one of {}",
-                    astra_vm::native_cli::TARGETS.join(", ")
+                    astra_vm::native_cli::BUILD_TARGETS.join(", ")
                 ));
             }
         }

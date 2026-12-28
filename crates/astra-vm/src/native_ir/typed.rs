@@ -85,12 +85,26 @@ pub(crate) enum ExprNode<'ast> {
     Service(super::service::Op, Vec<Expr<'ast>>),
     MathBits(super::math_bits::Op, Box<Expr<'ast>>),
     /// Direct-native private calls have typed arguments and cannot enter Wasm.
-    NativeText(Vec<Expr<'ast>>),
+    NativeText(NativeOp<'ast>, Vec<Expr<'ast>>),
     /// The direct AOT compiler emits its existing checked OS exit syscall.
     NativeExit(Box<Expr<'ast>>),
     Output(Emission<'ast>),
     Choice(Box<Expr<'ast>>, Box<Expr<'ast>>, Option<Box<Expr<'ast>>>),
     Block(Block<'ast>),
+}
+
+/// What a direct-native private call does.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum NativeOp<'ast> {
+    Concat,
+    /// The result type of the node is the target of the conversion.
+    Cast,
+    FloatMethod(&'ast str),
+    /// Text, file, clock and atomic operations sealed under a private name.
+    Private(&'ast str),
+    StaticCell(&'ast str),
+    /// `symbol|result(arguments)` of a function the platform linker provides.
+    StaticLink(&'ast str),
 }
 
 /// Sealed, JIT-only operations. These names cannot be produced by the source lexer.
@@ -671,7 +685,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     let rhs = self.expect(rhs, T::Str, "native text concatenation")?;
                     return Ok(Expr {
                         ty: T::Str,
-                        kind: N::NativeText(vec![lhs, rhs]),
+                        kind: N::NativeText(NativeOp::Concat, vec![lhs, rhs]),
                     });
                 }
                 if lhs.ty.is_float() {
@@ -761,7 +775,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 {
                     return Err("native numeric cast requires int, f32 or f64".into());
                 }
-                (target, N::NativeText(vec![value]))
+                (target, N::NativeText(NativeOp::Cast, vec![value]))
             }
             ExprKind::Index { base, index } => {
                 let owner = self.expr(base)?;
@@ -823,7 +837,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         };
                         return Ok(Expr {
                             ty,
-                            kind: N::NativeText(vec![value]),
+                            kind: N::NativeText(NativeOp::FloatMethod(field), vec![value]),
                         });
                     }
                     if field == "len" && args.is_empty() {
@@ -866,6 +880,22 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 if name == "dbg" {
                     return self.debug_output(callee.span, args);
                 }
+                if name == mikasa_syntax::link::STATIC_LINK {
+                    let [ast::Expr {
+                        kind: ExprKind::Literal(Literal::Str(text)),
+                        ..
+                    }] = args.as_slice()
+                    else {
+                        return Err("invalid static link declaration".into());
+                    };
+                    let [StrPart::Lit(link)] = text.parts.as_slice() else {
+                        return Err("invalid static link declaration".into());
+                    };
+                    return Ok(Expr {
+                        ty: T::Unit,
+                        kind: N::NativeText(NativeOp::StaticLink(link), vec![]),
+                    });
+                }
                 use crate::native_contract::{
                     NATIVE_CSV_FROM_BYTES, NATIVE_FS_HOST_WINDOWS, NATIVE_FS_LIST,
                     NATIVE_FS_NAMES_GET, NATIVE_FS_NAMES_LEN, NATIVE_FS_READ, NATIVE_FS_STATUS,
@@ -904,7 +934,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                             .collect::<Check<_>>()?;
                         return Ok(Expr {
                             ty: result,
-                            kind: N::NativeText(args),
+                            kind: N::NativeText(NativeOp::Private(name), args),
                         });
                     }
                 }
@@ -922,7 +952,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     let store = name == mikasa_syntax::rust_forms::statics::STORE;
                     return Ok(Expr {
                         ty: if store { T::Unit } else { T::Int },
-                        kind: N::NativeText(args),
+                        kind: N::NativeText(NativeOp::StaticCell(name), args),
                     });
                 }
                 if let Some(output) = Output::named(name) {
@@ -965,7 +995,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                 } else {
                     if crate::native::StreamOp::named(name).is_some() {
                         return Err(format!(
-                            "native byte-stream intrinsic `{name}` is not supported by the JIT"
+                            "native byte-stream intrinsic `{name}` is not supported by the JIT or an arm64 object"
                         ));
                     }
                     let id = self

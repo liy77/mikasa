@@ -28,6 +28,11 @@ impl std::fmt::Display for LinkError {
 }
 impl std::error::Error for LinkError {}
 type Result<T> = std::result::Result<T, LinkError>;
+
+/// First call in the body of a function that a system linker will provide. Its literal is
+/// `symbol|result(arguments)`. Only object targets of the direct AOT compiler accept it.
+pub const STATIC_LINK: &str = "__mika_static_link";
+
 fn error(range: Range<usize>, message: impl Into<String>) -> LinkError {
     LinkError {
         span: Span::new(range.start as u32, range.end as u32),
@@ -231,6 +236,8 @@ impl Attr<'_> {
 enum Source {
     Path(String),
     System(String),
+    /// Resolved by the platform linker when the object file is linked.
+    Static(String),
 }
 fn link_source(t: &Tok<'_>) -> Result<Source> {
     let (_, rest) =
@@ -273,13 +280,20 @@ fn link_source(t: &Tok<'_>) -> Result<Source> {
         }
     }
     attr.finish()?;
+    let fixed = kind.as_deref() == Some("static");
     if kind
         .as_deref()
-        .is_some_and(|kind| !matches!(kind, "dylib" | "raw-dylib"))
+        .is_some_and(|kind| !matches!(kind, "dylib" | "raw-dylib" | "static"))
     {
         return Err(error(
             t.range.clone(),
-            "only kind=\"dylib\" is supported; direct native AOT has no static linker",
+            "link kind must be \"dylib\", or \"static\" for an object target such as ios-arm64",
+        ));
+    }
+    if fixed && name.is_none() {
+        return Err(error(
+            t.range.clone(),
+            "kind=\"static\" takes the name of the library given to the linker, not a path",
         ));
     }
     if let Some(name) = name {
@@ -295,7 +309,11 @@ fn link_source(t: &Tok<'_>) -> Result<Source> {
         {
             return Err(error(t.range.clone(), "invalid system library name"));
         }
-        return Ok(Source::System(name));
+        return Ok(if fixed {
+            Source::Static(name)
+        } else {
+            Source::System(name)
+        });
     }
     let path = path.ok_or_else(|| {
         error(
@@ -411,6 +429,8 @@ impl<'a, 's> Cursor<'a, 's> {
             return Ok("ptr".to_owned());
         }
         let lane = match t.text {
+            // UTF-8 text ended by a zero byte; only static links carry it.
+            "str" => "str",
             "i32" | "c_int" => "i32",
             "i64" | "c_longlong" => "i64",
             "f32" | "c_float" => "f32",
@@ -440,7 +460,7 @@ impl<'a, 's> Cursor<'a, 's> {
 }
 fn native_type(lane: &str) -> &str {
     match lane {
-        "f32" | "f64" | "bool" | "void" => lane,
+        "f32" | "f64" | "bool" | "void" | "str" => lane,
         _ => "int",
     }
 }
@@ -589,6 +609,21 @@ impl Decl {
         let open = match source {
             Source::Path(path) => format!("open_linked({path:?})"),
             Source::System(name) => format!("open_system({name:?})"),
+            Source::Static(_) => {
+                let nothing = match self.lane.as_str() {
+                    "void" => "",
+                    "bool" => "    return false\n",
+                    "f32" | "f64" => "    return 0.0\n",
+                    "str" => "    return \"\"\n",
+                    _ => "    return 0\n",
+                };
+                return format!(
+                    "func {ty} {}({params}) {{\n    {STATIC_LINK}(\"{}|{}\")\n{nothing}}}\n",
+                    self.name,
+                    self.symbol,
+                    self.signature()
+                );
+            }
         };
         let mut out = format!(
             "func {ty} {}({params}) {{\n    __mika_link_lib = CLibrary::{open}\n",
@@ -704,6 +739,14 @@ pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
                 if !linked_names.insert(d.name.clone()) {
                     return Err(error(d.at.clone(), "duplicate linked function name"));
                 }
+                if !matches!(source_library, Source::Static(_))
+                    && d.types.iter().chain([&d.lane]).any(|t| t == "str")
+                {
+                    return Err(error(
+                        d.at.clone(),
+                        "str crosses only a kind=\"static\" link; pass *const c_char instead",
+                    ));
+                }
                 let key = (source_library.clone(), d.symbol.clone());
                 let signature = d.signature();
                 if signatures
@@ -729,7 +772,8 @@ pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
                 out.push_str(&source[copied..t.range.start]);
                 ranges.push((start..out.len(), copied..t.range.start, false));
             }
-            if !have_import {
+            let fixed = matches!(source_library, Source::Static(_));
+            if !have_import && !fixed {
                 let start = out.len();
                 out.push_str("import { CLibrary } from @c\n");
                 ranges.push((start..out.len(), t.range.clone(), true));
@@ -742,7 +786,7 @@ pub fn lower_source(source: &str) -> Result<Lowered<'_>> {
                         .chain([&d.lane])
                         .any(|t| t == "f32" || t == "f64")
             };
-            if !have_bits && declarations.iter().any(floats) {
+            if !have_bits && !fixed && declarations.iter().any(floats) {
                 let start = out.len();
                 out.push_str("import { CBits } from @c\n");
                 ranges.push((start..out.len(), t.range.clone(), true));
@@ -892,9 +936,31 @@ extern "system" {
     }
 
     #[test]
+    fn static_links_name_the_symbol_without_a_dynamic_library() {
+        let src = r#"#[link(name="host",kind="static")]
+extern "C" {
+    func str shown(at: i32, text: str);
+    func void done();
+}
+func main() { }"#;
+        let lowered = lower_source(src).unwrap();
+        assert!(!lowered.source.contains("CLibrary"));
+        assert!(lowered
+            .source
+            .contains("func str shown(at: int, text: str) {"));
+        assert!(lowered
+            .source
+            .contains(r#"__mika_static_link("shown|str(i32,str)")"#));
+        assert!(lowered
+            .source
+            .contains(r#"__mika_static_link("done|void()")"#));
+    }
+
+    #[test]
     fn invalid_link_blocks_are_not_silently_ignored() {
         for bad in [
-            r#"#[link(name="m",kind="static")] extern "C" {func f64 sin(x:f64);}"#,
+            r#"#[link(path="/tmp/m.a",kind="static")] extern "C" {func f64 sin(x:f64);}"#,
+            r#"#[link(name="m")] extern "C" {func i64 f(x:str);}"#,
             r#"#[link(name="../evil")] extern "C" {func f64 sin(x:f64);}"#,
             r#"#[link(name="m",path="/tmp/lib.so")] extern "C" {func f64 sin(x:f64);}"#,
             r#"#[link(path="relative.so")] extern "C" {func i32 f();}"#,

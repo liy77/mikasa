@@ -9,13 +9,24 @@ mod text_data;
 mod time;
 
 use crate::native::{self, NativeArtifact, Target};
+use crate::native_arm64 as object;
 use crate::native_lock::{self, Manifest, SourceTrace};
 use mikasa_syntax::config::ConfigTarget;
 use std::ffi::OsStr;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+/// Targets that produce an executable without any other tool.
 pub const TARGETS: [&str; 2] = ["linux-x86_64", "windows-x86_64"];
+/// Every target of `build` and `check`: executables, then arm64 objects for a platform linker.
+pub const BUILD_TARGETS: [&str; 6] = [
+    TARGETS[0],
+    TARGETS[1],
+    object::TARGETS[0],
+    object::TARGETS[1],
+    object::TARGETS[2],
+    object::TARGETS[3],
+];
 
 #[derive(Clone, Copy)]
 pub struct SourceLockOptions<'a> {
@@ -45,6 +56,10 @@ pub(crate) fn target(name: Option<&str>) -> Result<Target, String> {
     match name {
         Some("linux-x86_64" | "linux") => Ok(Target::LinuxX64),
         Some("windows-x86_64" | "windows") => Ok(Target::WindowsX64),
+        Some(other) if object::Target::named(other).is_some() => Err(format!(
+            "{other} makes an object file for a platform linker: use mikasa build or check, \
+             without a lock"
+        )),
         Some(other) => Err(format!("unsupported native target: {other}")),
         None if cfg!(all(target_os = "linux", target_arch = "x86_64")) => Ok(Target::LinuxX64),
         None if cfg!(all(target_os = "windows", target_arch = "x86_64")) => Ok(Target::WindowsX64),
@@ -141,6 +156,26 @@ fn compile(
     }
 }
 
+/// An arm64 object of one program, for the linker of the platform.
+fn object_file(file: &Path, target: object::Target) -> Result<Vec<u8>, String> {
+    check_source_path(file)?;
+    let mut resolved = crate::loader::resolve_native_source(file, target.config())?;
+    if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
+        return Err("Rust and WebAssembly imports are not supported by the native backend".into());
+    }
+    let program = &mut resolved.program;
+    text_data::link(program, false)?;
+    csv_text::link(program, false)?;
+    json::link(program, false)?;
+    // Only the path separator depends on this target, and Apple's is the one of Linux.
+    fs::link(program, false, Target::LinuxX64)?;
+    atomic::link(program, false)?;
+    crate::native_contract::link_sync(program, false)?;
+    time::link(program, false)?;
+    let checked = crate::native_contract::prepare_native_text(resolved.program)?;
+    object::compile(&checked, target)
+}
+
 fn verify(
     file: &Path,
     target: Target,
@@ -196,6 +231,9 @@ pub fn check_with_lock(
     name: Option<&str>,
     lock: Option<SourceLockOptions<'_>>,
 ) -> Result<(), String> {
+    if let (Some(target), None) = (name.and_then(object::Target::named), &lock) {
+        return object_file(file, target).map(|_| ());
+    }
     verify(file, target(name)?, lock).map(|_| ())
 }
 
@@ -222,19 +260,28 @@ pub fn build_with_size_limit(
     lock: Option<SourceLockOptions<'_>>,
     max_bytes: Option<u64>,
 ) -> Result<PathBuf, String> {
-    let target = target(name)?;
-    let bytes = verify(file, target, lock)?.bytes;
+    let object = name
+        .and_then(object::Target::named)
+        .filter(|_| lock.is_none());
+    let (bytes, extension) = match object {
+        Some(target) => (object_file(file, target)?, "o"),
+        None => {
+            let target = target(name)?;
+            let extension = match target {
+                Target::LinuxX64 => "native",
+                Target::WindowsX64 => "exe",
+            };
+            (verify(file, target, lock)?.bytes, extension)
+        }
+    };
     if let Some(limit) = max_bytes.filter(|limit| bytes.len() as u64 > *limit) {
         return Err(format!(
-            "native executable is {} bytes and exceeds the {}-byte limit; no output written",
+            "native output is {} bytes and exceeds the {}-byte limit; no output written",
             bytes.len(),
             limit
         ));
     }
-    let file_name = file.with_extension(match target {
-        Target::LinuxX64 => "native",
-        Target::WindowsX64 => "exe",
-    });
+    let file_name = file.with_extension(extension);
     let out = match (output, configured_output) {
         (Some(output), _) => output.to_path_buf(),
         (None, Some(dir)) => {
@@ -267,7 +314,31 @@ pub fn build_with_size_limit(
         let _ = std::fs::remove_file(&out);
         return Err(format!("cannot write {}: {e}", out.display()));
     }
+    if object.is_some() {
+        write_object_runtime(&out)?;
+    }
     Ok(out)
+}
+
+/// Puts the support library next to an object, replacing only an earlier copy of it.
+fn write_object_runtime(object: &Path) -> Result<(), String> {
+    let path = object.with_file_name("mikasa_aot_rt.c");
+    let heading = object::RUNTIME.lines().nth(1).unwrap_or_default();
+    match std::fs::read_to_string(&path) {
+        Ok(text) if text == object::RUNTIME => return Ok(()),
+        Ok(text) if text.lines().nth(1) != Some(heading) => {
+            return Err(format!(
+                "{} is not Mikasa's runtime; move it to build here",
+                path.display()
+            ))
+        }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => {
+            return Err(format!("cannot read {}: {e}", path.display()))
+        }
+        _ => {}
+    }
+    std::fs::write(&path, object::RUNTIME)
+        .map_err(|e| format!("cannot write {}: {e}", path.display()))
 }
 
 /// Run one checked host-native executable with inherited stdio. Temporary

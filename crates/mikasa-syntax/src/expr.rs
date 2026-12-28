@@ -2622,6 +2622,14 @@ fn span_of(t: &Token) -> Span {
 /// Decide int vs float from the literal text (Mikasa's tokenizer keeps the
 /// numeric value as the token's string).
 fn number_literal(s: &str) -> Option<Literal> {
+    let plain = s.replace('_', "");
+    let s = plain.as_str();
+    for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
+        if let Some(digits) = s.strip_prefix(prefix) {
+            // from_str_radix would also take a sign; the tokenizer never gives one.
+            return i64::from_str_radix(digits, radix).ok().map(Literal::Int);
+        }
+    }
     let is_float = s.contains('.') || s.contains('e') || s.contains('E');
     if is_float {
         s.parse::<f64>()
@@ -3023,6 +3031,20 @@ mod tests {
                 ..
             }
         ));
+        for (source, value) in [
+            ("0xFF18_2436", 0xFF18_2436_i64),
+            ("0o17", 15),
+            ("0b101", 5),
+            ("1_000", 1000),
+            ("0x1E", 30),
+        ] {
+            assert!(
+                matches!(expr(source).kind, ExprKind::Literal(Literal::Int(n)) if n == value),
+                "{source}"
+            );
+        }
+        assert!(matches!(expr("0xF..0x1F").kind, ExprKind::Range { .. }));
+        assert!(!parse_expr("0xFFFFFFFFFFFFFFFF").1.is_empty());
         // Member and range syntax must retain the old distinct tokens.
         assert!(matches!(expr("1..2").kind, ExprKind::Range { .. }));
         assert!(matches!(expr("2.0.sqrt()").kind, ExprKind::Call { .. }));
