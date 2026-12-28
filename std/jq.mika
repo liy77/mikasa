@@ -52,7 +52,7 @@ impl AstraJq {
         return jq_ops
     }
 
-    func select(doc: string, query: string, raw: bool) -> Vec<String> {
+    func Vec<String> select(doc: string, query: string, raw: bool) {
         mut jq_steps = AstraJq::parse(query)
         mut jq_rows = [json_compact(doc)]
         for i in 0..jq_steps.len() {
@@ -89,10 +89,10 @@ impl AstraJq {
     }
 }
 
-func jq(doc: string, query: string) -> Vec<String> {
+func Vec<String> jq(doc: string, query: string) {
     return AstraJq::select(doc, query, false)
 }
 
-func jq_raw(doc: string, query: string) -> Vec<String> {
+func Vec<String> jq_raw(doc: string, query: string) {
     return AstraJq::select(doc, query, true)
 }

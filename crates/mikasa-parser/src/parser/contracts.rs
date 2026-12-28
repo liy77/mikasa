@@ -560,6 +560,14 @@ fn emit_expr_with_fields(
             if let Some(method) = arithmetic {
                 return format!("{math}::{method}({left}, {right})");
             }
+            if matches!(op, BinOp::Shl | BinOp::Shr) {
+                let method = if *op == BinOp::Shl { "shl" } else { "shr" };
+                return format!(
+                    "::core::primitive::i64::checked_{method}({left}, \
+                     <::core::primitive::u32 as ::core::convert::TryFrom<::core::primitive::i64>>::try_from({right}).unwrap_or(64))\
+                     .expect(\"shift amount must be from 0 to 63\")"
+                );
+            }
             let symbol = match op {
                 BinOp::Eq => "==",
                 BinOp::Ne => "!=",

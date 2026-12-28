@@ -462,6 +462,14 @@ fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async
             message: crate::visibility::MEMBER_VISIBILITY_ERROR.into(),
         });
     }
+    p.errors.extend(
+        crate::spelling::check(source)
+            .into_iter()
+            .map(|one| ProgramError {
+                span: one.span,
+                message: one.message,
+            }),
+    );
     let mut program = Program {
         items,
         errors: p.errors,
@@ -666,7 +674,11 @@ impl ItemParser {
             Some("trait") => self.parse_trait(),
             Some("enum") => self.parse_enum(),
             Some("test") => self.parse_test(),
-            Some("const" | "static") if self.at(self.pos + 1).is_some_and(is_ident_tok) => {
+            Some("const" | "static")
+                if self
+                    .at(self.pos + 1)
+                    .is_some_and(|t| is_ident_tok(t) || t.value == "mut") =>
+            {
                 self.parse_const()
             }
             // Anything else is one or more free-standing statements (the
@@ -952,6 +964,9 @@ impl ItemParser {
                 self.expect_ident("function name")
             }
         } else {
+            if self.peek_val() == Some("&") {
+                return_type = self.reference_before_name();
+            }
             self.expect_ident("function name")
         };
         if self.peek_val() == Some("<") {
@@ -1076,6 +1091,25 @@ impl ItemParser {
                 span,
             }
         })
+    }
+
+    /// The `&'a int` of `func<'a> &'a int read(...)`, up to the name, which
+    /// is the word before the parameter list.
+    fn reference_before_name(&mut self) -> Option<Type> {
+        let open = (self.pos..self.toks.len())
+            .take_while(|&at| !matches!(self.toks[at].value.as_str(), "{" | "}" | ";"))
+            .find(|&at| self.toks[at].value == "(")?;
+        let name = open.checked_sub(1).filter(|&name| name > self.pos)?;
+        let mut spelling = String::new();
+        for token in &self.toks[self.pos..name] {
+            let word = |c: char| c.is_alphanumeric() || c == '_';
+            if spelling.ends_with(word) && token.value.starts_with(word) {
+                spelling.push(' ');
+            }
+            spelling.push_str(&token.value);
+        }
+        self.pos = name;
+        Some(expr::type_from_source(&spelling))
     }
 
     fn contract_header(&mut self, params: &[Param]) -> Vec<Clause> {
@@ -1522,6 +1556,9 @@ impl ItemParser {
     fn parse_const(&mut self) -> Option<Item> {
         let start = self.cur_span();
         let changes = self.bump().is_some_and(|t| t.value == "static");
+        if changes {
+            self.eat("mut");
+        }
         let name = self.expect_ident("constant name");
         let from = self.pos;
         let end = self.stmt_slice_end(from);
@@ -1818,9 +1855,9 @@ mod tests {
     use crate::expr::Stmt;
 
     #[test]
-    fn contextual_contract_words_are_valid_arrow_type_names() {
+    fn contextual_contract_words_are_valid_type_names() {
         for ty in ["ghost", "ensures", "requires"] {
-            let parsed = parse_program(&format!("func identity(x: {ty}) -> {ty} {{ return x }}"));
+            let parsed = parse_program(&format!("func {ty} identity(x: {ty}) {{ return x }}"));
             assert!(parsed.errors.is_empty(), "{:?}", parsed.errors);
             let Item::Function {
                 return_type, body, ..
@@ -1891,11 +1928,13 @@ mod tests {
     }
 
     #[test]
-    fn borrowed_slice_header_accepts_prefix_and_arrow() {
-        for header in [
-            "func<'a> &'a [int] middle(src: &'a Vec<int>)",
-            "func<'a> middle(src: &'a Vec<int>) -> &'a [int]",
-        ] {
+    fn borrowed_slice_header_takes_its_type_before_the_name() {
+        let refused = "func<'a> middle(src: &'a Vec<int>) -> &'a [int]";
+        let p = parse_program(&format!("{refused} {{ return &src[1..3] }}"));
+        assert_eq!(p.errors.len(), 1, "{:?}", p.errors);
+        assert!(p.errors[0].message.contains("func &'a [int] middle(...)"));
+        {
+            let header = "func<'a> &'a [int] middle(src: &'a Vec<int>)";
             let p = parse_program(&format!("{header} {{ return &src[1..3] }}"));
             assert!(p.errors.is_empty(), "{:?}", p.errors);
             let [Item::GenericFunction {
@@ -1910,8 +1949,25 @@ mod tests {
     }
 
     #[test]
+    fn a_reference_return_type_comes_before_the_name() {
+        for (header, ty) in [
+            ("func<'a> &'a int read(x: &'a int)", "&'a int"),
+            ("func &str name(x: &str)", "&str"),
+        ] {
+            let p = parse_program(&format!("{header} {{ return x }}"));
+            assert!(p.errors.is_empty(), "{header}: {:?}", p.errors);
+            let (Item::Function { return_type, .. } | Item::GenericFunction { return_type, .. }) =
+                &p.items[0]
+            else {
+                panic!("expected a function: {:?}", p.items);
+            };
+            assert_eq!(return_type, &Some(expr::type_from_source(ty)));
+        }
+    }
+
+    #[test]
     fn function_body_can_start_on_next_line() {
-        for header in ["func int answer()", "func answer() -> int"] {
+        for header in ["func int answer()", "func int  answer( )"] {
             let p = parse_program(&format!("{header}\r\n\r\n{{\r\n  return 42\r\n}}"));
             assert!(p.errors.is_empty(), "{:?}", p.errors);
             let [Item::Function {

@@ -466,9 +466,7 @@ impl<'target> Visited<'target> {
                         .or_else(|| {
                             crate::native_ir::service::Op::named(name)
                                 .map(|op| op.capabilities())
-                                .or_else(|| {
-                                    crate::native_ir::math_bits::Op::named(name).map(|_| &[][..])
-                                })
+                                .or_else(|| private_op(name).then_some(&[][..]))
                         })
                 })
             }
@@ -481,16 +479,14 @@ impl<'target> Visited<'target> {
                         .or_else(|| {
                             crate::native_ir::service::Op::named(name)
                                 .map(|op| op.capabilities())
-                                .or_else(|| {
-                                    crate::native_ir::math_bits::Op::named(name).map(|_| &[][..])
-                                })
+                                .or_else(|| private_op(name).then_some(&[][..]))
                         })
                 })
             }
             _ => check_program_with_builtins(&strict, &self.declarations, |name| {
                 crate::native_ir::service::Op::named(name)
                     .map(|op| op.capabilities())
-                    .or_else(|| crate::native_ir::math_bits::Op::named(name).map(|_| &[][..]))
+                    .or_else(|| private_op(name).then_some(&[][..]))
             }),
         };
         result.map_err(|error| {
@@ -2708,6 +2704,12 @@ pub fn resolve_source(src: &str, path: &Path) -> Result<LoadOutcome, String> {
     Ok(LoadOutcome::Program(program))
 }
 
+/// Conversions and static cells: no capability of their own.
+fn private_op(name: &str) -> bool {
+    crate::native_ir::math_bits::Op::named(name).is_some()
+        || mikasa_syntax::rust_forms::statics::arity(name).is_some()
+}
+
 /// After the files are merged: an enum or a constant may come from another one.
 fn rust_forms(program: &mut Program, native: bool) -> Result<(), String> {
     mikasa_syntax::rust_forms::lower(program, native)
@@ -3416,6 +3418,13 @@ fn collect(
                     && crate::native_sync::supported_import(kind)
                 {
                     out.push(item);
+                    continue;
+                }
+                // The types of static items, which became cells of the program.
+                if module == "atomic"
+                    && matches!(kind, ImportKind::Items(names)
+                        if mikasa_syntax::rust_forms::statics::import(names))
+                {
                     continue;
                 }
                 if module == "atomic"

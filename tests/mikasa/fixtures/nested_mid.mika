@@ -1,5 +1,5 @@
 import("nested_leaf.mika")
 
-func mid_value() -> int {
+func int mid_value() {
     return leaf_value() + 3
 }

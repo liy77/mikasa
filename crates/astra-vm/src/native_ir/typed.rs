@@ -4,7 +4,9 @@
 #![forbid(unsafe_code)]
 
 use super::vector::VecOp;
-use super::{compound, fold_integers, Definition, FunctionId, Layout, Output, Scalar};
+use super::{
+    compound, fold_integers, takes_booleans, Definition, FunctionId, Layout, Output, Scalar,
+};
 use mikasa_syntax::expr::{self as ast, BinOp, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
 use std::borrow::Cow;
 
@@ -716,6 +718,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         lhs.ty.expect(T::Bool, "logical operator")?;
                         T::Bool
                     }
+                    op if lhs.ty == T::Bool && takes_booleans(*op) => T::Bool,
                     _ => {
                         lhs.ty.expect(T::Int, "integer operator")?;
                         T::Int
@@ -790,7 +793,7 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         ) {
                             return Err("unsupported float assignment".into());
                         }
-                    } else {
+                    } else if local.ty != T::Bool || !takes_booleans(op) {
                         local.ty.expect(T::Int, "compound assignment")?;
                     }
                 }
@@ -904,6 +907,23 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                             kind: N::NativeText(args),
                         });
                     }
+                }
+                if let Some(arity) = mikasa_syntax::rust_forms::statics::arity(name) {
+                    if self.layout.is_jit() {
+                        return Err("a static that changes needs the VM or AOT, not the JIT".into());
+                    }
+                    if args.len() != arity {
+                        return Err("invalid private static cell arity".into());
+                    }
+                    let args = args
+                        .iter()
+                        .map(|arg| self.expect(arg, T::Int, "static value"))
+                        .collect::<Check<_>>()?;
+                    let store = name == mikasa_syntax::rust_forms::statics::STORE;
+                    return Ok(Expr {
+                        ty: if store { T::Unit } else { T::Int },
+                        kind: N::NativeText(args),
+                    });
                 }
                 if let Some(output) = Output::named(name) {
                     (T::Unit, N::Output(self.output(output, args)?))

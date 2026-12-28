@@ -335,7 +335,7 @@ mod tests {
     fn integer_lane_casts_are_identity_and_do_not_admit_float_casts() {
         let mut program = program(
             r#"
-func echo(x: int) -> int { return x }
+func int echo(x: int) { return x }
 func main() {
     mut xs = __astra_vec_int_new()
     xs = __astra_vec_push(xs, 42)
@@ -361,7 +361,7 @@ func main() {
     fn vector_jit_keeps_calls_dense_and_releases_after_fuel_traps() {
         let mut program = program(
             r#"
-func echo(value: int) -> int { return value }
+func int echo(value: int) { return value }
 func main() {
     mut xs = __astra_vec_int_new()
     for i in 0..10000 { xs = __astra_vec_push(xs, echo(i)) }

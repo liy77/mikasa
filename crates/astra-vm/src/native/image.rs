@@ -26,6 +26,7 @@ pub(super) struct ImageState {
     pub strings: Option<(Label, u32)>,
     pub files: Option<(Label, u32)>,
     pub atomic: Option<(Label, u32)>,
+    pub statics: Option<(Label, u32)>,
     pub threads: Option<(Label, u32)>,
     pub time: TimeImports,
 }
@@ -37,6 +38,7 @@ pub(super) fn elf(mut code: Code, state: ImageState) -> Result<Vec<u8>, String> 
         strings,
         files,
         atomic,
+        statics,
         threads,
         time: _,
     } = state;
@@ -45,6 +47,7 @@ pub(super) fn elf(mut code: Code, state: ImageState) -> Result<Vec<u8>, String> 
         || strings.is_some()
         || files.is_some()
         || atomic.is_some()
+        || statics.is_some()
         || threads.is_some();
     let headers = if has_data { 3 } else { 2 };
     let entry = 64 + headers * 56;
@@ -70,6 +73,11 @@ pub(super) fn elf(mut code: Code, state: ImageState) -> Result<Vec<u8>, String> 
         data_size += size;
     }
     if let Some((label, size)) = atomic {
+        data_size = data_size.next_multiple_of(8);
+        code.bind_at(label, data_at - entry + data_size as usize);
+        data_size += size;
+    }
+    if let Some((label, size)) = statics {
         data_size = data_size.next_multiple_of(8);
         code.bind_at(label, data_at - entry + data_size as usize);
         data_size += size;
@@ -133,6 +141,7 @@ pub(super) fn pe(
         strings,
         files,
         atomic,
+        statics,
         threads,
         time,
     } = state;
@@ -251,6 +260,11 @@ pub(super) fn pe(
         bank_size += size as usize;
     }
     if let Some((label, size)) = atomic {
+        bank_size = bank_size.next_multiple_of(8);
+        code.bind_at(label, bss_rva - PAGE + bank_size);
+        bank_size += size as usize;
+    }
+    if let Some((label, size)) = statics {
         bank_size = bank_size.next_multiple_of(8);
         code.bind_at(label, bss_rva - PAGE + bank_size);
         bank_size += size as usize;

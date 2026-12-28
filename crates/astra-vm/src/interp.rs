@@ -124,6 +124,8 @@ pub struct Interpreter {
     owned_vectors: Option<crate::native_ir::vector::host::Heap>,
     gateway: crate::native_ir::service::Gateway,
     pure_gateway_depth: usize,
+    /// The cells of the program's static items.
+    statics: Vec<i64>,
     globals: Option<Rc<RefCell<Env>>>,
     out: Sink,
     /// Overrides only the test-covered services, for this interpreter.
@@ -589,9 +591,37 @@ impl Interpreter {
 
     pub fn run_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
         self.gateway = crate::native_ir::service::Gateway::default();
+        self.statics.clear();
         let result = self.run_program_inner(prog);
         self.gateway = crate::native_ir::service::Gateway::default();
         result
+    }
+
+    fn static_cell(&mut self, name: &str, args: &[Value]) -> Result<Value, String> {
+        use mikasa_syntax::rust_forms::statics::{ADD, LOAD, MAX, STORE};
+        let (cell, value) = match args {
+            [Value::Int(cell)] if name == LOAD => (*cell, 0),
+            [Value::Int(cell), Value::Int(value)] => (*cell, *value),
+            _ => return Err("a static takes a value of its own type".into()),
+        };
+        let cell = usize::try_from(cell)
+            .ok()
+            .filter(|c| *c < MAX)
+            .ok_or("invalid private static cell")?;
+        if self.statics.len() <= cell {
+            self.statics.resize(cell + 1, 0);
+        }
+        let before = self.statics[cell];
+        match name {
+            LOAD => {}
+            ADD => self.statics[cell] = before.wrapping_add(value),
+            _ => self.statics[cell] = value,
+        }
+        Ok(if name == STORE {
+            Value::Unit
+        } else {
+            Value::Int(before)
+        })
     }
 
     fn run_program_inner(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
@@ -1437,6 +1467,8 @@ impl Interpreter {
                         AssignOp::BitAnd => BinOp::BitAnd,
                         AssignOp::BitOr => BinOp::BitOr,
                         AssignOp::BitXor => BinOp::BitXor,
+                        AssignOp::Shl => BinOp::Shl,
+                        AssignOp::Shr => BinOp::Shr,
                     };
                     me.eval_binary(binop, cur, rhs.clone(), span)
                 };
@@ -1880,6 +1912,11 @@ impl Interpreter {
                             })?;
                             return owned_vector::call(heap, op, &arg_vals)
                                 .map_err(|error| RuntimeError::new(error, expr.span));
+                        }
+                        if mikasa_syntax::rust_forms::statics::arity(&name).is_some() {
+                            return self
+                                .static_cell(&name, &arg_vals)
+                                .map_err(|e| RuntimeError::new(e, expr.span));
                         }
                         if let Some(op) = crate::native_ir::math_bits::Op::named(&name) {
                             let [arg] = arg_vals.as_slice() else {
@@ -3109,6 +3146,16 @@ impl Interpreter {
                 .checked_rem(b)
                 .map(Int)
                 .ok_or_else(|| RuntimeError::new("remainder by zero or overflow", span)),
+            (BitAnd, Int(a), Int(b)) => Ok(Int(a & b)),
+            (BitOr, Int(a), Int(b)) => Ok(Int(a | b)),
+            (BitXor, Int(a), Int(b)) => Ok(Int(a ^ b)),
+            (Shl | Shr, Int(a), Int(b)) => mikasa_syntax::expr::shift(b)
+                .map(|by| Int(if op == Shl { a << by } else { a >> by }))
+                .ok_or_else(|| RuntimeError::new("shift amount must be from 0 to 63", span)),
+            (BitAnd, Bool(a), Bool(b)) => Ok(Bool(a & b)),
+            (BitOr, Bool(a), Bool(b)) => Ok(Bool(a | b)),
+            (BitXor, Bool(a), Bool(b)) => Ok(Bool(a ^ b)),
+            (Rem, Float(a), Float(b)) => Ok(Float(a % b)),
             (Add, Float(a), Float(b)) => Ok(Float(a + b)),
             (Sub, Float(a), Float(b)) => Ok(Float(a - b)),
             (Mul, Float(a), Float(b)) => Ok(Float(a * b)),

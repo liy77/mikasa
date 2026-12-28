@@ -1220,6 +1220,17 @@ impl<'a> Checker<'a> {
                     }
                     return Ok(Bounds::ANY);
                 }
+                if let Some(arity) = mikasa_syntax::rust_forms::statics::arity(name) {
+                    if arity != args.len() {
+                        return Err(error(at, "invalid private static cell arity"));
+                    }
+                    // A static is state of the whole process: no Pure function touches it.
+                    self.output = true;
+                    for arg in args {
+                        self.expr(arg)?;
+                    }
+                    return Ok(Bounds::ANY);
+                }
                 if is_output(name) {
                     self.output = true;
                     for arg in args {

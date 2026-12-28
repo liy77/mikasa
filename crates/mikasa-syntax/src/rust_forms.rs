@@ -1,5 +1,5 @@
 //! Rust spellings the checked backends do not have on their own, rewritten into the forms
-//! they do: constants, enum variants with named fields, and `match` on numbers, text and
+//! they do: constants, static items that change, enum variants with named fields, and `match` on numbers, text and
 //! tuples with ranges, guards and bindings. Runs once per program, after its files are merged
 //! and before a backend sees it.
 #![forbid(unsafe_code)]
@@ -7,12 +7,14 @@
 use crate::{
     ast::Span,
     expr::{
-        type_from_source, BinOp, Block, Expr, ExprKind, Literal, MatchArm, Pattern, Stmt, StrPart,
-        Type,
+        type_from_source, AssignOp, BinOp, Block, Expr, ExprKind, Literal, MatchArm, Pattern, Stmt,
+        StrPart, Type,
     },
     program::{ClassMember, Field, Item, Program, ProgramError},
 };
 use std::collections::{HashMap, HashSet};
+
+pub mod statics;
 
 type Check<T> = Result<T, ProgramError>;
 fn error(span: Span, message: impl Into<String>) -> ProgramError {
@@ -34,6 +36,7 @@ pub fn lower(program: &mut Program, native: bool) -> Check<()> {
     };
     let records = lower.variants(&mut program.items)?;
     program.items.extend(records);
+    statics::lower(&mut program.items)?;
     let constants = constants(&mut program.items)?;
     if !constants.is_empty() {
         let scope = Scope(constants);
@@ -81,7 +84,7 @@ fn constants(items: &mut Vec<Item>) -> Check<HashMap<String, Expr>> {
         if changes && !literal(&value) {
             return Err(error(
                 span,
-                format!("static `{name}` needs a literal value here: a checked backend has no global state"),
+                format!("static `{name}` needs a literal value"),
             ));
         }
         if !names.insert(name.clone()) {

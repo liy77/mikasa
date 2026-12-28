@@ -26,6 +26,21 @@ Default to native AOT on supported hosts; select VM or Rust explicitly if requir
 
 Native is the source default, not a Cargo build. Use `mikasa run --services main.mika` for broker-backed native services; run trusted source only. Explain unsupported native features rather than switching backends silently. Use `mikasa init` only for new projects; preserve the existing configuration and module layout.
 
-- Write `func int add(a: int, b: int) { return a + b }`. Use `name = value` for a new binding and `mut name = value` for reassignment. Mikasa is not Rust syntax.
+## Write Mikasa, not Rust
+
+| Write | Not |
+| --- | --- |
+| `func int add(a: int, b: int) { return a + b }` | `func add(a: int, b: int) -> int { ... }` |
+| `func<'a> &'a [int] middle(src: &'a Vec<int>)` | `func<'a> middle(src: &'a Vec<int>) -> &'a [int]` |
+| `count = 1`, `mut count = 1` | `let mut count = 1` |
+| `total: int = 0`, `mut total: int = 0` | `let total: int = 0`, `let mut total: i64 = 0` |
+| `println("${name}: ${add(1, 2)}")` | `println("{name}")`, which prints the braces |
+
+The return type goes before the name, and a parameter is `name: type`. `mikasa check` and every backend refuse the arrow after a `func` and the `let` with a type, and say what to write. An arrow stays only inside a type (`done: impl Fn(int) -> bool`) and in the `fn` of a C declaration. Run `mikasa check FILE.mika` on each file you write before you show it, and copy the style of the files around it.
+
+`&`, `|`, `^`, `<<`, `>>` and their assignments (`&=`, `|=`, `^=`, `<<=`, `>>=`) work on `int` in every backend; the first three also take `bool`.
+
+## Before you finish
+
 - Keep runtime contracts and effect declarations honest. `#[needs()]` declares no tracked effects; `#[needs(io)]` permits text output in the checked effect model. See [backend details](references/backends.md) for configuration, effects, utilities, Cargo interop and virtual testing.
 - For trusted code, test the intended entry point and its values or diagnostics, not just an exit. The [answer example](examples/answer.mika) prints `42`; [services.mika](examples/services.mika) demonstrates virtual time and files.

@@ -24,3 +24,5 @@ Use a fresh output path and run each target on a matching system. Plain `astra b
 - `#[config(target_os = "windows")]` and `#[config(backend = "native")]` use the chosen target before import resolution. Use `astra lock --target <target>` and `astra build --native --target <target> --locked` when active source inputs must match a lock.
 
 [refined-loan.mika](examples/refined-loan.mika) prints `6` in a matching native run. Replacing `next(4)` with `next(11)` gives a negative refinement check. If a needed feature is unsupported, say so rather than changing backends silently.
+
+Write examples and fixtures in Mikasa's own order: `func int add(a: int, b: int) { ... }`, never `func add(...) -> int`, and `total: int = 0`, never `let total: int = 0`. The compiler refuses the others; the rule is in `crates/mikasa-syntax/src/spelling.rs` of the Mikasa repository.

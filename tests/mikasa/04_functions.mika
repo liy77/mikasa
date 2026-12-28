@@ -1,14 +1,14 @@
 import("harness.mika")
 
-func double(n: int) -> int {
+func int double(n: int) {
     return n * 2
 }
 
-func add3(a: int, b: int, c: int) -> int {
+func int add3(a: int, b: int, c: int) {
     return a + b + c
 }
 
-func fact(n: int) -> int {
+func int fact(n: int) {
     if n <= 1 {
         return 1
     }

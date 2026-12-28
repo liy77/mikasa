@@ -1,8 +1,8 @@
 // Sorted regular files whose basename contains a literal pattern.
-func fd(root: string, pattern: string) -> Vec<String> {
+func Vec<String> fd(root: string, pattern: string) {
     return AstraWalk::scan(root, pattern, false, false).0.sorted()
 }
 
-func fd_all(root: string, pattern: string) -> Vec<String> {
+func Vec<String> fd_all(root: string, pattern: string) {
     return AstraWalk::scan(root, pattern, true, false).0.sorted()
 }

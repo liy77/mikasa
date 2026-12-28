@@ -47,15 +47,16 @@ fn slice_projection_matches_checked_backends_and_owned_artifact() {
 }
 
 #[test]
-fn legacy_slice_return_spelling_still_works() {
+fn a_return_type_after_the_name_is_refused() {
     let old = SOURCE.replace(
         "func<'a> &'a [int] middle(src: &'a Vec<int>, lo: usize, hi: usize)",
         "func<'a> middle(src: &'a Vec<int>, lo: usize, hi: usize) -> &'a [int]",
     );
     assert_ne!(old, SOURCE);
     let out = Project::new(&old).run(&["run", "--owned", "main.mika"]);
-    assert!(out.status.success(), "{out:?}");
-    assert_eq!(out.stdout, EXPECTED);
+    assert!(!out.status.success(), "{out:?}");
+    let said = String::from_utf8_lossy(&out.stderr);
+    assert!(said.contains("func &'a [int] middle(...)"), "{said}");
 }
 
 #[test]
@@ -113,13 +114,13 @@ fn illegal_slice_programs_do_not_pass_native_check() {
         "func main(){ mut v: Vec<int> = [0,1]; s = &v[0..1]; drop(v); println(s[0]) }",
         "func main(){ v: Vec<int> = [0,1]; s = &v[0..1]; s[0] = 3 }",
         "func main(){ v: Vec<int> = [0,1]; s = &v[0..1]; a = s; println(a) }",
-        "func<'a> bad(v: &'a Vec<int>) -> &'a [bool] { return &v[0..1] }\nfunc main(){}",
-        "func<'a> bad(v: &'a Vec<int>) -> &'b [int] { return &v[0..1] }\nfunc main(){}",
-        "func<'a> bad(v: &'a Vec<int>) -> &'a [int] { other: Vec<int> = [1]; return &other[0..1] }\nfunc main(){}",
-        "func<'a> get(v: &'a Vec<bool>) -> &'a [bool] { return &v[0..1] }\nfunc main(){ n: Vec<int> = [0]; wrong = get(&n); println(wrong[0]) }",
-        "func<'a> bad(v: &'a Vec<int>, n: bool) -> &'a [int] { return &v[0..n] }\nfunc main(){}",
-        "func<'a> bad(v: &'a Vec<int>, other: &'a Vec<int>, n: int) -> &'a [int] { return &other[0..n] }\nfunc main(){}",
-        "func<'a> bad(v: &'a Vec<int>, n: int) -> &'a [int] { return &v[0..outside] }\nfunc main(){}",
+        "func<'a> &'a [bool] bad(v: &'a Vec<int>) { return &v[0..1] }\nfunc main(){}",
+        "func<'a> &'b [int] bad(v: &'a Vec<int>) { return &v[0..1] }\nfunc main(){}",
+        "func<'a> &'a [int] bad(v: &'a Vec<int>) { other: Vec<int> = [1]; return &other[0..1] }\nfunc main(){}",
+        "func<'a> &'a [bool] get(v: &'a Vec<bool>) { return &v[0..1] }\nfunc main(){ n: Vec<int> = [0]; wrong = get(&n); println(wrong[0]) }",
+        "func<'a> &'a [int] bad(v: &'a Vec<int>, n: bool) { return &v[0..n] }\nfunc main(){}",
+        "func<'a> &'a [int] bad(v: &'a Vec<int>, other: &'a Vec<int>, n: int) { return &other[0..n] }\nfunc main(){}",
+        "func<'a> &'a [int] bad(v: &'a Vec<int>, n: int) { return &v[0..outside] }\nfunc main(){}",
     ] {
         let out=Project::new(source).run(&["check","--native","--target","linux-x86_64","main.mika"]);
         assert!(!out.status.success(),"{source} was accepted");
@@ -162,10 +163,10 @@ fn positional_projection_arguments_are_evaluated_once_in_source_order() {
     check_backends(
         r#"
 func int mark(n: int) { println(n); return n }
-func<'a> window(hi: int, src: &'a Vec<bool>, unused: int, lo: int) -> &'a [bool] {
+func<'a> &'a [bool] window(hi: int, src: &'a Vec<bool>, unused: int, lo: int) {
     return &src[lo..hi]
 }
-func<'a> empty(src: &'a Vec<bool>, pos: int) -> &'a [bool] { return &src[pos..pos] }
+func<'a> &'a [bool] empty(src: &'a Vec<bool>, pos: int) { return &src[pos..pos] }
 func main() {
     mut flags: Vec<bool> = [false,true,false]
     part = window(mark(3), &flags, mark(9), mark(1))
@@ -184,7 +185,7 @@ func main() {
 #[test]
 fn dynamic_projection_checks_bounds_at_construction() {
     for args in ["-1, 1", "2, 1", "0, 4"] {
-        let p = Project::new(&format!("func<'a> cut(v: &'a Vec<int>, lo: int, hi: int) -> &'a [int] {{ return &v[lo..hi] }}\nfunc main() {{ v: Vec<int> = [1,2,3]; part = cut(&v, {args}); println(42) }}"));
+        let p = Project::new(&format!("func<'a> &'a [int] cut(v: &'a Vec<int>, lo: int, hi: int) {{ return &v[lo..hi] }}\nfunc main() {{ v: Vec<int> = [1,2,3]; part = cut(&v, {args}); println(42) }}"));
         let out = p.run(&["run", "--owned", "main.mika"]);
         assert!(
             !out.status.success()
@@ -197,7 +198,7 @@ fn dynamic_projection_checks_bounds_at_construction() {
 
 #[test]
 fn dynamic_projection_preserves_call_types_and_loan_restrictions() {
-    let cut = "func<'a> cut(v: &'a Vec<int>, n: int, unused: int) -> &'a [int] { return &v[0..n] }";
+    let cut = "func<'a> &'a [int] cut(v: &'a Vec<int>, n: int, unused: int) { return &v[0..n] }";
     for body in [
         "part = cut(&v, 2, false)", // unused arguments are still checked
         "part = cut(&v, true, 0)",

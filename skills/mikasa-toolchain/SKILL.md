@@ -29,3 +29,5 @@ cargo test --locked -p astra-vm --test test_services
 ```
 
 Use `cargo test --locked --workspace --no-fail-fast` for cross-cutting changes. State which cases were skipped. For Rust/Wasm bridge changes, use the `wasm32-unknown-unknown` target where applicable. For benchmarks, compare shipped build modes and equivalent inputs and outputs; separate compiler time, artifact size and runtime. A microbenchmark is not end-to-end evidence.
+
+Write examples and fixtures in Mikasa's own order: `func int add(a: int, b: int) { ... }`, never `func add(...) -> int`, and `total: int = 0`, never `let total: int = 0`. The compiler refuses the others; the rule is in `crates/mikasa-syntax/src/spelling.rs` of the Mikasa repository.

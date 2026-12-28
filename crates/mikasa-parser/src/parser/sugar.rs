@@ -4,7 +4,6 @@
 //! streaming parser, lowering ergonomic Mikasa forms into standard tokens:
 //!
 //! 1. Modern `func` syntax:
-//!    - `func name(params) -> RetType` → `func RetType name(params)`
 //!    - `func ... (...) => expr`        → `func ... (...) { return expr }`
 //!    - Default parameter values (`x: int = 10`) & named arguments (`f(x: 2)`)
 //! 2. Arrow lambdas (`x => expr`, `() => expr`, `(a, b) => expr`) → `|x| expr`

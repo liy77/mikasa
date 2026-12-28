@@ -1,7 +1,7 @@
 // Literal, line-oriented search. Keep original spelling and blank lines.
 // Astra's lines() accepts LF and CRLF and ignores a final line terminator.
 impl AstraGrep {
-    func select(text: string, pattern: string, ignore_case: bool, invert: bool) -> Vec<String> {
+    func Vec<String> select(text: string, pattern: string, ignore_case: bool, invert: bool) {
         mut grep_records = text.lines()
         mut grep_needle = pattern
         if ignore_case { grep_needle = pattern.to_lowercase() }
@@ -17,10 +17,10 @@ impl AstraGrep {
     }
 }
 
-func grep(text: string, pattern: string) -> Vec<String> {
+func Vec<String> grep(text: string, pattern: string) {
     return AstraGrep::select(text, pattern, false, false)
 }
 
-func grep_select(text: string, pattern: string, ignore_case: bool, invert: bool) -> Vec<String> {
+func Vec<String> grep_select(text: string, pattern: string, ignore_case: bool, invert: bool) {
     return AstraGrep::select(text, pattern, ignore_case, invert)
 }

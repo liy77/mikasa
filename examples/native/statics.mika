@@ -1,0 +1,41 @@
+// `static` items the program changes: plain ones and the atomics, on the VM and as machine code.
+//   mikasa build --native examples/native/statics.mika
+import { AtomicBool, AtomicI32, AtomicU8, AtomicUsize, Ordering } from @atomic
+
+const FIRST: int = 40
+static mut COUNT: int = FIRST+1
+static mut RATIO: f64 = 0.5
+static LIMIT: int = 3
+static BUSY: AtomicBool = AtomicBool::new(true)
+static NEXT: AtomicUsize = AtomicUsize::new(7)
+static LEVEL: AtomicI32 = AtomicI32::new(-1)
+static SMALL: AtomicU8 = AtomicU8::new(250)
+
+func int bump(by: int) {
+    COUNT += by
+    return COUNT
+}
+func int hidden(COUNT: int) { return COUNT*2 }
+func void reset() {
+    COUNT = 0
+    RATIO = RATIO*3.0
+}
+func main() {
+    println(bump(1)+bump(1))
+    println(hidden(5))
+    reset()
+    COUNT++
+    println(COUNT)
+    println(RATIO)
+    if BUSY.swap(false, Ordering::SeqCst) { println("was busy") }
+    println(BUSY.load(Ordering::Relaxed))
+    println(NEXT.fetch_add(LIMIT, Ordering::SeqCst))
+    println(NEXT.fetch_sub(1, Ordering::SeqCst))
+    println(NEXT.load(Ordering::SeqCst))
+    println(LEVEL.load(Ordering::SeqCst))
+    LEVEL.store(2147483647, Ordering::SeqCst)
+    println(LEVEL.fetch_add(1, Ordering::SeqCst))
+    println(LEVEL.load(Ordering::SeqCst))
+    for _ in 0..LIMIT { SMALL.fetch_add(LIMIT, Ordering::Relaxed) }
+    println(SMALL.load(Ordering::Acquire))
+}

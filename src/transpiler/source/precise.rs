@@ -155,6 +155,17 @@ fn compiler_tag() -> Option<String> {
 
 // Resolve include and module paths afresh. Their canonical targets can change
 // without an edit to the referring file (asset moves, symlinks, new modules).
+fn misspelled(src: &str) -> Vec<mikasa_syntax::spelling::Misspelling> {
+    let Ok(tokens) = mikasa_precise::lexer::lex(src) else {
+        return Vec::new();
+    };
+    let words: Vec<_> = tokens
+        .iter()
+        .map(|token| (token.text.as_str(), token.start, token.end))
+        .collect();
+    mikasa_syntax::spelling::check_words(src, &words)
+}
+
 fn cacheable(src: &str) -> bool {
     !["include_str", "include_bytes", "path", "#[cfg_attr"]
         .iter()
@@ -221,6 +232,15 @@ pub fn transpile(project_dir: &Path, dist_dir: &Path, props: &Value) -> Result<P
                 written.insert(dest);
                 continue;
             }
+        }
+        let misspelled = misspelled(&src);
+        if !misspelled.is_empty() {
+            errors.extend(
+                misspelled
+                    .iter()
+                    .map(|one| format!("{}:{}", slash(rel), one.located(&src))),
+            );
+            continue;
         }
         match mikasa_precise::to_rust(src.trim_start_matches('\u{feff}')) {
             Ok(rust) => {

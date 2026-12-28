@@ -2328,7 +2328,7 @@ mod tests {
             "",
             "func next() {\r\n",
             "\t🙂 ñ 中文 \"🧪[]\" \r\n",
-            "func α() -> int { 7 }",
+            "func int α() { 7 }",
         ] {
             let mut tokenizer = Tokenizer::new(String::new());
             tokenizer.source = chunk.to_owned();

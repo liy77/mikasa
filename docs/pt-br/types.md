@@ -186,3 +186,12 @@ mikasa run --backend rust examples/mikasa/phantom_native.mika
 Prefira `int` para índices e contadores dentro do intervalo, `f64` para cálculo geral, `f32` para dados numéricos que economizam memória quando a precisão basta, `bool` para flags, `string` para texto e `Option`/`Result` em vez de valores sentinela. Use tipos explícitos nas APIs e `auto` para cálculos locais óbvios. Teste o backend alvo com `mikasa check --backend native` e execução real.
 
 [Representação de tipos (repr)](repr.md).
+
+## Bits
+
+| Operador | Em `int` | Em `bool` |
+| --- | --- | --- |
+| `&` `\|` `^` | bit a bit | os dois, algum, só um; os dois lados sempre rodam |
+| `<<` `>>` | desloca; `>>` mantém o sinal | não é aceito |
+
+Cada um tem a sua atribuição: `&=`, `|=`, `^=`, `<<=`, `>>=`. A ordem é a do Rust: `*`, depois `+`, os deslocamentos, `&`, `^`, `|` e, por fim, as comparações. Um deslocamento fora de 0 a 63 encerra o programa na VM, no JIT e no AOT. [Exemplo](../../examples/native/bits.mika).

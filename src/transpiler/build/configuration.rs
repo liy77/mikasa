@@ -87,6 +87,13 @@ impl RustTarget {
         source: &'a str,
         deprecations: Option<&mut Vec<mikasa_syntax::deprecated::Warning>>,
     ) -> Result<Cow<'a, str>, String> {
+        let misspelled: Vec<_> = mikasa_syntax::spelling::check(source)
+            .iter()
+            .map(|one| format!("{}:{}", path.display(), one.located(source)))
+            .collect();
+        if !misspelled.is_empty() {
+            return Err(misspelled.join("\n"));
+        }
         mikasa_syntax::property_wrappers::validate_original(source)
             .map_err(|e| format!("{}: {e}", path.display()))?;
         let selected = self.filter(path, source)?;

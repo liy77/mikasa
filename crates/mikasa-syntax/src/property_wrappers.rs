@@ -290,7 +290,7 @@ fn pure_expr(e: &Expr, env: &BTreeMap<String, Type>) -> Result<Type> {
         E::Ident(n)=>env.get(n).cloned().ok_or_else(||WrapperError{span:e.span,message:format!("wrapper transform cannot read nonlocal `{n}`")}),
         E::Unary{op,expr}=>{let t=pure_expr(expr,env)?;match (op,t){(UnOp::Neg,Type::Int)=>Ok(Type::Int),(UnOp::Not,Type::Bool)=>Ok(Type::Bool),_=>fail(e.span,"wrapper transform requires int/bool scalar operations")}},
         E::Binary{op,lhs,rhs}=>{let a=pure_expr(lhs,env)?;let b=pure_expr(rhs,env)?;match op{
-            BinOp::Add|BinOp::Sub|BinOp::Mul|BinOp::Div|BinOp::Rem|BinOp::BitAnd|BinOp::BitOr|BinOp::BitXor if a==Type::Int&&b==Type::Int=>Ok(Type::Int),
+            BinOp::Add|BinOp::Sub|BinOp::Mul|BinOp::Div|BinOp::Rem|BinOp::BitAnd|BinOp::BitOr|BinOp::BitXor|BinOp::Shl|BinOp::Shr if a==Type::Int&&b==Type::Int=>Ok(Type::Int),
             BinOp::Lt|BinOp::Le|BinOp::Gt|BinOp::Ge if a==Type::Int&&b==Type::Int=>Ok(Type::Bool),
             BinOp::Eq|BinOp::Ne if a==b=>Ok(Type::Bool),BinOp::And|BinOp::Or if a==Type::Bool&&b==Type::Bool=>Ok(Type::Bool),
             _=>fail(e.span,"wrapper transform scalar operation has incompatible operands"),}},
@@ -568,6 +568,8 @@ impl Walker<'_> {
             AssignOp::BitAnd => "&",
             AssignOp::BitOr => "|",
             AssignOp::BitXor => "^",
+            AssignOp::Shl => "<<",
+            AssignOp::Shr => ">>",
         };
         let (p, s) = wrapper_parts(&w.stack);
         let l = format!("{base}.{}", w.hidden);

@@ -85,7 +85,7 @@ fn invalid_contracts_fail_at_transpile_boundary() {
 
 #[test]
 fn contracted_arrow_return_type() {
-    let rust = transpile("func increment(x: int) -> int requires (x >= 0) ensures { result > old(x) } { return x + 1 }\n");
+    let rust = transpile("func int increment(x: int) requires (x >= 0) ensures { result > old(x) } { return x + 1 }\n");
     assert!(
         rust.contains("fn increment(x: i64) -> i64")
             && rust.contains("contract ensures failed in increment"),

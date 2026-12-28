@@ -84,8 +84,8 @@ fn invalid_lifetime_claims_never_reach_execution() {
         ("func<'a: 'b, 'b> int read(x: &'a int) { return *x }\nprintln(0)", "lifetime bounds"),
         ("func int read(x: &'static int) { return *x }\nprintln(0)", "input lifetime"),
         ("func<'a> int read(x: &int) { return *x }\nprintln(0)", "must be used on an input"),
-        ("func<'a> read(x: &'a int) -> &'a int { return x }\nprintln(0)", "returning a reference"),
-        ("func<'a> read(x: &'a int) -> &'a int { local = 1; return &local }\nprintln(0)", "returning a reference"),
+        ("func<'a> &'a int read(x: &'a int) { return x }\nprintln(0)", "returning a reference"),
+        ("func<'a> &'a int read(x: &'a int) { local = 1; return &local }\nprintln(0)", "returning a reference"),
         ("func main() { v = 1; bad: &'a int = &v; println(*bad) }", "only supported on function parameters"),
         ("func<'a> int read(x: &'a int) { return *x }\nfunc main() { v = 1; println(read::<'a>(&v)) }", "lifetimes are inferred"),
     ] {

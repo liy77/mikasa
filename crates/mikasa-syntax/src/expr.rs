@@ -92,6 +92,10 @@ pub enum BinOp {
     BitAnd,
     BitOr,
     BitXor,
+    /// `<<`. The amount must be from 0 to 63.
+    Shl,
+    /// `>>`, which keeps the sign.
+    Shr,
 }
 
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +125,8 @@ pub enum AssignOp {
     BitAnd,
     BitOr,
     BitXor,
+    Shl,
+    Shr,
 }
 
 // ===========================================================================
@@ -846,6 +852,9 @@ impl<'a> Parser<'a> {
                 continue;
             }
 
+            // A shift arrives in pieces, since `>>` also closes two generics.
+            let (op, width) = self.shift_ahead().unwrap_or((op, 1));
+
             // Assignment (right assoc). Guard against `=>`: the tokenizer emits
             // a fat arrow as `=` `>`, so a bare `=` followed by `>` is a match
             // arm separator, not an assignment — stop before it.
@@ -857,7 +866,9 @@ impl<'a> Parser<'a> {
                     break;
                 }
                 let start = lhs.span;
-                self.bump();
+                for _ in 0..width {
+                    self.bump();
+                }
                 let value = self.parse_expr_bp(bp_assign())?;
                 let span = Span::merge(start, value.span);
                 lhs = Expr::new(
@@ -908,7 +919,9 @@ impl<'a> Parser<'a> {
                 break;
             }
             let start = lhs.span;
-            self.bump();
+            for _ in 0..width {
+                self.bump();
+            }
             let rhs = self.parse_expr_bp(rbp)?;
             let span = Span::merge(start, rhs.span);
             lhs = Expr::new(
@@ -922,6 +935,25 @@ impl<'a> Parser<'a> {
         }
 
         Some(lhs)
+    }
+
+    /// The shift written at the cursor and how many tokens spell it. The
+    /// pieces must touch: `a < <T>::B` is a comparison.
+    fn shift_ahead(&self) -> Option<(&'static str, usize)> {
+        let first = *self.toks.get(self.pos)?;
+        let second = *self.toks.get(self.pos + 1)?;
+        // Spaces are tokens of the one slice that `toks` borrows from, so
+        // pieces that touch are neighbours in it.
+        if !std::ptr::eq(std::ptr::from_ref(first).wrapping_add(1), second) {
+            return None;
+        }
+        match (first.value.as_str(), second.value.as_str()) {
+            ("<", "<") => Some(("<<", 2)),
+            (">", ">") => Some((">>", 2)),
+            ("<", "<=") => Some(("<<=", 2)),
+            (">", ">=") => Some((">>=", 2)),
+            _ => None,
+        }
     }
 
     fn parse_prefix(&mut self) -> Option<Expr> {
@@ -2470,7 +2502,12 @@ fn bp_range() -> u8 {
     6
 }
 fn bp_unary() -> u8 {
-    20
+    21
+}
+
+/// The amount of a shift, when it is one that an `int` can take.
+pub fn shift(amount: i64) -> Option<u32> {
+    u32::try_from(amount).ok().filter(|by| *by < i64::BITS)
 }
 
 fn assign_op(op: &str) -> Option<AssignOp> {
@@ -2484,6 +2521,8 @@ fn assign_op(op: &str) -> Option<AssignOp> {
         "&=" => AssignOp::BitAnd,
         "|=" => AssignOp::BitOr,
         "^=" => AssignOp::BitXor,
+        "<<=" => AssignOp::Shl,
+        ">>=" => AssignOp::Shr,
         _ => return None,
     })
 }
@@ -2505,11 +2544,13 @@ fn bin_op(op: &str) -> Option<(BinOp, u8, u8)> {
         "|" => (BinOp::BitOr, 15, 16),
         "^" => (BinOp::BitXor, 16, 17),
         "&" => (BinOp::BitAnd, 17, 18),
-        "+" => (BinOp::Add, 18, 19),
-        "-" => (BinOp::Sub, 18, 19),
-        "*" => (BinOp::Mul, 20, 21),
-        "/" => (BinOp::Div, 20, 21),
-        "%" => (BinOp::Rem, 20, 21),
+        "<<" => (BinOp::Shl, 18, 19),
+        ">>" => (BinOp::Shr, 18, 19),
+        "+" => (BinOp::Add, 19, 20),
+        "-" => (BinOp::Sub, 19, 20),
+        "*" => (BinOp::Mul, 21, 22),
+        "/" => (BinOp::Div, 21, 22),
+        "%" => (BinOp::Rem, 21, 22),
         _ => return None,
     })
 }
@@ -2923,6 +2964,8 @@ mod tests {
             ("x &= 2", AssignOp::BitAnd),
             ("x |= 2", AssignOp::BitOr),
             ("x ^= 2", AssignOp::BitXor),
+            ("x <<= 2", AssignOp::Shl),
+            ("x >>= 2", AssignOp::Shr),
         ] {
             let e = expr(src);
             let ExprKind::Assign { op, .. } = e.kind else {

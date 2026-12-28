@@ -82,6 +82,35 @@ fn redirected_check_preserves_location_rows_and_output_streams() {
 }
 
 #[test]
+fn check_refuses_declarations_in_rust_order() {
+    let f = Fixture::new();
+    fs::write(
+        f.0.join("rust.mika"),
+        "func bits(a: int, b: int) -> int {\n    let sum: int = a & b\n    return sum\n}\nfunc main() { println(bits(6, 3)) }\n",
+    )
+    .unwrap();
+    let refused = f.run(&["check", "rust.mika"]);
+    assert_eq!(refused.status.code(), Some(1));
+    let err = String::from_utf8(refused.stderr).unwrap();
+    for part in [
+        "func int bits(...)",
+        "--> rust.mika:1:",
+        "`sum: TYPE = value`",
+        "--> rust.mika:2:5",
+    ] {
+        assert!(err.contains(part), "{part}: {err}");
+    }
+
+    fs::write(
+        f.0.join("mikasa.mika"),
+        "func int bits(a: int, b: int) {\n    sum: int = a & b\n    return sum\n}\nfunc main() { println(bits(6, 3)) }\n",
+    )
+    .unwrap();
+    let passed = f.run(&["check", "mikasa.mika"]);
+    assert!(passed.status.success(), "{passed:?}");
+}
+
+#[test]
 fn redirected_help_doctor_config_and_build_failure_are_plain() {
     let f = Fixture::new();
     let help = f.run(&["--help"]);

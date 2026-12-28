@@ -67,7 +67,7 @@ fn vm_filters_both_import_forms_and_embeds_the_build_choice_in_ast() {
         format!(
             r#"
 #[config(all(target_os = "{}", target_arch = "{}", backend = "vm"))]
-func label() -> string {{ return read("note.txt") }}
+func string label() {{ return read("note.txt") }}
 #[config(not(backend = "vm"))]
 import("absent.mika")
 "#,
@@ -86,7 +86,7 @@ import { read } from fs
 import { grep } from grep
 #[config(backend = "native")]
 import * from "./../nope.rs"
-pub func loaded() -> string { return grep(label(), "system")[0] }
+pub func string loaded() { return grep(label(), "system")[0] }
 "#,
     );
     work.put(

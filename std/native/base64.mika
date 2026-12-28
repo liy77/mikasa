@@ -63,7 +63,7 @@ func base64_encode_stream() {
 
 // False means invalid input; earlier complete chunks may already have been
 // written. No data from an invalid quartet is written.
-func base64_decode_stream() -> bool {
+func bool base64_decode_stream() {
     native_buffer_fill(160000,256,255)
     for i in 0..26 {
         native_byte_set(160065 + i, i)

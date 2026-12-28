@@ -51,6 +51,9 @@ pub fn transpile_source_with_paths(
             mikasa_syntax::visibility::MEMBER_VISIBILITY_ERROR
         );
     }
+    if let Some(one) = mikasa_syntax::spelling::check(src).first() {
+        return format!("compile_error!({:?});", one.located(src));
+    }
     if let Err(error) = mikasa_syntax::property_wrappers::validate_original(src) {
         return format!("compile_error!({:?});", error.to_string());
     }

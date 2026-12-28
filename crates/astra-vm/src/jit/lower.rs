@@ -699,6 +699,15 @@ impl<'a> Lower<'a> {
             BitAnd => self.emit(I::I64And),
             BitOr => self.emit(I::I64Or),
             BitXor => self.emit(I::I64Xor),
+            Shl | Shr => {
+                // Wasm masks the amount. Mikasa refuses one outside 0..=63.
+                self.emit(I::LocalTee(b));
+                self.emit(I::I64Const(63));
+                self.emit(I::I64GtU);
+                self.trap_if();
+                self.emit(I::LocalGet(b));
+                self.emit(if op == Shl { I::I64Shl } else { I::I64ShrS });
+            }
             _ => {
                 self.emit(match op {
                     Eq => I::I64Eq,
@@ -707,7 +716,8 @@ impl<'a> Lower<'a> {
                     Gt => I::I64GtS,
                     Le => I::I64LeS,
                     Ge => I::I64GeS,
-                    Add | Sub | Mul | Div | Rem | BitAnd | BitOr | BitXor | And | Or => {
+                    Add | Sub | Mul | Div | Rem | BitAnd | BitOr | BitXor | Shl | Shr | And
+                    | Or => {
                         unreachable!("checked numeric operator")
                     }
                 });

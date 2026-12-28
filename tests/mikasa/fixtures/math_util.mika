@@ -1,7 +1,7 @@
-func add(a: int, b: int) -> int {
+func int add(a: int, b: int) {
     return a + b
 }
 
-func mul(a: int, b: int) -> int {
+func int mul(a: int, b: int) {
     return a * b
 }

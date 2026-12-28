@@ -1,0 +1,45 @@
+// `&`, `|`, `^`, `<<` and `>>` on integers, the first three on booleans too.
+// `>>` keeps the sign. A shift amount outside 0 to 63 stops the program.
+
+func int pack(red: int, green: int, blue: int) {
+    return red << 16 | green << 8 | blue
+}
+
+func int channel(color: int, at: int) {
+    return color >> at & 255
+}
+
+func main() {
+    let color = pack(18, 52, 86)
+    println("{} {} {} {}", color, channel(color, 16), channel(color, 8), channel(color, 0))
+
+    mut flags = 6
+    flags &= 3
+    println(flags)
+    flags |= 8
+    println(flags)
+    flags ^= 1
+    println(flags)
+    flags <<= 4
+    println(flags)
+    flags >>= 2
+    println(flags)
+
+    let by = 3
+    flags <<= by
+    flags ^= by
+    println(flags)
+    println(-17 >> by)
+    println(1 + 2 << 3)
+    one: int = 1
+    println(one << 63)
+    println(12 & 10 ^ 5 | 1)
+
+    let yes = true
+    mut state = yes & false
+    println(state)
+    state |= yes
+    state ^= false
+    println(state)
+    println(yes ^ state)
+}

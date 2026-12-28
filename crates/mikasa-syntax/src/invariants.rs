@@ -353,7 +353,7 @@ fn scalar_type(expr: &Expr, fields: &BTreeMap<&str, Scalar>) -> Option<Scalar> {
             match (*op, t) {
                 (Add | Sub | Mul | Div | Rem, Int | Float) => Some(t),
                 (Eq | Ne | Lt | Le | Gt | Ge, _) | (And | Or, Bool) => Some(Bool),
-                (BitAnd | BitOr | BitXor, Int | Bool) => Some(t),
+                (BitAnd | BitOr | BitXor, Int | Bool) | (Shl | Shr, Int) => Some(t),
                 _ => None,
             }
         }

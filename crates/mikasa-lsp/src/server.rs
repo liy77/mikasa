@@ -220,6 +220,14 @@ fn source_diagnostics_with_importer(
             });
         }
     }
+    let misspelled = mikasa_syntax::spelling::check(&without_needs);
+    diagnostics.extend(misspelled.iter().map(|one| Diagnostic {
+        range: doc.span_to_range(one.span),
+        severity: Some(DiagnosticSeverity::ERROR),
+        source: Some("mikasa".into()),
+        message: one.message.clone(),
+        ..Default::default()
+    }));
     if without_needs.contains("macro")
         || without_needs.contains("comptime")
         || prog.items.iter().any(|item| {
@@ -234,6 +242,9 @@ fn source_diagnostics_with_importer(
     {
         for error in &prog.errors {
             if error.message == member_error && (precise || member_span.is_some()) {
+                continue;
+            }
+            if misspelled.iter().any(|one| one.message == error.message) {
                 continue;
             }
             let range = doc.span_to_range(error.span);

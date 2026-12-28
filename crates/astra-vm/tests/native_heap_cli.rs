@@ -65,7 +65,7 @@ fn success(result: &Output) {
 }
 
 const COLLECTIONS: &str = r#"
-func nested(depth: int) -> int {
+func int nested(depth: int) {
     mut values: Vec<int> = Vec::new()
     for i in 0..8500 { values.push(i * 3) }
     values[2] = -7
@@ -258,7 +258,7 @@ fn releasing_vectors_restores_the_live_heap_budget() {
     let source = dir.program(
         "reuse.mika",
         r#"
-func use_pages() -> int {
+func int use_pages() {
     mut values: Vec<int> = Vec::new()
     repeat 525000 { values.push(9) }
     return values.len()
@@ -281,42 +281,42 @@ func main() {
 }
 
 const VECTOR_ABI: &str = r#"
-func mark(value: int) -> int {
+func int mark(value: int) {
     println(value)
     return value
 }
 
-func make(value: int) -> Vec<int> {
+func Vec<int> make(value: int) {
     mut owned: Vec<int> = [value]
     return owned
 }
 
-func flags(value: bool) -> Vec<bool> {
+func Vec<bool> flags(value: bool) {
     mut owned: Vec<bool> = [value]
     return owned
 }
 
-func mixed(left: int, input: Vec<int>, mode: Vec<bool>, right: int) -> Vec<int> {
+func Vec<int> mixed(left: int, input: Vec<int>, mode: Vec<bool>, right: int) {
     mut owned = input
     if mode[0] { owned.push(left * 10 + right) }
     return owned
 }
 
-func descend(input: Vec<int>, depth: int) -> Vec<int> {
+func Vec<int> descend(input: Vec<int>, depth: int) {
     if depth == 0 { return input }
     mut next = input
     next.push(depth)
     return descend(next, depth - 1)
 }
 
-func relay(input: Vec<int>) -> Vec<int> { return input }
+func Vec<int> relay(input: Vec<int>) { return input }
 
-func choose(first: Vec<int>, second: Vec<int>, left: bool) -> Vec<int> {
+func Vec<int> choose(first: Vec<int>, second: Vec<int>, left: bool) {
     if left { return first }
     return second
 }
 
-func consume(input: Vec<int>, read_value: bool) -> int {
+func int consume(input: Vec<int>, read_value: bool) {
     if read_value { return input[0] }
     return input.len()
 }
@@ -367,12 +367,12 @@ fn owned_vector_abi_passes_returns_and_reclaims_both_conditional_branches() {
 fn vector_signatures_do_not_turn_integers_or_other_elements_into_handles() {
     let dir = Scratch::new();
     for (i, source) in [
-        "func identity(x: Vec<int>) -> Vec<int> { return x }\nfunc main() { mut bad = identity(1); }",
-        "func forged(x: int) -> Vec<int> { return x }\nfunc main() {}",
-        "func identity(x: Vec<int>) -> Vec<int> { return x }\nfunc main() { mut flags: Vec<bool> = [true]; mut bad = identity(flags); }",
-        "func misdeclared(x: Vec<bool>) -> Vec<int> { return x }\nfunc main() {}",
-        "func main() -> Vec<int> { mut values: Vec<int> = []; return values }",
-        "func identity(x: Vec<int>) -> Vec<int> { return x }\nfunc main() { mut forged = identity(__astra_vec_int_new()); }",
+        "func Vec<int> identity(x: Vec<int>) { return x }\nfunc main() { mut bad = identity(1); }",
+        "func Vec<int> forged(x: int) { return x }\nfunc main() {}",
+        "func Vec<int> identity(x: Vec<int>) { return x }\nfunc main() { mut flags: Vec<bool> = [true]; mut bad = identity(flags); }",
+        "func Vec<int> misdeclared(x: Vec<bool>) { return x }\nfunc main() {}",
+        "func Vec<int> main() { mut values: Vec<int> = []; return values }",
+        "func Vec<int> identity(x: Vec<int>) { return x }\nfunc main() { mut forged = identity(__astra_vec_int_new()); }",
     ]
     .into_iter()
     .enumerate()
@@ -395,7 +395,7 @@ fn a_vector_returned_by_value_keeps_the_same_index_checks() {
     let source = dir.program(
         "bounds-after-return.mika",
         r#"
-func relay(input: Vec<int>) -> Vec<int> { return input }
+func Vec<int> relay(input: Vec<int>) { return input }
 func main() {
     mut original: Vec<int> = [4]
     mut returned = relay(original)

@@ -201,7 +201,7 @@ fn debug_requires_io_and_compiled_backend_rejects_tuples_and_handles() {
     assert!(String::from_utf8_lossy(&bad.stderr).contains("capability io"));
     dir.write(
         "pure_type.mika",
-        "func f() -> Pure<int> { return dbg(7) }\nfunc main() {}",
+        "func Pure<int> f() { return dbg(7) }\nfunc main() {}",
     );
     let bad = native_check("pure_type.mika");
     assert!(!bad.status.success());

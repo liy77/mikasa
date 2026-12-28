@@ -7,6 +7,8 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 
 ### Added
 - `mikasa build --backend native APP.mika` makes a Windows program from a MocidaUI app: the native host with the interface, icon and version inside, and the background programs of `<app>.sidecar` compiled ahead of time into `runtime/`. The new `mikasa-rt` runs them, so the app needs neither the compiler nor the sources.
+- `&`, `|`, `^`, `<<` and `>>`, with `&=`, `|=`, `^=`, `<<=` and `>>=`, in the VM, the JIT and AOT, as generated Rust already had. The first three also take booleans. A shift amount outside 0 to 63 stops the program. See [the example](examples/native/bits.mika).
+- VM and AOT: a `static` that changes. `static mut COUNT: i32 = 0`, `AtomicI32`, `AtomicBool` and the other atomic numbers keep one value for the whole program, with `load`, `store`, `swap`, `fetch_add` and `fetch_sub`. See [the example](examples/native/statics.mika).
 - `@c`: any C signature with up to 16 mixed arguments, pointers, structs in checked memory, UTF-8 and UTF-16 text, callbacks and COM-style methods, in the VM, the JIT, hosted AOT and generated Rust. `#[link(name = "user32")]` opens a library of the operating system, and `extern "system"` is accepted.
 - VM, JIT and AOT: `const` and literal `static`, `let`, `let … else`, tuple bindings, and `match` with ranges, tuples, guards, `name @ pattern`, negative numbers, `return`/`break`/`continue` arms and enum variants with named or several fields. AOT also takes `if let … { return }`. See [the example](examples/native/rust_forms.mika).
 - `mikasa jq` runs the whole jq language; the simple filters keep their faster route. `mikasa grep` has `-o`, `-l`, `-A`, `-B`, `-C` and `-r`. `mikasa sed` takes line and pattern ranges: `10,20p`, `$d`, `/from/,/to/p`.
@@ -15,6 +17,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - `@http`: connection reuse, HTTP/2, `start`/`wait`/`read_line` for streamed and side by side requests, `download`, `body_file`, `append_body`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connect_ahead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
 
 ### Changed
+- `func name(...) -> T` and `let name: T = value` are errors in `mikasa check`, the editor and every backend, and the message gives the line to write: `func T name(...)`, `name: T = value`. `fn` and the arrows inside types are as before.
 - The library is named in `snake_case`: `Fs::read_bytes`, `Buffer::from_bytes`, `text.to_bytes()`. The camelCase names still build; each prints one warning a file with the present name. A name the program declares itself is left alone.
 - The words of the language are `snake_case` too: `will_set`, `did_set`, `new_value`, `old_value` and `build_block`. The old spellings still build. Markers keep theirs: `@propertyWrapper`, `@resultBuilder`.
 - Native: a vector takes its storage from a pool of freed pages instead of asking the system each time. 100,000 short vectors went from 1,582 ms to 2 ms on Windows.

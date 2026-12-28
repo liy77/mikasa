@@ -15,6 +15,7 @@ mod float;
 mod image;
 mod output;
 mod runtime;
+mod statics;
 mod threads;
 mod x64;
 
@@ -26,7 +27,9 @@ use crate::native_contract::{
     NATIVE_FS_NAMES_GET, NATIVE_FS_NAMES_LEN, NATIVE_FS_READ, NATIVE_FS_STATUS, NATIVE_FS_WRITE,
     NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_PACK, NATIVE_TEXT_SLICE, NATIVE_TEXT_UNPACK,
 };
-use crate::native_ir::{compound, fold_integers, vector::VecOp, Layout, Output, Scalar as Ty};
+use crate::native_ir::{
+    compound, fold_integers, takes_booleans, vector::VecOp, Layout, Output, Scalar as Ty,
+};
 use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp};
 use mikasa_syntax::program::{Param, Program};
 use runtime::Runtime;
@@ -214,6 +217,8 @@ struct Compiler<'ast> {
     code: Code,
     rt: Runtime,
     atomic_bank: Option<Label>,
+    /// The cells of the program's static items, and how many there are.
+    statics: Option<(Label, u32)>,
     threads: Option<threads::Threads>,
     frame: Frame<'ast>,
     /// The function being compiled, for its messages.
@@ -231,6 +236,7 @@ impl<'ast> Compiler<'ast> {
             code,
             rt,
             atomic_bank: None,
+            statics: None,
             threads: None,
             frame: Frame::default(),
             function: "main",
@@ -294,6 +300,7 @@ impl<'ast> Compiler<'ast> {
             strings: self.rt.string_data(),
             files: self.rt.fs_data(),
             atomic,
+            statics: self.statics.map(|(label, cells)| (label, cells * 8)),
             threads,
             time: self.rt.time_imports(),
         };
@@ -818,7 +825,9 @@ impl<'ast> Compiler<'ast> {
                 } else {
                     self.expr(value)?.expect(local.ty, "assignment")?;
                     if let Some(op) = bin {
-                        local.ty.expect(Ty::Int, "compound assignment")?;
+                        if local.ty != Ty::Bool || !takes_booleans(op) {
+                            local.ty.expect(Ty::Int, "compound assignment")?;
+                        }
                         if let Some(operation) = accumulator(op) {
                             // Fetch the place only after rhs has run, as in
                             // ordinary compound assignment. An overflow exits
@@ -889,6 +898,9 @@ impl<'ast> Compiler<'ast> {
                     let entry = self.rt.time_entry(&mut self.code, op);
                     let (params, result) = op.signature();
                     return self.call_fn(name, entry, params.len(), result, args, |_, _| Ty::Int);
+                }
+                if mikasa_syntax::rust_forms::statics::arity(name).is_some() {
+                    return self.static_cell(name, args);
                 }
                 if crate::native_sync::arity(name).is_some() {
                     return self.thread_intrinsic(name, args);
@@ -1234,8 +1246,11 @@ impl<'ast> Compiler<'ast> {
             self.float_binary(left, op)?;
             return Ok(left);
         }
-        left.expect(Ty::Int, "integer operator")?;
+        if left != Ty::Bool || !takes_booleans(op) {
+            left.expect(Ty::Int, "integer operator")?;
+        }
         if let Some(rhs) = literal {
+            Ty::Int.expect(left, "binary operands")?;
             self.integer_literal(op, rhs)?;
         } else if let ExprKind::Ident(name) = &rhs.kind {
             let local = self.frame.local(name)?;
@@ -1261,7 +1276,7 @@ impl<'ast> Compiler<'ast> {
             self.load_rhs(left, rhs, "binary operands")?;
             self.integer(op)?;
         }
-        Ok(Ty::Int)
+        Ok(left)
     }
 
     fn compare_values(
@@ -1380,6 +1395,18 @@ impl<'ast> Compiler<'ast> {
             }
             (Div | Rem, 0) => {
                 self.code.jump(self.rt.arithmetic_error);
+                return Ok(());
+            }
+            (Shl | Shr, _) => {
+                match mikasa_syntax::expr::shift(rhs) {
+                    Some(0) => {}
+                    // shl/sar rax,imm8
+                    Some(by) => {
+                        let form = if op == Shl { 0xe0 } else { 0xf8 };
+                        self.code.emit(&[0x48, 0xc1, form, by as u8]);
+                    }
+                    None => self.code.jump(self.rt.arithmetic_error),
+                }
                 return Ok(());
             }
             (Div | Rem, _) => {
@@ -1580,6 +1607,13 @@ impl<'ast> Compiler<'ast> {
             BinOp::BitAnd => self.code.emit(&[0x48, 0x21, 0xc8]),
             BinOp::BitOr => self.code.emit(&[0x48, 0x09, 0xc8]),
             BinOp::BitXor => self.code.emit(&[0x48, 0x31, 0xc8]),
+            BinOp::Shl | BinOp::Shr => {
+                // Unsigned, so one comparison also refuses a negative amount.
+                self.code.emit(&[0x48, 0x83, 0xf9, 63]); // cmp rcx,63
+                self.code.branch(Cond::Above, self.rt.arithmetic_error);
+                let form = if op == BinOp::Shl { 0xe0 } else { 0xf8 };
+                self.code.emit(&[0x48, 0xd3, form]); // shl/sar rax,cl
+            }
             BinOp::Div | BinOp::Rem => {
                 let divide = self.code.label();
                 self.code.emit(&[0x48, 0x85, 0xc9]); // test rcx,rcx

@@ -8,7 +8,7 @@
 use crate::{
     ast::Span,
     config::{closer, opener, Lexeme},
-    expr::{parse_complete_expr, BinOp, Expr, ExprKind, Literal, StrPart, UnOp},
+    expr::{parse_complete_expr, shift, BinOp, Expr, ExprKind, Literal, StrPart, UnOp},
     tokenizer::{kind::TokenKind, tokenizer::Tokenizer},
 };
 use std::{borrow::Cow, collections::BTreeMap, fmt, ops::Range};
@@ -785,7 +785,9 @@ fn infer(e: &Expr, depth: usize, context: &Context) -> Result<Type, ComptimeErro
                     | BinOp::Rem
                     | BinOp::BitAnd
                     | BinOp::BitOr
-                    | BinOp::BitXor,
+                    | BinOp::BitXor
+                    | BinOp::Shl
+                    | BinOp::Shr,
                     Type::Int,
                 ) => Ok(Type::Int),
                 _ => Err(mismatch()),
@@ -897,6 +899,8 @@ fn eval(e: &Expr, context: &Context) -> Result<Value, ComptimeError> {
                 BinOp::BitAnd => Some(a & b),
                 BinOp::BitOr => Some(a | b),
                 BinOp::BitXor => Some(a ^ b),
+                BinOp::Shl => shift(b).map(|by| a << by),
+                BinOp::Shr => shift(b).map(|by| a >> by),
                 _ => return comparison(*op, a, b).map(Value::Bool).ok_or_else(invalid),
             }
             .map(Value::Int)

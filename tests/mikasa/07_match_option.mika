@@ -1,6 +1,6 @@
 import("harness.mika")
 
-func describe(n: int) -> int {
+func int describe(n: int) {
     return match n {
         0 => 0,
         1 | 2 => 1,

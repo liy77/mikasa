@@ -44,7 +44,7 @@ the file. If the Mocida host is unavailable, Astra prints the command.
 Example:
 
 ```mika
-func sum_to(n: int) -> int {
+func int sum_to(n: int) {
     mut total = 0
     for i in 1..n {
         total += i

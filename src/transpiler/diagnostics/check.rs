@@ -128,6 +128,22 @@ fn check_file(path: &str, diags: &mut Vec<Diag>) {
         return;
     }
 
+    let misspelled = mikasa_syntax::spelling::check(&src);
+    if !misspelled.is_empty() {
+        let lines = SourceLines::new(&src);
+        diags.extend(misspelled.into_iter().map(|one| {
+            let (line, col) = lines.locate(one.span.start as usize);
+            Diag {
+                severity: Severity::Error,
+                path: path.to_owned(),
+                line,
+                col,
+                message: one.message,
+            }
+        }));
+        return;
+    }
+
     let file = Path::new(path);
     let selected = crate::transpiler::build::configuration::with_target(
         Path::new("./dist/rust"),

@@ -541,8 +541,8 @@ VM comum, em fonte ou artefato. Seleção literal de linhas; pode ignorar maiús
 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-utilities.md)
 
-- [`func grep(text: string, pattern: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/grep.mika#L20)
-- [`func grep_select(text: string, pattern: string, ignore_case: bool, invert: bool) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/grep.mika#L24)
+- [`func Vec<String> grep(text: string, pattern: string)`](https://github.com/liy77/mikasa/blob/main/std/grep.mika#L20)
+- [`func Vec<String> grep_select(text: string, pattern: string, ignore_case: bool, invert: bool)`](https://github.com/liy77/mikasa/blob/main/std/grep.mika#L24)
 
 ## awk
 
@@ -550,8 +550,8 @@ VM comum, em fonte ou artefato. Selecione uma coluna por registro. Zero devolve 
 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-utilities.md)
 
-- [`func awk_field(record: string, field: int, separator: string) -> string`](https://github.com/liy77/mikasa/blob/main/std/awk.mika#L25)
-- [`func awk(text: string, field: int, separator: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/awk.mika#L29)
+- [`func string awk_field(record: string, field: int, separator: string)`](https://github.com/liy77/mikasa/blob/main/std/awk.mika#L25)
+- [`func Vec<String> awk(text: string, field: int, separator: string)`](https://github.com/liy77/mikasa/blob/main/std/awk.mika#L29)
 
 ## fd
 
@@ -559,8 +559,8 @@ VM comum, em fonte ou artefato. Busque nomes de arquivos regulares por trecho li
 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-utilities.md)
 
-- [`func fd(root: string, pattern: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/fd.mika#L2)
-- [`func fd_all(root: string, pattern: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/fd.mika#L6)
+- [`func Vec<String> fd(root: string, pattern: string)`](https://github.com/liy77/mikasa/blob/main/std/fd.mika#L2)
+- [`func Vec<String> fd_all(root: string, pattern: string)`](https://github.com/liy77/mikasa/blob/main/std/fd.mika#L6)
 
 ## du
 
@@ -568,7 +568,7 @@ VM comum, em fonte ou artefato. Some bytes lógicos de arquivos regulares, não 
 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-utilities.md)
 
-- [`func du(root: string) -> int`](https://github.com/liy77/mikasa/blob/main/std/du.mika#L3)
+- [`func int du(root: string)`](https://github.com/liy77/mikasa/blob/main/std/du.mika#L3)
 
 ## jq
 
@@ -576,8 +576,8 @@ VM comum, em fonte ou artefato. Retorne fragmentos compactos para os seletores a
 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-utilities.md)
 
-- [`func jq(doc: string, query: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/jq.mika#L92)
-- [`func jq_raw(doc: string, query: string) -> Vec<String>`](https://github.com/liy77/mikasa/blob/main/std/jq.mika#L96)
+- [`func Vec<String> jq(doc: string, query: string)`](https://github.com/liy77/mikasa/blob/main/std/jq.mika#L92)
+- [`func Vec<String> jq_raw(doc: string, query: string)`](https://github.com/liy77/mikasa/blob/main/std/jq.mika#L96)
 
 ## csv
 
@@ -594,7 +594,7 @@ Somente nativo direto Linux x86-64. Codifique ou decodifique da entrada padrão 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/mikasa-native-base64.md)
 
 - [`func base64_encode_stream()`](https://github.com/liy77/mikasa/blob/main/std/native/base64.mika#L6)
-- [`func base64_decode_stream() -> bool`](https://github.com/liy77/mikasa/blob/main/std/native/base64.mika#L50)
+- [`func bool base64_decode_stream()`](https://github.com/liy77/mikasa/blob/main/std/native/base64.mika#L50)
 
 ## zlib
 

@@ -233,7 +233,7 @@ fn native_atomic_is_not_a_pure_or_general_vm_library() {
         "import { atomic_load } from atomic\n#[needs()]\nfunc int read() { return atomic_load(0) }\nfunc main() { println(read()) }\n",
         "import { atomic_load } from atomic\nfunc int atomic_load(index: int) { return 100 }\nfunc main() {}\n",
         "import { AtomicInt } from atomic\nfunc main() {}\n",
-        "import { Ordering } from @atomic\nfunc main() {}\n",
+        "import { Ordering, fence } from @atomic\nfunc main() {}\n",
         "import { AtomicPtr } from @atomic\nfunc main() {}\n",
         "import { Mutex } from sync\nfunc main() {}\n",
         "import * from atomic\nfunc main() {}\n",

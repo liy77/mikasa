@@ -166,7 +166,7 @@ fn contract_scalar_operators_include_float_and_bool_comparisons() {
 fn arrow_return_contract_runs_after_defer_cleanup() {
     let case = Case::new(
         r#"
-func check(x: int) -> int ensures { result > old(x) } {
+func int check(x: int) ensures { result > old(x) } {
     defer { println("cleanup") }
     return x
 }

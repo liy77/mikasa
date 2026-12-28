@@ -409,7 +409,7 @@ fn stream_operations_are_effectful_typed_and_linux_only() {
     let dir = Scratch::new();
     for (i, (text, target, diagnostic)) in [
         (
-            "func secret() -> Pure<int> { return native_argc() }\nfunc main() {}",
+            "func Pure<int> secret() { return native_argc() }\nfunc main() {}",
             "linux-x86_64",
             "Pure function",
         ),

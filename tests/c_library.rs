@@ -81,7 +81,7 @@ import { missing } from missing
 func int32 add(x: int32, y: i32) { return x + y }
 
 #[needs()]
-func scale(x: f32, y: float32) -> f32 { return x * y }
+func f32 scale(x: f32, y: float32) { return x * y }
 
 #[needs()]
 func void empty() {}

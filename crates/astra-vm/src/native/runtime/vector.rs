@@ -605,7 +605,7 @@ mod tests {
     #[test]
     fn mapping_grows_moves_and_stays_private_through_recursion_and_stream_io() {
         let out = run(r#"
-func echo(depth: int) -> int {
+func int echo(depth: int) {
     mut v: Vec<int> = __astra_vec_int_new()
     for i in 0..5000 { v = __astra_vec_push(v, i * 3) }
     mut nested = 0

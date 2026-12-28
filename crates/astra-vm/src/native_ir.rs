@@ -291,6 +291,11 @@ impl Output {
     }
 }
 
+/// `&`, `|` and `^` take two booleans as well as two integers.
+pub(crate) fn takes_booleans(op: BinOp) -> bool {
+    matches!(op, BinOp::BitAnd | BinOp::BitOr | BinOp::BitXor)
+}
+
 pub(crate) fn compound(op: AssignOp) -> Option<mikasa_syntax::expr::BinOp> {
     Some(match op {
         AssignOp::Plain => return None,
@@ -302,6 +307,8 @@ pub(crate) fn compound(op: AssignOp) -> Option<mikasa_syntax::expr::BinOp> {
         AssignOp::BitAnd => BinOp::BitAnd,
         AssignOp::BitOr => BinOp::BitOr,
         AssignOp::BitXor => BinOp::BitXor,
+        AssignOp::Shl => BinOp::Shl,
+        AssignOp::Shr => BinOp::Shr,
     })
 }
 
@@ -353,6 +360,8 @@ pub(crate) fn fold_integers(op: BinOp, a: i64, b: i64) -> Option<(Scalar, Option
         BitAnd => Some(a & b),
         BitOr => Some(a | b),
         BitXor => Some(a ^ b),
+        Shl => mikasa_syntax::expr::shift(b).map(|by| a << by),
+        Shr => mikasa_syntax::expr::shift(b).map(|by| a >> by),
         _ => {
             let value = match op {
                 Eq => a == b,
