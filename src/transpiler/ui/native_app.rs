@@ -3,19 +3,24 @@
 //! The program is the `mui-native` host carrying the interface, its icon and its version. The
 //! background programs named in `<app>.sidecar` are compiled ahead of time into `runtime/`, next
 //! to `mikasa-rt`, which runs them. Neither the compiler nor the sources are needed afterwards.
+#[cfg(all(windows, target_arch = "x86_64"))]
 use super::resources::{self, Entry};
+#[cfg(all(windows, target_arch = "x86_64"))]
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
 /// Where the runtime and the compiled programs go, beside the app.
 const RUNTIME: &str = "runtime";
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
 struct Command {
     services: bool,
     timeout: u64,
     source: String,
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
 /// Reads `mikasa run [--services] [--timeout-seconds N] FILE.mika`; None for any other command.
 fn mikasa_run(command: &str) -> Option<Command> {
     let mut words = command.split_whitespace();
@@ -38,6 +43,7 @@ fn mikasa_run(command: &str) -> Option<Command> {
     (!out.source.is_empty()).then_some(out)
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
 /// The sidecar with each Mikasa program replaced by its compiled form, and the programs to compile.
 fn compiled_sidecar(text: &str) -> (String, Vec<(String, String, bool)>) {
     let mut programs: Vec<(String, String, bool)> = Vec::new();
@@ -73,15 +79,18 @@ fn compiled_sidecar(text: &str) -> (String, Vec<(String, String, bool)>) {
     (out, programs)
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
 /// The first of these files that exists.
 fn first(paths: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> {
     paths.into_iter().find(|p| p.is_file())
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
 fn beside_me(name: &str) -> Option<PathBuf> {
     Some(std::env::current_exe().ok()?.with_file_name(name))
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
 fn host() -> Result<PathBuf, String> {
     let named = std::env::var_os("MUI_NATIVE_BIN").map(PathBuf::from);
     let built = super::find_mocida_rs().into_iter().flat_map(|ws| {
@@ -102,6 +111,7 @@ fn host() -> Result<PathBuf, String> {
     })
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
 fn runtime() -> Result<PathBuf, String> {
     let named = std::env::var_os("MIKASA_RT_BIN").map(PathBuf::from);
     first(named.into_iter().chain(beside_me("mikasa-rt.exe"))).ok_or_else(|| {
@@ -109,6 +119,7 @@ fn runtime() -> Result<PathBuf, String> {
     })
 }
 
+#[cfg(all(windows, target_arch = "x86_64"))]
 /// Writes a file whole. What is already there and the same stays, so a running app is not disturbed.
 fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if std::fs::read(path).is_ok_and(|now| now == bytes) {
@@ -123,6 +134,7 @@ fn put(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })
 }
 
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
 /// Marks a program as one with windows of its own: started from the desktop it opens no console.
 fn without_console(image: &mut [u8]) -> Result<(), String> {
     let at = image
@@ -138,12 +150,13 @@ fn without_console(image: &mut [u8]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(not(all(windows, target_arch = "x86_64")))]
+pub fn build(_: &Path, _: Option<&Path>, _: &Path) -> Result<PathBuf, String> {
+    Err("native MocidaUI apps are built on Windows x64 for now; use --backend rust".into())
+}
+
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub fn build(file: &Path, output: Option<&Path>, dist: &Path) -> Result<PathBuf, String> {
-    if !cfg!(all(windows, target_arch = "x86_64")) {
-        return Err(
-            "native MocidaUI apps are built on Windows x64 for now; use --backend rust".into(),
-        );
-    }
     let read = |p: &Path| std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()));
     let ui = read(file)?;
     let doc = mui_syntax::parse(&ui);

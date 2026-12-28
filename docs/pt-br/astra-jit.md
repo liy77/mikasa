@@ -11,7 +11,10 @@ O JIT e o AOT compartilham a resolução de funções, os tipos escalares e
 a verificação de contratos, efeitos e empréstimos. No JIT, uma representação
 intermediária tipada resolve também variáveis, chamadas e controle de fluxo
 antes de gerar Wasm. Ela não gera um ELF ou PE só para validar a fonte.
-O JIT aceita esse subconjunto no Linux e no Windows x86-64. Seu limite de
+O JIT usa o sistema e a arquitetura do processo atual com `backend = "native"`.
+Ele exige um backend nativo do Cranelift. No macOS, pode executar o código
+verificado sem gerar um executável Mach-O. Os alvos AOT continuam sendo
+Linux e Windows x86-64. Seu limite de
 pilha é imposto pelo Wasmtime, não pelos slots físicos do AOT. Não executa artefatos
 `.ast`, bibliotecas Cargo ou módulos Wasm de terceiros. Não fornece WASI,
 acesso a arquivos ou rede ao guest; a importação do host é a saída de texto.

@@ -32,18 +32,23 @@ fn engines(dir: &Dir, main: &Path) -> Vec<(&'static str, Output)> {
     };
     let exe = dir.0.join(format!("bits{}", env::consts::EXE_SUFFIX));
     let _ = fs::remove_file(&exe);
-    let built = Command::new(env!("CARGO_BIN_EXE_astra"))
-        .arg("native")
-        .arg(main)
-        .arg("-o")
-        .arg(&exe)
-        .output()
-        .unwrap();
+    let can_run = cfg!(all(
+        target_arch = "x86_64",
+        any(target_os = "linux", windows)
+    ));
+    let mut builder = Command::new(env!("CARGO_BIN_EXE_astra"));
+    builder.arg("native");
+    if !can_run {
+        builder.args(["--target", "linux-x86_64"]);
+    }
+    let built = builder.arg(main).arg("-o").arg(&exe).output().unwrap();
     assert!(built.status.success(), "{built:?}");
-    let mut all = vec![
-        ("vm", astra("run")),
-        ("aot", Command::new(&exe).output().unwrap()),
-    ];
+    let mut all = vec![("vm", astra("run"))];
+    if can_run {
+        all.push(("aot", Command::new(&exe).output().unwrap()));
+    } else {
+        assert!(fs::read(&exe).unwrap().starts_with(b"\x7fELF"));
+    }
     if cfg!(feature = "jit") {
         all.push(("jit", astra("jit")));
     }

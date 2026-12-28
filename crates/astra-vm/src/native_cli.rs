@@ -52,13 +52,18 @@ pub(crate) fn target(name: Option<&str>) -> Result<Target, String> {
     }
 }
 
-pub(crate) fn config(file: &Path, target: Target) -> Result<ConfigTarget<'static>, String> {
+pub(crate) fn check_source_path(file: &Path) -> Result<(), String> {
     if !matches!(
         file.extension().and_then(OsStr::to_str),
         Some("mika" | "crs")
     ) {
         return Err("native compilation expects .mika (or legacy .crs) source".into());
     }
+    Ok(())
+}
+
+pub(crate) fn config(file: &Path, target: Target) -> Result<ConfigTarget<'static>, String> {
+    check_source_path(file)?;
     Ok(match target {
         Target::LinuxX64 => ConfigTarget::new("linux", "x86_64", "unix", "native"),
         Target::WindowsX64 => ConfigTarget::new("windows", "x86_64", "windows", "native"),

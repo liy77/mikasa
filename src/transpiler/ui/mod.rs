@@ -21,6 +21,7 @@ pub mod format;
 mod mocida_env;
 pub mod native_app;
 mod project_graphics;
+#[cfg(any(test, all(windows, target_arch = "x86_64")))]
 mod resources;
 
 use colored::Colorize;

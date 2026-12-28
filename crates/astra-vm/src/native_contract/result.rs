@@ -100,11 +100,8 @@ fn pair(
                 }
             }
             b'>' => depth = depth.checked_sub(1).ok_or_else(fail)?,
-            b',' if depth == 0 => {
-                if split.replace(i).is_some() {
-                    return Err(fail());
-                }
-            }
+            b',' if depth == 0 && split.is_some() => return Err(fail()),
+            b',' if depth == 0 => split = Some(i),
             _ => {}
         }
     }

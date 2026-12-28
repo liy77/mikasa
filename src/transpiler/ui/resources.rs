@@ -1,4 +1,5 @@
 //! Resources of a Windows program: its icon, its version and the data it carries.
+#[cfg(all(windows, target_arch = "x86_64"))]
 use std::path::Path;
 
 pub enum Name {
@@ -73,9 +74,7 @@ pub fn icon(ico: &[u8]) -> Result<Vec<Entry>, String> {
 /// One block of a version resource; its length comes first and it ends on four bytes.
 fn block(key: &str, text: bool, value: &[u8], children: &[Vec<u8>]) -> Vec<u8> {
     fn pad(v: &mut Vec<u8>) {
-        while v.len() % 4 != 0 {
-            v.push(0);
-        }
+        v.resize(v.len().next_multiple_of(4), 0);
     }
     let mut out = vec![0, 0];
     let size = if text { value.len() / 2 } else { value.len() };
@@ -143,7 +142,7 @@ pub fn version(name: &str) -> Entry {
 }
 
 /// Adds the entries to the program at `path`; all of them or none.
-#[cfg(windows)]
+#[cfg(all(windows, target_arch = "x86_64"))]
 pub fn write(path: &Path, entries: &[Entry]) -> Result<(), String> {
     use std::ffi::c_void;
     #[link(name = "kernel32")]
@@ -204,11 +203,6 @@ pub fn write(path: &Path, entries: &[Entry]) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
-pub fn write(_: &Path, _: &[Entry]) -> Result<(), String> {
-    Err("Windows programs are written on Windows".into())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -231,9 +225,20 @@ mod tests {
             (&out[0].bytes[..], &out[1].bytes[..]),
             (&b"abc"[..], &b"de"[..])
         );
+        assert!(matches!(out[0].name, Name::Id(1)));
+        assert!(matches!(out[1].name, Name::Id(2)));
+        assert!(matches!(out[2].name, Name::Id(APP_ICON)));
         assert_eq!(out[2].bytes.len(), 6 + 2 * 14);
         assert_eq!((out[2].bytes[18], out[2].bytes[32]), (1, 2));
         assert!(icon(&ico[..40]).is_err() && icon(b"\x89PNG").is_err());
+    }
+
+    #[test]
+    fn data_keeps_the_host_lookup_key_and_bytes() {
+        let item = Entry::data("MIKA_UI", b"view {}".to_vec());
+        assert!(matches!(item.name, Name::Text("MIKA_UI")));
+        assert_eq!(item.kind, DATA);
+        assert_eq!(item.bytes, b"view {}");
     }
 
     #[test]

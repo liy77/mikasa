@@ -106,16 +106,18 @@ mod platform {
             return 0;
         }
         let fd = stdin.as_raw_fd();
-        let mut count: libc::c_int = 0;
-        if unsafe { libc::ioctl(fd, libc::FIONREAD, &mut count) } == 0 && count > 0 {
-            return i64::from(count);
-        }
         let mut probe = libc::pollfd {
             fd,
             events: libc::POLLIN,
             revents: 0,
         };
         let ready = unsafe { libc::poll(&mut probe, 1, 0) };
+        // Sample the byte count last. A write between FIONREAD and poll
+        // used to be reported as a one-byte EOF notification.
+        let mut count: libc::c_int = 0;
+        if unsafe { libc::ioctl(fd, libc::FIONREAD, &mut count) } == 0 && count > 0 {
+            return i64::from(count);
+        }
         // HUP on an empty pipe (or a ready file at EOF) must wake the event
         // loop so its next read observes zero instead of spinning.
         i64::from(ready > 0 && probe.revents & (libc::POLLIN | libc::POLLHUP) != 0)

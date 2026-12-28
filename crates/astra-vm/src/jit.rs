@@ -15,6 +15,7 @@ mod text;
 
 use crate::native_ir::vector::host::Heap;
 use crate::{loader, native_cli, native_contract, native_ir};
+use mikasa_syntax::config::ConfigTarget;
 use std::{io::Write, path::Path, time::Instant};
 use wasmtime::{Caller, Config, Engine, Linker, Module, Store, Strategy, Trap, TypedFunc};
 
@@ -39,8 +40,10 @@ impl JitProgram {
     pub fn compile(path: &Path) -> Result<Self, String> {
         // Use the native contract and scalar rules without generating an
         // AOT image or invoking the x86 emitter to validate the source.
-        let target = native_cli::target(None)?;
-        let mut resolved = loader::resolve_native_source(path, native_cli::config(path, target)?)?;
+        // The JIT shares native cfg predicates but Cranelift targets this
+        // process. In particular, macOS does not need a PE or ELF emitter.
+        native_cli::check_source_path(path)?;
+        let mut resolved = loader::resolve_native_source(path, ConfigTarget::host("native"))?;
         if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
             return Err("direct foreign Rust/Wasm imports are not supported by the JIT".into());
         }

@@ -218,14 +218,28 @@ fn loopback_body_delay_is_bounded() {
     let fixture = Fixture::new();
     let wanted = listener();
     let url = origin(&wanted);
-    let path = source(&fixture, &format!("{url}/fixture"), 70, 8);
+    let path = source(&fixture, &format!("{url}/fixture"), 1000, 8);
     let server = thread::spawn(move || {
         let mut socket = accept(&wanted);
         receive_request(&mut socket);
         socket
             .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n")
             .unwrap();
-        thread::sleep(Duration::from_millis(380));
+        // Hold the body until the client cancels. A separate upper bound
+        // keeps a broken deadline from hanging the test indefinitely.
+        socket
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        let mut byte = [0u8; 1];
+        match socket.read(&mut byte) {
+            Ok(0) => {}
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
+                ) => {}
+            result => panic!("expected the client to abandon the pending body: {result:?}"),
+        }
     });
     let out = astra(&["run-guarded", "--allow-http-origin", &url], &path, None);
     assert_eq!(stdout(&out).trim(), "http_deadline");
