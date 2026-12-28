@@ -901,6 +901,55 @@ export function exampleCatalog(){
     .flatMap(([tab,spec])=>spec.choices.map(([mode,title])=>({tab,mode,title,engine:tab==='outcome'&&browserAsync.has(mode)?'browser':'wasm',state:{...initial[tab],mode}})));
 }
 
+
+const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[\s_:.-]/g,'');
+
+// Keep the visible lessons and the native recipes in one searchable list.
+export function exampleLibrary(runtime,pt){
+  const t=(en,br)=>pt?br:en;
+  const labels={cleanup:t('Cleanup','Liberação'),retry:t('Retry policy','Retentativas'),deadline:t('Deadline','Prazo'),
+    rt:t('State & tasks','Estado e tarefas'),fx:t('Generics & closures','Genéricos e closures')};
+  const topics={create:t('Create','Criar'),errors:t('Errors','Erros'),time:t('Time','Tempo'),
+    concurrency:t('Concurrency','Concorrência'),scope:t('Services','Serviços'),runtime:t('Runtime','Execução')};
+  const groups=new Map();
+  const add=(group,item,aliases)=>{
+    if(!groups.has(group))groups.set(group,[]);
+    groups.get(group).push({...item,group,keys:[item.title,group,item.tab,...aliases].map(normalize)});
+  };
+  const byMode=new Map(exampleCatalog().map(item=>[item.mode,item]));
+  for(const [en,br,ids] of demoGroups){
+    for(const id of ids){
+      add(t(en,br),byMode.get(id),[en,br]);
+      byMode.delete(id);
+    }
+  }
+  for(const item of byMode.values()){
+    const category=outcomeChoices.find(([id])=>id===item.mode)?.[2];
+    add(labels[item.tab]??t(...operationGroups[category]),item,[item.engine]);
+  }
+  for(const [tab,recipes] of [['rt',runtime.catalog],['fx',runtime.typedCatalog]]){
+    for(const sample of recipes){
+      const group=tab==='rt'?labels.rt+' · '+topics[sample.group]:labels.fx;
+      add(group,{tab,sample,title:t(sample.en,sample.pt)},[sample.id,tab+'.'+sample.id,sample.en,sample.pt,
+        ...sample.names,...sample.steps.map(([name])=>name),...(tab==='rt'?['EffectRuntime',...sample.names.map(name=>'EffectRuntime.'+name)]:[])]);
+    }
+  }
+  return [...groups.values()].flat();
+}
+
+export function resolveExample(catalog,query){
+  const recipe=/^(rt|ts|fx)\.(.*)$/.exec(query);
+  if(recipe){
+    const items=catalog.filter(item=>item.tab===(recipe[1]==='fx'?'fx':'rt'));
+    return items.find(item=>item.sample.id===recipe[2])??items[0];
+  }
+  const key=normalize(query);
+  // Prefer the plain method (map) over the plan operator (Effect::map).
+  return catalog.find(item=>!item.sample&&normalize(item.title)===key)
+    ??catalog.find(item=>!item.sample&&normalize(item.title)==='effect'+key)
+    ??catalog.find(item=>item.mode===18);
+}
+
 function create(tag,attrs={},text=''){
   const el=document.createElement(tag);
   for(const [name,value] of Object.entries(attrs)){
@@ -929,19 +978,11 @@ function mountOperationPicker(wrapper,native,caption,choices,onChange,t,icons=op
   const chevron=create('span',{class:'effect-picker-chevron','aria-hidden':'true'});
   chevron.innerHTML=glyph('<path d="m6 9 6 6 6-6"/>');button.append(displayed,chevron);
   const list=create('div',{role:'listbox',id:caption.id+'-list','aria-labelledby':caption.id,class:'effect-picker-list',hidden:''});
-  const groups=new Map();
-  function container(group){
-    if(!group)return list;
-    if(groups.has(group))return groups.get(group);
-    const names=operationGroups[group],section=create('div',{role:'group','aria-label':t(...names),class:'effect-picker-group'});
-    section.append(create('div',{'aria-hidden':'true',class:'effect-picker-group-title'},t(...names)));
-    groups.set(group,section);list.append(section);return section;
-  }
-  const items=choices.map(([id,title,group])=>{
+  const items=choices.map(([id,title])=>{
     const item=create('div',{role:'option',id:caption.id+'-option-'+id,'aria-selected':'false',class:'effect-picker-option','data-operation':String(id)});
     const name=create('span',{},title),tick=create('span',{class:'effect-picker-check','aria-hidden':'true'});
     tick.innerHTML=glyph('<path d="m5 12 4 4 10-10"/>');
-    item.innerHTML=glyph(icons[id]);item.append(name,tick);container(group).append(item);return item;
+    item.innerHTML=glyph(icons[id]);item.append(name,tick);list.append(item);return item;
   });
   picker.append(button,list);wrapper.append(picker);native.hidden=true;native.tabIndex=-1;
   let active=0,open=false,typing='',typedAt=0;
@@ -1001,7 +1042,7 @@ function mountOperationPicker(wrapper,native,caption,choices,onChange,t,icons=op
 export async function mount(root){
   const pt=root.dataset.language==='pt',t=(en,br)=>pt?br:en;
   const find=sel=>root.querySelector(sel);
-  const panel=find('#effect-panel'),options=find('[data-effect-fields]'),description=find('[data-effect-description]'),note=find('[data-effect-note]'),code=find('[data-effect-code]'),output=find('[data-effect-output]'),status=find('[data-effect-status]'),run=find('[data-effect-run]'),reset=find('[data-effect-reset]'),copy=find('[data-effect-copy]'),tabs=[...root.querySelectorAll('[data-effect-tab]')];
+  const options=find('[data-effect-fields]'),description=find('[data-effect-description]'),note=find('[data-effect-note]'),code=find('[data-effect-code]'),output=find('[data-effect-output]'),status=find('[data-effect-status]'),run=find('[data-effect-run]'),reset=find('[data-effect-reset]'),copy=find('[data-effect-copy]');
   let engine,highlight,tab='outcome',states=cloneDefaults(),timer=null,codeText='',start=0,deadlineView=null,browserRun=null,browserClock=null;
   const cancel=find('[data-effect-cancel]');
   const sound=find('[data-effect-sound]');
@@ -1065,29 +1106,17 @@ export async function mount(root){
     cancel.hidden=true;cancel.disabled=true;
   };
   // The extended lab loads Mikasa recipes for the shared WASM engine.
-  function installCompanion(library){
-    const native=find('.effect-frame'),badge=find('.effect-engine-badge');
-    const bar=create('div',{class:'effect-switch',role:'group','aria-label':t('Runtime','Motor')});
-    const local=create('button',{type:'button','aria-pressed':'true'},'Mikasa · @effect');
-    const advanced=create('button',{type:'button','aria-pressed':'false'},t('State & tasks','Estado e tarefas'));
-    const host=create('div',{class:'effect-companion'});
-    const typed=create('button',{type:'button','aria-pressed':'false'},t('Generics & closures','Genéricos e closures'));
-    bar.append(local,advanced,typed);native.before(bar);native.after(host);host.hidden=true;
-    let runtime,pending,serial=0,catalog=[],generic=false;
-    const categories={
-      create:t('Create','Criar'), errors:t('Errors','Erros'),time:t('Time','Tempo'),
-      concurrency:t('Concurrency','Concorrência'),scope:t('Services','Serviços'),runtime:t('Runtime','Execução')
-    };
+  function installCompanion(runtime){
+    const native=find('.effect-frame'),host=create('div',{class:'effect-companion',hidden:''});
+    native.after(host);
+    let pending,generic=false;
     const button=(name,action)=>{
       const item=create('button',{type:'button'},name);
       item.addEventListener('click',action);return item;
     };
-    const search=create('input',{type:'search',placeholder:t('Find e.g. forkChild','Busque por forkChild'),'aria-label':t('Find native examples','Buscar exemplos nativos')});
-    const picker=create('select',{'aria-label':t('Native example','Exemplo nativo')});
-    const number=create('input',{type:'number',min:1,max:50,value:4,'aria-label':'n'});
+    const number=create('input',{type:'number',min:1,max:50,value:4});
     const choices=create('div',{class:'effect-rt-choices'});
-    const nav=create('div',{class:'effect-rt-nav'});
-    const param=create('label',{},'n ');param.append(number);choices.append(search,picker,param);
+    const param=create('label',{},t('Input (n) ','Entrada (n) '));param.append(number);choices.append(param);
     const hero=create('div',{class:'effect-hero'});
     const action=button('▶',play);
     action.className='effect-rt-run';action.setAttribute('aria-label',t('Run','Executar'));
@@ -1169,27 +1198,11 @@ export async function mount(root){
     }
     function selectSample(){
       cancelRun();
-      sample=catalog.find(item=>item.id===picker.value);
-      for(const node of nav.children)node.setAttribute('aria-pressed',String(node.dataset.group===sample?.group));
-      for(const node of [hero,flow,examples,source,explanation])node.hidden=!sample;
-      if(!sample){outcome.textContent=t('No matches','Nenhum exemplo encontrado');return;}
       title.textContent=pt?sample.pt:sample.en;
       if(generic)intro.textContent=sample.helpEN?t(sample.helpEN,sample.helpPT):
         t('Fx builds a reusable plan. A closure like |x| x + fee reads fee from its surroundings. Run the plan with run or fold.',
           'Fx cria um plano reutilizável. Uma closure como |x| x + taxa usa a taxa definida fora dela. Execute o plano com run ou fold.');
       outcome.textContent=t('Ready','Pronto');rows=[];active=-1;draw();showSource();
-    }
-    function filter(group,id){
-      const normalize=s=>s.toLowerCase().replace(/^effect(runtime)?[.:]+/,'').replaceAll('_','');
-      const query=normalize(search.value);
-      picker.replaceChildren();
-      for(const item of catalog){
-        if(group&&item.group!==group)continue;
-        if(query&&![item.id,item.pt,item.en,...item.names].some(label=>normalize(label).includes(query)))continue;
-        picker.append(create('option',{value:item.id},pt?item.pt:item.en));
-      }
-      if(id&&[...picker.options].some(o=>o.value===id))picker.value=id;
-      selectSample();
     }
     async function play(event){
       if(!sample)return;
@@ -1214,42 +1227,25 @@ export async function mount(root){
         draw('failure');outcome.textContent=String(error);terminalCue('failure',event);
       }finally{if(controller===pending)pending=null;}
     }
-    for(const [group,label] of Object.entries(categories)){
-      const b=button(label,()=>{search.value='';filter(group);});b.dataset.group=group;nav.append(b);
-    }
-    search.addEventListener('input',()=>filter());
-    picker.addEventListener('change',selectSample);
     number.addEventListener('change',()=>{number.value=integer(number.value,1,50);selectSample();});
     const nativeNote=find('.effect-notes');
-    async function switchTo(enabled,id,useFx=false){
-      generic=useFx;
-      const ticket=++serial;
+    function switchTo(item,event){
       cancelRun();stop();
-      local.setAttribute('aria-pressed',String(!enabled));advanced.setAttribute('aria-pressed',String(enabled&&!generic));
-      typed.setAttribute('aria-pressed',String(generic));
-      native.hidden=library.hidden=nativeNote.hidden=enabled;host.hidden=!enabled;
-      if(!enabled){select(tab);return;}
-      badge.dataset.engine='wasm';badge.lastChild.textContent=' WASM · @effect';
-      host.textContent=t('Loading examples…','Carregando exemplos…');
-      try{
-        runtime??=await import(versionedAsset('./effect-runtime.js').href);
-        if(ticket!==serial)return;
-        catalog=generic?runtime.typedCatalog:runtime.catalog;
-        if(!generic)intro.textContent=t('EffectRuntime is a local session for tasks, queues and services. open creates the session and close releases it.',
-            'EffectRuntime é uma sessão local para tarefas, filas e serviços. open cria a sessão e close libera os recursos.');
-        search.placeholder=generic?t('Find e.g. map','Busque por map'):t('Find e.g. forkChild','Busque por forkChild');
-        host.replaceChildren(intro,...(generic?[]:[nav]),choices,hero,flow,outcome,examples,source,explanation);
-        search.value='';filter(null,id??sample?.id);
-      }catch(error){host.textContent=t('Could not load the native examples.','Não foi possível carregar os exemplos nativos.');console.error(error);}
+      sample=item.sample;
+      native.hidden=nativeNote.hidden=!!sample;host.hidden=!sample;
+      if(!sample){
+        states[item.tab].mode=item.mode;
+        select(item.tab,event);
+        return;
+      }
+      generic=item.tab==='fx';
+      if(!generic)intro.textContent=t('EffectRuntime is a local session for tasks, queues and services. open creates the session and close releases it.',
+        'EffectRuntime é uma sessão local para tarefas, filas e serviços. open cria a sessão e close libera os recursos.');
+      host.replaceChildren(hero,choices,flow,outcome,examples,source,intro,explanation);
+      selectSample();feedback('click',event);
     }
-    local.addEventListener('click',()=>switchTo(false));
-    typed.addEventListener('click',()=>switchTo(true,undefined,true));
-    advanced.addEventListener('click',()=>switchTo(true));
     window.addEventListener('pagehide',cancelRun);
-    const query=new URL(location.href).searchParams.get('effect');
-    if(query?.startsWith('fx.'))void switchTo(true,query.slice(3),true);
-    else if(/^(rt|ts)\./.test(query))void switchTo(true,query.slice(3));
-    return {active:()=>!host.hidden,play};
+    return {active:()=>!host.hidden,play,switchTo};
   }
   const setStatus=(en,br,state='idle')=>{
     // Don't continuously replace a polite live region on every clock tick.
@@ -1289,65 +1285,18 @@ export async function mount(root){
       return i===focus?'<span class="effect-current">'+html+'</span>':html;
     }).join('\n');
   }
-  const shortcuts=find('[data-effect-shortcuts]');
-  const groups=create('div',{class:'effect-demo-groups',role:'group','aria-label':t('Examples','Exemplos')});
-  shortcuts.before(groups);
-  for(const [en,br,ids] of demoGroups){
-    const link=create('button',{type:'button','data-group':String(ids[0])},t(en,br));
-    link.addEventListener('click',event=>{
-      if(link.getAttribute('aria-pressed')==='true')return;
-      const picker=options.querySelector('[data-effect-field="mode"]');
-      feedback('click',event);picker.value=String(ids[0]);picker.dispatchEvent(new Event('change',{bubbles:true}));
-    });
-    groups.append(link);
-  }
-  const featured={outcome:[6,2,8,10,12,13],cleanup:[3,4],retry:[50,51,52,53],deadline:[60,61,62,63]};
-  function methodName(node,name){
-    node.textContent=name;
-    const prefix=name.match(/^.+(?:::|\.)/)?.[0];
-    if(prefix&&(name.length>15||node.tagName!=='BUTTON')){
-      node.replaceChildren(create('span',{class:'effect-prefix'},prefix),document.createTextNode(name.slice(prefix.length)));
-    }
-    if(node.tagName==='BUTTON')node.setAttribute('aria-label',name);
-  }
   function refreshMethods(){
-    const mode=options.querySelector('[data-effect-field="mode"]');
-    const chosen=mode.selectedOptions[0]?.textContent??'';
+    const active=states[tab].mode;
+    const chosen=inputs[fields[tab][0]].choices.find(([id])=>id===active)[1];
     const heading=find('[data-effect-method]');
-    methodName(heading,chosen);
-    if(tab==='outcome'&&[55,56,72].includes(Number(mode.value))){
-      const payment=Number(mode.value)===55;
+    const prefix=chosen.match(/^.+(?:::|\.)/)?.[0];
+    heading.textContent=chosen;
+    if(prefix)heading.replaceChildren(create('span',{class:'effect-prefix'},prefix),document.createTextNode(chosen.slice(prefix.length)));
+    if(tab==='outcome'&&[55,56,72].includes(active)){
+      const payment=active===55;
       heading.textContent=payment?'Effect::all':'Effect::retry';
-      heading.append(create('span',{class:'effect-variant'},payment?t('short circuit','curto-circuito'):Number(mode.value)===72?t('exponential','exponencial'):t('times','tentativas')));
+      heading.append(create('span',{class:'effect-variant'},payment?t('short circuit','curto-circuito'):active===72?t('exponential','exponencial'):t('times','tentativas')));
     }
-    const active=Number(mode.value);
-    groups.hidden=tab!=='outcome';
-    root.toggleAttribute('data-operator',tab==='outcome'&&!!operators[active]);
-    const category=demoGroups.findIndex(([, , ids])=>ids.includes(active));
-    [...groups.children].forEach((button,i)=>button.setAttribute('aria-pressed',String(i===category)));
-    const ids=[...(category<0?featured[tab]:demoGroups[category][2])];
-    if(!ids.includes(active))ids[ids.length-1]=active;
-    const key=tab+'-'+ids.join('-');
-    if(shortcuts.dataset.key!==key){
-      shortcuts.dataset.key=key;
-      shortcuts.replaceChildren();
-      for(const id of ids){
-        const option=mode.querySelector('option[value="'+id+'"]');
-        if(!option)continue;
-        const link=create('button',{type:'button','data-mode':String(id)},option.textContent);
-        methodName(link,id===55?t('Short circuit','Curto-circuito'):id===56?t('Retry · times','Retry · vezes'):id===72?t('Retry · exponential','Retry · exponencial'):option.textContent);
-        link.addEventListener('click',event=>{
-          const picker=options.querySelector('[data-effect-field="mode"]');
-          if(picker.value===String(id))return;
-          feedback('click',event);
-          picker.value=String(id);
-          picker.dispatchEvent(new Event('change',{bubbles:true}));
-          if(!link.isConnected)shortcuts.querySelector('[aria-pressed=true]')?.focus();
-        });
-        shortcuts.append(link);
-      }
-    }
-    for(const item of shortcuts.children)item.setAttribute('aria-pressed',String(item.dataset.mode===mode.value));
   }
 
   // Only display the input fields used by this operation. The terminal node
@@ -1538,8 +1487,10 @@ export async function mount(root){
       number(t('Failures','Falhas'),'misses',0,8);
       if(m!==66)number(t('Delay (ms)','Espera (ms)'),'spacing',100,2000,50);
     }
-    params.textContent=m===18?t('Inputs','Parâmetros'):t('Method','Método');
-    tools.append(params);
+    if(m===18){
+      params.textContent=t('Inputs','Parâmetros');
+      tools.append(params);
+    }
   }
   const scenarios=create('div',{class:'effect-scenarios'});
   options.before(scenarios);
@@ -1593,7 +1544,7 @@ export async function mount(root){
     updateOperationControls();
     if(tab==='outcome'){
       const mode=states.outcome.mode;
-      const visible=new Set(['modeOutcome']);
+      const visible=new Set();
       const add=(...names)=>names.forEach(name=>visible.add(name));
       if(operators[mode]){
         for(const key of operators[mode][1])add(...operatorFields[key]);
@@ -1640,10 +1591,11 @@ export async function mount(root){
   }
   function renderFields(){
     options.replaceChildren();
-    for(const key of fields[tab]){
-      const spec=inputs[key],name=key.startsWith('mode')?'mode':key;
-      const choices=spec.choices??spec.options?.map(([id,title])=>[id,Array.isArray(title)?t(...title):title]);
-      const label=create(choices?'div':'label',{'data-field':key,...(choices?{class:spec.choices?'is-wide effect-operation-field':'effect-operation-field is-compact'}:{})},choices?'':spec.label[pt?1:0]);
+    // The first field is the method, already handled by the shared picker.
+    for(const key of fields[tab].slice(1)){
+      const spec=inputs[key],name=key;
+      const choices=spec.options?.map(([id,title])=>[id,Array.isArray(title)?t(...title):title]);
+      const label=create(choices?'div':'label',{'data-field':key,...(choices?{class:'effect-operation-field is-compact'}:{})},choices?'':spec.label[pt?1:0]);
       let caption;
       if(choices){caption=create('span',{id:'effect-label-'+key},spec.label[pt?1:0]);label.append(caption);}
       let control;
@@ -1662,7 +1614,7 @@ export async function mount(root){
       };
       control.addEventListener('change',commit);
       label.append(control);options.append(label);
-      if(choices)mountOperationPicker(label,control,caption,choices,commit,t,key==='sourceKind'?sourceIcons:spec.options?mathIcons:operationIcons);
+      if(choices)mountOperationPicker(label,control,caption,choices,commit,t,key==='sourceKind'?sourceIcons:mathIcons);
     }
     hideUnused();
   }
@@ -2004,30 +1956,15 @@ export async function mount(root){
       stop();present(create('p',{class:'effect-error'},t('Execution unavailable.','Execução indisponível.')),'failure');setStatus('Error','Erro','failure');resultCue('failure',event,explicitRun);console.error(error);
     }
   }
-  function select(next,focus=false){
+  function select(next,event){
     if(!fields[next])return;stop();tab=next;root.dataset.tab=tab;
-    for(const button of tabs){
-      const active=button.dataset.effectTab===tab;
-      button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
-      if(active){panel.setAttribute('aria-labelledby',button.id);if(focus)button.focus();}
-    }
     description.textContent=labels[tab].description[pt?1:0];
     note.textContent=labels[tab].note[pt?1:0];
     find('[data-effect-run] span').textContent=tab==='deadline'?t('Start deadline','Iniciar prazo'):t('Run example','Executar exemplo');
     renderFields();refreshCode();
     if(tab==='deadline'){
       present(create('p',{},t('Press Start deadline to begin.','Pressione Iniciar prazo para começar.')),'idle');setStatus('Ready','Pronto');
-    }else evaluate();
-  }
-  for(const button of tabs){
-    button.addEventListener('click',event=>{if(tab!==button.dataset.effectTab)feedback('click',event);select(button.dataset.effectTab);});
-    button.addEventListener('keydown',event=>{
-      const index=tabs.indexOf(button);let next;
-      if(event.key==='ArrowRight'||event.key==='ArrowDown')next=(index+1)%tabs.length;
-      else if(event.key==='ArrowLeft'||event.key==='ArrowUp')next=(index+tabs.length-1)%tabs.length;
-      else if(event.key==='Home')next=0;else if(event.key==='End')next=tabs.length-1;else return;
-      event.preventDefault();feedback('click',event);select(tabs[next].dataset.effectTab,true);
-    });
+    }else evaluate(event);
   }
   run.addEventListener('click',event=>{
     // Capture pending edits even if the browser did not dispatch change.
@@ -2065,10 +2002,12 @@ export async function mount(root){
     const response=await fetch(versionedAsset('./effect-playground.wasm'));
     if(!response.ok)throw Error('WASM returned '+response.status);
     const wasm=await WebAssembly.instantiate(await response.arrayBuffer());engine=wasm.instance.exports;
-    const catalog=exampleCatalog();
+    const runtime=await import(versionedAsset('./effect-runtime.js').href);
+    const companion=installCompanion(runtime);
+    const catalog=exampleLibrary(runtime,pt);
     const library=create('div',{class:'effect-library'});
-    const hint=t('Find a method','Buscar método');
-    const search=create('input',{type:'search',placeholder:hint,'aria-label':hint,autocomplete:'off',spellcheck:'false',role:'combobox','aria-controls':'effect-methods','aria-expanded':'false','aria-autocomplete':'list'});
+    const hint=t('Search or choose an example','Buscar ou escolher exemplo');
+    const search=create('input',{type:'search',placeholder:hint,'aria-label':hint,autocomplete:'off',spellcheck:'false',role:'combobox','aria-keyshortcuts':'/','aria-controls':'effect-methods','aria-expanded':'false','aria-autocomplete':'list'});
     const glass=create('span',{class:'effect-glass','aria-hidden':'true'});
     glass.innerHTML=glyph('<circle cx="10.5" cy="10.5" r="6.8"/><path d="m16 16 5 5"/>');
     const results=create('div',{id:'effect-methods',role:'listbox','aria-label':hint,class:'effect-matches'});
@@ -2076,8 +2015,7 @@ export async function mount(root){
     const shortcut=create('kbd',{'aria-hidden':'true'},'/');
     library.append(glass,search,count,shortcut,results);
     find('.effect-playground-header').insertBefore(library,find('.effect-header-tools'));
-    const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[\s_:.-]/g,'');
-    let active=-1;
+    let active=-1,matches=[];
     function closeResults(){
       results.hidden=true;active=-1;
       search.setAttribute('aria-expanded','false');
@@ -2091,45 +2029,71 @@ export async function mount(root){
       search.setAttribute('aria-activedescendant',items[active].id);
       if(scroll)items[active].scrollIntoView({block:'nearest'});
     }
+    function resetSearch(){
+      search.value='';count.hidden=true;shortcut.hidden=false;closeResults();
+    }
+    function choose(item,event){
+      resetSearch();
+      tools.dataset.key='';toggleParams(false);
+      companion.switchTo(item,event);
+      (item.sample?find('.effect-rt-run'):run).focus({preventScroll:true});
+    }
     function filterExamples(){
       const query=normalize(search.value);
-      const matches=catalog.filter(item=>[item.title,item.tab,item.engine,labels[item.tab].description[pt?1:0]].some(v=>normalize(v).includes(query)));
+      matches=query?catalog.filter(item=>item.keys.some(key=>key.includes(query))):catalog;
+      // Put an exact method or recipe first, keeping the remaining sections in order.
+      const exact=query?matches.findIndex(item=>normalize(item.title)===query||item.sample&&normalize(item.tab+'.'+item.sample.id)===query):-1;
+      if(exact>0)matches.unshift(...matches.splice(exact,1));
       closeResults();results.replaceChildren();
       count.hidden=!query;shortcut.hidden=!!query;
       count.textContent=query?String(matches.length):'';
-      if(!query)return;
-      results.hidden=false;search.setAttribute('aria-expanded','true');
+      let group,section;
       for(const [i,item] of matches.entries()){
-        const link=create('button',{type:'button',id:'effect-match-'+i,role:'option',tabindex:'-1'},item.title);
-        link.append(create('small',{},item.engine==='browser'?t('Browser','Navegador'):'WASM'));
+        if(group!==item.group){
+          group=item.group;
+          section=create('div',{role:'group','aria-label':group});
+          section.append(create('strong',{'aria-hidden':'true'},group));
+          results.append(section);
+        }
+        const link=create('button',{type:'button',id:'effect-match-'+i,role:'option',tabindex:'-1','data-kind':item.tab,'data-id':item.mode??item.sample.id});
+        link.innerHTML=glyph(operationIcons[item.mode]??operationIcons[item.tab==='fx'?12:14]);
+        link.append(create('span',{},item.title));
         link.addEventListener('pointerdown',event=>{if(event.pointerType==='mouse')event.preventDefault();});
-        link.addEventListener('click',event=>{
-          feedback('click',event);
-          states[item.tab]={...item.state};
-          tools.dataset.key='';search.value='';filterExamples();select(item.tab,true);
-        });
-        results.append(link);
+        link.addEventListener('click',event=>choose(item,event));
+        section.append(link);
       }
-      if(!matches.length)results.append(create('span',{},t('No matching methods','Nenhum método encontrado')));
-      else highlightResult(0,false);
+      if(!matches.length)results.append(create('span',{},t('No matching examples','Nenhum exemplo encontrado')));
+      results.hidden=false;results.scrollTop=0;search.setAttribute('aria-expanded','true');
+      highlightResult(0,false);
     }
     search.addEventListener('input',filterExamples);
     search.addEventListener('focus',filterExamples);
+    library.addEventListener('click',event=>{
+      if(!results.contains(event.target)&&results.hidden){
+        search.focus();if(results.hidden)filterExamples();
+      }
+    });
     search.addEventListener('keydown',event=>{
-      if(event.key==='Enter'&&!results.hidden){event.preventDefault();results.querySelector('[aria-selected=true]')?.click();}
-      if(event.key==='Escape'){event.preventDefault();search.value='';filterExamples();}
+      if(event.key==='Enter'&&!event.isComposing&&!event.ctrlKey&&!event.metaKey){
+        event.preventDefault();
+        if(results.hidden)filterExamples();
+        else {
+          if(matches[active])choose(matches[active],event);
+        }
+      }
+      if(event.key==='Escape'){event.preventDefault();resetSearch();}
       if(event.key==='ArrowDown'||event.key==='ArrowUp'){
         event.preventDefault();
         if(results.hidden)filterExamples();else highlightResult(active+(event.key==='ArrowDown'?1:-1));
       }
     });
-    document.addEventListener('pointerdown',event=>{if(!library.contains(event.target))closeResults();});
-    document.addEventListener('focusin',event=>{if(!library.contains(event.target))closeResults();});
+    document.addEventListener('pointerdown',event=>{if(!library.contains(event.target))resetSearch();});
+    document.addEventListener('focusin',event=>{if(!library.contains(event.target))resetSearch();});
     document.addEventListener('keydown',event=>{
-      if(library.hidden||event.key!=='/'||event.ctrlKey||event.altKey||event.metaKey||event.defaultPrevented||event.target.closest?.('input,select,textarea,[contenteditable]'))return;
+      if(event.key!=='/'||event.ctrlKey||event.altKey||event.metaKey||event.isComposing||event.defaultPrevented||event.target.closest?.('input,select,textarea,[contenteditable]'))return;
       const box=root.getBoundingClientRect();
       if(box.top<innerHeight&&box.bottom>0){event.preventDefault();search.focus();search.select();}
-    });
+    },{capture:true});
     root.addEventListener('keydown',event=>{
       if((event.ctrlKey||event.metaKey)&&event.key==='Enter'&&!run.disabled){
         event.preventDefault();if(companion.active())companion.play(event);else run.click();
@@ -2137,18 +2101,14 @@ export async function mount(root){
     });
     run.title=t('Run · Ctrl/⌘ + Enter','Executar · Ctrl/⌘ + Enter');
     cancel.title=t('Cancel','Cancelar');
-    filterExamples();
-    // A shared link selects an example without playing audio or starting work.
-    const query=normalize(new URL(location.href).searchParams.get('effect')??'all');
-    const chosen=catalog.find(item=>normalize(item.title)===query||normalize(item.title)==='effect'+query);
-    states.outcome.mode=18;
-    if(chosen)states[chosen.tab]={...chosen.state};
-    run.disabled=reset.disabled=copy.disabled=false;select(chosen?.tab??'outcome');
-    const companion=installCompanion(library);
+    resetSearch();
+    const query=new URL(location.href).searchParams.get('effect')??'all';
+    const chosen=resolveExample(catalog,query);
+    run.disabled=reset.disabled=copy.disabled=false;
+    companion.switchTo(chosen);
   }catch(error){
     stop();description.textContent=t('The WebAssembly engine could not load. The documentation examples below remain available.','Não foi possível carregar o motor WebAssembly. Os exemplos da documentação abaixo continuam disponíveis.');
     setStatus('Engine unavailable','Motor indisponível');
-    for(const button of tabs)button.disabled=true;
     console.error(error);
   }
 }

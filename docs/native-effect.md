@@ -530,7 +530,7 @@ The Rust backend uses a generic `Box<T>`. Checked Astra specializes the layout f
 
 **What is EffectRuntime?** It is a local Mikasa session holding queues, tasks, services and the clock across calls. `open()` creates it, `handle` identifies it and `close()` releases resources. Use `Fx` for computations that only need inputs and captures.
 
-Open **State & tasks** to run 75 programs. Enter an integer from 1 to 50, press Play and inspect each step. The browser uses the same Rust implementation compiled to WebAssembly. Copied programs use only the built-in Mikasa module. Run them with a recent Mikasa build using `mikasa run --services main.mika` or `mikasa run --backend vm main.mika`.
+In the lab, use **Search or choose an example**. Type `state & tasks` to see all 75 programs in this group or search for a method by name. Enter an integer from 1 to 50, press Play and inspect each step. The browser uses the same Rust implementation compiled to WebAssembly. Copied programs use only the built-in Mikasa module. Run them with a recent Mikasa build using `mikasa run --services main.mika` or `mikasa run --backend vm main.mika`.
 
 Try a stream with input 4. The sequence 4, 5, 6 becomes 8, 10, 12. Taking one item returns 8.
 

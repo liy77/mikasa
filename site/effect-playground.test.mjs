@@ -4,7 +4,29 @@ import {readFile,writeFile,mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {renderEffectPlayground} from './effect-playground.mjs';
-import {readExample,readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,cueFor,cueAssetName,exampleCode,exampleCatalog} from './assets/effect-playground.js';
+import {readExample,readOutcome,readPurePlan,readPurePair,readRetryAt,readRetry,readDeadline,runBrowserPlan,resultKind,cueFor,cueAssetName,exampleCode,exampleCatalog,exampleLibrary,resolveExample} from './assets/effect-playground.js';
+
+import * as runtime from './assets/effect-runtime.js';
+
+test('one bilingual picker covers every method, native task and Fx recipe',()=>{
+ for(const pt of [true,false]){
+  const items=exampleLibrary(runtime,pt);
+  assert.deepEqual(items.map(item=>item.mode).filter(id=>id!=null).sort(),exampleCatalog().map(item=>item.mode).sort());
+  assert.ok(items.every(item=>item.group && !item.group.includes('undefined')));
+  for(const [tab,catalog] of [['rt',runtime.catalog],['fx',runtime.typedCatalog]]){
+   for(const sample of catalog){
+    const item=resolveExample(items,tab+'.'+sample.id);
+    assert.equal(item.sample,sample);
+    assert.equal(item.title,pt?sample.pt:sample.en);
+    if(tab==='rt')assert.equal(resolveExample(items,'ts.'+sample.id),item);
+   }
+  }
+  assert.equal(resolveExample(items,'raceAll').mode,54);
+  assert.equal(resolveExample(items,'map').mode,27);
+  assert.equal(resolveExample(items,'Effect::map').mode,80);
+  assert.equal(resolveExample(items,'unknown').mode,18);
+ }
+});
 
 const bytes=await readFile(new URL('./assets/effect-playground.wasm',import.meta.url));
 const {instance,module}=await WebAssembly.instantiate(bytes);
@@ -180,7 +202,8 @@ test('both locales expose the accessible lab and local assets',async()=>{
   for(const lang of ['','pt-br']){
    const html=await readFile(join(dir,'docs',lang,'native-effect','index.html'),'utf8');
    assert.match(html,lang?/Laboratório Effect/:/Effect lab/);
-   assert.equal((html.match(/role="tab"/g)||[]).length,4);
+   assert.doesNotMatch(html,/role="tab"|data-effect-shortcuts/);
+   assert.match(html,/aria-labelledby="effect-method"/);
    assert.match(html,/effect-playground\.js/);
    assert.match(html,/effect-playground\.css/);
    assert.match(html,/data-effect-output/);

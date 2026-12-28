@@ -8,18 +8,16 @@
 .effect-engine-badge{display:inline-flex;align-items:center;gap:.4rem;font:600 .72rem/1.25 var(--mono);color:var(--ink);border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:.4rem .65rem;white-space:nowrap}
 .effect-engine-badge>span{block-size:.55rem;inline-size:.55rem;background:#27a167;border-radius:50%}
 .effect-frame{background:var(--surface);border:1px solid var(--line);border-radius:18px;overflow:hidden;box-shadow:0 10px 28px #0000000a}
-.effect-tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.3rem;border-bottom:1px solid var(--line);padding:.65rem;background:var(--surface-muted)}
-.effect-tabs button,.effect-actions button,.effect-code-header button{color:var(--ink);background:var(--surface);font:600 .8rem/1.3 var(--sans);border:1px solid var(--line);border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.42rem;min-inline-size:0;padding:.65rem .45rem;min-block-size:2.55rem}
-.effect-tabs button span{min-inline-size:0;overflow-wrap:anywhere}
-.effect-tabs button[aria-selected=true]{border-color:var(--accent-strong);color:var(--accent-strong);background:color-mix(in srgb,var(--accent) 12%,var(--surface))}
-.effect-tabs button svg,.effect-actions button svg,.effect-code-header button svg{inline-size:1.05rem;block-size:1.05rem;flex:none}
-.effect-tabs button:focus-visible,.effect-actions button:focus-visible,.effect-code-header button:focus-visible,.effect-fields input:focus-visible,.effect-fields select:focus-visible{outline:2px solid var(--accent-strong);outline-offset:2px}
+
+.effect-actions button,.effect-code-header button{color:var(--ink);background:var(--surface);font:600 .8rem/1.3 var(--sans);border:1px solid var(--line);border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:.42rem;min-inline-size:0;padding:.65rem .45rem;min-block-size:2.55rem}
+
+.effect-actions button svg,.effect-code-header button svg{inline-size:1.05rem;block-size:1.05rem;flex:none}
+.effect-actions button:focus-visible,.effect-code-header button:focus-visible,.effect-fields input:focus-visible,.effect-fields select:focus-visible{outline:2px solid var(--accent-strong);outline-offset:2px}
 .effect-panel{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.35fr);align-items:start;min-inline-size:0}
 .effect-controls{min-inline-size:0;padding:1rem;border-inline-end:1px solid var(--line)}
 .effect-description{line-height:1.55;margin:0 0 .9rem!important;font-size:.88rem}
 .effect-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem .65rem}
 .effect-fields label{display:grid;align-content:start;gap:.35rem;font:600 .75rem/1.4 var(--sans);min-inline-size:0;color:var(--muted)}
-.effect-fields label.is-wide{grid-column:1/-1}
 .effect-fields input,.effect-fields select{inline-size:100%;min-inline-size:0;max-inline-size:100%;min-block-size:2.6rem;border:1px solid var(--line);color:var(--ink);background:var(--paper);padding:.48rem .55rem;border-radius:9px;font:500 .85rem/1.35 var(--mono);box-sizing:border-box}
 .effect-fields select{font-family:var(--sans);cursor:pointer}
 .effect-fields label[hidden]{display:none}
@@ -52,7 +50,7 @@
 .effect-error{font:500 .8rem/1.5 var(--sans);overflow-wrap:anywhere}
 .effect-playground .bench-note{margin-block-start:.65rem!important;font-size:.77rem}
 @media(max-width:760px){.effect-panel{grid-template-columns:minmax(0,1fr)}.effect-controls{border-inline-end:0;border-bottom:1px solid var(--line)}.effect-results{display:flex;flex-direction:column}.effect-output-header{order:0;border-top:0;padding-top:0}.effect-output{order:1}.effect-code-header{order:2;margin-top:1rem}.effect-code{order:3}.effect-playground{scroll-margin-block-start:calc(var(--docs-header-height,6.6rem) + var(--guide-summary-height,3.65rem) + 1rem)}}
-@media(max-width:420px){.effect-tabs{grid-template-columns:repeat(2,minmax(0,1fr));padding:.45rem;gap:.35rem}.effect-controls,.effect-results{padding:.75rem}.effect-fields{gap:.6rem .5rem}.effect-fields input,.effect-fields select{font-size:1rem}.effect-values{grid-template-columns:minmax(0,1fr)}.effect-values div{display:flex;align-items:center;justify-content:space-between;gap:.55rem}.effect-retry-table th,.effect-retry-table td{padding:.35rem .25rem}.effect-run-status{text-align:start}}
+@media(max-width:420px){.effect-controls,.effect-results{padding:.75rem}.effect-fields{gap:.6rem .5rem}.effect-fields input,.effect-fields select{font-size:1rem}.effect-values{grid-template-columns:minmax(0,1fr)}.effect-values div{display:flex;align-items:center;justify-content:space-between;gap:.55rem}.effect-retry-table th,.effect-retry-table td{padding:.35rem .25rem}.effect-run-status{text-align:start}}
 .effect-header-tools{display:flex;gap:.45rem;align-items:center;flex-wrap:wrap}
 .effect-header-tools button{display:inline-flex;align-items:center;gap:.35rem;padding:.38rem .6rem;border:1px solid var(--line);border-radius:999px;background:var(--surface);color:var(--ink);font:600 .72rem/1.25 var(--sans);cursor:pointer;white-space:nowrap}
 .effect-header-tools button svg{width:1rem;height:1rem}
@@ -122,13 +120,12 @@
 /* Grouped method picker: compact headings, clear iconography, scroll bounded
    on small screens, with a shared browser runtime. */
 .effect-picker-list{max-block-size:min(19rem,50vh);scroll-padding-block:.3rem}
-.effect-picker-group+.effect-picker-group{border-top:1px solid var(--line);margin-block-start:.3rem;padding-block-start:.25rem}
-.effect-picker-group-title{font:700 .66rem/1.35 var(--sans);text-transform:uppercase;letter-spacing:.06em;color:var(--muted);padding:.5rem .5rem .2rem}
+
 .effect-picker-option[data-active]{box-shadow:inset 0 0 0 1px var(--line)}
 .effect-values{grid-template-columns:repeat(2,minmax(0,1fr))}
 @media(max-width:420px){.effect-values{grid-template-columns:minmax(0,1fr)}}
 
-.effect-frame{overflow:visible}.effect-tabs{border-radius:17px 17px 0 0}
+.effect-frame{overflow:visible}
 
 /* Keep the animated result in view above long code snippets on every screen. */
 .effect-results{display:flex;flex-direction:column}
@@ -192,9 +189,6 @@
 @keyframes effect-cancel-settle{from{transform:scale(.83);opacity:.65}to{transform:none;opacity:1}}
 @media(prefers-reduced-motion:reduce){.effect-result-badge .effect-state-mark,.effect-result-badge .effect-state-mark::after,.effect-result-badge .effect-check-stroke{animation:none!important;transform:none!important;stroke-dashoffset:0!important}.effect-result-badge .effect-state-mark::after{opacity:0!important}}
 
-.effect-library>span,.effect-matches small{color:var(--accent-strong);font:600 .72rem/1.4 var(--mono)}
-.effect-matches{grid-column:1/-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.45rem;max-height:14rem;overflow:auto;padding:.2rem}
-.effect-matches button{display:grid;gap:.22rem;text-align:start;cursor:pointer;overflow-wrap:anywhere;font:600 .8rem/1.4 var(--mono);color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:.65rem}
 .effect-matches button:hover,.effect-library :focus-visible{outline:2px solid var(--accent-strong);outline-offset:0}
 
 /* Visual Effect. The editor, live values and program share one reading order. */
@@ -210,8 +204,20 @@
 .effect-library kbd,.effect-library .effect-count{font:500 .73rem/1.2 var(--mono);color:var(--fx-quiet);padding:.13rem .35rem;border:1px solid var(--line);border-radius:4px;background:var(--paper)}
 .effect-library [hidden],.effect-library .effect-matches[hidden]{display:none!important}
 .effect-library .effect-matches{display:flex;flex-direction:column;position:absolute;inset:calc(100% + .45rem) 0 auto;z-index:30;max-height:min(22rem,46vh);margin:0;gap:.12rem;overflow:auto;background:var(--surface);box-shadow:0 14px 38px #0003;border:1px solid var(--line);border-radius:9px;padding:.35rem}
-.effect-library .effect-matches button{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-shrink:0;background:transparent;border:0;border-radius:5px;padding:.66rem .7rem;color:var(--ink)}
-.effect-library .effect-matches button small{color:var(--fx-quiet);font:500 .69rem var(--mono)}
+.effect-library .effect-matches button{display:flex;align-items:center;width:100%;text-align:start;gap:.75rem;cursor:pointer;font:600 .8rem/1.4 var(--mono);background:transparent;border:0;border-radius:5px;padding:.66rem .7rem;min-height:2.75rem;color:var(--ink)}
+.effect-library .effect-matches [role=group]{flex:none;min-width:0}
+.effect-library .effect-matches strong{display:block;padding:.6rem .7rem .3rem;color:var(--fx-quiet);font:600 .78rem/1.4 var(--sans)}
+.effect-library .effect-matches button svg{width:1.05rem;height:1.05rem;flex:none;color:var(--fx-quiet)}
+.effect-library .effect-matches button[aria-selected=true] svg{color:var(--fx-blue)}
+.effect-library .effect-matches button span{overflow-wrap:anywhere;min-width:0}
+.effect-library .effect-matches{overscroll-behavior:contain}
+.effect-hero{border-radius:10px 10px 0 0}
+.effect-playground .effect-fields[data-count="0"]{display:none}
+.effect-playground .effect-fields[data-count="1"]>[data-field]{grid-column:1/-1}
+.effect-playground .effect-fields[data-count="2"]>[data-field]{grid-column:span 3}
+.effect-rt-choices label{font:500 .85rem var(--sans);color:var(--fx-quiet)}
+.effect-playground .effect-header-tools button{min-height:2.55rem}
+
 .effect-library .effect-matches button:is(:hover,[aria-selected=true]){background:color-mix(in srgb,var(--fx-blue) 16%,var(--surface));outline:none}
 .effect-library .effect-matches>span{padding:.6rem;color:var(--fx-quiet);font-size:.85rem}
 @container effect (max-width:55rem){
@@ -224,15 +230,7 @@
  .effect-playground .effect-header-tools button[data-effect-sound] span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 }
 .effect-playground .effect-frame{border-radius:10px;box-shadow:none;background:var(--paper)}
-.effect-playground .effect-tabs,.effect-shortcuts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--paper);gap:0;border-bottom:1px solid var(--line);padding:0;border-radius:10px 10px 0 0}
-.effect-shortcuts{display:flex;flex-wrap:wrap}
-.effect-playground .effect-tabs button,.effect-shortcuts button{border:none;border-radius:0;min-width:0;overflow-wrap:anywhere;cursor:pointer;color:var(--fx-quiet);background:transparent;padding:.86rem .5rem;font:600 .8rem/1.35 var(--mono);letter-spacing:.045em;text-transform:uppercase}
-.effect-playground .effect-tabs button svg{display:none}
-.effect-playground .effect-tabs button:first-child{border-start-start-radius:10px}
-.effect-playground .effect-tabs button:last-child{border-start-end-radius:10px}
-.effect-shortcuts button{flex:1 1 9rem;text-transform:none;font-weight:500;padding:.65rem .45rem;letter-spacing:-.02em}
-.effect-playground .effect-tabs button:is(:hover,[aria-selected=true]),.effect-shortcuts button:is(:hover,[aria-pressed=true]){background:var(--surface-muted);color:var(--ink)}
-.effect-shortcuts button[aria-pressed=true]{font-weight:700;box-shadow:inset 0 -2px var(--fx-blue)}
+
 .effect-playground .effect-panel{display:block}
 .effect-playground :is(.effect-controls,.effect-results){padding:0;border:0}
 .effect-hero{background:var(--surface-muted);display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:.85rem;padding:1.1rem 1.25rem;border-bottom:1px solid var(--line)}
@@ -249,9 +247,7 @@
 .effect-hero .effect-actions button span{position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%)}
 .effect-playground .effect-fields{padding:1.05rem 1.25rem 1.15rem;display:grid;align-items:end;grid-template-columns:repeat(6,minmax(0,1fr));gap:.9rem 1rem;background:var(--surface);border-bottom:1px solid var(--line)}
 .effect-playground .effect-fields>[data-field]{grid-column:span 2;min-width:0;gap:.4rem}
-.effect-playground .effect-fields>.is-wide{grid-column:1/-1}
-.effect-playground .effect-fields[data-count="2"]>.is-wide{grid-column:span 4}
-.effect-playground .effect-fields:is([data-count="3"],[data-count="5"],[data-count="9"])>[data-field]:not(.is-wide){grid-column:span 3}
+.effect-playground .effect-fields:is([data-count="3"],[data-count="5"],[data-count="9"])>[data-field]{grid-column:span 3}
 .effect-playground .effect-fields:is([data-count="6"],[data-count="8"])>[data-field]{grid-column:span 3}
 .effect-playground .effect-fields :is(input,.effect-picker-button){font:500 .85rem/1.3 var(--mono);padding:.5rem .7rem;height:2.65rem;min-height:0;margin:0;border-radius:7px;background:var(--paper);border:1px solid var(--line);box-sizing:border-box}
 .effect-playground .effect-fields [data-field]{color:var(--fx-quiet);font:550 .76rem/1.35 var(--sans)}
@@ -261,12 +257,11 @@
 .effect-playground .effect-fields :is(input,.effect-picker-button):focus-visible{outline:2px solid var(--fx-blue);outline-offset:2px}
 @container effect (max-width:43rem){
  .effect-playground .effect-fields{padding:.9rem;gap:.8rem}
- .effect-playground .effect-fields[data-count]>[data-field]:not(.is-wide){grid-column:span 3}
- .effect-playground .effect-fields[data-count]>.is-wide{grid-column:1/-1}
- .effect-playground .effect-fields[data-count]>[data-field]:last-child:nth-child(even):not(.is-wide){grid-column:1/-1}
+ .effect-playground .effect-fields[data-count]>[data-field]{grid-column:span 3}
+ .effect-playground .effect-fields[data-count]>[data-field]:last-child:nth-child(even){grid-column:1/-1}
 }
 @container effect (max-width:51rem){
- .effect-shortcuts .effect-prefix{display:none}
+
 }
 @container effect (max-width:32rem){
  .effect-hero .effect-method{font-size:clamp(.78rem,4cqi,1rem);overflow-wrap:normal}
@@ -274,7 +269,7 @@
  .effect-hero .effect-actions button[data-effect-reset]{padding:.5rem;font-size:.75rem}
 }
 @container effect (max-width:25rem){
- .effect-playground .effect-fields[data-count]>[data-field]:not(.is-wide){grid-column:1/-1}
+ .effect-playground .effect-fields[data-count]>[data-field]{grid-column:1/-1}
  .effect-playground .effect-fields .effect-picker-button{font-size:clamp(.71rem,3.7cqi,.83rem);padding-inline:.45rem;gap:.22rem}
  .effect-playground .effect-fields .effect-picker-value{gap:.35rem}
 }
@@ -321,8 +316,7 @@
 }
 @container effect (max-width: 43rem){
  .effect-playground .effect-library{order:3;max-width:100%;flex-basis:100%}
- .effect-playground .effect-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
- .effect-shortcuts button{flex-basis:45%;font-size:.74rem}
+
  .effect-hero{gap:.65rem;grid-template-columns:auto minmax(0,1fr);padding:.9rem}
  .effect-hero>div:nth-child(2){display:contents}
  .effect-hero p.effect-description{grid-column:1/4;grid-row:2}
@@ -356,18 +350,16 @@
 .effect-scene .effect-node:is([data-state=failure],[data-state=fatal]){padding-inline:.55rem}
 .effect-scene .effect-node[data-state=fatal] b{background:#120b10}
 .effect-playground[data-mode="18"] .effect-fields[data-count]{grid-template-columns:repeat(4,minmax(0,1fr))}
-.effect-playground[data-mode="18"] .effect-fields[data-count]>[data-field]:not(.is-wide){grid-column:span 1}
-.effect-playground[data-mode="18"] .effect-fields[data-count]>[data-field].is-wide{grid-column:1/-1}
+.effect-playground[data-mode="18"] .effect-fields[data-count]>[data-field]{grid-column:span 1}
 @container effect (min-width:700px){
- .effect-shortcuts button{flex:1 1 0;font-size:.75rem}
- .effect-shortcuts .effect-prefix{display:none}
+
  .effect-playground:is([data-mode="17"],[data-mode="30"]) .effect-fields[data-count]>[data-field]{grid-column:span 2}
 }
 @container effect (max-width:560px){
  .effect-scenarios:not([hidden]){padding:.75rem .85rem;font-size:.72rem}
  .effect-scenarios>span{flex-basis:100%;margin-bottom:.25rem}
  .effect-scenarios button{padding:.45rem .5rem}
- .effect-playground[data-mode="18"] .effect-fields[data-count]>[data-field]:not(.is-wide){grid-column:span 2}
+ .effect-playground[data-mode="18"] .effect-fields[data-count]>[data-field]{grid-column:span 2}
  .effect-scene .effect-node b{min-width:2.7rem;min-height:2.7rem;font-size:1rem}
  .effect-scene .effect-node>span{font-size:.66rem}
  .effect-scene{gap:.55rem}
@@ -466,7 +458,7 @@
  .effect-playground .effect-deadline-title .effect-result-badge{flex-direction:column;gap:.42rem;font-size:.73rem;text-align:center}
  .effect-live-flow{gap:1rem .65rem}
  .effect-live-flow .effect-node{font-size:.72rem}
- .effect-shortcuts button{flex:1 1 30%}
+
 }
 @container effect (max-width:490px){
  .effect-live-flow{--tile:clamp(2.65rem,13cqi,3rem);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));justify-items:center;gap:1rem .35rem}
@@ -490,18 +482,12 @@
  .effect-playground .effect-method{min-width:0;overflow-wrap:anywhere;font-size:.9rem}
  .effect-playground .effect-method .effect-prefix{display:block}
  .effect-method .effect-variant{display:block;margin-left:0;font-size:.76rem}
- .effect-shortcuts button{flex-basis:45%}
+
  .effect-choice>div{display:grid;grid-auto-columns:minmax(0,1fr);grid-auto-flow:column;width:100%}
  .effect-choice>div button{padding:.4rem .15rem;font-size:.68rem;overflow-wrap:anywhere}
  .effect-choice{width:100%}
 }
 
-/* Example families and their method selectors share the same width. */
-.effect-demo-groups:not([hidden]){display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--paper);border-bottom:1px solid var(--line)}
-.effect-playground .effect-demo-groups button{font:600 .77rem/1.3 var(--mono);letter-spacing:.045em;text-transform:uppercase;padding:.9rem .3rem;background:none;border:0;min-width:0;border-radius:0;color:var(--fx-quiet)}
-.effect-demo-groups button:is(:hover,[aria-pressed=true]){color:var(--ink);background:var(--surface-muted)}
-.effect-demo-groups button[aria-pressed=true]{box-shadow:inset 0 -2px var(--fx-blue)}
-.effect-playground .effect-shortcuts{border-radius:0}
 .effect-playground .effect-live-flow .effect-node[data-state=timeout] b{background:var(--fx-stop)}
 .effect-playground .effect-live-flow .effect-node[data-state=fatal] b{background:#991b23}
 .effect-playground:is([data-mode="57"],[data-mode="58"],[data-mode="64"],[data-mode="65"],[data-mode="66"],[data-mode="70"],[data-mode="72"]) .effect-live-flow .effect-node[data-state=success] b{font-size:calc(var(--tile)*.52)}
@@ -513,14 +499,9 @@
 .effect-finalizers b{padding:.4rem .65rem;background:var(--fx-ok);color:white;border-radius:.45rem}
 .effect-playground .effect-demo-tools [data-demo-input]{width:5.3rem}
 .effect-playground .effect-demo-tools [data-demo-input=parallel]{width:4rem}
-@container effect (max-width:760px){
- .effect-demo-groups:not([hidden]){display:flex;flex-wrap:wrap}
- .effect-playground .effect-demo-groups button{flex:1 1 31%;font-size:.68rem;padding:.6rem .15rem}
- .effect-playground .effect-shortcuts button{flex:1 1 30%;font-size:.72rem}
-}
+
 @container effect (max-width:490px){
- .effect-playground .effect-demo-groups button{flex-basis:45%}
- .effect-playground .effect-shortcuts button{flex-basis:45%}
+
  .effect-playground:is([data-mode="57"],[data-mode="58"],[data-mode="64"],[data-mode="65"],[data-mode="66"],[data-mode="69"],[data-mode="71"],[data-mode="72"]) .effect-live-flow{display:flex;gap:.72rem}
  .effect-playground[data-mode="67"] .effect-live-flow{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:3rem}
  .effect-playground[data-mode="67"] .effect-node:last-child{grid-column:2/4}
@@ -529,23 +510,17 @@
  .effect-live-flow .effect-node:first-child .effect-kaboom::after{left:calc(50% - 1.15rem)}
 }
 
-.effect-playground[data-operator] .effect-shortcuts button{flex:1 1 18%;min-width:9.6rem;overflow-wrap:anywhere}
-.effect-playground[data-operator] .effect-shortcuts .effect-prefix{display:none}
-@container effect (max-width:490px){.effect-playground[data-operator] .effect-shortcuts button{flex-basis:45%;min-width:0}}
-
-/* Native plans and the optional TypeScript module are separate runtimes. */
 .effect-playground :is(.effect-library,.effect-frame,.effect-companion,.effect-companion *)[hidden]{display:none!important}
-.effect-switch,.effect-rt-nav,.effect-rt-code,.effect-rt-choices{display:flex;align-items:center;gap:.42rem;flex-wrap:wrap}
-.effect-switch{padding-bottom:.8rem}
-.effect-switch button,.effect-companion :is(button,input,select){font:600 .8rem/1.3 var(--mono);color:var(--ink);border:1px solid var(--line);padding:.58rem .8rem;border-radius:.55rem;background:var(--paper);min-width:0;max-width:100%}
-.effect-switch button,.effect-companion button{cursor:pointer}
-.effect-switch button[aria-pressed=true],.effect-companion button[aria-pressed=true]{background:var(--surface-muted);color:var(--fx-blue);border-color:var(--fx-blue)}
+.effect-rt-code,.effect-rt-choices{display:flex;align-items:center;gap:.42rem;flex-wrap:wrap}
+
+.effect-companion :is(button,input,select){font:600 .8rem/1.3 var(--mono);color:var(--ink);border:1px solid var(--line);padding:.58rem .8rem;border-radius:.55rem;background:var(--paper);min-width:0;max-width:100%}
+.effect-companion button{cursor:pointer}
+
 .effect-companion{border:1px solid var(--line);border-radius:.75rem;background:var(--paper);overflow:hidden}
-.effect-companion :is(.effect-rt-nav,.effect-rt-code,.effect-rt-choices){padding:.75rem var(--fx-side);border-bottom:1px solid var(--line)}
-.effect-rt-nav button{flex:1 1 auto}
+.effect-companion :is(.effect-rt-code,.effect-rt-choices){padding:.75rem var(--fx-side);border-bottom:1px solid var(--line)}
+
 .effect-rt-choices{background:var(--surface)}
-.effect-rt-choices input[type=search]{flex:1 1 13rem}
-.effect-rt-choices select{flex:2 1 18rem;text-overflow:ellipsis}
+
 .effect-rt-choices input[type=number]{width:4.5rem}
 .effect-companion .effect-hero{grid-template-columns:auto minmax(0,1fr)}
 .effect-companion .effect-hero>div{display:block;overflow-wrap:anywhere}
@@ -561,7 +536,7 @@
 .effect-rt-help{padding:0 var(--fx-side) .8rem;font:.82rem/1.5 var(--sans);color:var(--muted)}
 .effect-companion pre.effect-code{padding:.8rem var(--fx-side)!important}
 @container effect (max-width:490px){
- .effect-switch button,.effect-companion :is(.effect-rt-nav,.effect-rt-code) button{font-size:.7rem;padding:.5rem}
+ .effect-companion :is(.effect-rt-code) button{font-size:.7rem;padding:.5rem}
  .effect-companion .effect-live-flow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr)) auto minmax(0,1fr);gap:.32rem}
  .effect-companion .effect-live-flow .effect-node{max-width:4.5rem;min-width:0}
  .effect-companion .effect-live-flow .effect-node:last-child{grid-column:auto;justify-self:center}

@@ -38,8 +38,10 @@ try {
  socket.addEventListener('message',event=>{const x=JSON.parse(event.data);if(x.method==='Runtime.exceptionThrown')exceptions.push(x.params.exceptionDetails.text);if(pending.has(x.id)){const [resolve,reject]=pending.get(x.id);pending.delete(x.id);x.error?reject(x.error):resolve(x.result);}});
  const call=(method,params={})=>new Promise((resolve,reject)=>{const i=++id;pending.set(i,[resolve,reject]);socket.send(JSON.stringify({id:i,method,params}));});
  const js=async expression=>{const out=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(out.exceptionDetails)throw Error(out.exceptionDetails.exception?.description||out.exceptionDetails.text);return out.result.value;};
- const select=key=>js('document.querySelector("[data-effect-tab='+key+']").click()');
- const change=(key,value)=>js('(()=>{const e=document.querySelector("[data-effect-field='+key+']");e.value='+JSON.stringify(String(value))+';e.dispatchEvent(new Event("change",{bubbles:true}));})()');
+ const openLibrary='const input=document.querySelector(".effect-library input");input.value="";input.dispatchEvent(new Event("input"));';
+ const choose=selector=>js('(()=>{'+openLibrary+'document.querySelector('+JSON.stringify('.effect-matches '+selector)+').click()})()');
+ const select=key=>choose('[data-kind="'+key+'"]');
+ const change=(key,value)=>key==='mode'?choose('[data-id="'+value+'"]'):js('(()=>{const e=document.querySelector("[data-effect-field='+key+']");e.value='+JSON.stringify(String(value))+';e.dispatchEvent(new Event("change",{bubbles:true}));})()');
  const outcome=()=>js('Array.from(document.querySelectorAll(".effect-values dd")).map(n=>Number(n.textContent))');
  const run=()=>js('document.querySelector("[data-effect-run]").click()');
  await call('Runtime.enable');await call('Page.enable');
@@ -98,28 +100,29 @@ try {
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-check-stroke")).animationName'),'effect-check-draw');
    assert.equal(await js('document.querySelector("[data-effect-status]").getAttribute("aria-live")'),'polite');
    assert.equal(await js('document.querySelector("[data-effect-sound]").getAttribute("aria-pressed")'),'true');
-   assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("role")'),'combobox');
-   await js('document.querySelector(".effect-picker-button").focus()');
+   assert.equal(await js('document.querySelectorAll(".effect-library [role=combobox]").length'),1);
+   assert.equal(await js('document.querySelectorAll(".effect-switch,.effect-tabs,.effect-demo-groups,.effect-shortcuts,[data-effect-field=mode]").length'),0);
+   await js('document.querySelector(".effect-library input").focus()');
    assert.equal(await js('(()=>{const input=document.querySelector(".effect-library input");input.value="all_pure";input.dispatchEvent(new Event("input"));return document.querySelectorAll(".effect-matches button").length})()'),1);
    await js('(()=>{const input=document.querySelector(".effect-library input");input.value="";input.dispatchEvent(new Event("input"))})()');
-   const press=async key=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40})[key]});await call('Input.dispatchKeyEvent',{type:'keyUp',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40})[key]});};
-   await press('Enter');
-   assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'true');
-   assert.ok(await js('document.querySelectorAll(".effect-picker-option > svg").length')>=30);
-   assert.equal(await js('document.querySelectorAll(".effect-picker-group").length'),8);
-   assert.equal(await js('document.querySelectorAll("[data-field=modeOutcome] .effect-picker-option > svg").length'),120);
-   assert.ok(await js('document.querySelector(".effect-picker-list").scrollHeight>document.querySelector(".effect-picker-list").clientHeight'));
+   const press=async key=>{await call('Input.dispatchKeyEvent',{type:'keyDown',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40,ArrowUp:38})[key]});await call('Input.dispatchKeyEvent',{type:'keyUp',key,windowsVirtualKeyCode:({Enter:13,Escape:27,Home:36,ArrowDown:40,ArrowUp:38})[key]});};
+   assert.equal(await js('document.querySelector(".effect-library input").getAttribute("aria-expanded")'),'true');
+   assert.equal(await js('document.querySelectorAll(".effect-matches button > svg").length'),233);
+   assert.ok(await js('document.querySelectorAll(".effect-matches [role=group]").length')>=8);
+   assert.equal(await js('document.querySelectorAll(".effect-matches [data-kind=outcome] > svg").length'),120);
+   assert.ok(await js('document.querySelector(".effect-matches").scrollHeight>document.querySelector(".effect-matches").clientHeight'));
    assert.ok(await js('document.documentElement.scrollWidth<=innerWidth+1'));
    for(const name of ['Effect::die','Effect::succeed','Effect::promise','Effect::sleep','Effect::sync','Effect::all','Effect::all_pure','Effect::try_promise','map','flat_map','or_else']){
-     assert.ok(await js('Array.from(document.querySelectorAll(".effect-picker-option")).some(e=>e.textContent.startsWith('+JSON.stringify(name)+'))'),name);
+     assert.ok(await js('Array.from(document.querySelectorAll(".effect-matches button")).some(e=>e.textContent.startsWith('+JSON.stringify(name)+'))'),name);
    }
    await press('Home');await press('Escape');
-   assert.equal(await js('document.querySelector(".effect-picker-button").getAttribute("aria-expanded")'),'false');
+   assert.equal(await js('document.querySelector(".effect-library input").getAttribute("aria-expanded")'),'false');
    assert.deepEqual(await outcome(),[0,42,0,0]);
    // Actual trusted keyboard event executes rendered Visual Effect cues.
-   await press('Enter');await press('Home');for(let i=0;i<4;i++)await press('ArrowDown');await press('Enter');
+   await call('Input.insertText',{text:'and_then'});
+   await press('ArrowDown');await press('ArrowUp');await press('Enter');
    assert.deepEqual(await outcome(),[7,0,0,0]);
-   assert.equal(await js('document.querySelector(".effect-picker-button").textContent'),'and_then');
+   assert.equal(await js('document.querySelector(".effect-method").textContent'),'and_then');
    assert.match(await js('window.effectPlayed.at(-1)'),/effect-ui-failure\.wav/);
    await eventually(()=>js('window.effectMedia.at(-1).played'),'trusted failure sample decoded');
    assert.equal(await js('window.effectMedia.at(-1).volume'),.78);
@@ -192,7 +195,7 @@ try {
    assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/Effect::all_pure/);
    // The actual browser executes live host timers/Promises; UI remains
    // responsive and no synthetic or precomputed result is displayed.
-   await click('.effect-picker-button');await click('.effect-picker-option[data-operation="16"]');
+   await change('mode',16);
    assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),false);
    assert.equal(await js('document.querySelector(".effect-engine-badge").dataset.engine'),'browser');
    assert.equal(await js('document.querySelectorAll(".effect-values").length'),0);
@@ -272,8 +275,8 @@ try {
    assert.equal(await js('document.querySelectorAll(".effect-live-board .effect-skull").length'),2);
    await change('mode',56);await run();await completed('retry');
    assert.equal(await js('document.querySelectorAll(".effect-live-track b").length'),3);
-   await js('document.querySelector(".effect-demo-groups [data-group=\\"55\\"]").click()');
-   await js('document.querySelector(".effect-shortcuts [data-mode=\\"57\\"]").click()');
+   await change('mode',55);
+   await change('mode',57);
    await run();await completed('catch');
    assert.deepEqual(await phases(),['failure','success','success']);
    assert.equal(await js('document.querySelector(".effect-live-flow .effect-kaboom").textContent'),locale==='en'?'Out of Ammo!':'Sem munição!');
@@ -287,7 +290,7 @@ try {
    // Exercise each entry through its own controls, including previously gated plans.
    for(const group of ['outcome','cleanup','retry','deadline']){
      await select(group);
-     const ids=await js('Array.from(document.querySelector("[data-effect-field=mode]").options,o=>Number(o.value))');
+     const ids=await js('(()=>{'+openLibrary+'return Array.from(document.querySelectorAll(".effect-matches [data-kind='+group+']"),o=>Number(o.dataset.id))})()');
      for(const id of ids){
        await change('mode',id);
        if(group==='outcome'&&id===16)await change('duration',10);
@@ -311,16 +314,16 @@ try {
    await change('status',7);
    await change('mode',1);assert.equal(await js('document.querySelector("[data-effect-run]").disabled'),false);assert.deepEqual(await outcome(),[7,0,0,0]);
    await select('cleanup');assert.deepEqual(await outcome(),[7,0,-5,0]);
-   await click('.effect-picker-button');assert.equal(await js('document.querySelectorAll(".effect-picker-option > svg").length'),2);
-   await click('.effect-picker-option[data-operation="4"]');assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/result = cleaned\n/);
+   await click('.effect-library input');assert.equal(await js('document.querySelectorAll(".effect-matches [data-kind=cleanup] > svg").length'),2);
+   await click('.effect-matches [data-id="4"]');assert.match(await js('document.querySelector("[data-effect-code]").textContent'),/result = cleaned\n/);
    await change('mode',3);
    await change('status',0);assert.deepEqual(await outcome(),[0,10,-5,0]);await hearRun('failure');
    await change('status',7);
    await change('cleanup',0);assert.deepEqual(await outcome(),[7,0,-6,0]);
    await change('cleanupAgain',0);assert.deepEqual(await outcome(),[0,42,0,0]);
    await select('retry');
-   assert.ok(await js('Array.from(document.querySelectorAll(".effect-picker-value, .effect-method, .effect-shortcuts button")).filter(e=>e.offsetWidth).every(e=>e.scrollWidth<=e.clientWidth+1)'),'method names fit');
-   assert.ok(await js('document.querySelector(".effect-shortcuts button").getBoundingClientRect().height < 54'),'retry shortcut uses one line');
+   assert.ok(await js('Array.from(document.querySelectorAll(".effect-picker-value, .effect-method")).filter(e=>e.offsetWidth).every(e=>e.scrollWidth<=e.clientWidth+1)'),'method names fit');
+   assert.ok(await js('document.querySelector(".effect-library input").getBoundingClientRect().height < 54'),'picker uses one line');
    const badgeTone=async color=>{
      assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).backgroundColor'),color);
      assert.equal(await js('getComputedStyle(document.querySelector("[data-effect-status]"),"::before").backgroundColor'),color);
@@ -355,7 +358,7 @@ try {
    await change('duration',-1);await run();
    assert.match(await js('document.querySelector(".effect-deadline").textContent'),/valid: false/);
    await hearRun('failure');
-   await select('outcome');
+   await change('mode',1);
    await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await hearRun('failure');
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-result-enter")).animationName'),'none');
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-result-step")).opacity'),'1');
@@ -368,33 +371,34 @@ try {
    await change('mode',7);assert.equal(await js('document.querySelector("[data-effect-output]").dataset.resultKind'),'fatal');
    assert.equal(await js('getComputedStyle(document.querySelector(".effect-state-mark")).color'),'rgb(255, 255, 255)');await js('document.querySelector("[data-effect-output]").scrollIntoView({block:"center"})');await sleep(350);await capture('effect-fatal-light');
    await change('mode',1);
-   const layout=await js('(()=>{const root=document.querySelector("[data-effect-playground]"),r=root.getBoundingClientRect();return {page:document.documentElement.scrollWidth,width:innerWidth,left:r.left,right:r.right,lab:root.scrollWidth,client:root.clientWidth,selected:document.querySelector("[data-effect-tab=outcome]").getAttribute("aria-selected")};})()');
+   const layout=await js('(()=>{const root=document.querySelector("[data-effect-playground]"),r=root.getBoundingClientRect();return {page:document.documentElement.scrollWidth,width:innerWidth,left:r.left,right:r.right,lab:root.scrollWidth,client:root.clientWidth,selected:root.dataset.tab};})()');
    assert.ok(layout.page<=layout.width+1,JSON.stringify(layout));
    assert.ok(layout.left>=-1&&layout.right<=layout.width+1,JSON.stringify(layout));
    assert.ok(layout.lab<=layout.client+1,JSON.stringify(layout));
-   assert.equal(layout.selected,'true');
-   await js('document.querySelector("[data-effect-tab=outcome]").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",bubbles:true}));');
-   assert.equal(await js('document.querySelector("[data-effect-tab=cleanup]").getAttribute("aria-selected")'),'true');
+   assert.equal(layout.selected,'outcome');
+   await select('cleanup');
+   assert.equal(await js('document.querySelector("[data-effect-playground]").dataset.tab'),'cleanup');
    await select('outcome');
-   for(const [index,count] of [[1,75],[2,28]]){
-    await js('document.querySelectorAll(".effect-switch button")['+index+'].click()');
-    await eventually(()=>js('document.querySelector(".effect-companion select")?.options.length === '+count),'native examples');
+   for(const [kind,count] of [['rt',75],['fx',28]]){
+    assert.equal(await js('(()=>{'+openLibrary+'return document.querySelectorAll(".effect-matches [data-kind='+kind+']").length})()'),count);
+    await select(kind);
+    await eventually(()=>js('!document.querySelector(".effect-companion").hidden'),'native examples');
     const palette=await js('new Set(Array.from(document.querySelectorAll(".effect-companion code[data-lang=mikasa] span"),n=>getComputedStyle(n).color)).size');
     assert.ok(palette>=4,'Mikasa example syntax colors');
    }
-   await js('document.querySelector(".effect-switch button").click()');
+   await select('outcome');
    if(process.env.MIKASA_EFFECT_QA_SCREENSHOTS){
     const out=process.env.MIKASA_EFFECT_QA_SCREENSHOTS;await fs.mkdir(out,{recursive:true});
     await js('document.querySelector("[data-effect-playground]").scrollIntoView({block:"start"})');
     await sleep(100);
     const img=await call('Page.captureScreenshot',{format:'png'});
     await fs.writeFile(path.join(out,'effect-'+locale+'-'+width+'.png'),Buffer.from(img.data,'base64'));
-    await js('(()=>{const b=document.querySelector(".effect-picker-button");b.scrollIntoView({block:"center"});b.focus({preventScroll:true});b.click()})()');
+    await js('(()=>{const b=document.querySelector(".effect-library input");b.scrollIntoView({block:"center"});b.focus({preventScroll:true});b.click()})()');
     await sleep(100);
     const picker=await call('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(out,'effect-operations-'+locale+'-'+width+'.png'),Buffer.from(picker.data,'base64'));
     await press('Escape');
    }
-   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, all 126 methods, secondary icons, fatal cue, state motion, dark/light themes and layout OK');
+   console.log(locale,width,'real WASM outcomes, cleanup, retry, deadline, all 130 methods and 103 native recipes in one picker, secondary icons, fatal cue, state motion, dark/light themes and layout OK');
   }
  }
  assert.deepEqual(exceptions.filter(x=>x.includes('effect-playground')),[]);
