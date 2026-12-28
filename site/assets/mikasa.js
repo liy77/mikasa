@@ -489,6 +489,35 @@ function guideHighlight(node,text,terms) {
 
 // Search is a semantic TextField in the compiled Guide.mui document. Its
 // behavior must not wait for WebGPU, the optional WASM demo mount or a fetch.
+// Identify each section by a guide it contains so icons survive translation and reordering.
+const guideSymbols = {
+  install: 'M4 5a12 12 0 0 1 8 2 12 12 0 0 1 9-2v14a12 12 0 0 0-9 2 12 12 0 0 0-9-2V5h1m8 2v14',
+  language: 'm7 7-5 5 5 5m10-10 5 5-5 5M14 4l-4 16',
+  backends: 'M5 5h14v14H5zM9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3M9 9h6v6H9z',
+  'native-ai': 'M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0m0 0h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20Z',
+  'native-js': 'M3 4h18v12H3zM12 16v4m-5 0h10',
+  'native-events': 'M6 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5m0 5v8m0 0a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5m0 0c0-5 12 0 12-8m0-5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 1 0 0-5',
+  'native-math': 'M10 3 6 21m12-18-4 18M4 8h17M3 16h17',
+  'native-schema': 'M9 3H7c-4 0 1 9-5 9 6 0 1 9 5 9h2m6-18h2c4 0-1 9 5 9-6 0-1 9-5 9h-2',
+  'lib-crypto': 'M12 2 3 6v5c0 5 4 9 9 11 5-2 9-6 9-11V6ZM8 12l3 3 5-6',
+  'lib-grep': 'M2 6h8l2 3h10v11H2z',
+  'stdlib-guide': 'M4 4v16M9 4v16M14 5l6 14',
+  'cli-reference': 'M2 4h20v16H2zm4 5 3 3-3 3m6 0h5'
+};
+function guideSymbol(links) {
+  const key = links.map(link => link.getAttribute('href').split('/').filter(Boolean).pop())
+    .find(slug => Object.hasOwn(guideSymbols, slug));
+  if (!key) return;
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', guideSymbols[key]);
+  svg.append(path);
+  return svg;
+}
+
 // Resolve links at each interaction: the optional mount can replace anchors
 // after this enhancement has initialized.
 function setupGuideSearch() {
@@ -512,6 +541,8 @@ function setupGuideSearch() {
     trigger.type = 'button';
     trigger.className = 'guide-section-toggle';
     trigger.textContent = heading.textContent;
+    const symbol = guideSymbol(links);
+    if (symbol) trigger.prepend(symbol);
     const update = open => {
       trigger.setAttribute('aria-expanded', String(open));
       for (const link of links) link.classList.toggle('group-folded', !open);
@@ -532,6 +563,7 @@ function setupGuideSearch() {
       const sync = () => {
         const active = document.fullscreenElement === lab;
         expand.textContent = active ? (portuguese ? 'Sair da tela cheia' : 'Exit full screen') : (portuguese ? 'Tela cheia' : 'Full screen');
+        expand.title = expand.textContent;
         expand.setAttribute('aria-pressed', String(active));
       };
       expand.addEventListener('click', async () => {

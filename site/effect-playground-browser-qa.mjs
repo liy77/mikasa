@@ -70,6 +70,10 @@ try {
    await call('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'no-preference'},{name:'prefers-color-scheme',value:'dark'}]});
    await call('Page.navigate',{url:base+(locale==='pt-br'?'pt-br/':'')+'native-effect/'});
    await eventually(()=>js('Boolean(document.querySelector("[data-effect-run]:not([disabled])") && document.querySelector(".effect-live-flow"))'),'WASM '+locale+' '+width);
+   assert.ok(await js('document.querySelectorAll(".guide-section-toggle svg[aria-hidden=true]").length > 0'));
+   if(await js('document.fullscreenEnabled')){
+     assert.ok(await js('(()=>{const b=document.querySelector(".effect-header-tools .playground-expand"),icon=getComputedStyle(b,"::before");return b.title && (parseFloat(getComputedStyle(b).fontSize)>0 || (icon.display!=="none" && icon.content!=="none" && parseFloat(icon.fontSize)>0))})()'));
+   }
    if(width===1440){
      assert.ok(await js('document.querySelector(".docs-guide-list a[aria-current]").getBoundingClientRect().height > 0'));
      assert.ok(await js('(()=>{const button=document.querySelector(".guide-section-toggle"), link=button.parentElement.nextElementSibling;button.click();const collapsed=getComputedStyle(link).display==="none";button.click();return collapsed&&getComputedStyle(link).display!=="none"})()'));

@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 124" fill="none">
+  <defs>
+    <linearGradient id="sun" x2=".25" y2="1">
+      <stop stop-color="#ff435c"/><stop offset="1" stop-color="#ce1733" stop-opacity=".3"/>
+    </linearGradient>
+    <linearGradient id="ink">
+      <stop stop-color="#ee2545" stop-opacity="0"/><stop offset=".42" stop-color="#f22647"/>
+      <stop offset=".85" stop-color="#ff3754"/><stop offset="1" stop-color="#ee2545" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="screen" width="4" height="4" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.2" fill="#dc1736"/>
+    </pattern>
+  </defs>
+  <circle cx="218" cy="62" r="40" fill="url(#sun)"/>
+  <circle cx="218" cy="62" r="40" fill="url(#screen)" opacity=".7"/>
+  <g stroke="#e42b48" stroke-opacity=".48" stroke-width=".7">
+    <circle cx="218" cy="62" r="49" stroke-dasharray="2 3"/>
+    <circle cx="218" cy="62" r="57"/>
+    <path d="M218 0v12m0 100v12m-63-62h12m102 0h12"/>
+  </g>
+  <g stroke="url(#ink)" stroke-width=".8" opacity=".85">
+    <path d="M0 100 C67 -14 84 140 145 74 S231 22 320 101"/>
+    <path d="M0 97 C67 -11 84 138 145 73 S231 27 320 98"/>
+    <path d="M0 94 C67 -8 84 136 145 72 S231 32 320 95"/>
+    <path d="M0 91 C67 -5 84 134 145 71 S231 37 320 92"/>
+    <path d="M0 88 C67 -2 84 132 145 70 S231 42 320 89"/>
+    <path d="M0 85 C67 1 84 130 145 69 S231 47 320 86"/>
+    <path d="M0 82 C67 4 84 128 145 68 S231 52 320 83"/>
+    <path d="M0 79 C67 7 84 126 145 67 S231 57 320 80"/>
+    <path d="M0 76 C67 10 84 124 145 66 S231 62 320 77"/>
+    <path d="M0 73 C67 13 84 122 145 65 S231 67 320 74"/>
+    <path d="M0 70 C67 16 84 120 145 64 S231 72 320 71"/>
+    <path d="M0 67 C67 19 84 118 145 63 S231 77 320 68"/>
+    <path d="M0 64 C67 22 84 116 145 62 S231 82 320 65"/>
+    <path d="M0 61 C67 25 84 114 145 61 S231 87 320 62"/>
+    <path d="M0 58 C67 28 84 112 145 60 S231 92 320 59"/>
+    <path d="M0 55 C67 31 84 110 145 59 S231 97 320 56"/>
+    <path d="M0 52 C67 34 84 108 145 58 S231 102 320 53"/>
+    <path d="M0 49 C67 37 84 106 145 57 S231 107 320 50"/>
+    <path d="M0 46 C67 40 84 104 145 56 S231 112 320 47"/>
+    <path d="M0 43 C67 43 84 102 145 55 S231 117 320 44"/>
+    <path d="M0 40 C67 46 84 100 145 54 S231 122 320 41"/>
+    <path d="M0 37 C67 49 84 98 145 53 S231 127 320 38"/>
+  </g>
+</svg>
