@@ -6,7 +6,7 @@ use std::{
     num::NonZeroU64,
     ops::Range,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc, Arc,
     },
     thread,
@@ -29,7 +29,8 @@ const MAX_BUFFER: u64 = 16 << 20;
 const MAX_BYTES: u64 = 64 << 20;
 const MAX_PRODUCTS: u64 = 16_777_216;
 const WAIT_MS: u64 = 10_000;
-const MAX_PENDING: usize = 32;
+const MAX_PENDING: u64 = 32;
+const BATCH: u64 = MAX_PENDING / 2;
 
 struct AdapterSet {
     _instance: wgpu::Instance,
@@ -40,7 +41,8 @@ struct Context {
     queue: wgpu::Queue,
     adapter: i64,
     failed: Arc<AtomicBool>,
-    pending: AtomicUsize,
+    submitted: AtomicU64,
+    completed: Arc<AtomicU64>,
     pipelines: HashMap<i64, wgpu::ComputePipeline>,
 }
 struct Storage {
@@ -208,7 +210,7 @@ impl Context {
                 return DEVICE_ERROR;
             }
             if rx.try_recv().is_ok() {
-                self.pending.store(0, Ordering::Release);
+                self.mark_drained();
                 return 0;
             }
             if Instant::now() >= end {
@@ -217,23 +219,53 @@ impl Context {
             thread::sleep(Duration::from_millis(1));
         }
     }
-    // Cap queued work (including write-buffer staging memory) per device.
-    // Submissions are serialized by the invocation-local gateway.
+    // The invocation-local gateway serializes submissions and explicit waits.
+    // A delayed completion callback must never rewind a more recent readback.
+    fn pending(&self) -> u64 {
+        let submitted = self.submitted.load(Ordering::Acquire);
+        submitted.saturating_sub(self.completed.load(Ordering::Acquire))
+    }
+    fn mark_drained(&self) {
+        self.completed
+            .fetch_max(self.submitted.load(Ordering::Acquire), Ordering::Release);
+    }
+    // Bound staging memory without draining the entire queue. The CPU can
+    // prepare another batch as soon as the oldest batch has finished.
     fn queue_slot(&self) -> Result<(), i64> {
         if !self.healthy() {
             return Err(DEVICE_ERROR);
         }
-        if self.pending.load(Ordering::Acquire) >= MAX_PENDING {
-            let status = self.wait(WAIT_MS);
-            if status != 0 {
-                return Err(status);
+        if self.pending() < MAX_PENDING {
+            return Ok(());
+        }
+        let end = Instant::now() + Duration::from_millis(WAIT_MS);
+        loop {
+            let idle = self.device.poll(wgpu::Maintain::Poll).is_queue_empty();
+            if !self.healthy() {
+                return Err(DEVICE_ERROR);
             }
+            if idle {
+                self.mark_drained();
+            }
+            if self.pending() < MAX_PENDING {
+                break;
+            }
+            if Instant::now() >= end {
+                return Err(TIMEOUT);
+            }
+            thread::sleep(Duration::from_millis(1));
         }
         Ok(())
     }
     fn submit(&self, commands: impl IntoIterator<Item = wgpu::CommandBuffer>) {
-        self.pending.fetch_add(1, Ordering::AcqRel);
         self.queue.submit(commands);
+        let serial = self.submitted.fetch_add(1, Ordering::AcqRel) + 1;
+        if serial.is_multiple_of(BATCH) {
+            let completed = Arc::clone(&self.completed);
+            self.queue.on_submitted_work_done(move || {
+                completed.fetch_max(serial, Ordering::Release);
+            });
+        }
     }
     fn pipeline(&mut self, key: i64) -> Result<&wgpu::ComputePipeline, i64> {
         if !self.pipelines.contains_key(&key) {
@@ -404,7 +436,8 @@ impl GpuState {
                 queue,
                 adapter: index,
                 failed,
-                pending: AtomicUsize::new(0),
+                submitted: AtomicU64::new(0),
+                completed: Arc::new(AtomicU64::new(0)),
                 pipelines: HashMap::new(),
             },
         );
@@ -568,7 +601,7 @@ impl GpuState {
             bank[range].copy_from_slice(&view);
         }
         staging.unmap();
-        ctx.pending.store(0, Ordering::Release);
+        ctx.mark_drained();
         Ok(len)
     }
     fn copy(&self, a: i64, b: i64, len: i64) -> i64 {
@@ -852,7 +885,7 @@ impl GpuState {
             929 if b == 0 && c == 0 && d == 0 => {
                 if let Some(storage) = self.buffers.get(&a) {
                     let ctx = &self.devices[&storage.device];
-                    if ctx.healthy() && ctx.pending.load(Ordering::Acquire) > 0 {
+                    if ctx.healthy() && ctx.pending() > 0 {
                         let status = ctx.wait(WAIT_MS);
                         if status == TIMEOUT {
                             return Ok(TIMEOUT);
@@ -983,12 +1016,15 @@ mod tests {
         );
         assert_eq!(gpu.invoke(930, [a, b, a, 4], &mut bank).unwrap(), INVALID);
         assert_eq!(gpu.invoke(925, [dev, 0, 0, 0], &mut bank).unwrap(), LIMIT);
-        for _ in 0..(MAX_PENDING + 2) {
+        for _ in 0..(MAX_PENDING * 4 + 2) {
             assert_eq!(gpu.invoke(930, [a, b, c, 4], &mut bank).unwrap(), 4);
+            assert!(gpu.devices[&dev].pending() <= MAX_PENDING);
         }
-        assert!(gpu.devices[&dev].pending.load(Ordering::Acquire) <= MAX_PENDING);
+        let ctx = &gpu.devices[&dev];
+        assert!(ctx.completed.load(Ordering::Acquire) >= MAX_PENDING * 3);
         assert_eq!(gpu.invoke(928, [c, 0, 32, 16], &mut bank).unwrap(), 16);
-        assert_eq!(gpu.devices[&dev].pending.load(Ordering::Acquire), 0);
+        assert_eq!(gpu.devices[&dev].pending(), 0);
+        assert_eq!(decode(&bank, 32), 6.);
         assert_eq!(gpu.invoke(930, [a, b, c, 4], &mut bank).unwrap(), 4);
 
         for id in [a, b, c] {
