@@ -249,8 +249,21 @@ fn named<'a>(t: Option<&'a Type>, defs: &HashMap<String, Def>) -> Option<&'a str
     }
     None
 }
+/// `&Shape`: a record that is only read travels as its lanes, like a copy.
+fn borrowed(ty: Option<&Type>, defs: &HashMap<String, Def>) -> Option<Type> {
+    let Some(Type::Named(name, args)) = ty else {
+        return None;
+    };
+    let mut name = name.strip_prefix('&')?.trim_start();
+    if name.starts_with('\'') {
+        name = name.split_once(' ')?.1.trim_start();
+    }
+    (args.is_empty() && defs.contains_key(name)).then(|| Type::Named(name.to_owned(), Vec::new()))
+}
 #[derive(Clone)]
 struct Signature {
+    /// Which parameters were written with `&`.
+    borrowed: Vec<bool>,
     params: Vec<Option<String>>,
     result: Option<String>,
 }
@@ -355,7 +368,7 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
         layouts.insert(name.clone(), lanes);
     }
     let mut signatures = HashMap::new();
-    for it in &p.items {
+    for it in &mut p.items {
         if let Item::Function {
             name,
             params,
@@ -363,9 +376,21 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
             ..
         } = it
         {
+            let borrowed = params
+                .iter_mut()
+                .map(|p| {
+                    let record = borrowed(p.ty.as_ref(), &defs);
+                    let found = record.is_some();
+                    if found {
+                        p.ty = record;
+                    }
+                    found
+                })
+                .collect();
             signatures.insert(
                 name.clone(),
                 Signature {
+                    borrowed,
                     params: params
                         .iter()
                         .map(|p| named(p.ty.as_ref(), &defs).map(str::to_owned))
@@ -416,7 +441,8 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                     next: 0,
                     result: returns.clone(),
                 };
-                for p in std::mem::take(params) {
+                let lent = signatures[name.as_str()].borrowed.clone();
+                for (index, p) in std::mem::take(params).into_iter().enumerate() {
                     if pass.env.contains_key(&p.name) {
                         return Err(error(p.span, "duplicate parameter"));
                     }
@@ -445,7 +471,9 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                             copies.push(copy);
                         }
                         body.stmts.splice(0..0, prefix);
-                        pass.mutable.insert(p.name.clone());
+                        if !lent[index] {
+                            pass.mutable.insert(p.name.clone());
+                        }
                         pass.env.insert(p.name, Some((n.to_owned(), copies)));
                     } else {
                         pass.env.insert(p.name.clone(), None);
@@ -1345,8 +1373,21 @@ impl Pass<'_> {
         if sig.params.len() != args.len() || turbofish.is_some() {
             return Err(error(s, "wrong call arity or type arguments"));
         }
-        for (a, want) in std::mem::take(args).into_iter().zip(&sig.params) {
+        for (index, (mut a, want)) in std::mem::take(args)
+            .into_iter()
+            .zip(&sig.params)
+            .enumerate()
+        {
             if let Some(n) = want {
+                if let E::Unary {
+                    op: expr::UnOp::Ref,
+                    expr,
+                } = &mut a.kind
+                {
+                    if sig.borrowed[index] {
+                        a = (**expr).clone();
+                    }
+                }
                 let lanes = self.expand(a, n)?;
                 if !lanes.iter().enumerate().all(|(i, (j, _))| i == *j) {
                     return Err(error(
@@ -1356,7 +1397,6 @@ impl Pass<'_> {
                 }
                 args.extend(lanes.into_iter().map(|(_, v)| v));
             } else {
-                let mut a = a;
                 self.expr(&mut a)?;
                 args.push(a);
             }

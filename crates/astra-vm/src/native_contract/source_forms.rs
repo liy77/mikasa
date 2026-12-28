@@ -1231,8 +1231,9 @@ pub(super) fn lower_record_refs(
                     ));
                 }
                 mut_record = Some((param.name.clone(), record.name.clone()));
+                param.ty = Some(Type::Named(record.name, vec![]));
             }
-            param.ty = Some(Type::Named(record.name, vec![]));
+            // `named_adt` takes a shared record as its lanes, and refuses writes to it.
         }
         if let Some((param, record)) = mut_record {
             mutating_functions.insert(name.clone());

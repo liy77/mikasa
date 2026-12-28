@@ -319,7 +319,37 @@ impl Walker<'_> {
             }
         }
     }
+    /// `llm::Kind`, when `llm` is a module imported as `self`: the name it has here.
+    fn qualified(&self, head: &str, tail: &str) -> Option<&String> {
+        self.aliases.get(&format!("{head}::{tail}"))
+    }
+    /// Takes the module off the front of a `::` path.
+    fn path(&self, segments: &mut Vec<String>) {
+        if let [head, tail, ..] = segments.as_slice() {
+            if let Some(actual) = self.qualified(head, tail) {
+                segments.splice(..2, [actual.clone()]);
+            }
+        }
+    }
     fn type_name(&self, name: &mut String) {
+        if name.contains("::") {
+            // Longest runs of `word::word` in the text of a type.
+            let mut from = 0;
+            while let Some(at) = name[from..].find("::").map(|at| at + from) {
+                let word = |c: char| c == '_' || c.is_alphanumeric();
+                let head = name[..at].trim_end_matches(word).len();
+                let rest = &name[at + 2..];
+                let tail = at + 2 + rest.find(|c| !word(c)).unwrap_or(rest.len());
+                let inner = name[..head].ends_with("::");
+                match self.qualified(&name[head..at], &name[at + 2..tail]) {
+                    Some(actual) if !inner => {
+                        from = head + actual.len();
+                        name.replace_range(head..tail, actual);
+                    }
+                    _ => from = at + 2,
+                }
+            }
+        }
         // Type names may include references or qualified spellings. Replace
         // only whole identifiers in a type position, not value/member tokens.
         let mut out = String::new();
@@ -521,12 +551,20 @@ impl Walker<'_> {
             Item::Import { .. } => {}
         }
     }
+    fn variant_path(&self, name: &mut String) {
+        let mut segments = name.split("::").map(str::to_owned).collect::<Vec<_>>();
+        if segments.len() > 2 {
+            self.path(&mut segments);
+            *name = segments.join("::");
+        }
+    }
     fn pattern(&self, pattern: &mut Pattern, scope: &mut Scope) {
         match pattern {
             Pattern::Ident(name) => {
                 scope.insert(name.clone());
             }
             Pattern::TupleStruct { name, elems } => {
+                self.variant_path(name);
                 if let Some((head, tail)) = name.split_once("::") {
                     if let Some(actual) = self.aliases.get(head) {
                         *name = format!("{actual}::{tail}");
@@ -548,6 +586,7 @@ impl Walker<'_> {
                 self.pattern(p, scope);
             }
             Pattern::Fields { name, fields, .. } => {
+                self.variant_path(name);
                 if let Some((head, tail)) = name.split_once("::") {
                     if let Some(actual) = self.aliases.get(head) {
                         *name = format!("{actual}::{tail}");
@@ -662,6 +701,11 @@ impl Walker<'_> {
         match &mut e.kind {
             ExprKind::Ident(name) => self.rename(name, scope, e.span),
             ExprKind::Path { segments } => {
+                self.path(segments);
+                if let [only] = segments.as_slice() {
+                    e.kind = ExprKind::Ident(only.clone());
+                    return;
+                }
                 if let Some(first) = segments.first_mut() {
                     self.rename(first, scope, e.span);
                 }

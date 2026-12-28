@@ -740,7 +740,25 @@ impl ItemParser {
             if !self.eat("}") {
                 self.err("expected closing brace in named import");
             }
-            kind = match crate::named_imports::parse(&parts) {
+            // `{*}` is every export; `self` is the module under its own name.
+            let own = parts.iter().position(|part| part == "self");
+            if let Some(own) = own {
+                parts.remove(own);
+            }
+            let kind_of = if parts == ["*"] {
+                return Some(self.finish_import(start, ImportKind::Glob));
+            } else {
+                crate::named_imports::parse(&parts).map(|mut bindings| {
+                    if own.is_some() {
+                        bindings.push(crate::named_imports::NamedBinding {
+                            name: "self".into(),
+                            alias: None,
+                        });
+                    }
+                    bindings
+                })
+            };
+            kind = match kind_of {
                 Ok(bindings) if bindings.iter().any(|b| b.alias.is_some()) => {
                     ImportKind::AliasedItems(bindings)
                 }
@@ -763,6 +781,10 @@ impl ItemParser {
         } else {
             kind = ImportKind::Glob;
         }
+        Some(self.finish_import(start, kind))
+    }
+
+    fn finish_import(&mut self, start: Span, kind: ImportKind) -> Item {
         // `from <path>` — path may be dotted (`std.io`) or `::`-pathed.
         let mut path = String::new();
         if self.eat("from") {
@@ -795,7 +817,7 @@ impl ItemParser {
                 });
             }
         }
-        Some(Item::Import { kind, path, span })
+        Item::Import { kind, path, span }
     }
 
     fn parse_test(&mut self) -> Option<Item> {

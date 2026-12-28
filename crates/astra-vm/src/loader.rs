@@ -43,6 +43,10 @@ struct Visited<'target> {
     scope_names: HashMap<usize, BTreeMap<String, String>>,
     scope_items: HashMap<usize, Vec<usize>>,
     crate_private_names: HashMap<(PathBuf, String), String>,
+    /// The file that has each exported name in the program's single table.
+    export_owners: HashMap<String, PathBuf>,
+    /// What each scope's imported names stand for.
+    import_bindings: HashMap<(usize, String), String>,
     alias_targets: HashSet<String>,
     builtin_alias_targets: HashSet<String>,
     user_declarations: HashMap<String, u32>,
@@ -87,6 +91,8 @@ impl<'target> Visited<'target> {
             scope_names: HashMap::new(),
             scope_items: HashMap::new(),
             crate_private_names: HashMap::new(),
+            export_owners: HashMap::new(),
+            import_bindings: HashMap::new(),
             alias_targets: HashSet::new(),
             builtin_alias_targets: HashSet::new(),
             user_declarations: HashMap::new(),
@@ -285,6 +291,57 @@ impl<'target> Visited<'target> {
             }
         }
         Ok(program)
+    }
+
+    /// Names imported one by one, or all of them, into the scope being read.
+    fn bind_names<'n>(
+        &mut self,
+        file: &Path,
+        names: impl Iterator<Item = &'n String>,
+    ) -> Result<(), String> {
+        let scope = self.active_private_scope.unwrap_or(ENTRY_SCOPE);
+        for name in names {
+            let internal = self
+                .crate_private_names
+                .get(&(file.to_path_buf(), name.clone()))
+                .cloned();
+            let actual = internal.clone().unwrap_or_else(|| name.clone());
+            let prior = self
+                .import_bindings
+                .insert((scope, name.clone()), actual.clone());
+            if prior.is_some_and(|prior| prior != actual) {
+                return Err(format!("conflicting private module binding {name:?}"));
+            }
+            if let Some(internal) = internal {
+                let own = self.scope_names.entry(scope).or_default();
+                own.insert(name.clone(), internal);
+            }
+        }
+        Ok(())
+    }
+
+    /// `import { self } from crate::llm`: every export under `llm::`.
+    fn bind_module(
+        &mut self,
+        module: &str,
+        file: &Path,
+        exports: &ModuleVisibility,
+        same_crate: bool,
+    ) {
+        let last = module.rsplit([':', '/', '\\']).next().unwrap_or(module);
+        let last = last.split('.').next().unwrap_or(last);
+        let scope = self.active_private_scope.unwrap_or(ENTRY_SCOPE);
+        for name in exports.declarations.keys() {
+            if exports.is_exported(name, same_crate) {
+                let actual = self
+                    .crate_private_names
+                    .get(&(file.to_path_buf(), name.clone()))
+                    .unwrap_or(name)
+                    .clone();
+                let own = self.scope_names.entry(scope).or_default();
+                own.insert(format!("{last}::{name}"), actual);
+            }
+        }
     }
 
     fn check_capabilities(&self, program: &Program, root: &Path) -> Result<(), String> {
@@ -2626,7 +2683,7 @@ fn separate_entry_names(
     path: &Path,
 ) -> Result<(), String> {
     let indices = visited.scope_items.remove(&ENTRY_SCOPE).unwrap_or_default();
-    let mut names = BTreeMap::new();
+    let mut names = visited.scope_names.remove(&ENTRY_SCOPE).unwrap_or_default();
     for &index in &indices {
         let (Item::Function { name, .. } | Item::GenericFunction { name, .. }) = &merged[index]
         else {
@@ -3616,7 +3673,7 @@ fn collect(
                 } = &item
                 {
                     if let Some(exports) = visited.local_exports.get(&canonical) {
-                        for name in names {
+                        for name in names.iter().filter(|name| *name != "self") {
                             if !exports.declarations.contains_key(name) {
                                 return Err(format!(
                                     "{} does not export imported name {name:?}",
@@ -3630,29 +3687,41 @@ fn collect(
                                 ));
                             }
                         }
-                        // Crate-private names of external dependency crates
-                        // remain hidden from the entry module. Sibling modules
-                        // in that dependency's crate rewrite their own references.
-                        if let Some(scope) = visited.active_private_scope {
-                            for name in names {
-                                if let Some(internal) = visited
-                                    .crate_private_names
-                                    .get(&(canonical.clone(), name.clone()))
-                                {
-                                    let bindings = visited.scope_names.entry(scope).or_default();
-                                    if bindings.get(name).is_some_and(|prior| prior != internal) {
-                                        return Err(format!(
-                                            "conflicting private module binding {name:?}"
-                                        ));
-                                    }
-                                    bindings.insert(name.clone(), internal.clone());
-                                }
-                            }
+                        let exports = exports.clone();
+                        visited.bind_names(&canonical, names.iter().filter(|n| *n != "self"))?;
+                        if names.iter().any(|name| name == "self") {
+                            visited.bind_module(module, &canonical, &exports, same_crate);
                         }
                         if !names.is_empty() {
                             continue;
                         }
                     }
+                }
+                if let (
+                    Item::Import {
+                        kind: ImportKind::Alias(alias),
+                        ..
+                    },
+                    Some(exports),
+                ) = (&item, visited.local_exports.get(&canonical).cloned())
+                {
+                    visited.bind_module(alias, &canonical, &exports, same_crate);
+                    continue;
+                }
+                if let (
+                    Item::Import {
+                        kind: ImportKind::Glob,
+                        ..
+                    },
+                    Some(exports),
+                ) = (&item, visited.local_exports.get(&canonical).cloned())
+                {
+                    let names = exports
+                        .declarations
+                        .keys()
+                        .filter(|name| exports.is_exported(name, same_crate));
+                    visited.bind_names(&canonical, names)?;
+                    continue;
                 }
                 if !generic_exports.is_empty() {
                     if let Item::Import {
@@ -3792,7 +3861,16 @@ fn collect_file(
         for (name, declaration) in &info.declarations {
             // Textual includes within a named imported module share its
             // lexical scope, but do not silently add to its named export API.
-            if !strict_module || !info.is_exported(name, same_crate) {
+            // Two modules may export the same name: the second keeps its own under
+            // a name of its own, which the files that import it use.
+            let exported = strict_module && info.is_exported(name, same_crate);
+            let taken = exported
+                && *visited
+                    .export_owners
+                    .entry(name.clone())
+                    .or_insert_with(|| canonical.clone())
+                    != canonical;
+            if !exported || taken {
                 let internal = format!("__mika_private_{id}_{name}");
                 if names.insert(name.clone(), internal.clone()).is_some() {
                     return Err(format!(
@@ -3800,7 +3878,8 @@ fn collect_file(
                         path.display()
                     ));
                 }
-                if strict_module && declaration.visibility == visibility::Visibility::Crate {
+                if taken || strict_module && declaration.visibility == visibility::Visibility::Crate
+                {
                     visited
                         .crate_private_names
                         .insert((canonical.clone(), name.clone()), internal);
