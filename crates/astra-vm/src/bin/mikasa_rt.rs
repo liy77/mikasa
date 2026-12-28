@@ -14,7 +14,9 @@ fn main() -> ExitCode {
             return usage();
         }
     }
-    let Some(program) = program else { return usage() };
+    let Some(program) = program else {
+        return usage();
+    };
     match astra_vm::packaged::run(&program, timeout) {
         Ok(code) => ExitCode::from(code),
         Err(message) => {

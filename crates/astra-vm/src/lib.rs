@@ -19,7 +19,6 @@ pub mod guarded_http;
 pub mod hosted_file;
 pub mod hosted_json;
 pub mod hosted_native_services;
-pub mod packaged;
 pub mod hosted_pqc;
 pub mod interp;
 pub mod intrinsics;
@@ -39,6 +38,7 @@ mod native_services;
 mod native_sync;
 mod native_time;
 mod owned_artifact;
+pub mod packaged;
 #[cfg(feature = "jit")]
 pub mod pqc_jit;
 mod pqc_profile;

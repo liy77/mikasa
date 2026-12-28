@@ -19,7 +19,11 @@ fn host() -> Result<Target, String> {
 
 /// The compiled form of `source` for this kind of computer.
 pub fn compile(source: &Path) -> Result<Vec<u8>, String> {
-    let image = crate::native_cli::service_artifact(source, host()?, crate::hosted_native_services::MAX_IMAGE)?;
+    let image = crate::native_cli::service_artifact(
+        source,
+        host()?,
+        crate::hosted_native_services::MAX_IMAGE,
+    )?;
     let mut all = Vec::with_capacity(HEAD + image.len());
     all.extend_from_slice(MAGIC);
     all.extend_from_slice(&Sha256::digest(&image));

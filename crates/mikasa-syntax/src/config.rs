@@ -171,7 +171,7 @@ pub struct ConfigError {
 }
 
 impl ConfigError {
-    fn at(range: Range<usize>, message: impl Into<String>) -> Self {
+    pub(crate) fn at(range: Range<usize>, message: impl Into<String>) -> Self {
         Self {
             span: Span {
                 start: u32::try_from(range.start).unwrap_or(u32::MAX),
@@ -197,6 +197,19 @@ impl std::error::Error for ConfigError {}
 /// Filter source for a target. With no real config attributes, this borrows
 /// the original input and does not allocate an output copy.
 pub fn filter_source<'s>(
+    input: &'s str,
+    target: ConfigTarget<'_>,
+) -> Result<Cow<'s, str>, ConfigError> {
+    // rustc reads its own `#[cfg]`; the other backends have only this pass.
+    if target.backend != "rust" {
+        if let Cow::Owned(selected) = crate::cfg::filter(input, target)? {
+            return filter_config(&selected, target).map(|text| Cow::Owned(text.into_owned()));
+        }
+    }
+    filter_config(input, target)
+}
+
+fn filter_config<'s>(
     input: &'s str,
     target: ConfigTarget<'_>,
 ) -> Result<Cow<'s, str>, ConfigError> {
@@ -592,7 +605,30 @@ fn balanced(tokens: &[Lexeme], start: usize, guard: &Range<usize>) -> Result<usi
 }
 
 fn evaluate(src: &str, target: ConfigTarget<'_>, span: Range<usize>) -> Result<bool, ConfigError> {
-    let mut p = Predicate { src, target, span };
+    evaluate_as(src, target, span, false)
+}
+
+/// The predicate of Rust's `#[cfg]`, which also has `test` and features.
+pub(crate) fn evaluate_cfg(
+    src: &str,
+    target: ConfigTarget<'_>,
+    span: Range<usize>,
+) -> Result<bool, ConfigError> {
+    evaluate_as(src, target, span, true)
+}
+
+fn evaluate_as(
+    src: &str,
+    target: ConfigTarget<'_>,
+    span: Range<usize>,
+    rust: bool,
+) -> Result<bool, ConfigError> {
+    let mut p = Predicate {
+        src,
+        target,
+        span,
+        rust,
+    };
     p.take("(")?;
     let matched = p.condition(0)?;
     p.take(")")?;
@@ -607,6 +643,7 @@ struct Predicate<'s, 't> {
     src: &'s str,
     target: ConfigTarget<'t>,
     span: Range<usize>,
+    rust: bool,
 }
 
 fn predicate_trivia(mut src: &str) -> &str {
@@ -698,7 +735,11 @@ impl<'s> Predicate<'s, '_> {
         if matches!(word, "unix" | "windows") {
             return Ok(self.target.family.split(',').any(|f| f == word));
         }
+        if self.rust && matches!(word, "test" | "debug_assertions") {
+            return Ok(false);
+        }
         let actual = match word {
+            "feature" if self.rust => "",
             "target_os" => self.target.os,
             "target_arch" => self.target.arch,
             "target_family" => self.target.family,

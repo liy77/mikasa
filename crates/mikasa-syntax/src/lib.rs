@@ -23,6 +23,7 @@ pub mod ast;
 pub mod builtin_catalog;
 pub mod builtin_imports;
 pub mod capabilities;
+pub mod cfg;
 pub mod comptime;
 pub mod config;
 pub mod contracts;

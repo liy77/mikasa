@@ -1856,12 +1856,17 @@ async fn compiler_main(matches: clap::ArgMatches) {
         if ui && !run && backend == "native" {
             let sub = sub.expect("backend option belongs to run/build");
             let limited = sub.try_get_one::<u64>("max-bytes").ok().flatten().is_some();
-            if limited || ["locked", "bundle", "web", "owned"].iter().any(|name| flag(sub, name)) {
+            if limited
+                || ["locked", "bundle", "web", "owned"]
+                    .iter()
+                    .any(|name| flag(sub, name))
+            {
                 fail("a native MocidaUI app takes only a file and --output");
             }
             let to = explicit_output.map(|path| project.invocation_path(path));
-            let built = transpiler::ui::native_app::build(&input, to.as_deref(), &project.output(None))
-                .unwrap_or_else(|error| fail(error));
+            let built =
+                transpiler::ui::native_app::build(&input, to.as_deref(), &project.output(None))
+                    .unwrap_or_else(|error| fail(error));
             println!("compiled: {}", built.display());
             return;
         }

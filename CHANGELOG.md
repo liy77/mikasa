@@ -7,6 +7,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 
 ### Added
 - `mikasa build --backend native APP.mika` makes a Windows program from a MocidaUI app: the native host with the interface, icon and version inside, and the background programs of `<app>.sidecar` compiled ahead of time into `runtime/`. The new `mikasa-rt` runs them, so the app needs neither the compiler nor the sources.
+- VM, JIT and AOT: Rust's `#[cfg(...)]` before an item, a member, a field, a match arm or a statement, with `all`, `any`, `not`, the target keys, `test` and `feature`. What the target leaves out, and every `#[test]` function, is not compiled.
 - `&`, `|`, `^`, `<<` and `>>`, with `&=`, `|=`, `^=`, `<<=` and `>>=`, in the VM, the JIT and AOT, as generated Rust already had. The first three also take booleans. A shift amount outside 0 to 63 stops the program. See [the example](examples/native/bits.mika).
 - VM and AOT: a `static` that changes. `static mut COUNT: i32 = 0`, `AtomicI32`, `AtomicBool` and the other atomic numbers keep one value for the whole program, with `load`, `store`, `swap`, `fetch_add` and `fetch_sub`. See [the example](examples/native/statics.mika).
 - `@c`: any C signature with up to 16 mixed arguments, pointers, structs in checked memory, UTF-8 and UTF-16 text, callbacks and COM-style methods, in the VM, the JIT, hosted AOT and generated Rust. `#[link(name = "user32")]` opens a library of the operating system, and `extern "system"` is accepted.
