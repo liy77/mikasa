@@ -49,6 +49,12 @@ impl Buffers {
             return;
         }
         let (mut start, mut end) = (region.start, region.end);
+        // LIFO scratch buffers are common. A tail with no earlier holes can
+        // move the frontier directly after the caller has wiped the bytes.
+        if end == self.frontier && self.holes.is_empty() {
+            self.frontier = start;
+            return;
+        }
         // The range has just been removed from the live set (or truncated).
         // Only its immediate neighbors can be adjacent to it.
         if let Some((&left, &left_end)) = self.holes.range(..start).next_back() {
@@ -82,7 +88,7 @@ impl Buffers {
                 // Keep the historical lowest-address first-fit policy, even
                 // under fragmentation. Zero-sized allocations never reserve
                 // bytes and retain their original bank offset START.
-                let hole = if size == 0 {
+                let hole = if size == 0 || self.holes.is_empty() {
                     None
                 } else {
                     self.holes

@@ -524,10 +524,8 @@ impl Live {
         let Some(stream) = self.stream.as_mut() else {
             return;
         };
-        let start = self.buffer.len();
-        self.buffer.resize(start + 16 * 1024, 0);
-        let n = stream.read_into(&mut self.buffer[start..]);
-        self.buffer.truncate(start + n.max(0) as usize);
+        // SSE events are often just a few bytes. Grow only by what actually arrived.
+        let n = stream.append_into(&mut self.buffer, 16 * 1024);
         if self.sse != Some(true) {
             return match n {
                 1.. => {}

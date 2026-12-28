@@ -290,6 +290,29 @@ fn many_answers_arrive_side_by_side() {
 }
 
 #[test]
+fn appending_keeps_the_unread_suffix_and_existing_bytes() {
+    let (at, _) = server();
+    let mut stream = HttpRequest::get(&format!("{at}/big")).start();
+    let mut bytes = vec![1, 2, 3];
+    assert_eq!(stream.append_into(&mut bytes, 0), 0);
+    assert_eq!(stream.append_into(&mut bytes, 1), 1);
+    let mut next = [0; 2];
+    let read = stream.read_into(&mut next);
+    assert!(read > 0);
+    bytes.extend_from_slice(&next[..read as usize]);
+    loop {
+        match stream.append_into(&mut bytes, 16 * 1024) {
+            0 => break,
+            n if (1..=16384).contains(&n) => {}
+            n => panic!("unexpected read size {n}"),
+        }
+    }
+    assert_eq!(&bytes[..3], &[1, 2, 3]);
+    assert_eq!(bytes.len(), 900_003);
+    assert!(bytes[3..].iter().all(|&b| b == 7));
+}
+
+#[test]
 fn large_bodies_files_forms_and_parts() {
     let (at, _) = server();
     let url = format!("{at}/echo");

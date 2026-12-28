@@ -1176,6 +1176,25 @@ impl HttpStream {
         self.status_ok()
     }
 
+    /// Append at most one transport chunk without zeroing a scratch buffer.
+    /// The unread suffix stays in the stream. Status conventions match read_into.
+    pub fn append_into(&mut self, output: &mut Vec<u8>, limit: usize) -> i64 {
+        if limit == 0 {
+            return self.status().min(0);
+        }
+        let Some(mut chunk) = self.next_chunk(None) else {
+            return self.head.status.min(0);
+        };
+        let n = chunk.len().min(limit);
+        if n == chunk.len() {
+            output.extend_from_slice(&chunk);
+        } else {
+            output.extend_from_slice(&chunk.split_to(n));
+            self.chunk = chunk;
+        }
+        n as i64
+    }
+
     /// Copies what has arrived of the body, waiting for at least one byte. 0 at its end.
     pub fn read_into(&mut self, output: &mut [u8]) -> i64 {
         if output.is_empty() {
@@ -1185,8 +1204,12 @@ impl HttpStream {
             return self.head.status.min(0);
         };
         let n = chunk.len().min(output.len());
-        output[..n].copy_from_slice(&chunk.split_to(n));
-        self.chunk = chunk;
+        if n == chunk.len() {
+            output[..n].copy_from_slice(&chunk);
+        } else {
+            output[..n].copy_from_slice(&chunk.split_to(n));
+            self.chunk = chunk;
+        }
         n as i64
     }
 
