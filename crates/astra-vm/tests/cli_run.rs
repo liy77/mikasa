@@ -95,7 +95,7 @@ fn trailing_argv_reaches_mika_args() {
     let path = std::env::temp_dir().join(format!("astra_args_{}.mika", std::process::id()));
     std::fs::write(
         &path,
-        "import { args } from mika\nfunc main() {\n  mut a = args()\n  println(a[0])\n  println(a[1])\n}\n",
+        "import { args } from @std\nfunc main() {\n  mut a = args()\n  println(a[0])\n  println(a[1])\n}\n",
     )
     .unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_astra"))

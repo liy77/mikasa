@@ -1,4 +1,4 @@
-import { portable_utf8_to_bytes, portable_scalar_slice_bytes } from portable_data
+import { portable_utf8_to_bytes, portable_scalar_slice_bytes } from @portable_data
 
 func Result<Vec<int>,int> make(n: int) {
     if n < 0 { return Err(n) }

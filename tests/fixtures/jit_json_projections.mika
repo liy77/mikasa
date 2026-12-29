@@ -1,4 +1,4 @@
-import { decode, lookup, as_float, object_keys } from json
+import { decode, lookup, as_float, object_keys } from @json
 
 func float twice(x: float) {
     return x * 2.0

@@ -1,6 +1,6 @@
 // Mikasa `crypto` standard library — hashing + encoding.
 //
-// `import { ... } from crypto`. base64/hex/crc32 are std-only; the SHA family
+// `import { ... } from @crypto`. base64/hex/crc32 are std-only; the SHA family
 // and HMAC pull the small `sha2` / `hmac` crates into the generated
 // Cargo.toml (only when this module is imported). Bundled as
 // `pub mod crypto { ... }` with std/crypto_native.rs.

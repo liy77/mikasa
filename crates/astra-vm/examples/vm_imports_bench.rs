@@ -61,7 +61,7 @@ fn main() {
     let scratch = Scratch::new();
     let source = scratch.0.join("imports.mika");
     for count in [1, 500] {
-        let body = "import { jq } from jq\n".repeat(count)
+        let body = "import { jq } from @jq\n".repeat(count)
             + r#"func main() { println(jq("{\"x\":42}", ".x")[0]) }"#;
         fs::write(&source, body).unwrap();
         let mut samples = [Vec::new(), Vec::new()];

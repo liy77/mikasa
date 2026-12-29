@@ -1,4 +1,4 @@
-import { parse, stringify, set_cell, append_row, remove_row, row_count, row_len, cell, text_matches, write_text } from csv_text
+import { parse, stringify, set_cell, append_row, remove_row, row_count, row_len, cell, text_matches, write_text } from @csv_text
 func main() {
     match parse("name,note\r\né,\"old\nvalue\"\r\n") {
         Ok(table) => {

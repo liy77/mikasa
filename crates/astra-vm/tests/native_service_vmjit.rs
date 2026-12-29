@@ -89,7 +89,7 @@ fn checked_byte_bank_and_overlap() {
 fn bundled_buffer_full_width_values_and_utf8() {
     let f = Fixture::new(
         r#"
-import { buffer_write_i64, buffer_read_i64, buffer_write_text, buffer_get } from native_buffer
+import { buffer_write_i64, buffer_read_i64, buffer_write_text, buffer_get } from @buffer
 func main() {
     buffer_write_i64(0,-9223372036854775807 - 1)
     println(buffer_read_i64(0))
@@ -191,7 +191,7 @@ fn capability_declarations_cover_all_gateway_effects() {
 fn real_service_writes_into_same_bank() {
     let f = Fixture::new(
         r#"
-import { sha256 } from native_data
+import { sha256 } from @data
 func main() {
     native_byte_set(0,97)
     native_byte_set(1,98)

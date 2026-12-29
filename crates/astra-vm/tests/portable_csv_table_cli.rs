@@ -195,7 +195,7 @@ fn standalone_csv_output_can_exceed_the_public_text_decoder_limit() {
         format!(
             r#"
 import("portable_csv_table.mika")
-import {{ utf8_from_bytes }} from text_data
+import {{ utf8_from_bytes }} from @text_data
 
 func void show_encoded(encoded: Vec<int>) {{
     size = encoded.len()
@@ -279,7 +279,7 @@ fn common_csv_normalizes_in_vm_and_standalone_without_a_host() {
     ];
     let mut body = format!(
         "{}\n",
-        r#"import { normalize } from csv_text
+        r#"import { normalize } from @csv_text
 func void report(input: &str) {
     match normalize(input) {
         Ok(encoded) => print("ok {}:{}\n", encoded.byte_len(), encoded),
@@ -338,11 +338,11 @@ fn standalone_csv_named_import_rejects_other_exports_and_source_locks() {
     let source = scratch.0.join("unsupported.mika");
     let astra = env!("CARGO_BIN_EXE_astra");
     for example in [
-        "import { unknown } from csv_text\nfunc main() {}",
-        "import { stringify } from csv_text\nfunc main() { stringify(0) }",
-        "import { normalize } from csv_text\nfunc main() {}\nfunc void normalize() {}",
-        "import { parse } from csv_text\nfunc main() { rows = parse(\"a\").unwrap(); println(rows) }",
-        "import { parse } from csv_text\nfunc main() { rows = parse(\"a\").unwrap(); rows[0][0] = \"b\" }",
+        "import { unknown } from @csv_text\nfunc main() {}",
+        "import { stringify } from @csv_text\nfunc main() { stringify(0) }",
+        "import { normalize } from @csv_text\nfunc main() {}\nfunc void normalize() {}",
+        "import { parse } from @csv_text\nfunc main() { rows = parse(\"a\").unwrap(); println(rows) }",
+        "import { parse } from @csv_text\nfunc main() { rows = parse(\"a\").unwrap(); rows[0][0] = \"b\" }",
     ] {
         fs::write(&source, example).unwrap();
         let out = scratch
@@ -360,7 +360,7 @@ fn standalone_csv_named_import_rejects_other_exports_and_source_locks() {
     }
     fs::write(
         &source,
-        "import { normalize } from csv_text\nfunc main() {}",
+        "import { normalize } from @csv_text\nfunc main() {}",
     )
     .unwrap();
     let out = scratch
@@ -432,7 +432,7 @@ fn common_csv_edit_retains_the_256_kib_serialization_limit() {
     let too_long = "y".repeat(262_145);
     let program = format!(
         r#"
-import {{ parse, stringify }} from csv_text
+import {{ parse, stringify }} from @csv_text
 func void report(input: &str) {{
     mut rows = parse(input).unwrap()
     rows[0][0] = "{long}x"

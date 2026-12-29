@@ -1,6 +1,6 @@
 //! Reserved Mikasa library namespace. Source spellings map to stable
 //! module identities so bytecode, capability checks and native ABI names
-//! remain compatible. Bare imports retain their previous resolution rules.
+//! remain compatible. Source code must name a built-in library with `@`.
 
 /// The reserved spellings and their stable internal identities. New built-ins
 /// are registered here once; parser, check and editor completions read this table.
@@ -121,7 +121,46 @@ pub fn reserved_names() -> impl Iterator<Item = String> {
         .map(|alias| format!("@{alias}"))
 }
 
-/// Editor/check identity for legacy bare built-ins. It deliberately does NOT
+/// The `@` spelling a bare built-in import should have used, such as `@fs`
+/// for `fs`. Rust's own `std`, `core` and `alloc` roots stay as they are.
+pub fn required_spelling(path: &str) -> Option<String> {
+    let path = path.trim().trim_matches(['"', '\'']);
+    if path.is_empty() || path.starts_with('@') {
+        return None;
+    }
+    let root = path.split("::").next().unwrap_or(path);
+    if matches!(root, "std" | "core" | "alloc") {
+        return None;
+    }
+    let module = match root {
+        "pubsub" => "native_pubsub",
+        "native_kv" => "kv",
+        _ => bundled_module(root)?,
+    };
+    let alias = RESERVED
+        .iter()
+        .find_map(|(alias, identity)| (*identity == module).then_some(*alias))
+        .unwrap_or(module);
+    Some(format!("@{alias}"))
+}
+
+/// Whether `path` is a bare utility name that may still name a sibling file.
+pub fn is_bare_utility(path: &str) -> bool {
+    is_fallback_utility(path.trim().trim_matches(['"', '\'']))
+}
+
+pub const BARE_PREFIX: &str = "Mikasa built-in library ";
+
+/// The error for importing a built-in library without its `@` prefix.
+pub fn bare_message(path: &str) -> Option<String> {
+    let spelling = required_spelling(path)?;
+    let path = path.trim().trim_matches(['"', '\'']);
+    Some(format!(
+        "{BARE_PREFIX}`{path}` must be imported with `@`; use `from {spelling}`"
+    ))
+}
+
+/// Editor/check identity for built-ins. It deliberately does NOT
 /// turn bare Rust std, legacy net/http, or arbitrary external paths into @names.
 pub fn bundled_module(name: &str) -> Option<&str> {
     if name.starts_with('@') {
@@ -282,7 +321,6 @@ mod tests {
             ("@http", "native_http"),
             ("@ws", "native_ws"),
             ("@ws_legacy", "ws"),
-            ("ws", "ws"),
             ("@http_legacy", "http"),
             ("@net_legacy", "net"),
             ("@sync", "sync"),
@@ -291,7 +329,6 @@ mod tests {
             ("@base64", "native_base64"),
             ("@zip", "native_zip"),
             ("@zlib_fast", "native_zlib_fast"),
-            ("native_quic", "native_quic"),
         ] {
             let src = format!("import {{ x }} from {name}\nfunc main() {{}}\n");
             let p = parse_program(&src);
@@ -317,5 +354,33 @@ mod tests {
             .any(|e| e.message.contains("unknown Mikasa built-in library")));
         assert_eq!(resolve("@unknown"), None);
         assert_eq!(resolve("std"), None);
+    }
+
+    #[test]
+    fn bare_builtin_imports_are_rejected() {
+        for (bare, wanted) in [
+            ("mika", "@std"),
+            ("cstd", "@std"),
+            ("fs", "@fs"),
+            ("\"crypto\"", "@crypto"),
+            ("time", "@time"),
+            ("http", "@http_legacy"),
+            ("native_quic", "@quic"),
+            ("sync::mpsc", "@sync"),
+            ("cmp", "@cmp"),
+        ] {
+            let p = parse_program(&format!("import {{ x }} from {bare}\n"));
+            assert!(
+                p.errors
+                    .iter()
+                    .any(|e| e.message.contains(&format!("`from {wanted}`"))),
+                "{bare}: {:?}",
+                p.errors
+            );
+        }
+        for other in ["std", "std::fs", "alloc", "helper", "./fs.mika", "grep"] {
+            let p = parse_program(&format!("import {{ x }} from {other}\n"));
+            assert!(p.errors.is_empty(), "{other}: {:?}", p.errors);
+        }
     }
 }

@@ -44,7 +44,7 @@ impl Drop for Project {
     }
 }
 
-const SOURCE: &str = r#"import { join_path, read_text_bounded, list_sorted, write_text_atomic } from fs
+const SOURCE: &str = r#"import { join_path, read_text_bounded, list_sorted, write_text_atomic } from @fs
 
 func main() {
     match join_path("fixture", "z.txt", "posix") {
@@ -73,7 +73,7 @@ func main() {
 }
 "#;
 
-const JOIN: &str = r#"import { join_path } from fs
+const JOIN: &str = r#"import { join_path } from @fs
 func main() {
     match join_path("fixture", "z.txt", "posix") {
         Ok(path) => { println(path) },
@@ -82,7 +82,7 @@ func main() {
 }
 "#;
 
-const READ: &str = r#"import { read_text_bounded } from fs
+const READ: &str = r#"import { read_text_bounded } from @fs
 func main() {
     match read_text_bounded("fixture/z.txt", 16) {
         Ok(text) => { println(text) },
@@ -91,7 +91,7 @@ func main() {
 }
 "#;
 
-const LIST: &str = r#"import { list_sorted } from fs
+const LIST: &str = r#"import { list_sorted } from @fs
 func main() {
     match list_sorted("fixture", 4) {
         Ok(entries) => {
@@ -103,7 +103,7 @@ func main() {
 }
 "#;
 
-const LIST_REVERSE: &str = r#"import { list_sorted } from fs
+const LIST_REVERSE: &str = r#"import { list_sorted } from @fs
 func main() {
     match list_sorted("reverse", 4) {
         Ok(entries) => {
@@ -115,7 +115,7 @@ func main() {
 }
 "#;
 
-const WRITE: &str = r#"import { write_text_atomic } from fs
+const WRITE: &str = r#"import { write_text_atomic } from @fs
 func main() {
     match write_text_atomic("fixture/z.txt", "replacement") {
         Ok(_) => { println("wrote") },
@@ -204,7 +204,7 @@ fn bounded_files_run_on_native() {
 #[test]
 fn bounded_read_rejects_invalid_utf8_across_ascii_blocks() {
     let project = Project::with(READ);
-    let source = r#"import { read_text_bounded } from fs
+    let source = r#"import { read_text_bounded } from @fs
 func main() {
     match read_text_bounded("fixture/z.txt", 256) {
         Ok(_) => { println("ok") },
@@ -259,7 +259,7 @@ fn atomic_write_checks_empty_small_and_large_payloads_and_preserves_collisions()
     for (index, length) in [0, 1, 4095, 4096, 4097, 8192].into_iter().enumerate() {
         let payload = "a".repeat(length);
         let source = format!(
-            r#"import {{ write_text_atomic }} from fs
+            r#"import {{ write_text_atomic }} from @fs
 func main() {{
     match write_text_atomic("fixture/z.txt", "{payload}") {{
         Ok(_) => {{ println("wrote") }},

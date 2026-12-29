@@ -164,7 +164,7 @@ The count and validation helpers in `portable_data` take UTF-8 text and return `
 
 The x86-64 Windows PE and the x86-64 Linux ELF (Ubuntu on WSL) were executed and matched the reference output.
 
-Use `from portable_data` with explicit names in ordinary programs. For locked AOT builds or to serialize an owned artifact, copy `std/portable_data.mika` into the project and use `import("portable_data.mika")` so the source is recorded. The feature-enabled Windows JIT also executed the same output with the named import.
+Use `from @portable_data` with explicit names in ordinary programs. For locked AOT builds or to serialize an owned artifact, copy `std/portable_data.mika` into the project and use `import("portable_data.mika")` so the source is recorded. The feature-enabled Windows JIT also executed the same output with the named import.
 
 ### Portable UTF-8 byte extraction
 

@@ -100,7 +100,7 @@ fn literal_which_agrees_in_the_vm_artifact_and_generated_rust_without_shell_on_p
     f.put(
         "main.mika",
         r#"
-import { which } from mika
+import { which } from @std
 #[needs(io, env, fs)]
 func main() {
     println(which("space tool"))
@@ -167,7 +167,7 @@ fn both_entry_points_require_each_declared_which_capability() {
         f.put(
             "main.mika",
             &format!(
-                "import {{ which }} from mika\n#[needs({granted})]\nfunc string find() {{ return which(\"fixture\"); }}\n"
+                "import {{ which }} from @std\n#[needs({granted})]\nfunc string find() {{ return which(\"fixture\"); }}\n"
             ),
         );
         for args in [

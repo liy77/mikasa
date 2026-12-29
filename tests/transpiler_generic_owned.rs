@@ -175,7 +175,7 @@ fn portable_data_source_matches_rust_for_the_same_text_csv_and_paths() {
 fn portable_data_named_module_yields_the_same_rust_results() {
     let (generated, result) = transpile_and_run(
         concat!(
-            "import { portable_scalar_count, portable_csv_row_count, portable_relative_segments } from portable_data\n",
+            "import { portable_scalar_count, portable_csv_row_count, portable_relative_segments } from @portable_data\n",
             include_str!("fixtures/portable_data_main.mika")
         ),
         "portable-data-named",

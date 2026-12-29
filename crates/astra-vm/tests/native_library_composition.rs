@@ -9,10 +9,10 @@ use std::{
 };
 
 const PROGRAM: &str = r#"
-import { csv_rewrite } from csv
-import { base64_encode_stream } from native_base64
-import { zlib_buffer_limit, zlib_compress } from zlib
-import { zlib_decompress } from zlib
+import { csv_rewrite } from @csv
+import { base64_encode_stream } from @base64
+import { zlib_buffer_limit, zlib_compress } from @zlib
+import { zlib_decompress } from @zlib
 
 func IO<void> zlib_roundtrip() {
     if zlib_buffer_limit() < 4160 { native_exit(71) }

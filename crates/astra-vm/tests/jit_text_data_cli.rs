@@ -13,7 +13,7 @@ use std::{
 
 const SOURCE: &str = include_str!("../../../tests/fixtures/jit_text_data.mika");
 const GOLDEN: &str = include_str!("../../../tests/fixtures/jit_text_data.expected");
-const IMPORT: &str = "import { scalar_count, scalar_slice } from text_data\n";
+const IMPORT: &str = "import { scalar_count, scalar_slice } from @text_data\n";
 
 struct Project(PathBuf);
 
@@ -105,27 +105,27 @@ fn both_explicit_host_fuel_and_owned_arena_limits_fail_closed() {
 fn exact_surface_refuses_unknown_raw_result_and_local_shadow() {
     for (source, message) in [
         (
-            "import { made_up_function } from text_data\nprintln(9)",
+            "import { made_up_function } from @text_data\nprintln(9)",
             "unknown JIT text_data import",
         ),
         (
-            "import { scalar_count } from text_data\nprintln(scalar_count(\"x\"))",
+            "import { scalar_count } from @text_data\nprintln(scalar_count(\"x\"))",
             "direct .unwrap() or exhaustive",
         ),
         (
-            "import { scalar_count } from text_data\nfunc int scalar_count() { return 7 }\nprintln(9)",
+            "import { scalar_count } from @text_data\nfunc int scalar_count() { return 7 }\nprintln(9)",
             "cannot shadow JIT text_data import",
         ),
         (
-            "import { scalar_count } from text_data\nmatch scalar_count(\"x\") { Ok(n) => println(n) }",
+            "import { scalar_count } from @text_data\nmatch scalar_count(\"x\") { Ok(n) => println(n) }",
             "unguarded Ok(value) and Err(error)",
         ),
         (
-            "import { scalar_slice } from text_data\nprintln(scalar_slice(\"x\", &0, 1).unwrap())",
+            "import { scalar_slice } from @text_data\nprintln(scalar_slice(\"x\", &0, 1).unwrap())",
             "a borrow must initialize a local loan",
         ),
         (
-            "import { scalar_slice } from text_data\nprintln(scalar_slice(\"x\", 2, 2).unwrap())",
+            "import { scalar_slice } from @text_data\nprintln(scalar_slice(\"x\", 2, 2).unwrap())",
             "text_data: scalar interval is out of range",
         ),
     ] {
@@ -138,7 +138,7 @@ fn exact_surface_refuses_unknown_raw_result_and_local_shadow() {
 #[test]
 fn input_vector_is_moved_by_text_conversion_and_not_reusable() {
     let project = Project::with(
-        "import { utf8_from_bytes } from text_data\nfunc main() { bytes: Vec<int> = [65]; text = utf8_from_bytes(bytes).unwrap(); println(bytes.len()); println(text) }",
+        "import { utf8_from_bytes } from @text_data\nfunc main() { bytes: Vec<int> = [65]; text = utf8_from_bytes(bytes).unwrap(); println(bytes.len()); println(text) }",
     );
     let result = project.run("jit", &[]);
     assert!(

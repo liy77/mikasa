@@ -1,4 +1,4 @@
-import { list_sorted } from fs
+import { list_sorted } from @fs
 func main() {
     match list_sorted("directory", 2) {
         Ok(names) => {

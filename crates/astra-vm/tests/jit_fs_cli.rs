@@ -46,7 +46,7 @@ impl Drop for Project {
     }
 }
 
-const SOURCE: &str = r#"import { join_path, read_text_bounded, list_sorted, write_text_atomic } from fs
+const SOURCE: &str = r#"import { join_path, read_text_bounded, list_sorted, write_text_atomic } from @fs
 
 func main() {
     match join_path("fixture", "z.txt", "posix") {

@@ -76,27 +76,27 @@ fn materialized_rows_cells_and_stringify_match_vm_jit_and_aot() {
 fn csv_host_result_handles_are_opaque_and_indexes_checked() {
     for (source, message) in [
         (
-            "import { parse } from csv_text\nfunc main() { rows = parse(\"abc\").unwrap(); println(rows[-1][0]) }",
+            "import { parse } from @csv_text\nfunc main() { rows = parse(\"abc\").unwrap(); println(rows[-1][0]) }",
             "CSV row index out of bounds",
         ),
         (
-            "import { parse } from csv_text\nfunc main() { rows = parse(\"abc\").unwrap(); println(rows[0][1]) }",
+            "import { parse } from @csv_text\nfunc main() { rows = parse(\"abc\").unwrap(); println(rows[0][1]) }",
             "CSV column index out of bounds",
         ),
         (
-            "import { stringify } from csv_text\nprintln(stringify(0).unwrap())",
+            "import { stringify } from @csv_text\nprintln(stringify(0).unwrap())",
             "requires JitCsvRows",
         ),
         (
-            "import { parse } from csv_text\nfunc int parse() { return 2 }\nprintln(7)",
+            "import { parse } from @csv_text\nfunc int parse() { return 2 }\nprintln(7)",
             "cannot shadow JIT csv_text import",
         ),
         (
-            "import { parse } from csv_text\nfunc main() { rows = parse(\"a\").unwrap(); println(rows) }",
+            "import { parse } from @csv_text\nfunc main() { rows = parse(\"a\").unwrap(); println(rows) }",
             "CSV storage handles are opaque",
         ),
         (
-            "import { parse } from csv_text\nprintln(\"foo\"[0])",
+            "import { parse } from @csv_text\nprintln(\"foo\"[0])",
             "unsupported indexed read",
         ),
     ] {
@@ -110,7 +110,7 @@ fn csv_host_result_handles_are_opaque_and_indexes_checked() {
 fn csv_host_work_charges_fuel_and_retained_tables_are_bounded() {
     let text = "a".repeat(1024);
     let program = Project::with(&format!(
-        "import {{ parse }} from csv_text\nfunc main() {{ rows = parse(\"{text}\").unwrap(); println(1) }}"
+        "import {{ parse }} from @csv_text\nfunc main() {{ rows = parse(\"{text}\").unwrap(); println(1) }}"
     ));
     let fuel = program.run("jit", &["--fuel", "500"]);
     assert!(!fuel.status.success() && fuel.stdout.is_empty(), "{fuel:?}");
@@ -119,7 +119,7 @@ fn csv_host_work_charges_fuel_and_retained_tables_are_bounded() {
         "{fuel:?}"
     );
     let program = Project::with(
-        "import { parse } from csv_text\nfunc main() { for i in 0..17 { parse(\"a\").unwrap() }; println(1) }",
+        "import { parse } from @csv_text\nfunc main() { for i in 0..17 { parse(\"a\").unwrap() }; println(1) }",
     );
     let bounded = program.run("jit", &[]);
     assert!(

@@ -75,7 +75,7 @@ enum Cmd {
     Tool(astra_vm::cli_tools::Tool),
     /// Run Mikasa source or a portable Astra artifact.
     ///
-    /// Extra args after the file are forwarded to the program (`import { args } from mika`).
+    /// Extra args after the file are forwarded to the program (`import { args } from @std`).
     /// Use 'astra run -- ARGS' to pass arguments when omitting FILE.
     #[command(
         display_order = 0,

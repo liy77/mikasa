@@ -58,7 +58,7 @@ fn text(output: Output) -> String {
 fn persistent_batch_delete_and_compare_exchange_work_without_toolchain() {
     let f = Fixture::new();
     f.write("write.mika", r#"
-import { put_many, put } from kv
+import { put_many, put } from @kv
 func main() {
     println(put_many("store.kv", [("user", "old"), ("place", "São Paulo"), ("user", "ação")]).is_ok())
     println(put("store.kv", "version", "1").unwrap().is_none())
@@ -67,7 +67,7 @@ func main() {
     f.write(
         "read.mika",
         r#"
-import { get, delete, compare_exchange } from kv
+import { get, delete, compare_exchange } from @kv
 func main() {
     println(get("store.kv", "user").unwrap().unwrap())
     println(get("store.kv", "place").unwrap().unwrap())
@@ -98,14 +98,14 @@ fn invalid_batch_corruption_and_orphaned_temp_snapshot() {
     f.write(
         "init.mika",
         r#"
-import { put } from kv
+import { put } from @kv
 func main() { put("store.kv", "k", "stable").unwrap() }
 "#,
     );
     f.write(
         "read.mika",
         r#"
-import { get, put, put_many } from kv
+import { get, put, put_many } from @kv
 func main() {
     println(put_many("store.kv", [("k", "bad"), ("", "invalid")]).is_err())
     println(get("store.kv", "k").unwrap().unwrap())
@@ -124,7 +124,7 @@ func main() {
     f.write(
         "corrupt.mika",
         r#"
-import { get, put } from kv
+import { get, put } from @kv
 func main() {
     println(get("store.kv", "k").is_err())
     println(put("store.kv", "k", "new").is_err())
@@ -141,7 +141,7 @@ fn concurrent_processes_do_not_lose_updates_or_both_win_compare_exchange() {
     f.write(
         "init.mika",
         r#"
-import { put } from kv
+import { put } from @kv
 func main() { put("store.kv", "winner", "pending").unwrap() }
 "#,
     );
@@ -153,7 +153,7 @@ func main() { put("store.kv", "winner", "pending").unwrap() }
             &file,
             &format!(
                 r#"
-import {{ put, compare_exchange }} from kv
+import {{ put, compare_exchange }} from @kv
 func main() {{
     put("store.kv", "k{i}", "v{i}").unwrap()
     println(compare_exchange("store.kv", "winner", "pending", "winner{i}").unwrap())
@@ -179,7 +179,7 @@ func main() {{
         .collect();
     f.write(
         "read.mika",
-        &format!("import {{ get }} from kv\nfunc main() {{\n{body}}}"),
+        &format!("import {{ get }} from @kv\nfunc main() {{\n{body}}}"),
     );
     assert_eq!(
         f.run("read.mika"),
@@ -193,7 +193,7 @@ fn requires_fs_and_test_mode_does_not_touch_disk() {
     f.write(
         "main.mika",
         r#"
-import { put } from kv
+import { put } from @kv
 #[needs()]
 func main() { put("store.kv", "k", "v") }
 "#,
@@ -204,7 +204,7 @@ func main() { put("store.kv", "k", "v") }
     f.write(
         "main.mika",
         r#"
-import { put } from kv
+import { put } from @kv
 #[needs(fs)]
 func main() { put("store.kv", "k", "v") }
 "#,
@@ -227,7 +227,7 @@ fn does_not_follow_database_or_lock_symlinks() {
     f.write(
         "main.mika",
         r#"
-import { put } from kv
+import { put } from @kv
 func main() {
     println(put("symlinked-db.kv", "k", "v").is_err())
     println(put("symlinked-lock.kv", "k", "v").is_err())

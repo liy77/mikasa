@@ -32,8 +32,8 @@ fn captured(services: TestServices) -> (Interpreter, Rc<RefCell<String>>) {
 fn test_clock_finishes_without_sleep_and_bytecode_preserves_the_service_routes() {
     let input = load(
         r#"
-import { sleep_secs, now_iso, now_secs, now_nanos, mono_ms } from time
-import { now_ms, sleep_ms } from mika
+import { sleep_secs, now_iso, now_secs, now_nanos, mono_ms } from @time
+import { now_ms, sleep_ms } from @std
 func main() {
     start = std::time::SystemTime::now()
     println(now_ms(), now_secs(), now_nanos(), mono_ms())
@@ -60,10 +60,10 @@ func main() {
 fn all_fs_facades_and_walk_utilities_share_the_in_memory_tree() {
     let program = load(
         r#"
-import { read_file, write_file, append_file, list_dir } from mika
-import { mkdir, read, copy, rename, remove_dir, size, list } from fs
-import { fd } from fd
-import { du } from du
+import { read_file, write_file, append_file, list_dir } from @std
+import { mkdir, read, copy, rename, remove_dir, size, list } from @fs
+import { fd } from @fd
+import { du } from @du
 func main() {
     println(read_file("work/input.txt"))
     println(std::fs::read_to_string("work/input.txt").unwrap())
@@ -126,7 +126,7 @@ fn absent_virtual_paths_never_fall_back_to_existing_host_files() {
     let path = format!("{:?}", host.0.to_str().unwrap());
     let program = load(&format!(
         r#"
-import {{ exists, read }} from fs
+import {{ exists, read }} from @fs
 func main() {{
     println(exists({path}), std::path::Path::new({path}).is_file())
     println(read({path}), std::fs::read_to_string({path}).is_err())
@@ -163,10 +163,10 @@ fn unsupported_host_effects_fail_and_fixture_state_is_not_shared() {
     let (mut first, out) = captured(original.clone());
     let (mut second, _) = captured(original);
     let change = load(
-        "import { write_file, sleep_ms } from mika\nwrite_file(\"a\", \"changed\")\nsleep_ms(500)",
+        "import { write_file, sleep_ms } from @std\nwrite_file(\"a\", \"changed\")\nsleep_ms(500)",
     );
     let report =
-        load("import { read_file, now_ms } from mika\nprintln(read_file(\"a\"), now_ms())");
+        load("import { read_file, now_ms } from @std\nprintln(read_file(\"a\"), now_ms())");
     first.run_program(&change).unwrap();
     first.run_program(&report).unwrap();
     assert_eq!(out.borrow().as_str(), "changed 2500\n");
@@ -175,8 +175,8 @@ fn unsupported_host_effects_fail_and_fixture_state_is_not_shared() {
         b"original"
     );
     for input in [
-        "import { run } from mika\nrun(\"not-a-command\")",
-        "import { download } from http\ndownload(\"http://example.invalid\", \"out\")",
+        "import { run } from @std\nrun(\"not-a-command\")",
+        "import { download } from @http_legacy\ndownload(\"http://example.invalid\", \"out\")",
         "std::fs::unknown_operation(\"a\")",
         "fs::unknown_operation(\"a\")",
     ] {

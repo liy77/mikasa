@@ -1349,11 +1349,11 @@ mod tests {
         }
         assert!(prepare_for(fixture, target, false).is_err());
         for source in [
-            r#"import { stringify } from csv_text
+            r#"import { stringify } from @csv_text
 func main() { match stringify(0) { Ok(_) => {}, Err(_) => {} } }"#,
-            r#"import { parse, write_text } from csv_text
+            r#"import { parse, write_text } from @csv_text
 func main() { match parse("x") { Ok(table) => { write_text(table) }, Err(_) => {} } }"#,
-            r#"import { parse } from csv_text
+            r#"import { parse } from @csv_text
 func main() { native_hosted_write_output(0, 0) }"#,
         ] {
             assert!(prepare_for(source, target, true).is_err(), "{source}");

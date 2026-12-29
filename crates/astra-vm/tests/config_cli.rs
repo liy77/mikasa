@@ -81,9 +81,9 @@ import("absent.mika")
 #[config(backend = "vm")]
 import("nested/legacy.crs")
 #[config(backend = "vm")]
-import { read } from fs
+import { read } from @fs
 #[config(backend = "vm")]
-import { grep } from grep
+import { grep } from @grep
 #[config(backend = "native")]
 import * from "./../nope.rs"
 pub func string loaded() { return grep(label(), "system")[0] }
@@ -169,7 +169,7 @@ import { frontend } from lib/os
 #[config(backend = "vm")]
 import * from deferred
 #[config(backend = "vm")]
-import { write } from fs
+import { write } from @fs
 #[config(backend = "native")]
 func main() { frontend() }
 "#,

@@ -311,8 +311,8 @@ fn rejects_truncation_checksum_bad_trees_trailing_data_and_output_expansion() {
 fn imported_functions_check_spans_and_compose_under_the_io_contract() {
     let tmp = Temp::new();
     let source = r#"
-import { zlib_buffer_limit, zlib_compress } from zlib
-import { zlib_decompress } from zlib
+import { zlib_buffer_limit, zlib_compress } from @zlib
+import { zlib_decompress } from @zlib
 #[needs(io)]
 func main() {
     mut limit = zlib_buffer_limit()

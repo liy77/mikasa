@@ -47,13 +47,13 @@ fn prints(name: &str, files: &[(&str, &str)], expected: &str) {
 #[test]
 fn a_module_is_used_by_its_name() {
     let main = "import {self, Shape} from \"./shapes.mika\"
-func int side(shape: shapes::Shape) { return shape.side }
+func int side(shape: shapes.Shape) { return shape.side }
 func main() {
     s = Shape::new(3)
-    t = shapes::Shape::new(4)
+    t = shapes.Shape::new(4)
     println(s.area() + t.area())
-    println(side(t) + shapes::double(4))
-    match shapes::kind(9) { shapes::Kind::Big(n) => println(n), shapes::Kind::Small => println(0) }
+    println(side(t) + shapes.double(4))
+    match shapes.kind(9) { shapes.Kind::Big(n) => println(n), shapes.Kind::Small => println(0) }
 }
 ";
     prints(
@@ -67,7 +67,7 @@ func main() {
             ("shapes.mika", SHAPES),
             (
                 "main.mika",
-                "import sh from \"./shapes.mika\"\nfunc main() { println(sh::double(4)) }\n",
+                "import sh from \"./shapes.mika\"\nfunc main() { println(sh.double(4)) }\n",
             ),
         ],
         "8\n",
@@ -94,7 +94,7 @@ fn equal_exports_and_cycles() {
         &[
             ("a.mika", one),
             ("b.mika", two),
-            ("main.mika", "import {self} from \"./a.mika\"\nimport {self} from \"./b.mika\"\nfunc main() { println(a::open() * 100 + b::open() * 10 + b::twice()) }\n"),
+            ("main.mika", "import {self} from \"./a.mika\"\nimport {self} from \"./b.mika\"\nfunc main() { println(a.open() * 100 + b.open() * 10 + b.twice()) }\n"),
         ],
         "124\n",
     );
@@ -112,9 +112,9 @@ fn equal_exports_and_cycles() {
     prints(
         "cycle",
         &[
-            ("a.mika", "import {self} from \"./b.mika\"\npub func int one() { return 1 }\npub func int three() { return b::two() + 1 }\n"),
-            ("b.mika", "import {self} from \"./a.mika\"\npub func int two() { return a::one() + 1 }\n"),
-            ("main.mika", "import {self} from \"./a.mika\"\nfunc main() { println(a::three()) }\n"),
+            ("a.mika", "import {self} from \"./b.mika\"\npub func int one() { return 1 }\npub func int three() { return b.two() + 1 }\n"),
+            ("b.mika", "import {self} from \"./a.mika\"\npub func int two() { return a.one() + 1 }\n"),
+            ("main.mika", "import {self} from \"./a.mika\"\nfunc main() { println(a.three()) }\n"),
         ],
         "3\n",
     );

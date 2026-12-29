@@ -123,6 +123,10 @@ fn is_set(h: &str) -> bool {
     matches!(h, "HashSet" | "BTreeSet" | "IndexSet")
 }
 
+fn is_json(ty: &str) -> bool {
+    matches!(strip_ref(ty), "json" | "JsonValue")
+}
+
 /// The element produced by iterating `ty`.
 fn element(ty: &str) -> Option<String> {
     let borrowed = ty.trim_start().starts_with('&');
@@ -134,6 +138,7 @@ fn element(ty: &str) -> Option<String> {
         h if is_list(h) || is_set(h) => wrap(first),
         h if is_map(h) => format!("({}, {})", wrap(first), wrap(arg(ty, 1))),
         "Option" => wrap(first),
+        "json" | "JsonValue" => "json".into(),
         _ => return None,
     })
 }
@@ -291,13 +296,60 @@ fn module_named(doc: &Document, name: &str) -> Option<Arc<Document>> {
                     return Some(m);
                 }
             }
-        } else if imp.module.rsplit(['/', ':']).next().map(|s| s.trim_end_matches(".mika")) == Some(name) {
+        } else if module_alias(imp) == Some(name) {
             if let Some(m) = doc.local_module(&imp.module) {
                 return Some(m);
             }
         }
     }
     None
+}
+
+/// The name a module import binds: `safety` in `import safety from "./safety.mika"`.
+fn module_alias(imp: &imports::ImportRef) -> Option<&str> {
+    if imp.glob {
+        return None;
+    }
+    if imp.named {
+        let (_, local, _) = imp.local_bindings().find(|(export, _, _)| *export == "self")?;
+        if local != "self" {
+            return Some(local);
+        }
+    } else if let Some((alias, _)) = imp.names.first() {
+        return Some(alias);
+    }
+    imp.module
+        .trim_matches(['"', '\''])
+        .rsplit(['/', ':'])
+        .next()
+        .map(|s| s.trim_start_matches('@').trim_end_matches(".mika"))
+}
+
+/// The built-in library reachable by `name.`.
+fn library_named<'d>(doc: &'d Document, name: &str) -> Option<&'d str> {
+    doc.imports()
+        .iter()
+        .find(|imp| imp.module.starts_with('@') && module_alias(imp) == Some(name))
+        .map(|imp| imp.module.as_str())
+        .filter(|m| builtin_catalog::get(m).is_some())
+}
+
+/// The return type of a built-in library symbol.
+fn library_return(module: &str, symbol: &builtin_catalog::Symbol) -> Option<String> {
+    let sig = symbol.signature.as_str();
+    let rt = if symbol.rust {
+        sig.rsplit_once("->").map(|(_, rt)| rt.split(" where ").next().unwrap_or(rt).trim().to_owned())
+    } else {
+        let declared = sig.find("func ").and_then(|at| {
+            let rest = &sig[at + 5..];
+            let open = rest.find('(')?;
+            let before = rest[..open].trim();
+            let before = before.strip_suffix(symbol.name.as_str()).or_else(|| before.rsplit_once(' ').map(|(t, _)| t))?.trim();
+            (!before.is_empty()).then(|| before.to_owned())
+        });
+        declared.or_else(|| library_info::index(module).get(&symbol.name)?.return_type.clone())
+    };
+    rt
 }
 
 fn crate_module(doc: &Document, spelling: &str) -> Option<Arc<Document>> {
@@ -786,10 +838,15 @@ impl<'a> Engine<'a> {
         if let Some(f) = self.function(name) {
             return f.ret;
         }
-        if imported_symbol(self.doc, name, doc_dir(self.doc)).is_some() {
-            return locals::Types::function(&FileTypes(self.doc), name);
+        if let Some((module, symbol)) = imported_symbol(self.doc, name, doc_dir(self.doc)) {
+            let rt = locals::Types::function(&FileTypes(self.doc), name).or_else(|| library_return(module, symbol))?;
+            return Some(self.spell(if rt == "JsonValue" && !self.rust_numbers { "json".into() } else { rt }));
         }
         None
+    }
+
+    fn spell(&self, ty: String) -> String {
+        ty
     }
 
     // ---- statements ----
@@ -959,7 +1016,16 @@ impl<'a> Engine<'a> {
                 let end = v.stmt_end(i, limit);
                 return (end, None);
             }
-            "const" | "static" if v.ident(i + 1) => return (v.stmt_end(i, limit), None),
+            "const" | "static" if v.ident(i + 1) => {
+                let name = if v.is(i + 1, "mut") { i + 2 } else { i + 1 };
+                let end = v.binding_end(i, name + 1, limit);
+                if self.contains(i, end) {
+                    if let Some(eq) = (name + 1..end).find(|&j| v.is(j, "=")) {
+                        self.eval_m(eq + 1, end);
+                    }
+                }
+                return (end, None);
+            }
             "if" | "while" | "guard" => return self.conditional(i, limit),
             "for" => {
                 let Some(open) = self.body_open(i + 1, limit) else { return (v.stmt_end(i, limit), None) };
@@ -1001,7 +1067,6 @@ impl<'a> Engine<'a> {
             }
             _ => {}
         }
-        let end = v.stmt_end(i, limit);
         let mut k = i;
         let mut kind = locals::LocalKind::Binding;
         let mut declared = false;
@@ -1026,6 +1091,7 @@ impl<'a> Engine<'a> {
         } else {
             k + 1
         };
+        let end = if v.ident(k) || v.is(k, "(") { v.binding_end(i, pat_end, limit) } else { v.stmt_end(i, limit) };
         let eq = {
             let mut j = pat_end;
             let mut found = None;
@@ -1066,6 +1132,13 @@ impl<'a> Engine<'a> {
                     let inside_value = self.here(eq + 1, stop);
                     if annotation.is_some() && !self.contains(eq + 1, stop) {
                         None
+                    } else if v.ident(k) && self.is_closure(eq + 1, stop) {
+                        let expected = self.closure_arguments(v.t(k), stop, limit);
+                        let t = self.closure(eq + 1, stop, &expected).map(|(p, r)| fn_type(&p, &r));
+                        if inside_value {
+                            return (end, None);
+                        }
+                        t
                     } else {
                         self.expect = annotation.clone();
                         let t = self.eval_m(eq + 1, stop);
@@ -1301,15 +1374,22 @@ impl<'a> Engine<'a> {
             };
             let left = self.eval_m(a, first);
             rest(self);
+            if let Some(&q) = ops.iter().find(|&&o| v.is(o, "?")) {
+                let colon = ops.iter().find(|&&o| o > q && v.is(o, ":")).copied().unwrap_or(b);
+                let yes = self.eval_m(q + 1, colon);
+                let vague = |t: &str| t == "Vec" || t == "_" || t.contains("<_") || t.contains(", _>");
+                if yes.as_deref().is_none_or(vague) && colon < b {
+                    if let Some(no) = self.eval(colon + 1, b).filter(|t| !vague(t)) {
+                        return Some(no);
+                    }
+                }
+                return yes;
+            }
             if has(&["==", "!=", "<", ">", "<=", ">=", "&&", "||"]) {
                 return Some("bool".into());
             }
             if has(&["..", "..="]) {
                 return Some(format!("Range<{}>", or_unknown(left)));
-            }
-            if let Some(&q) = ops.iter().find(|&&o| v.is(o, "?")) {
-                let colon = ops.iter().find(|&&o| o > q && v.is(o, ":")).copied().unwrap_or(b);
-                return self.eval_m(q + 1, colon);
             }
             if let Some(&q) = ops.iter().find(|&&o| v.is(o, "??")) {
                 return left.map(|l| arg(&l, 0)).filter(|t| t != "_").or_else(|| self.eval_m(q + 1, b));
@@ -1418,6 +1498,16 @@ impl<'a> Engine<'a> {
             self.scope.truncate(mark);
         }
         Some((params, or_unknown(ret.or(value))))
+    }
+
+    /// The argument types of the first call to a local closure after its binding.
+    fn closure_arguments(&self, name: &str, from: usize, limit: usize) -> Vec<String> {
+        let v = self.v;
+        let Some(at) = (from..limit).find(|&j| v.is(j, name) && v.is(j + 1, "(") && !matches!(v.t(j - 1), "." | "::" | "?.")) else {
+            return Vec::new();
+        };
+        let Some(close) = v.close(at + 1) else { return Vec::new() };
+        v.split(at + 2, close, false).into_iter().map(|(x, y)| or_unknown(self.eval(x, y))).collect()
     }
 
     fn is_closure(&self, a: usize, b: usize) -> bool {
@@ -1533,7 +1623,9 @@ impl<'a> Engine<'a> {
                     let range = (k + 1..c).any(|j| matches!(v.t(j), ".." | "..="));
                     ty = ty.and_then(|t| {
                         let h = head(&t);
-                        if range {
+                        if is_json(&t) {
+                            Some("json".into())
+                        } else if range {
                             Some(if is_text(&h) { "str".into() } else { format!("[{}]", arg(&t, 0)) })
                         } else if is_map(&h) {
                             Some(arg(&t, 1))
@@ -1650,7 +1742,8 @@ impl<'a> Engine<'a> {
                 }
             }
             let t = match name {
-                "format" => Some("String".into()),
+                "format" => Some(self.spell("String".into())),
+                "include_str" => Some(if self.rust_numbers { "&str".into() } else { self.spell("String".into()) }),
                 "matches" => Some("bool".into()),
                 "vec" => {
                     let e = items.first().and_then(|&(x, y)| {
@@ -1703,6 +1796,12 @@ impl<'a> Engine<'a> {
                 }
             };
             return (t, end);
+        }
+        if name == "json" && k < b && (v.is(k, "{") || (v.is(k, "[") && self.lookup(name).is_none() && !self.o.globals.contains_key(name))) {
+            if let Some(c) = v.close(k) {
+                self.struct_fields(k, c);
+                return (Some("json".into()), c + 1);
+            }
         }
         if v.is(k, "{") && k < b && name.starts_with(char::is_uppercase) {
             if let Some(c) = v.close(k) {
@@ -1770,6 +1869,30 @@ impl<'a> Engine<'a> {
             self.receiver = Some(owner.clone());
         }
         let full = names.join("::");
+
+        // library::item
+        if n == 2 {
+            if let Some(module) = library_named(self.doc, owner_raw) {
+                if let Some(found) = self.library_member(module, last, call, hit) {
+                    return found;
+                }
+            }
+        }
+        if n == 3 && names[1].starts_with(char::is_uppercase) {
+            if let Some(module) = library_named(self.doc, names[0]) {
+                if let Some(class) = library_info::class_of(module, owner_raw) {
+                    if let Some(m) = class.methods.get(last) {
+                        if hit {
+                            self.member = Some(Member::Path { markdown: managed_method_markdown(module, owner_raw, m) });
+                        }
+                        if let Some((x, y)) = call {
+                            self.args(x, y);
+                        }
+                        return m.return_type.as_ref().map(|r| if r == "Self" { owner_raw.to_owned() } else { r.clone() });
+                    }
+                }
+            }
+        }
 
         // module::item
         if owner_raw.starts_with(char::is_lowercase) {
@@ -1887,6 +2010,28 @@ impl<'a> Engine<'a> {
         t
     }
 
+    /// A member of a built-in library reached through its module alias.
+    fn library_member(&mut self, module: &str, name: &str, call: Option<(usize, usize)>, hit: bool) -> Option<Option<String>> {
+        let symbol = builtin_catalog::get(module)?.symbols.get(name)?;
+        if hit {
+            self.member = Some(Member::Path { markdown: symbol_markdown(module, symbol) });
+        }
+        let ret = library_return(module, symbol)
+            .map(|t| self.spell(if t == "JsonValue" && !self.rust_numbers { "json".into() } else { t }));
+        let Some((x, y)) = call else {
+            return Some(match &symbol.params {
+                Some(params) => Some(fn_type(
+                    &params.iter().map(|p| or_unknown(p.type_name.clone())).collect::<Vec<_>>(),
+                    ret.as_deref().unwrap_or("void"),
+                )),
+                None if name.starts_with(char::is_uppercase) => Some(name.to_owned()),
+                None => ret,
+            });
+        };
+        self.args(x, y);
+        Some(ret.or_else(|| (symbol.params.is_none() && name.starts_with(char::is_uppercase)).then(|| name.to_owned())))
+    }
+
     fn method(&mut self, recv: Option<&str>, name: &str, open: usize, close: usize, turbofish: &[String], hit: bool) -> Option<String> {
         let Some(recv) = recv else {
             self.args(open, close);
@@ -1921,13 +2066,14 @@ impl<'a> Engine<'a> {
             return self.call_func(&f, &map, open, close, turbofish);
         }
         let user = self.with_type(&h, |_, _| ()).is_some();
-        let table = if user { None } else { builtin_table(recv) };
+        let table = if user { None } else { self.table(recv) };
         let native = if user { &[][..] } else { self.native_table(recv) };
+        let common = bm::COMMON;
         let found = native
             .iter()
             .find(|m| m.name == name)
             .or_else(|| table.and_then(|t| t.iter().find(|m| m.name == name)))
-            .or_else(|| bm::COMMON.iter().find(|m| m.name == name).filter(|_| table.is_some() || user));
+            .or_else(|| common.iter().find(|m| m.name == name).filter(|_| table.is_some() || user));
         let Some(m) = found else {
             self.args(open, close);
             if user {
@@ -1944,6 +2090,13 @@ impl<'a> Engine<'a> {
             self.member = Some(Member::Builtin { signature, doc: m.doc, receiver: recv.to_owned() });
         }
         Some(ret)
+    }
+
+    fn table(&self, recv: &str) -> Option<&'static [Method]> {
+        if self.rust_numbers && is_json(recv) {
+            return Some(bm::JSON);
+        }
+        builtin_table(recv)
     }
 
     fn native_table(&self, recv: &str) -> &'static [Method] {
@@ -2033,6 +2186,8 @@ impl<'a> Engine<'a> {
         if m.ret.contains("$G") {
             g = match m.name {
                 "flatten" => inside(&elem),
+                "concat" if is_text(&head(&elem)) => "str".into(),
+                "concat" => format!("Vec<{}>", inside(&elem)),
                 "zip" => args.first().and_then(|&(x, y)| self.eval(x, y)).map_or("_".into(), |t| inside(&t)),
                 "ok_or" | "then_some" => or_unknown(args.first().and_then(|&(x, y)| self.eval(x, y))),
                 "parse" => turbofish
@@ -2043,7 +2198,7 @@ impl<'a> Engine<'a> {
                 _ => inside(&f),
             };
         }
-        let mut ret = fill(m.ret, &f, &g);
+        let mut ret = self.spell(fill(m.ret, &f, &g));
         if m.name == "collect" && h == "Iter" {
             if let Some(t) = turbofish.first() {
                 ret = if t.contains('_') || !t.contains('<') && t != "String" { format!("{}<{elem}>", head(t)) } else { t.clone() };
@@ -2078,7 +2233,7 @@ impl<'a> Engine<'a> {
                 ret = t.clone();
             }
         }
-        let params = fill(m.params, &f, &g);
+        let params = self.spell(fill(m.params, &f, &g));
         let params = if expected.is_empty() || (is_text(&h) && closure_at.is_none() && !args.is_empty()) {
             params
         } else {
@@ -2115,6 +2270,9 @@ pub fn builtin_table(ty: &str) -> Option<&'static [Method]> {
     }
     if raw.starts_with("serde_json::Map") {
         return Some(bm::MAP);
+    }
+    if is_json(raw) {
+        return Some(&[]);
     }
     let h = head(ty);
     Some(match h.as_str() {
@@ -2427,7 +2585,7 @@ pub fn completions(doc: &Document, ty: &str) -> Option<Vec<CompletionItem>> {
         ty
     };
     let h = head(ty);
-    let table = builtin_table(ty)?;
+    let table = e.table(ty)?;
     let mut e = e;
     let mut items = Vec::new();
     let native = e.native_table(ty);
@@ -2458,16 +2616,62 @@ fn ty_owner(h: &str, ty: &str) -> String {
 
 pub fn module_completions(doc: &Document, byte: usize) -> Option<Vec<CompletionItem>> {
     let before = doc.source().get(..byte)?.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
-    let owner = before.strip_suffix("::")?;
+    let owner = before.strip_suffix('.')?;
     let start = owner.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_').len();
     let name = &owner[start..];
-    if !name.starts_with(char::is_lowercase) || owner[..start].ends_with("::") {
+    let ahead = &owner[..start];
+    if !name.starts_with(char::is_lowercase) || ahead.ends_with("::") || ahead.ends_with('.') || ahead.ends_with('@') {
+        return None;
+    }
+    if library_named(doc, name).is_none() && module_named(doc, name).is_none() {
+        return None;
+    }
+    use mikasa_syntax::module_access::{accesses, module_names, Word};
+    let o = outline_of(doc);
+    let dot = o.toks.iter().position(|t| t.start == owner.len())?;
+    let mut words: Vec<Word> = o.toks.iter().map(|t| Word {
+        text: &doc.source()[t.start..t.end],
+        newline: t.newline,
+        literal: matches!(t.kind, crate::outline::Kind::Str | crate::outline::Kind::Char | crate::outline::Kind::Number),
+    }).collect();
+    let names = module_names(&words);
+    // A dot still waiting for its member.
+    let placeholder = Word { text: "member", newline: false, literal: false };
+    if words.get(dot + 1).is_some_and(|w| !w.newline) {
+        words[dot + 1] = placeholder;
+    } else {
+        words.insert(dot + 1, placeholder);
+    }
+    if !accesses(&words, &names).iter().any(|a| a.separator == dot) {
         return None;
     }
     static_completions(doc, name)
 }
 
+/// The signature and parameters of the call named `word` ending at `end`.
+pub fn call_signature(doc: &Document, end: usize, word: &str) -> Option<(String, Vec<String>)> {
+    let at = end.checked_sub(word.len())?;
+    let e = analyze(doc, at);
+    let markdown = member_markdown(doc, e.member.as_ref()?, word)?;
+    let line = markdown.lines().find(|l| l.contains(&format!("{word}(")))?.trim().to_owned();
+    let open = line.find(&format!("{word}("))? + word.len();
+    let close = line.rfind(')').filter(|&c| c > open)?;
+    let params = split_top(&line[open + 1..close]).into_iter().filter(|p| !p.is_empty() && !matches!(p.as_str(), "self" | "&self" | "&mut self" | "mut self")).collect();
+    Some((line, params))
+}
+
 pub fn static_completions(doc: &Document, ty: &str) -> Option<Vec<CompletionItem>> {
+    if let Some(module) = library_named(doc, ty) {
+        let lib = builtin_catalog::get(module)?;
+        let items: Vec<CompletionItem> = lib.symbols.values().filter(|s| !s.name.starts_with('_')).map(|s| CompletionItem {
+            label: s.name.clone(),
+            kind: Some(if s.params.is_some() { CompletionItemKind::FUNCTION } else { CompletionItemKind::STRUCT }),
+            detail: Some(s.signature.clone()),
+            documentation: Some(Documentation::MarkupContent(MarkupContent { kind: MarkupKind::Markdown, value: symbol_markdown(module, s) })),
+            ..Default::default()
+        }).collect();
+        return (!items.is_empty()).then_some(items);
+    }
     if ty.starts_with(char::is_lowercase) {
         let m = module_named(doc, ty)?;
         let o = outline_of(&m);
@@ -2525,6 +2729,9 @@ pub fn definition_at(doc: &Document, uri: &Url, byte: usize, word: &str) -> Opti
             let v = e.v;
             let i = token_at(e.o, byte)?;
             let prev = v.t(i.checked_sub(2)?);
+            if let Some(module) = library_named(doc, prev) {
+                return library_location(module, word, None);
+            }
             let m = module_named(doc, prev)?;
             let o = outline_of(&m);
             let at = o.funcs.get(word).map(|f| v_start(o, f.name_tok)).or_else(|| o.types.get(word).map(|t| t.at))?;
@@ -2572,11 +2779,49 @@ mod tests {
     }
 
     #[test]
+    fn follows_library_aliases() {
+        let src = "import js from @json\nimport fs from @fs\nfunc void main() {\n    data = js.parse(fs.read(\"a.json\"))\n    text = fs.read(\"b\")\n    out = js.stringify(data)\n}\n";
+        assert_eq!(hover(src, "data"), "json");
+        assert_eq!(hover(src, "text"), "String");
+        assert_eq!(hover(src, "out"), "String");
+        assert!(hover(src, "parse").contains("parse"));
+        let doc = Document::new(src.to_owned(), 1);
+        let items = static_completions(&doc, "js").unwrap();
+        assert!(items.iter().any(|i| i.label == "parse"));
+        let named = "import { parse } from @json\nfunc void main() {\n    data = parse(\"[]\")\n}\n";
+        assert_eq!(hover(named, "data"), "json");
+    }
+
+    #[test]
+    fn follows_library_values() {
+        let src = "import fs from @fs\nimport js from @json\nfunc Vec<string> tidy(entries: Vec<string>) {\n    return entries\n}\nfunc Vec<string> list() {\n    data = js.parse(fs.read(\"a.json\"))\n    count = js.len_at(data, \"\")\n    words = js.is_array(data) ? tidy([js.at_str(data, \"0\")]) : []\n    total = [1, 2].map(|sound| sound as float).sum()\n    return words\n}\n";
+        assert_eq!(hover(src, "data"), "json");
+        assert_eq!(hover(src, "words"), "Vec<string>");
+        assert_eq!(hover(src, "total"), "float");
+        assert!(hover(src, "count").contains("i64") || hover(src, "count") == "int");
+        assert!(hover(src, "parse").contains("parse"));
+    }
+
+    #[test]
     fn hints_closure_parameters() {
         let src = "func void main(xs: Vec<int>) {\n    ys = xs.map(|x| x + 1)\n}\n";
         let doc = Document::new(src.to_owned(), 1);
         let hints = type_hints(&doc, 0, src.len());
         assert!(hints.iter().any(|(at, t)| *at == src.find("|x|").unwrap() + 2 && t == "int"), "{hints:?}");
         assert!(hints.iter().any(|(_, t)| t == "Vec<int>"), "{hints:?}");
+    }
+
+    #[test]
+    fn follows_annotations_local_closures_and_continued_lines() {
+        let src = "import { Window } from @uikit\nimport js from @json\nfunc bool main(b: Window) {\n    exact: Vec<string> = [\"a\"]\n    found = exact.first()\n    pick = b.set_named_i32(\"x\", 1)\n    size = |letter| letter.len()\n    data = js.parse(\"{}\")\n    return pick == size(\"a\")\n        || pick == \"b\".byte_len()\n}\n";
+        assert!(hover(src, "found").starts_with("Option<"));
+        assert_eq!(hover(src, "pick"), "int");
+        assert_eq!(hover(src, "letter|"), "String");
+        assert!(hover(src, "byte_len()\n}").contains("byte_len"));
+        let doc = Document::new(src.to_owned(), 1);
+        let end = src.find("parse(").unwrap() + 5;
+        let (label, params) = call_signature(&doc, end, "parse").unwrap();
+        assert!(label.contains("parse"), "{label}");
+        assert_eq!(params.len(), 1);
     }
 }

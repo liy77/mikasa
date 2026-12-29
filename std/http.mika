@@ -1,6 +1,6 @@
 // Mikasa `http` standard library — HTTP / HTTPS client.
 //
-// Loaded when a program does `import { ... } from http`. The compiler wraps
+// Loaded when a program does `import { ... } from @http_legacy`. The compiler wraps
 // this file into `pub mod http { ... }` and adds the `ureq` crate (a small,
 // blocking, pure-Rust client with rustls TLS) plus `serde_json` (for
 // `Response::json`) to the generated Cargo.toml — so `https://` works out of

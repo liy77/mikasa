@@ -1999,7 +1999,7 @@ astra run main.mika
 ```text
 Run Mikasa source or a portable Astra artifact.
 
-Extra args after the file are forwarded to the program (`import { args } from mika`). Use 'astra run -- ARGS' to pass arguments when omitting FILE.
+Extra args after the file are forwarded to the program (`import { args } from @std`). Use 'astra run -- ARGS' to pass arguments when omitting FILE.
 
 Usage: astra run [OPTIONS] [FILE] [ARGS]...
 

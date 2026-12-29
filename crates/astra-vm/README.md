@@ -30,7 +30,7 @@ same `mikasa-syntax` AST as the Mikasa transpiler (formerly `cforge`).
 
 ```sh
 astra run program.mika                # interpret source
-astra run program.mika -- detect foo  # argv → import { args } from mika
+astra run program.mika -- detect foo  # argv → import { args } from @std
 astra build program.mika -o out.ast   # portable .ast / .loy artifact
 astra run out.ast                     # run an artifact (ASTRABC magic)
 astra check program.mika              # rustc + Miri via mikasa/cforge
@@ -127,11 +127,11 @@ for exact support by backend.
 
 | Import | Operation |
 | --- | --- |
-| `import { grep, grep_select } from grep` | Literal line filtering, with case-insensitive and inverted matching. |
-| `import { awk, awk_field } from awk` | Select fields by index and separator. Does not interpret AWK scripts. |
-| `import { fd, fd_all } from fd` | Literal filename search in a tree. `fd_all` includes hidden names. |
-| `import { du } from du` | Sum the logical size of regular files. Does not count allocated blocks. |
-| `import { jq, jq_raw } from jq` | Select JSON with fields, indexes, and `[]`. Does not interpret the full jq language. |
+| `import { grep, grep_select } from @grep` | Literal line filtering, with case-insensitive and inverted matching. |
+| `import { awk, awk_field } from @awk` | Select fields by index and separator. Does not interpret AWK scripts. |
+| `import { fd, fd_all } from @fd` | Literal filename search in a tree. `fd_all` includes hidden names. |
+| `import { du } from @du` | Sum the logical size of regular files. Does not count allocated blocks. |
+| `import { jq, jq_raw } from @jq` | Select JSON with fields, indexes, and `[]`. Does not interpret the full jq language. |
 
 ## VM support
 

@@ -197,7 +197,7 @@ fn cross_check_the_same_csv_grammar_and_budget_against_buffered_parse() {
     );
 }
 
-const NAMED_IMPORT: &str = "import { portable_scalar_count, portable_csv_row_count, portable_relative_segments } from portable_data\n";
+const NAMED_IMPORT: &str = "import { portable_scalar_count, portable_csv_row_count, portable_relative_segments } from @portable_data\n";
 
 fn named_source(scratch: &Scratch, source: &str) -> PathBuf {
     let file = scratch.0.join("main.mika");
@@ -261,7 +261,7 @@ fn named_data_refuses_private_and_unknown_names_and_owned_artifact_without_closu
     for name in ["portable_path_sep", "portable_undefined"] {
         let input = named_source(
             &scratch,
-            &format!("import {{ {name} }} from portable_data\nprintln(7)"),
+            &format!("import {{ {name} }} from @portable_data\nprintln(7)"),
         );
         let refusal = scratch.astra(&["run"], &input, None);
         assert!(!refusal.status.success(), "{refusal:?}");

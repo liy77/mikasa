@@ -149,10 +149,176 @@ fn reserved_binding(name: &str) -> bool {
         || name.starts_with("__mika")
 }
 
+/// `import js from @json` followed by `js.parse(text)`: bring in each
+/// member the file uses and call it by its own name.
+fn lower_module_aliases(program: &mut Program) {
+    let mut modules = BTreeMap::<String, String>::new();
+    for item in &program.items {
+        if let Item::Import {
+            kind: ImportKind::Alias(alias),
+            path,
+            ..
+        } = item
+        {
+            let module = path.trim_matches(['\'', '"']);
+            let module = module.strip_prefix('@').unwrap_or(module);
+            // Checked reflection reads `reflect::of` itself.
+            if module == "reflect" || module.is_empty() {
+                continue;
+            }
+            if crate::builtin_imports::bundled_module(module).is_some()
+                && crate::builtin_catalog::get(module).is_some()
+            {
+                modules.insert(alias.clone(), module.to_owned());
+            }
+        }
+    }
+    if modules.is_empty() {
+        return;
+    }
+    let tokens: Vec<_> = Tokenizer::source_tokens(&program.source)
+        .map(|(token, _)| token)
+        .filter(|t| {
+            !matches!(
+                t.kind,
+                TokenKind::Whitespace | TokenKind::Comment | TokenKind::DocComment
+            )
+        })
+        .collect();
+    let mut used = BTreeMap::<String, BTreeSet<String>>::new();
+    let word = |s: &str| !s.is_empty() && s.chars().all(|c| c == '_' || c.is_alphanumeric());
+    for (i, token) in tokens.iter().enumerate() {
+        if matches!(
+            token.kind,
+            TokenKind::String | TokenKind::InterpolatedString
+        ) {
+            for (alias, module) in &modules {
+                let needle = format!("{alias}::");
+                for (at, _) in token.value.match_indices(&needle) {
+                    let before = token.value[..at].chars().next_back();
+                    if before.is_some_and(|c| c == '_' || c.is_alphanumeric() || c == ':') {
+                        continue;
+                    }
+                    let member: String = token.value[at + needle.len()..]
+                        .chars()
+                        .take_while(|c| *c == '_' || c.is_alphanumeric())
+                        .collect();
+                    if crate::builtin_catalog::get(module)
+                        .is_some_and(|lib| lib.symbols.contains_key(&member))
+                    {
+                        used.entry(alias.clone()).or_default().insert(member);
+                    }
+                }
+            }
+            continue;
+        }
+        if i > 0 && matches!(tokens[i - 1].value.as_str(), "::" | ".") {
+            continue;
+        }
+        if modules.contains_key(&token.value) {
+            if let (Some(sep), Some(member)) = (tokens.get(i + 1), tokens.get(i + 2)) {
+                if sep.value == "::" && word(&member.value) {
+                    used.entry(token.value.clone())
+                        .or_default()
+                        .insert(member.value.clone());
+                }
+            }
+        } else if let Some((head, rest)) = token.value.split_once("::") {
+            let member = rest.split("::").next().unwrap_or(rest);
+            if modules.contains_key(head) && word(member) {
+                used.entry(head.to_owned())
+                    .or_default()
+                    .insert(member.to_owned());
+            }
+        }
+    }
+    for (alias, members) in used.iter_mut() {
+        let lib = crate::builtin_catalog::get(&modules[alias]);
+        members.retain(|member| lib.is_some_and(|lib| lib.symbols.contains_key(member)));
+    }
+    used.retain(|_, members| !members.is_empty());
+    let mut names = BTreeMap::new();
+    let mut owners = BTreeMap::<String, String>::new();
+    let mut errors = Vec::new();
+    for item in &program.items {
+        if let Item::Import {
+            kind: ImportKind::Items(imported),
+            path,
+            ..
+        } = item
+        {
+            for name in imported {
+                owners.insert(name.clone(), path.trim_matches(['\'', '"']).to_owned());
+            }
+        }
+    }
+    let mut visibility = None;
+    let mut renamed = BTreeMap::new();
+    for (alias, members) in &used {
+        let module = &modules[alias];
+        for member in members {
+            if let Some((_, span)) = program
+                .items
+                .iter()
+                .filter_map(declaration_name)
+                .find(|(name, _)| name == member)
+            {
+                let private_function = member != "main"
+                    && program.items.iter().any(|item| {
+                        matches!(item, Item::Function { name, .. } | Item::GenericFunction { name, .. } if name == member)
+                    })
+                    && visibility
+                        .get_or_insert_with(|| crate::visibility::scan_program(program))
+                        .is_private(member);
+                if private_function {
+                    renamed.insert(member.clone(), format!("__mika_local_{member}"));
+                } else {
+                    errors.push(error(
+                        span,
+                        format!(
+                            "{alias}.{member} conflicts with a declaration in Astra's flat namespace"
+                        ),
+                    ));
+                }
+            }
+            match owners.get(member) {
+                Some(prior) if prior != module => errors.push(error(
+                    Span::new(0, 0),
+                    format!("Astra cannot flatten {member:?} from both {prior:?} and {module:?}"),
+                )),
+                _ => {
+                    owners.insert(member.clone(), module.clone());
+                }
+            }
+            names.insert(format!("{alias}::{member}"), member.clone());
+        }
+    }
+    if !errors.is_empty() {
+        program.errors.extend(errors);
+        return;
+    }
+    for item in &mut program.items {
+        if let Item::Import {
+            kind: kind @ ImportKind::Alias(_),
+            ..
+        } = item
+        {
+            if let ImportKind::Alias(alias) = kind {
+                if let Some(members) = used.get(alias) {
+                    *kind = ImportKind::Items(members.iter().cloned().collect());
+                }
+            }
+        }
+    }
+    lower_module_privates(program, &renamed);
+    lower_module_privates(program, &names);
+}
+
 pub fn lower_flat(program: &mut Program) {
     if !program.errors.is_empty() {
         return;
     }
+    lower_module_aliases(program);
     let mut aliases = BTreeMap::<String, String>::new();
     let mut targets = BTreeSet::<String>::new();
     let mut counts = BTreeMap::<String, (String, Span)>::new();
@@ -232,6 +398,7 @@ pub fn lower_flat(program: &mut Program) {
     let mut walker = Walker {
         aliases: &aliases,
         members: None,
+        statics: BTreeSet::new(),
         errors: Vec::new(),
     };
     let mut global_scope = BTreeSet::new();
@@ -248,9 +415,22 @@ pub fn lower_module_privates(program: &mut Program, names: &BTreeMap<String, Str
     if names.is_empty() {
         return;
     }
+    let statics = program
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Item::Const {
+                name,
+                changes: true,
+                ..
+            } if names.contains_key(name) => Some(name.clone()),
+            _ => None,
+        })
+        .collect();
     let mut walker = Walker {
         aliases: names,
         members: None,
+        statics,
         errors: Vec::new(),
     };
     let mut globals = BTreeSet::new();
@@ -286,6 +466,7 @@ pub(crate) fn rename_members<'a>(
     let mut walker = Walker {
         aliases: &aliases,
         members: Some(rename),
+        statics: BTreeSet::new(),
         errors: Vec::new(),
     };
     let mut globals = BTreeSet::new();
@@ -299,6 +480,8 @@ type Rename<'a> = &'a dyn Fn(&str) -> Option<&'static str>;
 struct Walker<'a> {
     aliases: &'a BTreeMap<String, String>,
     members: Option<Rename<'a>>,
+    /// Statics of the module being renamed; `NAME = value` assigns to them.
+    statics: BTreeSet<String>,
     errors: Vec<ProgramError>,
 }
 impl Walker<'_> {
@@ -613,13 +796,26 @@ impl Walker<'_> {
     fn stmt(&mut self, stmt: &mut Stmt, scope: &mut Scope) {
         match stmt {
             Stmt::Let {
-                name, ty, value, ..
+                name,
+                mutable,
+                ty,
+                value,
+                span,
             } => {
                 self.optional_ty(ty);
                 if let Some(value) = value {
                     self.expr(value, scope);
                 }
-                scope.insert(name.clone());
+                if !*mutable
+                    && ty.is_none()
+                    && value.is_some()
+                    && self.statics.contains(name)
+                    && !scope.contains(name)
+                {
+                    self.rename(name, scope, *span);
+                } else {
+                    scope.insert(name.clone());
+                }
             }
             Stmt::Return { value, .. } | Stmt::Yield { value, .. } => {
                 if let Some(value) = value {

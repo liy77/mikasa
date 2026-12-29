@@ -39,7 +39,7 @@ impl Out {
 
 #[test]
 fn net_module_is_a_crate_no_dep() {
-    let o = transpile("import { resolve, local_ip } from net\nx = resolve(\"a:80\")\n");
+    let o = transpile("import { resolve, local_ip } from @net_legacy\nx = resolve(\"a:80\")\n");
     assert!(
         o.rust.contains("use mikasa_net as net;"),
         "alias missing: {}",
@@ -72,7 +72,8 @@ fn net_module_is_a_crate_no_dep() {
 
 #[test]
 fn http_module_is_a_crate_with_ureq_dep() {
-    let o = transpile("import { get, get_status } from http\ns = get_status(\"https://x\")\n");
+    let o =
+        transpile("import { get, get_status } from @http_legacy\ns = get_status(\"https://x\")\n");
     assert!(
         o.rust.contains("use mikasa_http as http;"),
         "alias missing: {}",
@@ -122,7 +123,7 @@ fn unused_std_modules_not_emitted() {
 #[test]
 fn both_modules_coexist_as_crates() {
     let o = transpile(
-        "import { resolve } from net\nimport { get } from http\nx = resolve(\"a:1\")\ny = get(\"http://x\")\n",
+        "import { resolve } from @net_legacy\nimport { get } from @http_legacy\nx = resolve(\"a:1\")\ny = get(\"http://x\")\n",
     );
     assert!(
         o.rust.contains("use mikasa_net as net;") && o.rust.contains("use mikasa_http as http;"),
@@ -144,7 +145,7 @@ fn both_modules_coexist_as_crates() {
 
 #[test]
 fn url_module_is_a_crate_no_dep() {
-    let o = transpile("import { encode, decode } from url\nx = encode(\"a b\")\n");
+    let o = transpile("import { encode, decode } from @url\nx = encode(\"a b\")\n");
     assert!(
         o.rust.contains("use mikasa_url as url;"),
         "alias: {}",
@@ -162,7 +163,7 @@ fn url_module_is_a_crate_no_dep() {
 
 #[test]
 fn json_module_crate_has_serde_dep() {
-    let o = transpile("import { get, get_int } from json\nx = get(\"{}\", \"a\")\n");
+    let o = transpile("import { get, get_int } from @json\nx = get(\"{}\", \"a\")\n");
     assert!(
         o.rust.contains("use mikasa_json as json;"),
         "alias: {}",
@@ -182,7 +183,7 @@ fn json_module_crate_has_serde_dep() {
 
 #[test]
 fn crypto_module_crate_has_sha2_hmac() {
-    let o = transpile("import { sha256, base64_encode } from crypto\nx = sha256(\"a\")\n");
+    let o = transpile("import { sha256, base64_encode } from @crypto\nx = sha256(\"a\")\n");
     assert!(
         o.rust.contains("use mikasa_crypto as crypto;"),
         "alias: {}",
@@ -207,13 +208,13 @@ fn crypto_module_crate_has_sha2_hmac() {
 fn time_fs_ws_are_std_only_crates() {
     for (imp, fn_name, mod_name) in [
         (
-            "import { now_ms } from time\nx = now_ms()\n",
+            "import { now_ms } from @time\nx = now_ms()\n",
             "now_ms",
             "time",
         ),
-        ("import { read } from fs\nx = read(\"a\")\n", "read", "fs"),
+        ("import { read } from @fs\nx = read(\"a\")\n", "read", "fs"),
         (
-            "import { request } from ws\nx = request(\"ws://a/\", \"m\")\n",
+            "import { request } from @ws_legacy\nx = request(\"ws://a/\", \"m\")\n",
             "request",
             "ws",
         ),
@@ -245,7 +246,7 @@ fn time_fs_ws_are_std_only_crates() {
 
 #[test]
 fn pqc_generates_a_separate_provider_crate_with_minimal_features() {
-    let output = transpile("import { keygen } from pqc\nx = keygen()\n");
+    let output = transpile("import { keygen } from @pqc\nx = keygen()\n");
     assert!(output.rust.contains("use mikasa_pqc as pqc;"));
     assert!(output.lib("pqc").unwrap().contains("pub fn keygen("));
     assert!(output

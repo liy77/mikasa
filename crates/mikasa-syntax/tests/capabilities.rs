@@ -56,17 +56,17 @@ fn restrictions_propagate_through_forward_calls_and_recursive_cycles() {
 #[test]
 fn explicit_standard_capabilities_do_not_imply_unlisted_ones() {
     check_source(
-        "import { read } from fs\n#[needs(fs)] func string get(p: string) { return read(p) }",
+        "import { read } from @fs\n#[needs(fs)] func string get(p: string) { return read(p) }",
     )
     .unwrap();
     reject(
-        "import { read } from fs\n#[needs(io)] func string get(p: string) { return read(p) }",
+        "import { read } from @fs\n#[needs(io)] func string get(p: string) { return read(p) }",
         "capability fs",
     );
-    reject("import { download } from http\n#[needs(net)] func bool get() { return download(\"https://example.test\",\"destination\") }","capability fs");
-    check_source("import { download } from http\n#[needs(net, fs)] func bool get() { return download(\"https://example.test\",\"destination\") }").unwrap();
+    reject("import { download } from @http_legacy\n#[needs(net)] func bool get() { return download(\"https://example.test\",\"destination\") }","capability fs");
+    check_source("import { download } from @http_legacy\n#[needs(net, fs)] func bool get() { return download(\"https://example.test\",\"destination\") }").unwrap();
     reject(
-        "import { run } from mika\n#[needs(process)] func string get() { return run(\"ignored\") }",
+        "import { run } from @std\n#[needs(process)] func string get() { return run(\"ignored\") }",
         "capability io, fs, net, time, env",
     );
 }
@@ -95,7 +95,7 @@ fn opaque_and_ambiguous_calls_are_errors_even_if_capabilities_are_allowed() {
         "ambiguous",
     );
     reject(
-        "import { read } from fs\n#[needs(fs)] func f() { read(\"x\") }\nfunc read(p: string) {}",
+        "import { read } from @fs\n#[needs(fs)] func f() { read(\"x\") }\nfunc read(p: string) {}",
         "ambiguous",
     );
     reject(

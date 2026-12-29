@@ -132,7 +132,7 @@ fn does_not_load_imports_or_project_files_and_never_runs_marker() {
     fixture.write(
         "main.mika",
         r#"import("unloadable.mika")
-import { write_file } from fs
+import { write_file } from @fs
 func main() {
     write_file("unexpected-marker.txt", "WAS_EXECUTED")
     println("BODY_ONLY")

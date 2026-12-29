@@ -1,4 +1,4 @@
-import { parse, stringify } from csv_text
+import { parse, stringify } from @csv_text
 
 func main() {
     rows = parse("a,\"b,c\"\r\n\"café\nlin\",\"x\"\"y\"\n\n").unwrap()

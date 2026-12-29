@@ -1,6 +1,6 @@
 // Mikasa `url` standard library — URL percent-encoding and helpers.
 //
-// Loaded via `import { ... } from url`. Pure Rust std, no dependencies.
+// Loaded via `import { ... } from @url`. Pure Rust std, no dependencies.
 // Bundled as `pub mod url { ... }` with std/url_native.rs.
 //
 // Public surface (implemented in std/url_native.rs):

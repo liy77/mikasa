@@ -1,4 +1,4 @@
-import { read_text_bounded } from fs
+import { read_text_bounded } from @fs
 func main() {
     match read_text_bounded("approved.txt", 100) {
         Ok(text) => println(text),

@@ -1,5 +1,5 @@
 import("harness.mika")
-import { of } from reflect
+import { of } from @reflect
 
 struct Point { x: int, y: int }
 

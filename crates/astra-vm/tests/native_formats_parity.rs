@@ -80,7 +80,7 @@ fn existing_json_imports_and_mixed_named_imports_keep_their_behavior() {
     }
     let _clean = Clean(root.clone());
     let sources=[
-        ("import { get_int } from json\nfunc main() { println(get_int(\"{\\\"count\\\":42}\",\"count\")) }","42\n"),
+        ("import { get_int } from @json\nfunc main() { println(get_int(\"{\\\"count\\\":42}\",\"count\")) }","42\n"),
         ("import { get_int, json_doc_parse_text, doc_close } from @json\nfunc main() { println(get_int(\"{\\\"count\\\":42}\",\"count\")); h = json_doc_parse_text(0,\"{\\\"count\\\":42}\"); println(h > 0); println(doc_close(h)) }","42\ntrue\n0\n"),
     ];
     for (source, expected) in sources {

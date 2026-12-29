@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const PROPS: &str = "name = 'project_cli_test'\nversion = '0.1.0'\nedition = 2021\n";
 const ARGS: &str = r#"
-import { args } from mika
+import { args } from @std
 func main() {
     argv = args()
     println(argv[0])

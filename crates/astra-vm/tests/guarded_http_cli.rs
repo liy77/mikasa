@@ -88,7 +88,7 @@ fn source(fixture: &Fixture, uri: &str, timeout: i64, bytes: i64) -> PathBuf {
     fixture.file(
         "main.mika",
         &format!(
-            r#"import {{ get_text }} from http_guarded
+            r#"import {{ get_text }} from @http_guarded
 func main() {{
     match get_text("{uri}", {timeout}, {bytes}) {{
         Ok(response) => println(response.status, response.body),
@@ -143,7 +143,7 @@ fn annotation_does_not_grant_network_and_wrong_origin_has_no_listener_hits() {
         "http_denied"
     );
     let annotated = fixture.file("annotated.mika", &format!(
-        "import {{ get_text }} from http_guarded\n#[needs(io, net)]\nfunc main() {{\n    match get_text(\"{}/fixture\", 100, 6) {{\n        Ok(_) => println(\"unexpected success\"),\n        Err(reason) => println(reason)\n    }}\n}}\n",
+        "import {{ get_text }} from @http_guarded\n#[needs(io, net)]\nfunc main() {{\n    match get_text(\"{}/fixture\", 100, 6) {{\n        Ok(_) => println(\"unexpected success\"),\n        Err(reason) => println(reason)\n    }}\n}}\n",
         origin(&wanted)
     ));
     assert_eq!(
@@ -253,14 +253,14 @@ fn guarded_preserves_ordinary_mode_but_blocks_legacy_network_process_and_externa
     let url = origin(&wanted);
     let legacy = fixture.file(
         "legacy.mika",
-        &format!("import {{ get }} from http\nfunc main() {{ println(get(\"{url}/fixture\")) }}\n"),
+        &format!("import {{ get }} from @http_legacy\nfunc main() {{ println(get(\"{url}/fixture\")) }}\n"),
     );
     for (path, error) in [
         (legacy, "host builtin denied"),
         (
             fixture.file(
                 "process.mika",
-                r#"import { run } from mika
+                r#"import { run } from @std
 func main() { println(run("echo fail")) }
 "#,
             ),

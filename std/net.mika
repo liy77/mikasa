@@ -1,7 +1,7 @@
 // Mikasa `net` standard library — TCP / UDP networking over the Rust
 // standard library (no external dependencies).
 //
-// Loaded when a program does `import { ... } from net`. The compiler wraps
+// Loaded when a program does `import { ... } from @net_legacy`. The compiler wraps
 // this file + `std/net_native.rs` into a single `pub mod net { ... }`.
 //
 //   net::resolve(host)               -> first resolved "ip:port" or ""

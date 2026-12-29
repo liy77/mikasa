@@ -27,6 +27,20 @@ impl Misspelling {
 
 /// Every such declaration in `source`.
 pub fn check(source: &str) -> Vec<Misspelling> {
+    let mut found = declarations(source);
+    found.extend(
+        crate::module_access::colon_accesses(source)
+            .into_iter()
+            .map(|access| Misspelling {
+                span: Span::new(access.start as u32, access.end as u32),
+                message: access.message(),
+            }),
+    );
+    found.sort_by_key(|one| one.span.start);
+    found
+}
+
+fn declarations(source: &str) -> Vec<Misspelling> {
     if !source.contains("let") && !(source.contains("func") && source.contains("->")) {
         return Vec::new();
     }

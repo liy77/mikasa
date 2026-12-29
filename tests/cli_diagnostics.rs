@@ -142,15 +142,15 @@ fn bundled_native_library_imports_are_recognized_by_check() {
     fs::write(
         f.0.join("stdlib.mika"),
         r#"
-import { min } from cmp
-import { checked_add } from num
-import { count_ones } from bits
-import { reverse_ints } from collections
-import { count } from iter
-import { try_u8 } from convert
-import { equal_ints } from slice
-import { atomic_load } from atomic
-import { Mutex } from sync
+import { min } from @cmp
+import { checked_add } from @num
+import { count_ones } from @bits
+import { reverse_ints } from @collections
+import { count } from @iter
+import { try_u8 } from @convert
+import { equal_ints } from @slice
+import { atomic_load } from @atomic
+import { Mutex } from @sync
 func main() {}
 "#,
     )

@@ -10,6 +10,8 @@ pub enum Kind {
     Str,
     Char,
     Punct,
+    /// The dot of `module.member`, read as a path separator.
+    ModuleDot,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -246,6 +248,23 @@ pub fn lex(src: &str) -> Vec<Tok> {
             _ => {}
         }
     }
+    if src.contains("import") {
+        use mikasa_syntax::module_access::{accesses, module_names, Word};
+        let words: Vec<Word> = out
+            .iter()
+            .map(|t| Word {
+                text: &src[t.start..t.end],
+                newline: t.newline,
+                literal: matches!(t.kind, Kind::Str | Kind::Char | Kind::Number),
+            })
+            .collect();
+        let names = module_names(&words);
+        for access in accesses(&words, &names) {
+            if access.dotted {
+                out[access.separator].kind = Kind::ModuleDot;
+            }
+        }
+    }
     out
 }
 
@@ -258,7 +277,11 @@ pub struct View<'a> {
 
 impl<'a> View<'a> {
     pub fn t(&self, i: usize) -> &'a str {
-        self.toks.get(i).map_or("", |t| &self.src[t.start..t.end])
+        match self.toks.get(i) {
+            Some(t) if t.kind == Kind::ModuleDot => "::",
+            Some(t) => &self.src[t.start..t.end],
+            None => "",
+        }
     }
     pub fn is(&self, i: usize, s: &str) -> bool {
         self.t(i) == s
@@ -267,7 +290,10 @@ impl<'a> View<'a> {
         self.toks.get(i).is_some_and(|t| t.kind == Kind::Ident)
     }
     pub fn kind(&self, i: usize) -> Kind {
-        self.toks.get(i).map_or(Kind::Punct, |t| t.kind)
+        match self.toks.get(i) {
+            Some(t) if t.kind != Kind::ModuleDot => t.kind,
+            _ => Kind::Punct,
+        }
     }
     pub fn close(&self, i: usize) -> Option<usize> {
         let p = self.toks.get(i)?.pair;
@@ -378,7 +404,11 @@ impl<'a> View<'a> {
         matches!(
             self.t(i - 1),
             "(" | "," | "=" | "=>" | "move" | "return" | "{" | "[" | ":" | ";" | "async"
-        ) || self.toks[i].newline
+        ) || (self.toks[i].newline
+            && !(s == "||"
+                && (matches!(self.t(i - 1), ")" | "]")
+                    || matches!(self.kind(i - 1), Kind::Str | Kind::Number | Kind::Char)
+                    || (self.ident(i - 1) && !matches!(self.t(i - 1), "in" | "if" | "while")))))
     }
     pub fn closure_bar(&self, i: usize, limit: usize) -> Option<usize> {
         if self.is(i, "||") {
@@ -397,6 +427,27 @@ impl<'a> View<'a> {
         }
         None
     }
+    /// End of a binding statement whose annotation follows `name_end`.
+    /// Commas inside `Map<K, V>` do not end the statement.
+    pub fn binding_end(&self, i: usize, name_end: usize, limit: usize) -> usize {
+        let end = self.stmt_end(i, limit);
+        if !self.is(name_end, ":") || !self.is(end, ",") {
+            return end;
+        }
+        let mut j = name_end + 1;
+        while j < limit && (j == name_end + 1 || !self.toks[j].newline) {
+            match self.t(j) {
+                "=" => return self.stmt_end(j, limit),
+                "<" => j = self.angle_end(j).unwrap_or(j),
+                "(" | "[" => j = self.close(j).unwrap_or(j),
+                ";" | "{" | "}" | ")" | "]" | "," => break,
+                _ => {}
+            }
+            j += 1;
+        }
+        end
+    }
+
     /// End of the expression or statement that starts at `i`.
     pub fn stmt_end(&self, i: usize, limit: usize) -> usize {
         let mut k = i;
@@ -602,7 +653,7 @@ impl Outline {
                         k += 1;
                     }
                     let name = v.t(k).to_owned();
-                    let stop = v.stmt_end(i, end);
+                    let stop = v.binding_end(i, k + 1, end);
                     let eq = (k..stop).find(|&j| v.is(j, "="));
                     let ty = if v.is(k + 1, ":") {
                         v.ty(k + 2, eq.unwrap_or(stop))
@@ -663,7 +714,7 @@ impl Outline {
                         k += 1;
                     }
                     if v.ident(k) && (v.is(k + 1, "=") || v.is(k + 1, ":")) {
-                        let stop = v.stmt_end(i, end);
+                        let stop = v.binding_end(i, k + 1, end);
                         let eq = (k + 1..stop).find(|&j| v.is(j, "="));
                         if let Some(eq) = eq {
                             let ty = if v.is(k + 1, ":") { v.ty(k + 2, eq) } else { None };

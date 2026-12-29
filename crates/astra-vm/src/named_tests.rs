@@ -67,7 +67,13 @@ pub fn run_program(program: &Program, options: TestOptions<'_>) -> Result<String
         for case in seeds {
             let mut interp = Interpreter::new();
             interp.load_program(program);
-            let env = crate::env::Env::new();
+            let env = match interp.test_scope(program) {
+                Ok(env) => env,
+                Err(error) => {
+                    case_error = Some(error.message);
+                    break;
+                }
+            };
             if let (Some(seed_name), Some(value)) = (seed, case) {
                 env.borrow_mut()
                     .define(seed_name.clone(), crate::value::Value::Int(value));

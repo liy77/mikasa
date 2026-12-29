@@ -563,6 +563,8 @@ struct Parser<'a> {
     // A body only needs a trivia-free view; keep ownership of token text,
     // interpolation and origin metadata in the caller's single stream.
     toks: Vec<&'a Token>,
+    /// Whether the token at this index opens a new statement line.
+    line_starts: Vec<bool>,
     pos: usize,
     errors: Vec<ParseError>,
     /// While true, an `Ident {` is NOT a struct literal. Set when parsing a
@@ -576,22 +578,41 @@ struct Parser<'a> {
 
 impl<'a> Parser<'a> {
     fn from_tokens(raw: &'a [Token]) -> Self {
-        let toks = raw
-            .iter()
-            .filter(|t| {
-                let trivia = matches!(
-                    t.kind,
-                    TokenKind::Whitespace
-                        | TokenKind::Newline
-                        | TokenKind::Comment
-                        | TokenKind::Eof
-                );
-                // Also drop any stray whitespace-only token regardless of kind.
-                !(trivia || t.value.trim().is_empty())
-            })
-            .collect();
+        let mut toks = Vec::with_capacity(raw.len());
+        let mut line_starts = Vec::with_capacity(raw.len());
+        let mut open: Vec<bool> = Vec::new();
+        let mut ended = false;
+        for t in raw {
+            if t.kind == TokenKind::Newline {
+                let in_group = open.last().copied().unwrap_or(false);
+                let after_block = toks
+                    .last()
+                    .is_some_and(|p: &&Token| p.kind == TokenKind::BraceEnd);
+                ended |= t.value.starts_with(';') || (after_block && !in_group);
+                continue;
+            }
+            let trivia = matches!(
+                t.kind,
+                TokenKind::Whitespace | TokenKind::Comment | TokenKind::Eof
+            );
+            // Also drop any stray whitespace-only token regardless of kind.
+            if trivia || t.value.trim().is_empty() {
+                continue;
+            }
+            match t.value.as_str() {
+                "(" | "[" => open.push(true),
+                "{" => open.push(false),
+                ")" | "]" | "}" => {
+                    open.pop();
+                }
+                _ => {}
+            }
+            toks.push(t);
+            line_starts.push(std::mem::take(&mut ended));
+        }
         Self {
             toks,
+            line_starts,
             pos: 0,
             errors: Vec::new(),
             no_struct: false,
@@ -664,6 +685,10 @@ impl<'a> Parser<'a> {
 
             // A new line that opens with `(`, `[`, `-` or `*` starts another statement.
             if self.editor && matches!(op, "(" | "[" | "*" | "-") && self.starts_line(self.pos) {
+                break;
+            }
+            // A tuple or list on the next statement line is not a call or an index.
+            if matches!(op, "(" | "[") && self.line_starts.get(self.pos) == Some(&true) {
                 break;
             }
             // Postfix: call, index, member, path/turbofish.
@@ -1306,6 +1331,17 @@ impl<'a> Parser<'a> {
                     }
                 };
                 Some(Expr::new(kind, span))
+            }
+            TokenKind::Json
+                if !self.no_struct
+                    && self.toks.get(self.pos + 1).is_some_and(|n| n.value == "{") =>
+            {
+                self.bump();
+                Some(self.parse_json_object(span))
+            }
+            TokenKind::Json if self.toks.get(self.pos + 1).is_some_and(|n| n.value == "[") => {
+                self.bump();
+                self.parse_json_value()
             }
             TokenKind::String | TokenKind::InterpolatedString => {
                 self.bump();
@@ -1991,7 +2027,95 @@ impl<'a> Parser<'a> {
         ))
     }
 
+    /// `json { "key": value, "nested": { "a": 1 } }`.
+    fn parse_json_object(&mut self, start: Span) -> Expr {
+        self.bump(); // {
+        let mut fields = Vec::new();
+        while let Some(v) = self.peek_val() {
+            if v == "}" {
+                break;
+            }
+            let at = self.cur_span();
+            let Some(token) = self.peek() else { break };
+            let key = if matches!(
+                token.kind,
+                TokenKind::String | TokenKind::InterpolatedString
+            ) {
+                self.bump();
+                match str_template(token, self.check_effects).parts.as_slice() {
+                    [] => String::new(),
+                    [StrPart::Lit(s)] => s.clone(),
+                    _ => {
+                        self.err(at, "a json key must be plain text");
+                        String::new()
+                    }
+                }
+            } else if is_word_token(token) {
+                self.bump();
+                token.value.clone()
+            } else {
+                self.err(at, "expected a json key");
+                break;
+            };
+            if !self.eat(":") {
+                self.err(self.cur_span(), "expected `:` after a json key");
+                break;
+            }
+            let Some(value) = self.parse_json_value() else {
+                break;
+            };
+            fields.push((key, value));
+            if !self.eat(",") && !self.eat(";") {
+                break;
+            }
+        }
+        let end = self.cur_span();
+        if !self.eat("}") {
+            self.err(end, "expected `}` to close the json object");
+        }
+        Expr::new(
+            ExprKind::StructLit {
+                name: "json".into(),
+                fields,
+                spread: None,
+            },
+            Span::merge(start, end),
+        )
+    }
+
+    fn parse_json_value(&mut self) -> Option<Expr> {
+        let start = self.cur_span();
+        let next = self.toks.get(self.pos + 1).map(|t| t.value.clone());
+        match self.peek_val()? {
+            "{" => Some(self.parse_json_object(start)),
+            "[" => {
+                self.bump();
+                let mut elems = Vec::new();
+                while self.peek_val().is_some_and(|v| v != "]") {
+                    let Some(e) = self.parse_json_value() else {
+                        break;
+                    };
+                    elems.push(e);
+                    if !self.eat(",") && !self.eat(";") {
+                        break;
+                    }
+                }
+                let end = self.cur_span();
+                self.eat("]");
+                Some(Expr::new(ExprKind::Array(elems), Span::merge(start, end)))
+            }
+            "null" if matches!(next.as_deref(), Some("," | ";" | "}" | "]")) => {
+                self.bump();
+                Some(Expr::new(ExprKind::Ident("None".into()), start))
+            }
+            _ => self.parse_expr_bp(0),
+        }
+    }
+
     fn parse_struct_lit(&mut self, name: String, start: Span) -> Expr {
+        if name == "json" {
+            return self.parse_json_object(start);
+        }
         self.bump(); // {
         let mut fields = Vec::new();
         let mut spread = None;
@@ -3464,6 +3588,17 @@ mod tests {
         let (e, errs) = parse_expr(s);
         assert!(errs.is_empty(), "errors for {s:?}: {errs:?}");
         e.unwrap_or_else(|| panic!("no expr for {s:?}"))
+    }
+
+    #[test]
+    fn a_tuple_on_the_next_line_is_not_a_call() {
+        let (block, errors) = parse_stmts("r = f(1)\n(r, 2)\n");
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(block.stmts.len(), 1);
+        let tail = block.tail.expect("tail");
+        assert!(matches!(tail.kind, ExprKind::Tuple(_)));
+        let call = expr("g(\nf\n(1))");
+        assert!(matches!(call.kind, ExprKind::Call { .. }));
     }
 
     #[test]

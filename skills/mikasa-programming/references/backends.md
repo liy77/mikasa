@@ -27,11 +27,11 @@ precedence. These are deliberately smaller APIs than the Unix tools:
 
 | Import | Shape |
 | --- | --- |
-| `import { grep } from grep` | `grep(text, literal)` finds lines; not a regular expression. |
-| `import { awk } from awk` | `awk(text, column, delimiter)` selects fields; first field is 1, column 0 is the whole line. |
-| `import { fd } from fd` | `fd(root, name_substring)` finds regular files, excluding dot entries by default. |
-| `import { du } from du` | `du(root)` sums logical file bytes, not allocated blocks. |
-| `import { jq } from jq` | `jq(json_text, ".items[].id")` selects compact JSON fragments, not arbitrary jq filters. |
+| `import { grep } from @grep` | `grep(text, literal)` finds lines; not a regular expression. |
+| `import { awk } from @awk` | `awk(text, column, delimiter)` selects fields; first field is 1, column 0 is the whole line. |
+| `import { fd } from @fd` | `fd(root, name_substring)` finds regular files, excluding dot entries by default. |
+| `import { du } from @du` | `du(root)` sums logical file bytes, not allocated blocks. |
+| `import { jq } from @jq` | `jq(json_text, ".items[].id")` selects compact JSON fragments, not arbitrary jq filters. |
 
 The VM-only deterministic test environment uses virtual files and a scoped
 clock. Run the shipped fixture from its directory:

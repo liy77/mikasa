@@ -619,7 +619,12 @@ impl Builder {
         // Optional return type (TokenKind::ReturnType from the tokenizer).
         let mut return_type = None;
         if let Some(t) = self.tokens.get(self.cursor) {
-            if matches!(t.kind, TokenKind::ReturnType) {
+            let data_type = matches!(t.kind, TokenKind::Json | TokenKind::Xml | TokenKind::Toml)
+                && self
+                    .tokens
+                    .get(self.cursor + 1)
+                    .is_some_and(|n| n.value != "(");
+            if data_type || matches!(t.kind, TokenKind::ReturnType) {
                 return_type = Some(t.value.clone());
                 self.cursor += 1;
                 // Optional generic args `<T, E>` after the return type.
@@ -650,7 +655,7 @@ impl Builder {
         }
 
         let name = match self.tokens.get(self.cursor) {
-            Some(t) if matches!(t.kind, TokenKind::Identifier) => {
+            Some(t) if matches!(t.kind, TokenKind::Identifier) || t.value == "guard" => {
                 let n = t.value.clone();
                 self.cursor += 1;
                 n

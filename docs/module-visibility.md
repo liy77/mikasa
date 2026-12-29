@@ -24,6 +24,17 @@ import { calculate as result } from calculations
 func main() { println(result()) }
 ```
 
+## Module access
+
+`import name from module` binds the whole module to `name`. Read its exports with a dot: `name.member`. The same form works for bundled libraries and local files.
+
+```mika
+import fs from @fs
+func main() { println(fs.exists("notes.txt")) }
+```
+
+`fs::exists` is rejected for a module alias, and `mikasa-lsp` offers a fix that rewrites it to `fs.exists`. `::` remains the separator for class statics and enum variants, such as `Path::join` and `Event::Sleep`.
+
 Astra validates named local imports against the source file's declarations
 before VM/native lowering. Private declarations of an imported module are
 renamed internally using the scope-aware AST, so its helpers can still be

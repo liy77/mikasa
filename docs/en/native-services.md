@@ -4,7 +4,7 @@
 
 The service libraries expose one native implementation to the Astra interpreter, the Cranelift JIT and checked x86-64 Ahead-of-Time (AOT) machine code. They do not translate Mikasa to Rust or substitute the interpreter when native execution fails.
 
-Reserved Mikasa library imports use `@`: `@std`, `@quic`, `@mqtt`, `@tcp`, `@udp`, `@io`, `@http`, `@buffer`, `@data`, `@system`, `@tls`, `@net` and the other named modules (for example `@time`, `@sync`, `@atomic`). Previous import spellings remain accepted; `@http_legacy` and `@net_legacy` select the old `http` and `net` APIs. `@std` is the Mikasa library (`mika`/`cstd`), not Rust `std`. `dbg` and derives are language features and need no import; file modules still use explicit paths.
+Reserved Mikasa library imports use `@`: `@std`, `@quic`, `@mqtt`, `@tcp`, `@udp`, `@io`, `@http`, `@buffer`, `@data`, `@system`, `@tls`, `@net` and the other named modules (for example `@time`, `@sync`, `@atomic`). Spellings without `@`, such as `from fs` or `from mika`, are compile errors; `@http_legacy` and `@net_legacy` select the old `http` and `net` APIs. `@std` is the Mikasa library (`mika`/`cstd`), not Rust `std`. `dbg` and derives are language features and need no import; file modules still use explicit paths.
 
 ## Execution
 

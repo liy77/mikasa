@@ -24,6 +24,17 @@ import { calculate as result } from calculations
 func main() { println(result()) }
 ```
 
+## Acesso a módulos
+
+`import name from module` liga o módulo inteiro a `name`. Leia as exportações com ponto: `name.member`. A mesma forma vale para bibliotecas embutidas e arquivos locais.
+
+```mika
+import fs from @fs
+func main() { println(fs.exists("notes.txt")) }
+```
+
+`fs::exists` é recusado para um alias de módulo, e o `mikasa-lsp` oferece uma correção que o troca por `fs.exists`. `::` continua separando métodos estáticos de classes e variantes de enums, como `Path::join` e `Event::Sleep`.
+
 O Astra valida importações nomeadas locais antes da geração VM/nativa.
 Declarações privadas de módulos importados recebem nomes internos por uma
 transformação de AST que respeita escopos; os auxiliares continuam acessíveis

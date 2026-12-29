@@ -116,7 +116,8 @@ impl Scheduler {
     fn schedule(&self, uri: Url, doc: &Arc<Document>, editing: bool) {
         let mut running = doc.diagnostic_worker.lock().unwrap();
         if *running {
-            doc.diagnostic_again.store(true, std::sync::atomic::Ordering::SeqCst);
+            doc.diagnostic_again
+                .store(true, std::sync::atomic::Ordering::SeqCst);
             return;
         }
         *running = true;
@@ -174,7 +175,8 @@ impl Scheduler {
                 // Update and release are serialized with scheduling: a change
                 // racing this handoff either keeps us running or starts anew.
                 let mut running = worker.lock().unwrap();
-                if again.load(std::sync::atomic::Ordering::SeqCst) && docs.current(&uri, &snapshot) {
+                if again.load(std::sync::atomic::Ordering::SeqCst) && docs.current(&uri, &snapshot)
+                {
                     continue;
                 }
                 if docs.current(&uri, &snapshot)
@@ -326,7 +328,9 @@ fn code_diagnostics(
             if error.message == member_error && member_span.is_some() {
                 continue;
             }
-            if misspelled.iter().any(|one| one.message == error.message) {
+            if misspelled.iter().any(|one| one.message == error.message)
+                || error.message.starts_with(builtin_imports::BARE_PREFIX)
+            {
                 continue;
             }
             let range = doc.span_to_range(error.span);
@@ -392,20 +396,20 @@ fn code_diagnostics(
     let mut resolver = imports::Resolver::new(dir);
     let mut local_visibility = std::collections::HashMap::new();
     for imp in imports {
-        // A deprecated module still resolves, so say so without calling it
-        // an error. `cstd` is the one today; `mika` is the name.
-        if let Some(warning) = mikasa_syntax::ext::stdlib_deprecation(&imp.module) {
+        let resolution = resolver.lookup(&imp.module);
+        let bare = (!builtin_imports::is_bare_utility(&imp.module)
+            || matches!(resolution, imports::Resolution::Stdlib))
+        .then(|| builtin_imports::bare_message(&imp.module))
+        .flatten();
+        if let Some(message) = bare {
             diagnostics.push(Diagnostic {
                 range: doc.span_to_range(imp.module_span),
-                severity: Some(DiagnosticSeverity::WARNING),
+                severity: Some(DiagnosticSeverity::ERROR),
                 source: Some("mikasa".to_string()),
-                message: warning,
-                tags: Some(vec![DiagnosticTag::DEPRECATED]),
+                message,
                 ..Default::default()
             });
-        }
-        let resolution = resolver.lookup(&imp.module);
-        if !resolution.is_found() {
+        } else if !resolution.is_found() {
             let reserved = imp.module.starts_with('@');
             let message = if reserved {
                 builtin_imports::unknown_message(&imp.module)
@@ -518,7 +522,8 @@ impl LanguageServer for Backend {
             .and_then(|w| w.did_change_watched_files.as_ref())
             .and_then(|w| w.dynamic_registration)
             .unwrap_or(false);
-        self.watch_files.store(watch, std::sync::atomic::Ordering::SeqCst);
+        self.watch_files
+            .store(watch, std::sync::atomic::Ordering::SeqCst);
         Ok(InitializeResult {
             server_info: Some(ServerInfo {
                 name: "mikasa-lsp".to_string(),
@@ -535,6 +540,7 @@ impl LanguageServer for Backend {
                     },
                 )),
                 document_symbol_provider: Some(OneOf::Left(true)),
+                code_action_provider: Some(CodeActionProviderCapability::Simple(true)),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
                 inlay_hint_provider: Some(OneOf::Left(true)),
                 completion_provider: Some(CompletionOptions {
@@ -952,7 +958,8 @@ impl LanguageServer for Backend {
                     return Ok(Some(markdown_hover(value, None)));
                 }
                 if imported_symbol(&doc, &word, doc_dir(&doc)).is_none() {
-                    if let Some(value) = infer::declaration_markdown_at(&doc, byte as usize, &word) {
+                    if let Some(value) = infer::declaration_markdown_at(&doc, byte as usize, &word)
+                    {
                         return Ok(Some(markdown_hover(value, None)));
                     }
                 }
@@ -1149,6 +1156,15 @@ impl LanguageServer for Backend {
             .map(|items| items.map(CompletionResponse::Array))
     }
 
+    async fn code_action(&self, params: CodeActionParams) -> Result<Option<CodeActionResponse>> {
+        let uri = params.text_document.uri;
+        let Some(doc) = self.docs.get(&uri) else {
+            return Ok(None);
+        };
+        let actions = code_actions(&doc, &uri, params.range);
+        Ok((!actions.is_empty()).then_some(actions))
+    }
+
     async fn signature_help(&self, params: SignatureHelpParams) -> Result<Option<SignatureHelp>> {
         let uri = params.text_document_position_params.text_document.uri;
         let pos = params.text_document_position_params.position;
@@ -1241,8 +1257,18 @@ impl LanguageServer for Backend {
                 }
             },
         );
-        let info: Option<(String, Vec<ParamLabel>)> = if callee_position(&doc, pos).is_some() {
-            member
+        let info: Option<(String, Vec<ParamLabel>)> = if let Some((at, _)) =
+            callee_position(&doc, pos)
+        {
+            let inferred = || {
+                let end = position_to_byte(&doc.text, at)?;
+                let (label, params) = infer::call_signature(&doc, end, &call_name)?;
+                Some((
+                    label,
+                    params.into_iter().map(|text| ParamLabel { text }).collect(),
+                ))
+            };
+            member.or_else(inferred)
         } else {
             imported_symbol(&doc, &call_name, dir.as_deref())
                 .and_then(|(_, symbol)| {
@@ -1433,6 +1459,65 @@ fn member_hover(doc: &Document, pos: Position, word: &str) -> Option<Hover> {
     ))
 }
 
+/// Quick fixes for the spelling errors under `range`.
+fn code_actions(doc: &Document, uri: &Url, range: Range) -> CodeActionResponse {
+    let accesses = mikasa_syntax::module_access::colon_accesses(doc.source());
+    let span = |start: usize, end: usize| {
+        doc.span_to_range(Span {
+            start: start as u32,
+            end: end as u32,
+        })
+    };
+    let fix = |title: String, edits: Vec<TextEdit>, diagnostics: Vec<Diagnostic>| {
+        CodeActionOrCommand::CodeAction(CodeAction {
+            title,
+            kind: Some(CodeActionKind::QUICKFIX),
+            diagnostics: Some(diagnostics),
+            edit: Some(WorkspaceEdit {
+                changes: Some([(uri.clone(), edits)].into_iter().collect()),
+                ..Default::default()
+            }),
+            is_preferred: Some(true),
+            ..Default::default()
+        })
+    };
+    let dot = |a: &mikasa_syntax::module_access::ColonAccess| TextEdit {
+        range: span(a.separator, a.separator + 2),
+        new_text: ".".into(),
+    };
+    let mut actions = Vec::new();
+    for a in &accesses {
+        let at = span(a.start, a.end);
+        if at.end < range.start || range.end < at.start {
+            continue;
+        }
+        let diagnostic = Diagnostic {
+            range: at,
+            severity: Some(DiagnosticSeverity::ERROR),
+            source: Some("mikasa".into()),
+            message: a.message(),
+            ..Default::default()
+        };
+        actions.push(fix(
+            format!("Replace with `{}.{}`", a.module, a.member),
+            vec![dot(a)],
+            vec![diagnostic],
+        ));
+    }
+    if !actions.is_empty() && accesses.len() > 1 {
+        let mut all = fix(
+            "Use `.` for every module access in this file".into(),
+            accesses.iter().map(dot).collect(),
+            Vec::new(),
+        );
+        if let CodeActionOrCommand::CodeAction(action) = &mut all {
+            action.is_preferred = Some(false);
+        }
+        actions.push(all);
+    }
+    actions
+}
+
 fn inferred_members(doc: &Document, pos: Position) -> Option<Vec<CompletionItem>> {
     let byte = position_to_byte(&doc.text, pos)?;
     let ty = infer::receiver_before(doc, byte)?;
@@ -1493,6 +1578,11 @@ fn completion_items(
     if in_comment_or_string(doc, pos) {
         return Ok(None);
     }
+    if let Some(items) =
+        position_to_byte(&doc.text, pos).and_then(|b| infer::module_completions(doc, b))
+    {
+        return Ok(Some(items));
+    }
     // Member access: offer only the receiver's members.
     if let Some(items) = inferred_members(doc, pos) {
         return Ok(Some(items));
@@ -1501,9 +1591,6 @@ fn completion_items(
         if let Some(items) = members_of(doc, &receiver, pos) {
             return Ok(Some(items));
         }
-    }
-    if let Some(items) = position_to_byte(&doc.text, pos).and_then(|b| infer::module_completions(doc, b)) {
-        return Ok(Some(items));
     }
     // Static member access: `ClassName::<cursor>`.
     if let Some(class_name) = receiver_before_colons(&doc.text, pos) {
@@ -2625,6 +2712,11 @@ fn related_managed_class<'a>(
         return None;
     }
     for imp in doc.imports() {
+        if !imp.named && !imp.glob && imp.module.starts_with('@') {
+            if let Some(target) = library_info::class_of(&imp.module, ty) {
+                return Some((&imp.module, target));
+            }
+        }
         if !imp.named || !managed_import(doc, imp) {
             continue;
         }
@@ -3776,7 +3868,7 @@ fn has_managed_import(doc: &Document) -> bool {
                     name.starts_with(char::is_uppercase)
                         && library_info::class_of(&imp.module, name).is_some()
                 };
-                if imp.glob {
+                if imp.glob || (!imp.named && imp.module.starts_with('@')) {
                     lib.symbols.keys().any(|name| managed(name))
                 } else {
                     imp.named && imp.local_bindings().any(|(e, _, _)| managed(e))
@@ -3874,7 +3966,8 @@ fn locals_at(doc: &Document, pos: Position) -> Vec<locals::Local> {
         match found.iter_mut().find(|l| l.name == local.name) {
             Some(existing) => {
                 let shadows = local.name != "self"
-                    && (local.span.start > existing.span.end || local.span.end < existing.span.start);
+                    && (local.span.start > existing.span.end
+                        || local.span.end < existing.span.start);
                 if shadows {
                     *existing = local;
                 } else if let Some(ty) = local.ty {
@@ -4975,6 +5068,66 @@ mod config_diagnostics_tests {
         source_diagnostics(&doc, None)
     }
 
+    #[test]
+    fn library_alias_sources_have_no_false_diagnostics() {
+        let source = r#"import js from @json
+import fs from @fs
+static mut LIST: Option<int> = None
+pub func json guard(rule: (string, bool)) {
+    LIST = Some(fs.read("x").len())
+    label = fs.read("y")
+    shown = format!("{label}")
+    assert shown == shown
+    return json { "term": rule.0, "block": rule.1, "shown": shown }
+}
+test "guard" {
+    assert js.stringify(js.object()) == "{}"
+}
+"#;
+        let ds = diagnostics(source);
+        assert!(ds.is_empty(), "{ds:?}");
+    }
+
+    #[test]
+    fn colon_module_access_is_reported_and_fixed() {
+        let source = "import js from @json\nfunc void main() {\n    data = js::parse(\"{}\")\n}\n";
+        let ds = diagnostics(source);
+        assert!(ds.iter().any(|d| d.message.contains("write `js.parse`")), "{ds:?}");
+        let docs = DocumentMap::default();
+        let uri = Url::parse("file:///a.mika").unwrap();
+        docs.open(uri.clone(), source.to_string(), 1);
+        let doc = docs.get(&uri).unwrap();
+        let range = Range::new(Position::new(2, 12), Position::new(2, 12));
+        let actions = code_actions(&doc, &uri, range);
+        let CodeActionOrCommand::CodeAction(action) = &actions[0] else {
+            panic!("expected a code action");
+        };
+        let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri];
+        assert_eq!(edits[0].new_text, ".");
+        assert_eq!(edits[0].range, Range::new(Position::new(2, 13), Position::new(2, 15)));
+    }
+
+    #[test]
+    fn library_alias_completes_its_members() {
+        let docs = DocumentMap::default();
+        let uri = Url::parse("file:///a.mika").unwrap();
+        docs.open(
+            uri.clone(),
+            "import js from @json\nfunc void main() {\n    data = js.\n}\n".to_string(),
+            1,
+        );
+        let doc = docs.get(&uri).unwrap();
+        let items = completion_items(
+            &doc,
+            &uri,
+            Position::new(2, 14),
+            ConfigTarget::host("rust"),
+            ".",
+        )
+        .unwrap()
+        .unwrap();
+        assert!(items.iter().any(|i| i.label == "parse"));
+    }
     #[test]
     fn mui_markup_is_left_to_the_mui_server() {
         let ds = diagnostics(

@@ -72,7 +72,7 @@ fn os_io_and_time_import_masks_compose_through_mikasa_cli() {
     assert_eq!(
         run_native(
             r#"
-import { mono_ms, sleep_ms } from time
+import { mono_ms, sleep_ms } from @time
 func main() {
     started = mono_ms()
     native_buffer_fill(0,3,65)

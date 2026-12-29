@@ -144,7 +144,7 @@ fn filesystem_access_is_an_explicit_capability() {
     let work = Project::new();
     work.write("note.txt", "contents");
     let source = r#"
-import { read } from fs
+import { read } from @fs
 #[needs(fs, io)]
 func main() { println(read("note.txt")) }
 "#;

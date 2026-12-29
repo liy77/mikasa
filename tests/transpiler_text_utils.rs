@@ -58,7 +58,7 @@ fn pure_text_helpers_agree_in_source_artifact_and_rust() {
     fs::write(
         f.0.join("main.mika"),
         r#"
-import { split_once, split_words, strip_prefix, strip_suffix } from mika
+import { split_once, split_words, strip_prefix, strip_suffix } from @std
 
 #[needs()]
 func pure_calls() {
@@ -123,7 +123,7 @@ fn vm_does_not_coerce_wrong_argument_types_or_arity() {
     ] {
         fs::write(
             f.0.join("main.mika"),
-            format!("import {{ {name} }} from mika\nfunc main() {{ {name}({args}); }}\n"),
+            format!("import {{ {name} }} from @std\nfunc main() {{ {name}({args}); }}\n"),
         )
         .unwrap();
         let result = f.mikasa(&["vm", "run", "main.mika"]);

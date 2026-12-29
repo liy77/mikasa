@@ -77,8 +77,8 @@ pub const NATIVE_TEXT: &[Method] = methods! {
     "split"("separator: &str") -> "Vec<String>" : "The parts of the text between separators.";
     "lines"("") -> "Vec<String>" : "The lines of the text.";
     "chars"("") -> "Vec<String>" : "The characters of the text.";
-    "find"("needle: &str") -> "int" : "Index of `needle`, or -1.";
-    "slice"("start: int, end: int") -> "String" : "The text from `start` up to `end`.";
+    "find"("needle: &str") -> "int" : "Byte offset of `needle`, or -1.";
+    "slice"("start: int, end: int") -> "String" : "The text between the byte offsets `start` and `end`.";
     "char_at"("index: int") -> "String" : "The character at `index`.";
     "trim"("") -> "String" : "Removes surrounding whitespace.";
     "trim_start"("") -> "String" : "Removes leading whitespace.";

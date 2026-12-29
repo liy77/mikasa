@@ -106,6 +106,8 @@ fn reserved_unknown_and_astra_service_do_not_become_external_crates() {
     for (module, message) in [
         ("@quic", "requires Astra"),
         ("@unregistered", "unknown Mikasa built-in library"),
+        ("mika", "from @std"),
+        ("fs", "from @fs"),
     ] {
         let rust = transpile(&format!("import {{ quic_client }} from {module}\n"));
         assert!(rust.contains(message), "{rust}");

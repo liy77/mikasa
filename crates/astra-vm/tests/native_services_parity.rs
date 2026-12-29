@@ -120,8 +120,8 @@ fn gateway_rejects_unknown_operations_bad_ranges_and_pure_effects() {
     let cases = [
         ("func main() { println(native_service(999,0,0,0,0)) }","unknown"),
         ("import { anything } from @not_a_mikasa_library\nfunc main() {}","unknown Mikasa built-in library"),
-        ("import { sha256 } from native_data\nfunc main() { println(sha256(1048576,1,0,32)) }","bounds"),
-        ("import { wall_ms } from native_system\nfunc Pure<int> bad() { return wall_ms() }\nfunc main() { println(bad()) }","Pure"),
+        ("import { sha256 } from @data\nfunc main() { println(sha256(1048576,1,0,32)) }","bounds"),
+        ("import { wall_ms } from @system\nfunc Pure<int> bad() { return wall_ms() }\nfunc main() { println(bad()) }","Pure"),
     ];
     let mut id = 0;
     for mode in modes() {
@@ -145,8 +145,8 @@ fn gateway_rejects_unknown_operations_bad_ranges_and_pure_effects() {
 fn host_standard_streams_preserve_output_and_eof() {
     let p = Project::new();
     let src = r#"
-import { buffer_write_text } from native_buffer
-import { stdin_read, stdout_write, stderr_write, stdout_flush, stderr_flush } from native_io
+import { buffer_write_text } from @buffer
+import { stdin_read, stdout_write, stderr_write, stdout_flush, stderr_flush } from @io
 func main() {
     println(stdin_read(0,8) == 0)
     n = buffer_write_text(0,"host")
@@ -173,8 +173,8 @@ func main() {
 fn direct_subprocess_receives_binary_stdin() {
     let p = Project::new();
     let src = r#"
-import { buffer_write_text, buffer_write_i64, buffer_set, buffer_get } from native_buffer
-import { process_run_with_input, process_status, process_stdout, process_output_len, io_close } from native_io
+import { buffer_write_text, buffer_write_i64, buffer_set, buffer_get } from @buffer
+import { process_run_with_input, process_status, process_stdout, process_output_len, io_close } from @io
 func main() {
     n = buffer_write_text(0,"/bin/cat")
     buffer_set(128,0)

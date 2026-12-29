@@ -21,8 +21,8 @@ import {
     args,
     run,
     rand_int,
-} from mika
-import { mkdir } from fs
+} from @std
+import { mkdir } from @fs
 
 func main() {
     check_eq_str("trim", trim("  ab  "), "ab")

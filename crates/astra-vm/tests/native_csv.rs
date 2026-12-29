@@ -87,13 +87,13 @@ fn bundled_module_is_target_checked_and_enforces_typed_limits_and_effects() {
             "perform IO",
         ),
         (
-            "import { csv_native_stop } from csv\nfunc main() {}",
+            "import { csv_native_stop } from @csv\nfunc main() {}",
             "does not export",
         ),
     ] {
         work.file(
             "test.mika",
-            format!("import {{ csv_rewrite }} from csv\n{body}"),
+            format!("import {{ csv_rewrite }} from @csv\n{body}"),
         );
         let output = work.astra(&["check", "--native", "--target", TARGET, "test.mika"]);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -237,7 +237,7 @@ mod host {
 
         work.file(
             "limit.mika",
-            "import { csv_rewrite } from csv\nfunc main() { println(csv_rewrite(4, false)); }",
+            "import { csv_rewrite } from @csv\nfunc main() { println(csv_rewrite(4, false)); }",
         );
         ok(work.astra(&["native", "limit.mika", "--target", TARGET, "-o", "limit"]));
         let exe = work.0.join("limit");

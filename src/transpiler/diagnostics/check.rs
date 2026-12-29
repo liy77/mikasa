@@ -214,19 +214,6 @@ fn check_mui(path: &str, src: &str, diags: &mut Vec<Diag>) {
 
 fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
     let lines = SourceLines::new(src);
-    if src.contains("from cstd") {
-        if let Some(warning) = mikasa_syntax::ext::stdlib_deprecation("cstd") {
-            let (line, col) = lines.locate(src.find("from cstd").unwrap_or_default());
-            diags.push(Diag {
-                severity: Severity::Warning,
-                path: path.to_string(),
-                line,
-                col,
-                message: warning,
-            });
-        }
-    }
-
     let macro_expansion = mikasa_syntax::macros::expand_source(src).ok();
     let original_span = |span: Span| {
         macro_expansion
@@ -289,13 +276,17 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
                     });
                 }
             } else {
-                check_import(path, &lines, mod_path, original_span(*span), diags);
                 // Program imports retain stable module identities. Recover the
                 // source spelling only to apply reserved-namespace diagnostics.
                 let declaration = prog
                     .source
                     .get(span.start as usize..span.end as usize)
                     .unwrap_or("");
+                let written = declaration
+                    .split_whitespace()
+                    .last()
+                    .unwrap_or(mod_path.as_str());
+                check_import(path, &lines, mod_path, written, original_span(*span), diags);
                 let explicit = declaration
                     .split_whitespace()
                     .any(|word| word.starts_with('@'));
@@ -388,6 +379,7 @@ fn check_import(
     file: &str,
     lines: &SourceLines<'_>,
     module: &str,
+    written: &str,
     span: Span,
     diags: &mut Vec<Diag>,
 ) {
@@ -397,15 +389,25 @@ fn check_import(
     {
         return;
     }
-    if let Some(warning) = mikasa_syntax::ext::stdlib_deprecation(module) {
-        let (line, col) = lines.locate(span.start as usize);
-        diags.push(Diag {
-            severity: Severity::Warning,
-            path: file.to_string(),
-            line,
-            col,
-            message: warning,
-        });
+    let sibling = || {
+        let name = written.trim().trim_matches(['"', '\'']);
+        let dir = Path::new(file).parent().unwrap_or_else(|| Path::new("."));
+        ["mika", "crs", "rs", "mui"]
+            .iter()
+            .any(|ext| dir.join(format!("{name}.{ext}")).is_file())
+    };
+    if mikasa_syntax::builtin_imports::is_bare_utility(written) && !sibling() {
+        if let Some(message) = mikasa_syntax::builtin_imports::bare_message(written) {
+            let (line, col) = lines.locate(span.start as usize);
+            diags.push(Diag {
+                severity: Severity::Error,
+                path: file.to_string(),
+                line,
+                col,
+                message,
+            });
+            return;
+        }
     }
     if is_known_module(module, file) {
         return;
@@ -417,7 +419,7 @@ fn check_import(
         line,
         col,
         message: format!(
-            "import `{module}` not found — not stdlib/cstd/mika, no sibling \
+            "import `{module}` not found — no sibling \
              `.mika`/`.crs`/`.rs`, and not in properties.kson. Try `mikasa install {module}`."
         ),
     });
@@ -435,6 +437,11 @@ fn is_known_module(module: &str, from_file: &str) -> bool {
     if module.contains('/') || module.contains('\\') || module.contains("::") {
         return true;
     }
+    is_local_module(module, from_file)
+}
+
+fn is_local_module(module: &str, from_file: &str) -> bool {
+    let module = module.trim().trim_matches(['"', '\'']);
     let dir = Path::new(from_file)
         .parent()
         .unwrap_or_else(|| Path::new("."));

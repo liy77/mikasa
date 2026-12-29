@@ -47,8 +47,8 @@ impl Drop for Scratch {
 fn ordinary_source_can_exchange_and_derive_without_exposing_handles() {
     let scratch = Scratch::new();
     scratch.source(r#"
-import { keygen, public_key, export_public_key, import_public_key, encapsulate, decapsulate, derive_key_bytes } from pqc
-import { of } from reflect
+import { keygen, public_key, export_public_key, import_public_key, encapsulate, decapsulate, derive_key_bytes } from @pqc
+import { of } from @reflect
 func main() {
     private_key = keygen().unwrap()
     public_wire = export_public_key(&public_key(&private_key).unwrap()).unwrap()
@@ -109,7 +109,7 @@ func main() {
 #[test]
 fn source_only_import_is_denied_in_confined_and_build_routes_even_when_unused() {
     let scratch = Scratch::new();
-    let source = "import { keygen } from pqc\nfunc main() { println(123456) }\n";
+    let source = "import { keygen } from @pqc\nfunc main() { println(123456) }\n";
     scratch.source(source);
     for (args, diagnostic) in [
         (vec!["run-guarded", "main.mika"], "guarded run"),
@@ -174,14 +174,14 @@ fn source_only_import_is_denied_in_confined_and_build_routes_even_when_unused() 
 #[test]
 fn malformed_import_and_checked_effects_do_not_enable_host_randomness() {
     let scratch = Scratch::new();
-    scratch.source("import * from pqc\nfunc main() {}\n");
+    scratch.source("import * from @pqc\nfunc main() {}\n");
     let got = scratch.astra(&["run", "main.mika"]);
     assert!(!got.status.success());
     assert!(String::from_utf8_lossy(&got.stderr).contains("pqc requires named imports"));
 
     // The existing effect checker has no RNG capability. Until a precise
     // model exists, this source must not be accepted as effect-free.
-    scratch.source("import { keygen } from pqc\n#[needs()]\nfunc main() { keygen() }\n");
+    scratch.source("import { keygen } from @pqc\n#[needs()]\nfunc main() { keygen() }\n");
     let got = scratch.astra(&["run", "main.mika"]);
     assert!(!got.status.success(), "{got:?}");
     let stderr = String::from_utf8_lossy(&got.stderr);

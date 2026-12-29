@@ -1,7 +1,7 @@
 // Shared iterative traversal. fs_entry returns (kind, basename, byte length).
 // Never descend into links or special files. Any I/O failure is reported:
 // a partial list or partial byte count must not look like a successful walk.
-import { fs_entry, fs_children } from fs
+import { fs_entry, fs_children } from @fs
 
 impl AstraWalk {
     func scan(root: string, pattern: string, hidden: bool, count_bytes: bool) {

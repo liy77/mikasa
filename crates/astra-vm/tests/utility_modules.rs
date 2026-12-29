@@ -67,11 +67,11 @@ fn source_and_portable_artifact_match_without_source_or_external_tools() {
     f.put(
         "main.mika",
         r#"
-import { fd, fd_all } from fd
-import { du } from du
-import { grep } from grep
-import { awk } from awk
-import { jq_raw } from jq
+import { fd, fd_all } from @fd
+import { du } from @du
+import { grep } from @grep
+import { awk } from @awk
+import { jq_raw } from @jq
 func main() {
     println(fd("data", ".txt").join("|"))
     println(fd_all("data", ".txt").len())
@@ -98,7 +98,7 @@ func main() {
     {
         f.put(
             "link.mika",
-            "import { du } from du\nprintln(du(\"data/sub/cycle/\"))",
+            "import { du } from @du\nprintln(du(\"data/sub/cycle/\"))",
         );
         assert_eq!(f.success(&["run", "link.mika"]), "0\n");
     }
@@ -113,36 +113,40 @@ fn local_source_still_wins_over_new_bundled_names() {
     assert_eq!(f.success(&["run", "main.mika"]), "42\n");
     fs::remove_file(f.0.join("grep.mika")).unwrap();
     assert_eq!(f.success(&["run", "main.mika"]), "43\n");
+    fs::remove_file(f.0.join("grep.crs")).unwrap();
+    let out = f.run(&["run", "main.mika"]);
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("from @grep"));
 }
 
 #[test]
 fn bad_inputs_fail_loudly() {
     let f = Fixture::new();
     for (program, message) in [
-        ("import { nope } from grep", "does not export"),
-        ("import { du } from du\ndu(\"missing\")", "fs_entry"),
+        ("import { nope } from @grep", "does not export"),
+        ("import { du } from @du\ndu(\"missing\")", "fs_entry"),
         (
-            "import { awk } from awk\nawk(\"x\", -1, \",\" )",
+            "import { awk } from @awk\nawk(\"x\", -1, \",\" )",
             "non-negative",
         ),
         (
-            "import { awk } from awk\nawk(\"x\", 1, \"\")",
+            "import { awk } from @awk\nawk(\"x\", 1, \"\")",
             "empty separator",
         ),
         (
-            "import { jq } from jq\njq(\"nonsense\", \".\")",
+            "import { jq } from @jq\njq(\"nonsense\", \".\")",
             "invalid json",
         ),
         (
-            "import { jq } from jq\njq(\"[]\", \".[][\")",
+            "import { jq } from @jq\njq(\"[]\", \".[][\")",
             "closing bracket",
         ),
         (
-            "import { jq } from jq\njq(\"0\", \".[]\")",
+            "import { jq } from @jq\njq(\"0\", \".[]\")",
             "expects an array",
         ),
         (
-            "import { jq } from jq\njq(\"[]\", \".[-1]\")",
+            "import { jq } from @jq\njq(\"[]\", \".[-1]\")",
             "invalid array index",
         ),
     ] {
@@ -162,15 +166,15 @@ fn repeated_and_partial_bundled_imports_keep_later_exports() {
     f.put("present.txt", "ok");
     f.put(
         "early.mika",
-        "import { jq } from jq\nimport { trim } from cstd",
+        "import { jq } from @jq\nimport { trim } from @std",
     );
     f.put(
         "main.mika",
         r#"
 import("early.mika")
-import { jq } from jq
-import { jq_raw } from jq
-import { exists } from mika
+import { jq } from @jq
+import { jq_raw } from @jq
+import { exists } from @std
 func main() {
     println(trim("  42  "))
     println(jq_raw("{\"n\":69}", ".n")[0])
@@ -186,7 +190,7 @@ func main() {
 
     f.put(
         "bad.mika",
-        "import { jq } from jq\nimport { missing_export } from jq",
+        "import { jq } from @jq\nimport { missing_export } from @jq",
     );
     let out = f.run(&["run", "bad.mika"]);
     assert!(!out.status.success());

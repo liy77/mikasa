@@ -46,7 +46,7 @@ def test(mikasa, astra):
         for module, fn, args in [("csv_text", "parse", '"a,b"'), ("json", "decode", '"null"')]:
             probe = root / f"{module}_unsupported.mika"
             probe.write_text(
-                f"import {{ {fn} }} from {module}\nfunc main() {{ {fn}({args}) }}\n",
+                f"import {{ {fn} }} from @{module}\nfunc main() {{ {fn}({args}) }}\n",
                 encoding="utf-8",
             )
             exe = root / f"{module}.exe"

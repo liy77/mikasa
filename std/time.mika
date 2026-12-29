@@ -1,6 +1,6 @@
 // Mikasa `time` standard library — clocks, sleeping, timestamps.
 //
-// `import { ... } from time`. Pure Rust std, no dependencies. Authored in
+// `import { ... } from @time`. Pure Rust std, no dependencies. Authored in
 // Mikasa (self-hosting std lib); bundled as `pub mod time { ... }`.
 //
 //   time::now_ms()        -> Unix time in milliseconds (i64)

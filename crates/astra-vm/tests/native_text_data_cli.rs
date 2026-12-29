@@ -57,7 +57,7 @@ fn stdout(out: Output) -> String {
 #[test]
 fn standalone_native_matches_vm_for_same_named_imports() {
     let source = r#"
-import { scalar_count, utf8_to_bytes, stable_unique_ints } from text_data
+import { scalar_count, utf8_to_bytes, stable_unique_ints } from @text_data
 func main() {
     text = "ç🙂é"
     count = scalar_count(text).unwrap()
@@ -93,7 +93,7 @@ fn standalone_native_preserves_errors_at_the_utf8_byte_cap() {
     let input = "é".repeat(32_769);
     let source = format!(
         r#"
-import {{ scalar_count, utf8_to_bytes }} from text_data
+import {{ scalar_count, utf8_to_bytes }} from @text_data
 func main() {{
     text = "{input}"
     match scalar_count(text) {{
@@ -118,7 +118,7 @@ fn exact_byte_cap_succeeds_and_unwrap_error_never_runs_the_next_statement() {
     let text = "é".repeat(32_768);
     let source = format!(
         r#"
-import {{ scalar_count, utf8_to_bytes }} from text_data
+import {{ scalar_count, utf8_to_bytes }} from @text_data
 func main() {{
     text = "{text}"
     n = scalar_count(text).unwrap()
@@ -132,7 +132,7 @@ func main() {{
     let text = format!("{text}!");
     let source = format!(
         r#"
-import {{ scalar_count }} from text_data
+import {{ scalar_count }} from @text_data
 func main() {{
     n = scalar_count("{text}").unwrap()
     println(n)
@@ -151,7 +151,7 @@ func main() {{
 fn scalar_slice_materializes_unicode_utf8_and_has_a_real_error_arm() {
     let project = Scratch::new(
         r#"
-import { scalar_slice, scalar_count, utf8_to_bytes } from text_data
+import { scalar_slice, scalar_count, utf8_to_bytes } from @text_data
 func main() {
     source = "Aé🙂éZ"
     picked = scalar_slice(source, 1, 5).unwrap()
@@ -185,7 +185,7 @@ func main() {
 fn unwrap_in_a_final_print_matches_the_vm() {
     let project = Scratch::new(
         r#"
-import { scalar_slice } from text_data
+import { scalar_slice } from @text_data
 func main() {
     println("{}", scalar_slice("éx", 0, 1).unwrap())
 }
@@ -199,7 +199,7 @@ func main() {
 fn native_utf8_decode_preserves_bytes_errors_offsets_and_precedence() {
     let project = Scratch::new(
         r#"
-import { utf8_from_bytes, utf8_to_bytes, scalar_count } from text_data
+import { utf8_from_bytes, utf8_to_bytes, scalar_count } from @text_data
 func decode_and_report(bytes: Vec<int>) {
     match utf8_from_bytes(bytes) {
         Ok(decoded) => {
@@ -273,11 +273,11 @@ func main() {
 fn native_decoder_consumes_only_integer_vectors_and_never_leaks_partial_text() {
     for (source, expected) in [
         (
-            "import { utf8_from_bytes } from text_data\nfunc main() { mut b: Vec<int> = [65]; t = utf8_from_bytes(b).unwrap(); println(b.len()); println(t) }",
+            "import { utf8_from_bytes } from @text_data\nfunc main() { mut b: Vec<int> = [65]; t = utf8_from_bytes(b).unwrap(); println(b.len()); println(t) }",
             "moved",
         ),
         (
-            "import { utf8_from_bytes } from text_data\nfunc main() { mut b: Vec<bool> = [true]; t = utf8_from_bytes(b).unwrap(); println(t) }",
+            "import { utf8_from_bytes } from @text_data\nfunc main() { mut b: Vec<bool> = [true]; t = utf8_from_bytes(b).unwrap(); println(t) }",
             "vector",
         ),
     ] {
@@ -288,7 +288,7 @@ fn native_decoder_consumes_only_integer_vectors_and_never_leaks_partial_text() {
     }
     let project = Scratch::new(
         r#"
-import { utf8_from_bytes } from text_data
+import { utf8_from_bytes } from @text_data
 func main() {
     mut bytes: Vec<int> = [65, 226, 130]
     text = utf8_from_bytes(bytes).unwrap()
@@ -311,15 +311,15 @@ func main() {
 fn native_string_results_reject_unbounded_err_payloads_and_unsupported_imports() {
     for (source, diagnostic) in [
         (
-            "import { not_a_text_data_operation } from text_data\nfunc main() {}",
+            "import { not_a_text_data_operation } from @text_data\nfunc main() {}",
             "does not support",
         ),
         (
-            "import { scalar_count } from text_data\nfunc int scalar_count() { return 7 }",
+            "import { scalar_count } from @text_data\nfunc int scalar_count() { return 7 }",
             "cannot shadow",
         ),
         (
-            "import { scalar_slice } from text_data\nfunc main() { println(<native text unpack>(0)) }",
+            "import { scalar_slice } from @text_data\nfunc main() { println(<native text unpack>(0)) }",
             "sintaxe",
         ),
         (

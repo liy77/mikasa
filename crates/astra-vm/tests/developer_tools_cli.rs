@@ -49,8 +49,8 @@ fn test_fixtures_and_clock_are_reproducible_and_writes_stay_virtual() {
     f.put(
         "main.mika",
         r#"
-import { read, write } from fs
-import { now_ms, sleep_ms } from time
+import { read, write } from @fs
+import { now_ms, sleep_ms } from @time
 
 #[needs(fs, time, io)]
 func main() {

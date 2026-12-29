@@ -18,7 +18,7 @@ const CSTD_NATIVE: &str = include_str!("../../../../std/path_lookup.rs");
 // (a raw `&[T]` parameter). `cfg!(...)` lowers as a macro invocation.
 
 // Additional native std modules, bundled on demand when imported
-// (`import { ... } from net` / `from http`). Each has a Mikasa-written
+// (`import { ... } from @net_legacy` / `from http`). Each has a Mikasa-written
 // `.crs` surface plus a native `.rs` of helpers.
 const NET_SOURCE: &str = include_str!("../../../../std/net.mika");
 const HTTP_SOURCE: &str = include_str!("../../../../std/http.mika");
@@ -2598,7 +2598,15 @@ impl Parser {
                     self.project_root.as_deref(),
                 );
                 let root = module.split("::").next().unwrap_or(module.as_str());
-                if invalid_builtin
+                let bare = if mikasa_syntax::builtin_imports::is_bare_utility(&raw) {
+                    None
+                } else {
+                    mikasa_syntax::builtin_imports::bare_message(&raw)
+                };
+                if let Some(message) = bare {
+                    self.result
+                        .prepend_value(&format!("\n::core::compile_error!({message:?});\n"));
+                } else if invalid_builtin
                     || (canonical.is_some()
                         && !mikasa_syntax::ext::is_stdlib(root)
                         && !Self::is_native_std_module(root))

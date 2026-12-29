@@ -68,7 +68,7 @@ fn origin(l: &TcpListener) -> String {
 
 fn source(url: &str, bytes: i64) -> String {
     format!(
-        r#"import {{ get_text }} from http_guarded
+        r#"import {{ get_text }} from @http_guarded
 func main() {{
     match get_text("{url}/fixture", 500, {bytes}) {{
         Ok(response) => println(response.status, response.body),
@@ -151,7 +151,7 @@ fn rust_guard_rejects_code_outside_projection_before_compiler_or_http() {
         ordinary.replacen("func main() {", "func main() { std::process::exit(0);", 1),
         ordinary.replacen(
             "func main() {",
-            "import { run } from mika\nfunc main() {",
+            "import { run } from @std\nfunc main() {",
             1,
         ),
         ordinary.replacen("func main() {", "import(\"other.mika\")\nfunc main() {", 1),
@@ -235,7 +235,7 @@ fn jit_guard_rejects_foreign_or_effectful_code_before_grant_use() {
     let url = origin(&wanted);
     let path = fixture.write(&source(&url, 6).replacen(
         "func main() {",
-        "import { run } from mika\nfunc main() {",
+        "import { run } from @std\nfunc main() {",
         1,
     ));
     let out = jit(&path, Some(&url));
@@ -336,7 +336,7 @@ fn hosted_aot_rejects_external_import_before_starting_native_guest_or_request() 
     let url = origin(&wanted);
     let source = source(&url, 6).replacen(
         "func main() {",
-        "import { run } from mika\nfunc main() {",
+        "import { run } from @std\nfunc main() {",
         1,
     );
     let file = fixture.write(&source);

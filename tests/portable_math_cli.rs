@@ -122,8 +122,8 @@ fn portable_math_matches_boundaries_in_vm_bytecode_and_rust() {
 fn unknown_exports_and_flat_namespace_collisions_fail_closed() {
     let p = Project::new();
     for source in [
-        "import { not_a_function } from num\nfunc main() {}",
-        "import { min } from cmp\nfunc int min(a: int, b: int) { return 99 }\nfunc main() { println(min(1, 2)) }",
+        "import { not_a_function } from @num\nfunc main() {}",
+        "import { min } from @cmp\nfunc int min(a: int, b: int) { return 99 }\nfunc main() { println(min(1, 2)) }",
     ] {
         fs::write(p.0.join("main.mika"),source).unwrap();
         let out=p.run(&["vm","run","main.mika"]);

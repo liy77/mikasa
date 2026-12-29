@@ -93,7 +93,7 @@ fn run_forwards_args_with_a_project_entry_or_an_explicit_file() {
     f.put(
         "src/script.mika",
         r#"
-import { args } from mika
+import { args } from @std
 func main() {
     argv = args()
     println(argv[0])
@@ -183,8 +183,8 @@ fn test_default_entry_keeps_clock_and_fixtures() {
     f.put(
         "suite/tests.mika",
         r#"
-import { read } from fs
-import { now_ms } from time
+import { read } from @fs
+import { now_ms } from @time
 func main() {
     println(read("virtual.txt"))
     println(now_ms())

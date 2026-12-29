@@ -268,7 +268,175 @@ fn json_path<'a>(root: &'a serde_json::Value, path: &str) -> Option<&'a serde_js
     Some(cur)
 }
 
+/// Converts an Astra [`Value`] back into JSON.
+pub fn value_to_json(v: &Value) -> serde_json::Value {
+    use serde_json::Value as Json;
+    match v {
+        Value::Unit => Json::Null,
+        Value::Bool(b) => Json::Bool(*b),
+        Value::Int(i) => Json::from(*i),
+        Value::Float(f) => serde_json::Number::from_f64(*f).map_or(Json::Null, Json::Number),
+        Value::Str(s) => Json::String(s.clone()),
+        Value::Vec(xs) => Json::Array(xs.borrow().iter().map(value_to_json).collect()),
+        Value::Tuple(xs) => Json::Array(xs.iter().map(value_to_json).collect()),
+        Value::Struct { fields, .. } => Json::Object(
+            fields
+                .borrow()
+                .iter()
+                .map(|(k, v)| (k.clone(), value_to_json(v)))
+                .collect(),
+        ),
+        Value::JsonDocument(doc) => {
+            serde_json::from_str(&crate::stdlib_data::json_checked::encode(doc)).unwrap_or_default()
+        }
+        Value::Enum {
+            ty,
+            variant,
+            payload,
+        } => match (ty.as_str(), variant.as_str(), payload.as_slice()) {
+            ("Option", "None", _) => Json::Null,
+            ("Option", "Some", [inner]) | ("Result", "Ok", [inner]) => value_to_json(inner),
+            (_, _, []) => Json::String(variant.clone()),
+            (_, _, [inner]) => serde_json::json!({ variant.as_str(): value_to_json(inner) }),
+            (_, _, many) => serde_json::json!({
+                variant.as_str(): many.iter().map(value_to_json).collect::<Vec<_>>()
+            }),
+        },
+        _ => Json::Null,
+    }
+}
+
+fn json_at<'a>(root: &'a serde_json::Value, path: &str) -> Option<&'a serde_json::Value> {
+    if path.is_empty() {
+        return Some(root);
+    }
+    root.pointer(&format!("/{}", path.replace('.', "/")))
+}
+
+fn json_keys(v: &serde_json::Value) -> Value {
+    let keys = v
+        .as_object()
+        .map(|o| o.keys().cloned().map(Value::Str).collect())
+        .unwrap_or_default();
+    Value::Vec(Rc::new(RefCell::new(keys)))
+}
+
+/// The `json` value API of `std/json.mika`.
+fn json_value(name: &str, args: &[Value], span: Span) -> Option<Result<Value, RuntimeError>> {
+    use serde_json::Value as Json;
+    let arg = |i: usize| {
+        args.get(i)
+            .ok_or_else(|| RuntimeError::new(format!("argument {i} missing"), span))
+    };
+    let text = |i: usize| arg_str(args, i, span);
+    let root = || arg(0).map(value_to_json);
+    let node = || -> Result<Json, RuntimeError> {
+        Ok(json_at(&root()?, &text(1)?).cloned().unwrap_or(Json::Null))
+    };
+    let run = || -> Result<Value, RuntimeError> {
+        Ok(match name {
+            "parse" => json_to_value(&serde_json::from_str(&text(0)?).unwrap_or(Json::Null)),
+            "try_parse" => match serde_json::from_str::<Json>(&text(0)?) {
+                Ok(v) => Value::ok(json_to_value(&v)),
+                Err(e) => Value::err(Value::Str(e.to_string())),
+            },
+            "stringify" => Value::Str(root()?.to_string()),
+            "stringify_pretty" => {
+                Value::Str(serde_json::to_string_pretty(&root()?).unwrap_or_default())
+            }
+            "object" => json_to_value(&serde_json::json!({})),
+            "array" => json_to_value(&serde_json::json!([])),
+            "null" => Value::Unit,
+            "from_int" | "from_float" | "from_bool" | "from_str" | "from" => {
+                json_to_value(&root()?)
+            }
+            "at" => json_to_value(&node()?),
+            "at_str" => Value::Str(match node()? {
+                Json::String(s) => s,
+                Json::Null => String::new(),
+                other => other.to_string(),
+            }),
+            "at_int" => Value::Int(match node()? {
+                Json::Number(n) => n
+                    .as_i64()
+                    .or_else(|| n.as_f64().map(|f| f as i64))
+                    .unwrap_or(0),
+                Json::String(s) => s.trim().parse().unwrap_or(0),
+                _ => 0,
+            }),
+            "at_float" => Value::Float(match node()? {
+                Json::Number(n) => n.as_f64().unwrap_or(0.0),
+                Json::String(s) => s.trim().parse().unwrap_or(0.0),
+                _ => 0.0,
+            }),
+            "at_bool" => Value::Bool(match node()? {
+                Json::Bool(b) => b,
+                Json::String(s) => s.eq_ignore_ascii_case("true"),
+                Json::Number(n) => n.as_f64().is_some_and(|f| f != 0.0),
+                _ => false,
+            }),
+            "has_path" => Value::Bool(!node()?.is_null()),
+            "len_at" => Value::Int(match node()? {
+                Json::Array(a) => a.len() as i64,
+                Json::Object(o) => o.len() as i64,
+                _ => 0,
+            }),
+            "keys_of" => json_keys(&root()?),
+            "is_object" => Value::Bool(root()?.is_object()),
+            "is_array" => Value::Bool(root()?.is_array()),
+            "is_null" => Value::Bool(root()?.is_null()),
+            "is_valid" => Value::Bool(serde_json::from_str::<Json>(&text(0)?).is_ok()),
+            "keys" => {
+                let doc = serde_json::from_str(&text(0)?).unwrap_or(Json::Null);
+                json_keys(json_at(&doc, &text(1)?).unwrap_or(&Json::Null))
+            }
+            "locate" => {
+                let doc = serde_json::from_str::<Json>(&text(0)?).ok();
+                let path = text(1)?;
+                match doc.as_ref().and_then(|d| json_at(d, &path)) {
+                    Some(found) => Value::some(Value::Str(found.to_string())),
+                    None => Value::none(),
+                }
+            }
+            _ => unreachable!(),
+        })
+    };
+    matches!(
+        name,
+        "parse"
+            | "try_parse"
+            | "stringify"
+            | "stringify_pretty"
+            | "object"
+            | "array"
+            | "null"
+            | "from_int"
+            | "from_float"
+            | "from_bool"
+            | "from_str"
+            | "from"
+            | "at"
+            | "at_str"
+            | "at_int"
+            | "at_float"
+            | "at_bool"
+            | "has_path"
+            | "len_at"
+            | "keys_of"
+            | "is_object"
+            | "is_array"
+            | "is_null"
+            | "is_valid"
+            | "keys"
+            | "locate"
+    )
+    .then(run)
+}
+
 fn json(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
+    if let Some(result) = json_value(name, args, span) {
+        return result;
+    }
     let doc = arg_str(args, 0, span)?;
     let root: serde_json::Value = serde_json::from_str(&doc)
         .map_err(|e| RuntimeError::new(format!("invalid json: {e}"), span))?;

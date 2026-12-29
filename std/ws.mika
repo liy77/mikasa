@@ -1,6 +1,6 @@
 // Mikasa `ws` standard library — minimal WebSocket client.
 //
-// `import { ... } from ws`. Pure Rust std (no dependencies): the RFC 6455
+// `import { ... } from @ws_legacy`. Pure Rust std (no dependencies): the RFC 6455
 // handshake (Sec-WebSocket-Key / -Accept via inline SHA-1 + base64) and
 // client frame masking are hand-rolled over a std TcpStream. Bundled as
 // `pub mod ws { ... }` with std/ws_native.rs.

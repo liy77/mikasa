@@ -1,6 +1,6 @@
 //! Import resolution for Astra.
 //!
-//! - `import { f } from cstd|http|fs|...` → native stdlib (resolved at runtime).
+//! - `import { f } from @std|http|fs|...` → native stdlib (resolved at runtime).
 //! - `import { f } from mod` with a sibling `mod.mika` / `mod.crs` → parsed and
 //!   **merged** into the program (recursive, with cycle guard).
 //! - `import { f } from mod` with a sibling `mod.rs` → collected as
@@ -741,7 +741,7 @@ fn merge_buffer_object(out: &mut Vec<Item>, visited: &mut Visited<'_>) -> Result
     // Native/Cranelift use the existing validated text conversion machinery.
     // The VM, including checked ownership, reads a bounded UTF-8 bank range.
     let source = if visited.target.backend == "native" {
-        r#"import { utf8_from_bytes } from text_data
+        r#"import { utf8_from_bytes } from @text_data
 func str __mika_buffer_decode(start: int, size: int) {
     mut bytes: Vec<int> = []
     for i in 0..size { bytes.push(native_byte_get(start+i)) }
@@ -3783,10 +3783,10 @@ fn collect(
             if visited.owned_files.is_some() {
                 return Err(format!("owned artifact import {module:?} must resolve to an embedded project-local .mika/.crs source"));
             }
-            if merge_native_utility(module, kind, out, visited)?
-                || merge_utility(module, kind, out, visited)?
-            {
-                continue;
+            if mikasa_syntax::builtin_imports::is_bare_utility(module) {
+                if let Some(message) = mikasa_syntax::builtin_imports::bare_message(module) {
+                    return Err(message);
+                }
             }
             // unknown module (e.g. Rust path in a signature) — preserve it.
             out.push(item);
@@ -3968,8 +3968,8 @@ fn generic_exports(items: &[Item]) -> Vec<String> {
 }
 
 /// Merges the requested `cstd` functions (from the bundled [`CSTD_SRC`]) into
-/// `out`. Honours the import list (`import { a, b } from cstd` brings only `a`,
-/// `b`; `import * from cstd` brings all), skips the natively-handled functions
+/// `out`. Honours the import list (`import { a, b } from @std` brings only `a`,
+/// `b`; `import * from @std` brings all), skips the natively-handled functions
 /// ([`CSTD_NATIVE`]), and never adds a name already present (so user definitions
 /// and repeat imports don't duplicate). The source's own parse errors (the
 /// native-only functions use constructs the AST parser can't lower) are ignored

@@ -1,8 +1,8 @@
 import("harness.mika")
-import { grep } from grep
-import { grep, grep_select } from grep
-import * from awk
-import { jq, jq_raw } from jq
+import { grep } from @grep
+import { grep, grep_select } from @grep
+import * from @awk
+import { jq, jq_raw } from @jq
 
 // Library temporaries with the same names must remain local.
 mut grep_line = "outside"

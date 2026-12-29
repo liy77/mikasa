@@ -66,7 +66,7 @@ fn binary_roundtrip_and_bounded_errors_agree_in_vm_and_rust() {
     let project = Project::new();
     project.source(
         r#"
-import { zlib_compress_bytes, zlib_decompress_bytes } from zlib_bytes
+import { zlib_compress_bytes, zlib_decompress_bytes } from @zlib_bytes
 #[needs()]
 func pure_zlib_calls() {
     _enc = zlib_compress_bytes(vec![1, 255])
@@ -121,7 +121,7 @@ fn vm_rejects_out_of_range_and_non_integer_elements() {
     let p = Project::new();
     p.source(
         r#"
-import { zlib_compress_bytes } from zlib_bytes
+import { zlib_compress_bytes } from @zlib_bytes
 func main() {
     println(zlib_compress_bytes(vec![256]).is_err())
     println(zlib_compress_bytes(vec![-1]).is_err())
@@ -140,7 +140,7 @@ fn an_unrecognized_import_does_not_inherit_pure_effects() {
     let p = Project::new();
     p.source(
         r#"
-import { opaque } from zlib_bytes
+import { opaque } from @zlib_bytes
 #[needs()]
 func checked() { opaque() }
 "#,

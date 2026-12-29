@@ -171,7 +171,7 @@ mod enabled {
             "func Pure<int> bad() { println(1); return 2 }\nprintln(bad())",
             "func main() { x: IntRange<1,3> = 4; println(x) }",
             "func main() { mut x = 1; r = &mut x; println(x); println(*r) }",
-            "import { env } from mika\nfunc main() { println(env(\"HOME\")) }",
+            "import { env } from @std\nfunc main() { println(env(\"HOME\")) }",
         ] {
             let out = Project::new(src).run(&[]);
             assert_eq!(out.status.code(), Some(1), "{src}: {out:?}");

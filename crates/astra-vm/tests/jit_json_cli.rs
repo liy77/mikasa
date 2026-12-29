@@ -69,23 +69,23 @@ fn typed_json_keeps_null_absence_and_pointer_errors_distinct() {
 fn typed_json_does_not_print_or_accept_forged_document_handles() {
     for (source, message) in [
         (
-            "import { decode } from json\nfunc main() { d = decode(\"null\").unwrap(); println(d) }",
+            "import { decode } from @json\nfunc main() { d = decode(\"null\").unwrap(); println(d) }",
             "JSON documents are opaque",
         ),
         (
-            "import { kind } from json\nprintln(kind(0))",
+            "import { kind } from @json\nprintln(kind(0))",
             "requires JitJsonDocument",
         ),
         (
-            "import { imaginary } from json\nprintln(2)",
+            "import { imaginary } from @json\nprintln(2)",
             "unknown JIT json import",
         ),
         (
-            "import { decode } from json\nfunc main() { d = decode(\"[1,\").unwrap(); println(1) }",
+            "import { decode } from @json\nfunc main() { d = decode(\"[1,\").unwrap(); println(1) }",
             "json_invalid",
         ),
         (
-            "import { decode, lookup } from json\nfunc main() { d = decode(\"{}\").unwrap(); other = lookup(&d,\"/absent\").unwrap().unwrap(); println(1) }",
+            "import { decode, lookup } from @json\nfunc main() { d = decode(\"{}\").unwrap(); other = lookup(&d,\"/absent\").unwrap().unwrap(); println(1) }",
             "cannot unwrap missing JSON document",
         ),
     ] {
@@ -138,7 +138,7 @@ fn typed_key_lists_keep_bounds_and_cap_retained_projections() {
             "requires JitJsonDocument",
         ),
     ] {
-        let source = format!("import {{ decode, object_keys, as_float }} from json\nfunc main() {{ doc = decode(\"{{\\\"x\\\":1}}\").unwrap(); {commands} }}");
+        let source = format!("import {{ decode, object_keys, as_float }} from @json\nfunc main() {{ doc = decode(\"{{\\\"x\\\":1}}\").unwrap(); {commands} }}");
         let out = Project::with(&source).run("jit", &[]);
         assert!(!out.status.success() && out.stdout.is_empty(), "{out:?}");
         assert!(
@@ -152,7 +152,7 @@ fn typed_key_lists_keep_bounds_and_cap_retained_projections() {
 fn typed_json_charges_host_work_and_caps_document_handles() {
     let padded = format!("{}[]", " ".repeat(1024));
     let project = Project::with(&format!(
-        "import {{ decode }} from json\nfunc main() {{ d = decode(\"{padded}\").unwrap(); println(1) }}"
+        "import {{ decode }} from @json\nfunc main() {{ d = decode(\"{padded}\").unwrap(); println(1) }}"
     ));
     let fuel = project.run("jit", &["--fuel", "500"]);
     assert!(!fuel.status.success() && fuel.stdout.is_empty(), "{fuel:?}");
@@ -161,7 +161,7 @@ fn typed_json_charges_host_work_and_caps_document_handles() {
         "{fuel:?}"
     );
     let project = Project::with(
-        "import { decode } from json\nfunc main() { for i in 0..33 { decode(\"[]\").unwrap() }; println(1) }",
+        "import { decode } from @json\nfunc main() { for i in 0..33 { decode(\"[]\").unwrap() }; println(1) }",
     );
     let bounded = project.run("jit", &[]);
     assert!(

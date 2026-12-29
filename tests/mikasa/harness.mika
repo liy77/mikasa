@@ -1,5 +1,5 @@
 // Shared assert helpers for the Mikasa language suite (Astra).
-import { exit } from mika
+import { exit } from @std
 
 mut PASSED = 0
 mut FAILED = 0

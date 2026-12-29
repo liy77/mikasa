@@ -97,7 +97,7 @@ fn worker_reuse_and_concurrent_owned_allocations() {
     ok(
         p.run(
             r#"
-import { spawn_with, join, barrier_wait } from sync
+import { spawn_with, join, barrier_wait } from @sync
 func int worker(n: int) {
     barrier_wait(0, 3)
     mut total = 0
@@ -132,11 +132,11 @@ func main() {
 fn stale_handles_slot_bounds_and_invalid_unlock_trap() {
     let p = Project::new();
     let cases=[
-        ("import { spawn_with, join } from sync\nfunc int worker(n:int) { return n }\nfunc main() { a=spawn_with(1,worker); println(join(a)); b=spawn_with(2,worker); println(join(a)); println(join(b)) }","stale.exe"),
-        ("import { mutex_lock } from sync\nfunc main() { mutex_lock(-1) }","negative.exe"),
-        ("import { mutex_unlock } from sync\nfunc main() { mutex_unlock(0) }","unlock.exe"),
-        ("import { arc_new, arc_drop, arc_get } from sync\nfunc main() { a=arc_new(5); arc_drop(a); println(arc_get(a)) }","arc.exe"),
-        ("import { spawn_with, join } from sync\nfunc int fault(n:int) { return 1/n }\nfunc main() { a=spawn_with(0,fault); println(join(a)) }","worker-fault.exe"),
+        ("import { spawn_with, join } from @sync\nfunc int worker(n:int) { return n }\nfunc main() { a=spawn_with(1,worker); println(join(a)); b=spawn_with(2,worker); println(join(a)); println(join(b)) }","stale.exe"),
+        ("import { mutex_lock } from @sync\nfunc main() { mutex_lock(-1) }","negative.exe"),
+        ("import { mutex_unlock } from @sync\nfunc main() { mutex_unlock(0) }","unlock.exe"),
+        ("import { arc_new, arc_drop, arc_get } from @sync\nfunc main() { a=arc_new(5); arc_drop(a); println(arc_get(a)) }","arc.exe"),
+        ("import { spawn_with, join } from @sync\nfunc int fault(n:int) { return 1/n }\nfunc main() { a=spawn_with(0,fault); println(join(a)) }","worker-fault.exe"),
     ];
     for (source, name) in cases {
         let out = p.run(source, name);
@@ -153,10 +153,10 @@ fn stale_handles_slot_bounds_and_invalid_unlock_trap() {
 fn unsupported_types_and_shared_runtime_are_rejected() {
     let p = Project::new();
     for (source, diagnostic, name) in [
-        ("import { Mutex } from sync\nfunc main() {}","Rust backend","generic.exe"),
-        ("import { spawn_with } from sync\nfunc int worker(n:bool) { return 1 }\nfunc main() { spawn_with(1,worker) }","worker","bool.exe"),
-        ("import { spawn_with } from sync\nfunc int worker(n:Positive) { return n }\nfunc main() { spawn_with(0,worker) }","native worker input","range.exe"),
-        ("import { spawn_with, join } from sync\nfunc int worker(n:int) { return n }\nfunc Pure<int> bad() { return spawn_with(1,worker) }\nfunc main() { println(join(bad())) }","Pure","pure.exe"),
+        ("import { Mutex } from @sync\nfunc main() {}","Rust backend","generic.exe"),
+        ("import { spawn_with } from @sync\nfunc int worker(n:bool) { return 1 }\nfunc main() { spawn_with(1,worker) }","worker","bool.exe"),
+        ("import { spawn_with } from @sync\nfunc int worker(n:Positive) { return n }\nfunc main() { spawn_with(0,worker) }","native worker input","range.exe"),
+        ("import { spawn_with, join } from @sync\nfunc int worker(n:int) { return n }\nfunc Pure<int> bad() { return spawn_with(1,worker) }\nfunc main() { println(join(bad())) }","Pure","pure.exe"),
     ] {
         let out=p.build(source,name);
         assert!(!out.status.success(),"unexpectedly built {name}");
@@ -168,8 +168,8 @@ fn unsupported_types_and_shared_runtime_are_rejected() {
 fn once_initializer_and_multiple_readers_are_real() {
     let p = Project::new();
     ok(p.run(r#"
-import { spawn, spawn_with, join, once_call, rwlock_read_lock, rwlock_read_get, rwlock_read_unlock, rwlock_try_write_lock, rwlock_write_lock, rwlock_write_get, rwlock_write_set, rwlock_write_unlock, barrier_wait } from sync
-import { atomic_fetch_add, atomic_load } from atomic
+import { spawn, spawn_with, join, once_call, rwlock_read_lock, rwlock_read_get, rwlock_read_unlock, rwlock_try_write_lock, rwlock_write_lock, rwlock_write_get, rwlock_write_set, rwlock_write_unlock, barrier_wait } from @sync
+import { atomic_fetch_add, atomic_load } from @atomic
 func int init(input:int) { atomic_fetch_add(0,1); return input }
 func int read_worker(n:int) {
     value=once_call(0,73,init)
@@ -205,22 +205,22 @@ fn slot_limit_self_join_and_worker_stack_are_checked() {
     let p = Project::new();
     for (source, name, diagnostic) in [
         (
-            r#"import { spawn, barrier_wait } from sync
+            r#"import { spawn, barrier_wait } from @sync
 func int worker() { barrier_wait(0,65); return 0 }
 func main() { for i in 0..65 { spawn(worker) } }"#,
             "limit.exe",
             "native sync",
         ),
         (
-            r#"import { spawn, join, yield_now } from sync
-import { atomic_load, atomic_store } from atomic
+            r#"import { spawn, join, yield_now } from @sync
+import { atomic_load, atomic_store } from @atomic
 func int worker() { while atomic_load(0)==0 { yield_now() }; return join(atomic_load(0)) }
 func main() { handle=spawn(worker); atomic_store(0,handle); while true { yield_now() } }"#,
             "self.exe",
             "native sync",
         ),
         (
-            r#"import { spawn_with, join } from sync
+            r#"import { spawn_with, join } from @sync
 func int recurse(n:int) { return recurse(n+1) }
 func main() { a=spawn_with(0,recurse); println(join(a)) }"#,
             "stack.exe",
@@ -241,8 +241,8 @@ func main() { a=spawn_with(0,recurse); println(join(a)) }"#,
 fn try_operations_capacity_and_weak_reference_lifetimes() {
     let p = Project::new();
     ok(p.run(r#"
-import { mutex_lock, mutex_try_lock, mutex_unlock, rwlock_try_read_lock, rwlock_read_unlock, rwlock_read_get, rwlock_try_write_lock, rwlock_write_set, rwlock_write_unlock, once_set, once_get, condvar_notify_one, condvar_notify_all } from sync
-import { channel_try_send, channel_try_recv, channel_close, arc_new, arc_downgrade, arc_drop, weak_clone, weak_drop, weak_upgrade } from sync
+import { mutex_lock, mutex_try_lock, mutex_unlock, rwlock_try_read_lock, rwlock_read_unlock, rwlock_read_get, rwlock_try_write_lock, rwlock_write_set, rwlock_write_unlock, once_set, once_get, condvar_notify_one, condvar_notify_all } from @sync
+import { channel_try_send, channel_try_recv, channel_close, arc_new, arc_downgrade, arc_drop, weak_clone, weak_drop, weak_upgrade } from @sync
 func main() {
     mutex_lock(15)
     println(mutex_try_lock(15))
@@ -291,7 +291,7 @@ fn many_dynamic_workers_and_stacks_reuse() {
     ok(
         p.run(
             r#"
-import { spawn_with, join, barrier_wait } from sync
+import { spawn_with, join, barrier_wait } from @sync
 func int worker(v:int) {
     barrier_wait(0,17)
     return v*2
@@ -317,7 +317,7 @@ func main() {
 fn scoped_guards_release_on_all_normal_exits_and_result_propagation() {
     let p = Project::new();
     ok(p.run(r#"
-import { mutex_guard, mutex_try_lock, mutex_unlock, mutex_get, rwlock_read_guard, rwlock_write_guard, spawn_with, join, barrier_wait } from sync
+import { mutex_guard, mutex_try_lock, mutex_unlock, mutex_get, rwlock_read_guard, rwlock_write_guard, spawn_with, join, barrier_wait } from @sync
 func int guarded(n:int) {
     held = mutex_guard(0)
     held.set(held.get()+n)
@@ -379,7 +379,7 @@ fn typed_arc_owns_immutable_scalars_and_clones_into_workers() {
     ok(
         p.run(
             r#"
-import { Arc, spawn_arc, join, barrier_wait } from sync
+import { Arc, spawn_arc, join, barrier_wait } from @sync
 func int number(a:Arc<int>) {
     barrier_wait(0,2)
     return a.get()+1
@@ -429,13 +429,13 @@ func main() {
 fn checked_native_owners_cannot_be_forged_copied_or_escape() {
     let p = Project::new();
     let cases=[
-      ("import { mutex_guard } from sync\nfunc main(){ a=mutex_guard(0); b=a; println(1) }","cannot move","copy.exe"),
-      ("import { mutex_guard } from sync\nfunc main(){ a=mutex_guard(0); drop(a); println(a.get()) }","dropped","after-drop.exe"),
-      ("import { mutex_guard } from sync\nfunc main(){ mutex_guard(0) }","local binding","lost.exe"),
-      ("import { mutex_guard } from sync\nfunc int bad(){ a=mutex_guard(0); return a }","cannot move","escape.exe"),
-      ("import { Arc } from sync\nfunc main(){ a: Arc<bool> = Arc::new(7) }","Bool","wrong-type.exe"),
-      ("import { Arc, spawn_arc } from sync\nfunc int bool_worker(a:Arc<bool>){ return 1 }\nfunc main(){ a: Arc<int> = Arc::new(7); spawn_arc(a,bool_worker) }","types must match","wrong-worker.exe"),
-      ("import { Arc } from sync\nfunc main(){ a=Arc::new(7) }","explicit Arc","unknown-type.exe"),
+      ("import { mutex_guard } from @sync\nfunc main(){ a=mutex_guard(0); b=a; println(1) }","cannot move","copy.exe"),
+      ("import { mutex_guard } from @sync\nfunc main(){ a=mutex_guard(0); drop(a); println(a.get()) }","dropped","after-drop.exe"),
+      ("import { mutex_guard } from @sync\nfunc main(){ mutex_guard(0) }","local binding","lost.exe"),
+      ("import { mutex_guard } from @sync\nfunc int bad(){ a=mutex_guard(0); return a }","cannot move","escape.exe"),
+      ("import { Arc } from @sync\nfunc main(){ a: Arc<bool> = Arc::new(7) }","Bool","wrong-type.exe"),
+      ("import { Arc, spawn_arc } from @sync\nfunc int bool_worker(a:Arc<bool>){ return 1 }\nfunc main(){ a: Arc<int> = Arc::new(7); spawn_arc(a,bool_worker) }","types must match","wrong-worker.exe"),
+      ("import { Arc } from @sync\nfunc main(){ a=Arc::new(7) }","explicit Arc","unknown-type.exe"),
     ];
     for (source, needle, image) in cases {
         let out = p.build(source, image);
@@ -454,7 +454,7 @@ fn scoped_condition_wait_reacquires_and_manual_unlock_cannot_bypass_guard() {
     ok(
         p.run(
             r#"
-import { mutex_guard, spawn, join, barrier_wait, condvar_notify_one } from sync
+import { mutex_guard, spawn, join, barrier_wait, condvar_notify_one } from @sync
 func int worker() {
     held = mutex_guard(2)
     barrier_wait(0,2)
@@ -478,7 +478,7 @@ func main() {
         ),
         "true\n33\n33\n",
     );
-    let out=p.run("import { mutex_guard, mutex_unlock } from sync\nfunc main(){ held=mutex_guard(0); mutex_unlock(0) }","guard-manual-unlock.exe");
+    let out=p.run("import { mutex_guard, mutex_unlock } from @sync\nfunc main(){ held=mutex_guard(0); mutex_unlock(0) }","guard-manual-unlock.exe");
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("native sync"));
 }
@@ -489,7 +489,7 @@ fn owned_arc_vectors_move_into_registry_and_free_on_last_release() {
     ok(
         p.run(
             r#"
-import { Arc, spawn_arc, join, barrier_wait } from sync
+import { Arc, spawn_arc, join, barrier_wait } from @sync
 func int worker(a: Arc<Vec<int>>) {
     barrier_wait(0,2)
     return a[0] + a.get(1) + a.len()
@@ -552,7 +552,7 @@ fn owned_arc_vectors_reject_move_reuse_mutation_and_raw_escape() {
         ("drop(a); println(a[0])", "dropped"),
         ("r=&a[0]; println(*r)", "cannot borrow"),
     ] {
-        let program = format!("import {{ Arc }} from sync\nfunc main() {{ mut v: Vec<int> = Vec::new(); v.push(1); a: Arc<Vec<int>> = Arc::new(v); {body} }}");
+        let program = format!("import {{ Arc }} from @sync\nfunc main() {{ mut v: Vec<int> = Vec::new(); v.push(1); a: Arc<Vec<int>> = Arc::new(v); {body} }}");
         let out = p.build(&program, "bad-arc-vec.exe");
         assert!(!out.status.success(), "{body}");
         assert!(
@@ -565,10 +565,10 @@ fn owned_arc_vectors_reject_move_reuse_mutation_and_raw_escape() {
         "mut v: Vec<int> = [1]; loan = &v; a: Arc<Vec<int>> = Arc::new(v); println(loan.len())",
         "v: Vec<bool> = [true]; a: Arc<Vec<int>> = Arc::new(v)",
     ] {
-        let source = format!("import {{ Arc }} from sync\nfunc main() {{ {body} }}");
+        let source = format!("import {{ Arc }} from @sync\nfunc main() {{ {body} }}");
         assert!(!p.build(&source, "bad-move.exe").status.success(), "{body}");
     }
-    let out = p.run("import { Arc } from sync\nfunc main(){ v: Vec<int> = Vec::new(); a: Arc<Vec<int>> = Arc::new(v); println(a[0]) }", "bad-bound.exe");
+    let out = p.run("import { Arc } from @sync\nfunc main(){ v: Vec<int> = Vec::new(); a: Arc<Vec<int>> = Arc::new(v); println(a[0]) }", "bad-bound.exe");
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("vector index out of bounds"));
 }

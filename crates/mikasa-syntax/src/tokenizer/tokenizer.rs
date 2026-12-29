@@ -338,7 +338,6 @@ pub struct Tokenizer {
     newline_ends: Vec<usize>,
     // Legacy lookahead uses a character ordinal, even after multibyte text.
     // Reuse the last seek rather than restarting at the beginning each time.
-    peek_cursor: (usize, usize),
     chunk_line: isize,
     chunk_column: usize,
     chunk_offset: usize,
@@ -452,7 +451,6 @@ impl Tokenizer {
             index: 0,
             chunk: String::new(),
             newline_ends: Vec::new(),
-            peek_cursor: (0, 0),
             chunk_line: 0,
             chunk_column: 0,
             chunk_offset: 0,
@@ -591,7 +589,6 @@ impl Tokenizer {
     fn load_chunk(&mut self, line_end: usize) {
         self.chunk.clear();
         self.chunk.push_str(&self.source[self.index..line_end]);
-        self.peek_cursor = (0, 0);
         self.newline_ends.clear();
         self.newline_ends
             .extend(memchr::memchr_iter(b'\n', self.chunk.as_bytes()).map(|i| i + 1));
@@ -722,6 +719,7 @@ impl Tokenizer {
         if let Some(ranges) = &mut self.source_ranges {
             ranges.resize(self.tokens.len(), self.source.len()..self.source.len());
         }
+        crate::module_access::lower(&mut self.tokens);
     }
 
     pub fn operator_token(&mut self) -> Consumed {
@@ -2327,29 +2325,28 @@ impl Tokenizer {
     }
 
     fn peek(&mut self) -> char {
-        let target = self.chunk_column + 1;
-        let (ordinal, byte) = self.peek_cursor;
-        let (ordinal, byte) = if target < ordinal {
-            (0, 0)
-        } else {
-            (ordinal, byte)
-        };
-        // On the common ASCII path the ordinal and the byte offset coincide.
-        let step = target - ordinal;
-        let rest = &self.chunk[byte..];
-        let advance = if rest.as_bytes().get(..step).is_some_and(|s| s.is_ascii()) {
-            step
-        } else {
-            rest.char_indices().nth(step).map_or(rest.len(), |(i, _)| i)
-        };
-        self.peek_cursor = (target, byte + advance);
-        rest[advance..].chars().next().unwrap_or_default()
+        // `chunk_column` is a byte offset, so step over the whole current
+        // scalar instead of counting characters from the start of the chunk.
+        let mut next = self.chunk_column + 1;
+        if next >= self.chunk.len() {
+            return '\0';
+        }
+        while !self.chunk.is_char_boundary(next) {
+            next += 1;
+        }
+        self.chunk[next..].chars().next().unwrap_or_default()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::Tokenizer;
+
+    #[test]
+    fn floats_after_non_ascii_text_stay_whole() {
+        let tokens = Tokenizer::new("x = f(\"você é\") >= 0.5\n".to_owned()).into_tokens();
+        assert!(tokens.iter().any(|t| t.value == "0.5"));
+    }
 
     #[test]
     fn logical_lines_preserve_utf8_raw_strings_attributes_and_comment_boundaries() {
@@ -2382,10 +2379,11 @@ mod tests {
             tokenizer.load_chunk(chunk.len());
             for at in 0..=chunk.len() {
                 tokenizer.chunk_column = at;
-                assert_eq!(
-                    tokenizer.peek(),
-                    chunk.chars().nth(at + 1).unwrap_or_default()
-                );
+                let following = chunk
+                    .char_indices()
+                    .find(|&(position, _)| position > at)
+                    .map_or('\0', |(_, ch)| ch);
+                assert_eq!(tokenizer.peek(), following);
                 let expected_peek = chunk
                     .char_indices()
                     .find(|&(position, ch)| position >= at && ch != ' ' && ch != '\t')

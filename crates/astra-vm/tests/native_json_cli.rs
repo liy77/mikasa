@@ -70,7 +70,7 @@ fn native_typed_json_matches_the_vm_fixture() {
 fn native_typed_json_keeps_parse_pointer_and_range_errors() {
     let project = Scratch::new(
         r#"
-import { decode, lookup, as_int } from json
+import { decode, lookup, as_int } from @json
 func main() {
     match decode("[1,") {
         Ok(_) => { println("bad parse") },
@@ -102,7 +102,7 @@ func main() {
 
 #[test]
 fn native_json_rejects_float_and_key_list_imports() {
-    let project = Scratch::new("import { as_float } from json\nfunc main() { println(1) }\n");
+    let project = Scratch::new("import { as_float } from @json\nfunc main() { println(1) }\n");
     let output = project.astra(&["native", "main.mika", "-o", "native.exe"]);
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);

@@ -2,7 +2,7 @@
 
 Escolha o módulo e depois confira o backend. Cada assinatura aponta à declaração; assinaturas da ponte Rust são identificadas e não são sintaxe Mikasa.
 
-Os imports reservados de bibliotecas Mikasa usam `@`: `@std`, `@quic`, `@mqtt`, `@tcp`, `@udp`, `@io`, `@http`, `@buffer`, `@data`, `@system`, `@tls`, `@net` e os demais módulos nomeados (por exemplo `@time`, `@sync`, `@atomic`). Os imports anteriores continuam funcionando; `@http_legacy` e `@net_legacy` selecionam as APIs antigas `http` e `net`. `@std` é a biblioteca Mikasa (`mika`/`cstd`), não o `std` do Rust. `dbg` e derives fazem parte da sintaxe, sem import; os módulos de arquivo continuam usando caminhos explícitos.
+Os imports reservados de bibliotecas Mikasa usam `@`: `@std`, `@quic`, `@mqtt`, `@tcp`, `@udp`, `@io`, `@http`, `@buffer`, `@data`, `@system`, `@tls`, `@net` e os demais módulos nomeados (por exemplo `@time`, `@sync`, `@atomic`). Nomes sem `@`, como `from fs` ou `from mika`, são erros de compilação; `@http_legacy` e `@net_legacy` selecionam as APIs antigas `http` e `net`. `@std` é a biblioteca Mikasa (`mika`/`cstd`), não o `std` do Rust. `dbg` e derives fazem parte da sintaxe, sem import; os módulos de arquivo continuam usando caminhos explícitos.
 
 ## Como importar e executar
 
@@ -308,7 +308,7 @@ Atributo explicito `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord,
 
 ## mika
 
-Console, ambiente, tempo, conversão de strings e processos. Prefira @std: mika e cstd continuam aceitos. Na VM comum há definições interpretadas e operações do host.
+Console, ambiente, tempo, conversão de strings e processos. Importe de @std; os nomes mika e cstd sem @ são rejeitados. Na VM comum há definições interpretadas e operações do host.
 
 [Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-safety.md)
 

@@ -45,7 +45,7 @@ fn transpiled_and_vm_kv_share_database_without_subprocess_at_runtime() {
     fs::write(
         f.0.join("seed.mika"),
         r#"
-import { put } from kv
+import { put } from @kv
 func main() { put("state.kv", "a", "ação").unwrap() }
 "#,
     )
@@ -53,7 +53,7 @@ func main() { put("state.kv", "a", "ação").unwrap() }
     fs::write(
         f.0.join("main.mika"),
         r#"
-import { get, put_many, compare_exchange } from kv
+import { get, put_many, compare_exchange } from @kv
 func main() {
     println(get("state.kv", "a").unwrap().unwrap())
     println(compare_exchange("state.kv", "a", "ação", "ok").unwrap())
@@ -65,7 +65,7 @@ func main() {
     fs::write(
         f.0.join("verify.mika"),
         r#"
-import { get } from kv
+import { get } from @kv
 func main() {
     println(get("state.kv", "a").unwrap().unwrap())
     println(get("state.kv", "b").unwrap().unwrap())

@@ -555,7 +555,7 @@ fn warn_deprecated_extension(file: &path::Path) {
             eprintln!("warning: {warning}");
         }
     }
-    // `import { … } from cstd` still resolves, but `mika` is the name now.
+    // `import { … } from @std` still resolves, but `mika` is the name now.
     if let Ok(src) = std::fs::read_to_string(file) {
         if src.contains("from cstd") {
             if let Some(warning) = mikasa_syntax::ext::stdlib_deprecation("cstd") {

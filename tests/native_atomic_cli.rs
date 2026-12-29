@@ -195,7 +195,7 @@ fn atomic_indices_trap_before_access() {
     let suffix = if cfg!(windows) { "exe" } else { "native" };
     for (case, index) in [-1, 64, i64::MAX].into_iter().enumerate() {
         let out = format!("bad-{case}.{suffix}");
-        f.source(&format!("import {{ atomic_load }} from atomic\nfunc int index() {{ return {index} }}\nfunc main() {{ println(atomic_load(index())) }}"));
+        f.source(&format!("import {{ atomic_load }} from @atomic\nfunc int index() {{ return {index} }}\nfunc main() {{ println(atomic_load(index())) }}"));
         let executable = f.build(target, &out);
         let output = Command::new(&executable).output().unwrap();
         assert!(!output.status.success(), "{index}: unexpectedly succeeded");
@@ -211,7 +211,7 @@ fn atomic_indices_trap_before_access() {
 #[test]
 fn native_atomic_is_not_a_pure_or_general_vm_library() {
     let f = Fixture::new();
-    f.source("import { atomic_load } from atomic\nfunc main() { println(atomic_load(0)) }\n");
+    f.source("import { atomic_load } from @atomic\nfunc main() { println(atomic_load(0)) }\n");
     let unsupported = [
         vec!["vm", "run", "main.mika"],
         vec!["vm", "build", "main.mika"],
@@ -229,14 +229,14 @@ fn native_atomic_is_not_a_pure_or_general_vm_library() {
         );
     }
     for source in [
-        "import { atomic_load } from atomic\nfunc Pure<int> read() { return atomic_load(0) }\nfunc main() { println(read()) }\n",
-        "import { atomic_load } from atomic\n#[needs()]\nfunc int read() { return atomic_load(0) }\nfunc main() { println(read()) }\n",
-        "import { atomic_load } from atomic\nfunc int atomic_load(index: int) { return 100 }\nfunc main() {}\n",
-        "import { AtomicInt } from atomic\nfunc main() {}\n",
+        "import { atomic_load } from @atomic\nfunc Pure<int> read() { return atomic_load(0) }\nfunc main() { println(read()) }\n",
+        "import { atomic_load } from @atomic\n#[needs()]\nfunc int read() { return atomic_load(0) }\nfunc main() { println(read()) }\n",
+        "import { atomic_load } from @atomic\nfunc int atomic_load(index: int) { return 100 }\nfunc main() {}\n",
+        "import { AtomicInt } from @atomic\nfunc main() {}\n",
         "import { Ordering, fence } from @atomic\nfunc main() {}\n",
         "import { AtomicPtr } from @atomic\nfunc main() {}\n",
-        "import { Mutex } from sync\nfunc main() {}\n",
-        "import * from atomic\nfunc main() {}\n",
+        "import { Mutex } from @sync\nfunc main() {}\n",
+        "import * from @atomic\nfunc main() {}\n",
     ] {
         f.source(source);
         let output=f.mikasa(&["vm","build","main.mika","--native","--target","windows-x86_64","-o","rejected.exe"]);

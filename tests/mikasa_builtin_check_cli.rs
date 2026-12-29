@@ -112,3 +112,23 @@ fn every_registered_library_export_and_managed_class_is_known_to_check() {
     assert!(!bad.status.success());
     assert!(String::from_utf8_lossy(&bad.stderr).contains("unknown Mikasa built-in export"));
 }
+
+#[test]
+fn bare_builtin_imports_are_errors() {
+    let temp = Scratch::new();
+    for (bare, wanted) in [
+        ("mika", "@std"),
+        ("cstd", "@std"),
+        ("fs", "@fs"),
+        ("crypto", "@crypto"),
+        ("grep", "@grep"),
+    ] {
+        let result = temp.check(&format!("import {{ x }} from {bare}\nfunc main() {{}}\n"));
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(!result.status.success(), "{bare}: {err}");
+        assert!(err.contains(&format!("from {wanted}")), "{bare}: {err}");
+    }
+    fs::write(temp.0.join("grep.mika"), "pub func int x() { return 1 }\n").unwrap();
+    let local = temp.check("import { x } from grep\nfunc main() {}\n");
+    assert!(local.status.success(), "{local:?}");
+}

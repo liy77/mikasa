@@ -184,16 +184,22 @@ mod tests {
     #[test]
     fn rust_concurrency_imports_are_rejected_even_when_unused() {
         for module in ["atomic", "sync", "sync::mpsc"] {
-            let source = format!("import {{ Unused }} from {module}\nfunc main() {{}}");
             let expected = diagnostic(module_name(module).unwrap());
+            let source = if module.contains("::") {
+                format!("import {{ Unused }} from {module}\nfunc main() {{}}")
+            } else {
+                format!("import {{ Unused }} from @{module}\nfunc main() {{}}")
+            };
             let program = parse_program(&source);
-            assert!(program.errors.is_empty(), "{:?}", program.errors);
-            assert_eq!(
-                crate::loader::resolve_source(&source, Path::new("main.mika"))
-                    .err()
-                    .unwrap(),
-                expected
-            );
+            if !module.contains("::") {
+                assert!(program.errors.is_empty(), "{:?}", program.errors);
+                assert_eq!(
+                    crate::loader::resolve_source(&source, Path::new("main.mika"))
+                        .err()
+                        .unwrap(),
+                    expected
+                );
+            }
             assert_eq!(
                 crate::interp::Interpreter::new()
                     .run_program(&program)

@@ -1,6 +1,6 @@
 // A small JSON selector, not a shell or a general expression evaluator.
 // jq yields compact JSON fragments. jq_raw unquotes string results.
-import { json_members, json_compact, json_raw } from json
+import { json_members, json_compact, json_raw } from @json
 
 impl AstraJq {
     // Compile the selector before touching any rows: malformed paths are

@@ -1,6 +1,6 @@
 // Mikasa `fs` standard library — filesystem operations.
 //
-// `import { ... } from fs`. Pure Rust std, no dependencies. Bundled as
+// `import { ... } from @fs`. Pure Rust std, no dependencies. Bundled as
 // `pub mod fs { ... }` with std/fs_native.rs. A focused superset of the
 // file helpers in cstd, for programs that only need filesystem access.
 //

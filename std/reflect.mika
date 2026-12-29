@@ -1,6 +1,6 @@
 // Mikasa `reflect` standard library — real runtime reflection.
 //
-// `import { Reflected, Value } from reflect`. Pure Rust std, no dependencies.
+// `import { Reflected, Value } from @reflect`. Pure Rust std, no dependencies.
 // Bundled as `pub mod reflect { ... }`.
 //
 // Importing `reflect` makes EVERY Mikasa type reflectable. cforge

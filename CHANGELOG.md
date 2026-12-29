@@ -8,7 +8,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ### Added
 - `mikasa build APP.mika --target ios-arm64` compiles to an arm64 object for the linker of the platform, as do `ios-simulator-arm64`, `macos-arm64` and `linux-arm64`. Its small C library, `mikasa_aot_rt.c`, is written next to it and starts the program with `mikasa_run`. `#[link(name = "host", kind = "static")] extern "C" { … }` calls the C, Objective-C or Swift it is linked with, with numbers, booleans and text. See [arm64 objects](docs/en/native-cli.md#arm64-objects-for-ios-macos-and-linux).
 - `mikasa build --backend native APP.mika` makes a Windows program from a MocidaUI app: the native host with the interface, icon and version inside, and the background programs of `<app>.sidecar` compiled ahead of time into `runtime/`. The new `mikasa-rt` runs them, so the app needs neither the compiler nor the sources.
-- VM, JIT and AOT: a file is a module with a name. `import { self, Kind } from crate::llm` gives `llm::ask()` and `Kind`, `import { * } from` brings every export, and `import name from "./file.mika"` uses the name given. Two files may export the same name, and files may import each other.
+- VM, JIT and AOT: a file is a module with a name. `import { self, Kind } from crate::llm` gives `llm.ask()` and `Kind`, `import { * } from` brings every export, and `import name from "./file.mika"` uses the name given. Two files may export the same name, and files may import each other.
 - VM, JIT and AOT: Rust's `#[cfg(...)]` before an item, a member, a field, a match arm or a statement, with `all`, `any`, `not`, the target keys, `test` and `feature`. What the target leaves out, and every `#[test]` function, is not compiled.
 - `0xFF`, `0o17`, `0b101` and `1_000` in the VM, the JIT and AOT, as generated Rust already had.
 - `&`, `|`, `^`, `<<` and `>>`, with `&=`, `|=`, `^=`, `<<=` and `>>=`, in the VM, the JIT and AOT, as generated Rust already had. The first three also take booleans. A shift amount outside 0 to 63 stops the program. See [the example](examples/native/bits.mika).
@@ -21,6 +21,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - `@http`: connection reuse, HTTP/2, `start`/`wait`/`read_line` for streamed and side by side requests, `download`, `body_file`, `append_body`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connect_ahead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
 
 ### Changed
+- Module aliases are read with a dot: `import fs from @fs` gives `fs.exists(path)`. `fs::exists` is an error, and `mikasa-lsp` offers the fix. See [module access](docs/en/module-visibility.md#module-access).
 - `func name(...) -> T` and `let name: T = value` are errors in `mikasa check`, the editor and every backend, and the message gives the line to write: `func T name(...)`, `name: T = value`. `fn` and the arrows inside types are as before.
 - The library is named in `snake_case`: `Fs::read_bytes`, `Buffer::from_bytes`, `text.to_bytes()`. The camelCase names still build; each prints one warning a file with the present name. A name the program declares itself is left alone.
 - The words of the language are `snake_case` too: `will_set`, `did_set`, `new_value`, `old_value` and `build_block`. The old spellings still build. Markers keep theirs: `@propertyWrapper`, `@resultBuilder`.
@@ -36,6 +37,11 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - Removed checked-in generated Rust output. Rebuild it locally when needed.
 
 ### Fixed
+- A floating-point literal after non-ASCII text on the same line, as in `f("você") >= 0.5`, stays one number.
+- A statement line that opens with `(` or `[` is a new statement instead of a call or an index on the line before.
+- VM: `return`, `break` and `continue` inside a `match` arm or another expression block reach the enclosing function or loop, and a trailing `if`/`else` gives that block its value.
+- Named tests see the module bindings of their program.
+- An imported module's `static mut` keeps the values that module assigns to it.
 - Native: text that a function makes from a vector it was lent, or opens from a `Result` on the way to the text it returns, no longer fills the text arena of a long loop.
 - Native: a function can return a vector literal made of variables.
 - MocidaUI text interpolation keeps live signal updates, and toolbar tests no longer depend on a sibling checkout.

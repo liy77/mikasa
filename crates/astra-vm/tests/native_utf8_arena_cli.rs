@@ -52,7 +52,7 @@ impl Drop for Scratch {
 fn an_aot_decoder_keeps_owned_text_after_reusing_vector_storage() {
     let output = Scratch::new().image(
         r#"
-import { utf8_from_bytes } from text_data
+import { utf8_from_bytes } from @text_data
 func main() {
     first: Vec<int> = [195, 169, 0, 231, 140, 171]
     second: Vec<int> = [65, 66, 67, 68, 69, 70]
@@ -72,7 +72,7 @@ func main() {
 fn an_aot_decoder_cannot_exceed_the_native_text_arena() {
     let output = Scratch::new().image(
         r#"
-import { utf8_from_bytes } from text_data
+import { utf8_from_bytes } from @text_data
 func main() {
     for i in 0..18 {
         mut bytes: Vec<int> = []
@@ -95,7 +95,7 @@ func main() {
 fn text_from_an_unwrapped_result_is_freed_in_the_loop_of_the_caller() {
     let output = Scratch::new().image(
         r#"
-import { utf8_from_bytes } from text_data
+import { utf8_from_bytes } from @text_data
 func str text_of(size: int) {
     mut bytes: Vec<int> = []
     for j in 0..size { bytes.push(65 + j % 26) }
@@ -217,7 +217,7 @@ fn text_made_from_a_lent_vector_is_released_by_the_loop_that_calls_for_it() {
     // Each round makes 1000 bytes twice: 40 MB in all, in an arena of 1 MiB.
     let output = Scratch::new().image(
         r#"
-import { utf8_from_bytes } from text_data
+import { utf8_from_bytes } from @text_data
 func str as_text(v: &Vec<int>) {
     mut c: Vec<int> = []
     mut i = 0

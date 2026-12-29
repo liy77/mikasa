@@ -134,7 +134,7 @@ fn byte_vector_result_checks_the_bound_before_producing_output() {
     // Keep this a real immutable UTF-8 input, not a native-only test hook.
     let source = format!(
         r#"
-import {{ portable_utf8_to_bytes, portable_scalar_slice_bytes }} from portable_data
+import {{ portable_utf8_to_bytes, portable_scalar_slice_bytes }} from @portable_data
 func main() {{
     match portable_utf8_to_bytes("{}") {{
         Ok(bytes) => println(bytes.len(), bytes[0], bytes[bytes.len() - 1]),

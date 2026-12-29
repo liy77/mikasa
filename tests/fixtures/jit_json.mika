@@ -1,4 +1,4 @@
-import { decode, lookup, kind, as_int, as_bool, as_string, array_len, encode } from json
+import { decode, lookup, kind, as_int, as_bool, as_string, array_len, encode } from @json
 
 func main() {
     root = decode("{\"n\":5,\"null\":null,\"a\":[true],\"text\":\"olá\"}").unwrap()

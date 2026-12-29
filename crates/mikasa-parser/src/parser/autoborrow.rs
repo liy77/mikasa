@@ -211,7 +211,7 @@ fn collect_signatures(tokens: &[Token]) -> HashMap<String, FuncSig> {
         );
     }
 
-    // Also register bare imported std names when `import { ... } from cstd|fs|crypto|url` appears.
+    // Also register bare imported std names when `import { ... } from @std|fs|crypto|url` appears.
     let mut i = 0usize;
     while i < tokens.len() {
         if tokens[i].kind == TokenKind::Import {

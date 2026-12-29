@@ -123,7 +123,7 @@ func main() { data: Vec<(int,bool)> = [(7,true)]; edit(&data) }"#,
 func main() { data: Vec<(int,bool)> = [(7,true)]; println(read(&data)) }"#,
         r#"func void change(rows: &mut Vec<(int,bool)>, x:int) { rows.push((x,true)) }
 func main() { mut rows: Vec<(int,bool)> = [(1,false)]; change(&mut rows, rows[0].0) }"#,
-        r#"import { HashMap, hashmap_int_new, hashmap_int_insert, hashmap_int_len } from generic_collections
+        r#"import { HashMap, hashmap_int_new, hashmap_int_insert, hashmap_int_len } from @generic_collections
 func main() { m: HashMap<int,int> = hashmap_int_new::<int>(0); next = hashmap_int_insert::<int>(m,1,2); println(hashmap_int_len::<int>(&m)) }"#,
     ] {
         let bad = Fixture::new(source);
@@ -136,7 +136,7 @@ func main() { m: HashMap<int,int> = hashmap_int_new::<int>(0); next = hashmap_in
 fn invalid_iterator_lane_is_rejected_without_erasing_type() {
     let bad = Fixture::new(
         r#"
-import { iterator_new } from generic_collections
+import { iterator_new } from @generic_collections
 func main() {
     values:Vec<string> = ["a"]
     cursor = iterator_new::<string>(&values,"")

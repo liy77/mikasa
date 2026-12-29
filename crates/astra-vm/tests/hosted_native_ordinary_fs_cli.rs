@@ -6,7 +6,7 @@ use std::{
     process::{Command, Output},
 };
 
-const READ: &str = r#"import { read_text_bounded } from fs
+const READ: &str = r#"import { read_text_bounded } from @fs
 func main() {
     match read_text_bounded("approved.txt", 100) {
         Ok(text) => println(text),
@@ -15,7 +15,7 @@ func main() {
 }
 "#;
 
-const LIST: &str = r#"import { list_sorted } from fs
+const LIST: &str = r#"import { list_sorted } from @fs
 func main() {
     match list_sorted("directory", 2) {
         Ok(names) => {
@@ -27,7 +27,7 @@ func main() {
 }
 "#;
 
-const WRITE: &str = r#"import { write_text_atomic } from fs
+const WRITE: &str = r#"import { write_text_atomic } from @fs
 func main() {
     match write_text_atomic("approved.txt", "new-é") {
         Ok(_) => println("wrote"),

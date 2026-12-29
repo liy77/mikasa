@@ -164,7 +164,7 @@ Os auxiliares de contagem e validação em `portable_data` recebem texto UTF-8 e
 
 O PE para Windows x86-64 e o ELF para Linux x86-64 (Ubuntu no WSL) executaram e bateram com a saída de referência.
 
-Use `from portable_data` com os nomes explícitos em programas comuns. Para builds AOT com lock e para gravar artefatos de ownership, copie `std/portable_data.mika` para o projeto e use `import("portable_data.mika")`; assim o arquivo entra no conjunto de fontes registradas. O JIT ativado no Windows também executou a mesma saída com o import nomeado.
+Use `from @portable_data` com os nomes explícitos em programas comuns. Para builds AOT com lock e para gravar artefatos de ownership, copie `std/portable_data.mika` para o projeto e use `import("portable_data.mika")`; assim o arquivo entra no conjunto de fontes registradas. O JIT ativado no Windows também executou a mesma saída com o import nomeado.
 
 ### Conversão portátil para bytes UTF-8
 

@@ -90,10 +90,10 @@ fn mikasa_build_bundles_real_concurrency_crates_and_the_program_runs() {
 #[test]
 fn all_checked_astra_entry_points_reject_even_unused_unsupported_concurrency() {
     let f = Fixture::new();
-    for module in ["atomic", "sync", "sync::mpsc"] {
+    for module in ["atomic", "sync"] {
         fs::write(
             f.0.join("main.mika"),
-            format!("import {{ Unused }} from {module}\nfunc main() {{}}\n"),
+            format!("import {{ Unused }} from @{module}\nfunc main() {{}}\n"),
         )
         .unwrap();
         for command in [

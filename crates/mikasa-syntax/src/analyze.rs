@@ -49,6 +49,17 @@ fn analyze_program_inner(
     let mut out = Vec::new();
     let mut globals = HashSet::new();
     seed_globals(prog, &mut globals);
+    // `static mut` bindings, marked so that assigning to them is not a new local.
+    for item in &prog.items {
+        if let Item::Const {
+            name,
+            changes: true,
+            ..
+        } = item
+        {
+            globals.insert(format!("{STATIC}{name}"));
+        }
+    }
     let context = Context {
         system,
         // Only the target-aware pass is fed diagnostic parses, whose spans are byte offsets.
@@ -103,6 +114,8 @@ fn analyze_program_inner(
     }
     out
 }
+
+const STATIC: char = '#';
 
 fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
     for b in [
@@ -559,6 +572,13 @@ fn walk_stmt(
                 scope.mark_used(name);
                 return;
             }
+            if !*mutable
+                && ty.is_none()
+                && value.is_some()
+                && globals.contains(&format!("{STATIC}{name}"))
+            {
+                return;
+            }
             if name != "_" && !name.is_empty() {
                 // A local import has no value and is only a name in scope.
                 scope.bind(
@@ -746,6 +766,22 @@ fn walk_macro(
                     } if matches!(target.kind, ExprKind::Ident(_)) => {
                         walk_expr(value, scope, globals, out);
                     }
+                    ExprKind::Literal(Literal::Str(template)) if known_macro(name) => {
+                        // `format!("{name}")` reads `name`.
+                        for part in &template.parts {
+                            if let crate::expr::StrPart::Lit(text) = part {
+                                for piece in text.split('{').skip(1) {
+                                    let end = piece
+                                        .find(|c: char| !(c == '_' || c.is_alphanumeric()))
+                                        .unwrap_or(piece.len());
+                                    if end > 0 && piece[end..].starts_with(['}', ':']) {
+                                        scope.mark_used(&piece[..end]);
+                                    }
+                                }
+                            }
+                        }
+                        walk_expr(arg, scope, globals, out);
+                    }
                     _ if known_macro(name) => walk_expr(arg, scope, globals, out),
                     // Other macros may use names in their own syntax.
                     _ => mark_mentions(arg, scope, globals),
@@ -790,7 +826,8 @@ fn mark_mentions(expr: &Expr, scope: &mut Scope, globals: &HashSet<String>) {
 fn bind_pattern(pat: &Pattern, scope: &mut Scope, fallback_span: Span) {
     match pat {
         Pattern::Ident(name) => {
-            if name != "_" {
+            // `None` and other unit variants match a value instead of binding one.
+            if name != "_" && !name.starts_with(char::is_uppercase) {
                 scope.bind(name.clone(), fallback_span, name.starts_with('_'));
             }
         }
@@ -835,12 +872,16 @@ fn walk_expr(
                 && !is_declaration_word(name)
             {
                 let mut message = format!("variable `{name}` not found in this scope");
-                let choices = globals.iter().map(String::as_str).chain(
-                    scope
-                        .frames
-                        .iter()
-                        .flat_map(|frame| frame.keys().map(String::as_str)),
-                );
+                let choices = globals
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|g| !g.starts_with(STATIC))
+                    .chain(
+                        scope
+                            .frames
+                            .iter()
+                            .flat_map(|frame| frame.keys().map(String::as_str)),
+                    );
                 if let Some(hint) = crate::builtin_imports::suggest(name, choices) {
                     message.push_str(&format!("; did you mean `{hint}`?"));
                 }
@@ -851,7 +892,21 @@ fn walk_expr(
                 });
             }
         }
-        ExprKind::Literal(_) | ExprKind::Path { .. } | ExprKind::Raw(_) => {}
+        ExprKind::Literal(Literal::Str(template)) => {
+            for part in &template.parts {
+                if let crate::expr::StrPart::Expr(inner) = part {
+                    mark_mentions(inner, scope, globals);
+                }
+            }
+        }
+        ExprKind::Raw(raw) => {
+            for word in raw.split(|c: char| !(c == '_' || c.is_alphanumeric())) {
+                if !word.is_empty() {
+                    scope.mark_used(word);
+                }
+            }
+        }
+        ExprKind::Literal(_) | ExprKind::Path { .. } => {}
         ExprKind::Unary { expr: inner, .. }
         | ExprKind::Try { expr: inner }
         | ExprKind::Cast { expr: inner, .. } => walk_expr(inner, scope, globals, out),

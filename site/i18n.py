@@ -54,7 +54,7 @@ UI = {
         "examples_title": "Examples",
         "examples_lead": "Demos in `examples/mikasa/`. Run with:",
         "stdlib_title": "Stdlib",
-        "stdlib_lead": "Modules in `std/*.mika` — single source for the `mikasa` transpiler and `astra` interpreter. Import with `import { … } from mika` (legacy alias `cstd`) or by module name (`json`, `fs`, …).",
+        "stdlib_lead": "Modules in `std/*.mika` — single source for the `mikasa` transpiler and `astra` interpreter. Import with `import { … } from @std` or by module name (`@json`, `@fs`, …).",
         "tech_en_note": "Technical guide kept in English; UI follows your language.",
         "docs_title": "Docs",
     },
@@ -98,7 +98,7 @@ UI = {
         "examples_title": "Examples",
         "examples_lead": "Demos em `examples/mikasa/`. Rode com:",
         "stdlib_title": "Stdlib",
-        "stdlib_lead": "Módulos em `std/*.mika` — fonte única para o transpiler `mikasa` e o interpretador `astra`. Importe com `import { … } from mika` (alias legado `cstd`) ou pelo nome do módulo (`json`, `fs`, …).",
+        "stdlib_lead": "Módulos em `std/*.mika` — fonte única para o transpiler `mikasa` e o interpretador `astra`. Importe com `import { … } from @std` ou pelo nome do módulo (`@json`, `@fs`, …).",
         "tech_en_note": "Guia técnico mantido em inglês; a interface segue o seu idioma.",
         "docs_title": "Docs",
     },
@@ -142,7 +142,7 @@ UI = {
         "examples_title": "サンプル",
         "examples_lead": "`examples/mikasa/` のデモ。実行例:",
         "stdlib_title": "標準ライブラリ",
-        "stdlib_lead": "`std/*.mika` — `mikasa` と `astra` の単一ソース。`import { … } from mika`（旧別名 `cstd`）またはモジュール名で import。",
+        "stdlib_lead": "`std/*.mika` — `mikasa` と `astra` の単一ソース。`import { … } from @std`またはモジュール名で import。",
         "tech_en_note": "技術ガイド本文は英語のままです。UI はブラウザ言語に合わせています。",
         "docs_title": "Docs",
     },
@@ -158,7 +158,7 @@ and ecosystem underneath.
 ## Hello
 
 ```mika
-import { trim } from mika
+import { trim } from @std
 
 func main() {
     mut name = trim("  Ada  ")
@@ -250,7 +250,7 @@ performance e o ecossistema Rust por baixo.
 ## Hello
 
 ```mika
-import { trim } from mika
+import { trim } from @std
 
 func main() {
     mut name = trim("  Ada  ")
@@ -341,7 +341,7 @@ Mikasa は Rust にトランスパイルします。補間、optional chaining�
 ## Hello
 
 ```mika
-import { trim } from mika
+import { trim } from @std
 
 func main() {
     mut name = trim("  Ada  ")

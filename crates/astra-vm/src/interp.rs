@@ -18,6 +18,8 @@ mod owned_vector;
 mod type_invariants;
 
 /// Internal result of executing a sequence of statements.
+const JUMP: &str = "\0jump";
+
 enum Outcome {
     /// Continued normally, with the accumulated block value.
     Normal(Value),
@@ -138,6 +140,12 @@ pub struct Interpreter {
     /// first (LIFO). A scope pushes a frame on entry and drains it — running
     /// each body — on every exit path.
     defers: Vec<Vec<Block>>,
+    /// A `return`, `break` or `continue` met inside an expression block,
+    /// travelling to the statement that evaluated it.
+    jump: Option<Outcome>,
+    /// The next block or `if` gives the value of an expression.
+    valued_block: bool,
+    valued_stmt: bool,
     /// Source lines (1-based) where execution should pause. Empty unless a
     /// debugger attached breakpoints.
     breakpoints: std::collections::HashSet<usize>,
@@ -352,6 +360,19 @@ impl Interpreter {
     }
 
     /// Run one statement from a named test body.
+    /// Gives a named test the module bindings of its program and returns the
+    /// scope its body runs in. Other top-level statements stay unrun.
+    pub fn test_scope(&mut self, prog: &Program) -> Result<Rc<RefCell<Env>>, RuntimeError> {
+        let globals = Env::new();
+        self.globals = Some(Rc::clone(&globals));
+        for item in &prog.items {
+            if let Item::Stmt(stmt @ Stmt::Let { .. }) = item {
+                self.exec_stmt(stmt, &globals)?;
+            }
+        }
+        Ok(Env::child(&globals))
+    }
+
     pub fn exec_test_stmt(
         &mut self,
         stmt: &Stmt,
@@ -1626,6 +1647,17 @@ impl Interpreter {
                     ));
                 }
                 let mut map = HashMap::new();
+                if name == "json" {
+                    use crate::stdlib_ext::{json_to_value, value_to_json};
+                    for (key, value) in fields {
+                        let value = self.eval_expr(value, env)?;
+                        map.insert(key.clone(), json_to_value(&value_to_json(&value)));
+                    }
+                    return Ok(Value::Struct {
+                        name: "object".into(),
+                        fields: Rc::new(RefCell::new(map)),
+                    });
+                }
                 if let Some(schema) = self.wrapped_fields.get(name) {
                     let actual: std::collections::HashSet<_> =
                         fields.iter().map(|(field, _)| field.clone()).collect();
@@ -1725,7 +1757,16 @@ impl Interpreter {
                     env: Rc::clone(env),
                 })))
             }
-            ExprKind::Block(block) => self.eval_block(block, env),
+            ExprKind::Block(block) => match {
+                self.valued_block = true;
+                self.run_block(block, env)
+            }? {
+                Outcome::Normal(v) => Ok(v),
+                jump => {
+                    self.jump = Some(jump);
+                    Err(RuntimeError::new(JUMP, block.span))
+                }
+            },
             ExprKind::Try { expr: inner } => {
                 // `expr?`: Ok(v)/Some(v) → v; Err/None propagates as a runtime
                 // error (simplified model, no early-return from function).
@@ -2392,7 +2433,13 @@ impl Interpreter {
             scope.borrow_mut().define(p.clone(), a);
         }
         let _ = span;
-        self.eval_expr(&cl.body, &scope)
+        match self.eval_expr(&cl.body, &scope) {
+            Err(e) if e.message == JUMP => match self.jump.take() {
+                Some(Outcome::Return(v)) => Ok(v),
+                _ => Err(RuntimeError::new("break/continue outside of a loop", span)),
+            },
+            other => other,
+        }
     }
 
     /// Whether the class of a value declares the method.
@@ -2665,6 +2712,9 @@ impl Interpreter {
             if let Some(def) = self.methods.get(ty).and_then(|m| m.get(name)).cloned() {
                 return self.invoke(&def, None, args, span);
             }
+            if ty == "Vec" && name == "new" && args.is_empty() {
+                return Ok(Value::Vec(Rc::new(RefCell::new(Vec::new()))));
+            }
             // Not a known associated function → enum variant.
             if self.invariant_types.contains_key(ty) {
                 return Err(RuntimeError::new(
@@ -2770,16 +2820,36 @@ impl Interpreter {
         scope: &Rc<RefCell<Env>>,
         start: usize,
     ) -> Result<Outcome, RuntimeError> {
-        for stmt in &block.stmts[start..] {
+        let valued = std::mem::take(&mut self.valued_block);
+        let count = block.stmts.len();
+        for (i, stmt) in block.stmts.iter().enumerate().skip(start) {
+            let closing = valued
+                && block.tail.is_none()
+                && i + 1 == count
+                && matches!(stmt, Stmt::If { els: Some(_), .. } | Stmt::BlockStmt(_));
+            self.valued_stmt = closing;
             match self.exec_stmt(stmt, scope)? {
+                Outcome::Normal(v) if closing => return Ok(Outcome::Normal(v)),
                 Outcome::Normal(_) => {}
                 other => return Ok(other),
             }
         }
         match &block.tail {
-            Some(e) => Ok(Outcome::Normal(self.eval_expr(e, scope)?)),
+            Some(e) => match self.eval_expr(e, scope) {
+                Ok(v) => Ok(Outcome::Normal(v)),
+                Err(e) => self.take_jump(e),
+            },
             None => Ok(Outcome::Normal(Value::Unit)),
         }
+    }
+
+    fn take_jump(&mut self, error: RuntimeError) -> Result<Outcome, RuntimeError> {
+        if error.message == JUMP {
+            if let Some(jump) = self.jump.take() {
+                return Ok(jump);
+            }
+        }
+        Err(error)
     }
 
     /// Run this scope's registered `defer`s, most recent first, then drop the
@@ -2802,6 +2872,19 @@ impl Interpreter {
     }
 
     fn exec_stmt(&mut self, stmt: &Stmt, env: &Rc<RefCell<Env>>) -> Result<Outcome, RuntimeError> {
+        let valued = std::mem::take(&mut self.valued_stmt);
+        match self.exec_stmt_inner(stmt, env, valued) {
+            Err(e) => self.take_jump(e),
+            other => other,
+        }
+    }
+
+    fn exec_stmt_inner(
+        &mut self,
+        stmt: &Stmt,
+        env: &Rc<RefCell<Env>>,
+        valued: bool,
+    ) -> Result<Outcome, RuntimeError> {
         self.check_break(stmt.span())?;
         match stmt {
             Stmt::Contracts { span, .. } => Err(RuntimeError::new(
@@ -2924,19 +3007,29 @@ impl Interpreter {
                     let v = self.eval_expr(cond, env)?;
                     let scope = Env::child(env);
                     if self.match_pattern(pat, &v, &scope) {
+                        self.valued_block = valued;
                         return self.run_block_in(then, &scope);
                     }
                     return match els {
-                        Some(s) => self.exec_stmt(s, env),
+                        Some(s) => {
+                            self.valued_stmt = valued;
+                            self.exec_stmt(s, env)
+                        }
                         None => Ok(Outcome::Normal(Value::Unit)),
                     };
                 }
                 let _ = span;
                 let c = self.eval_expr(cond, env)?;
                 match c.as_bool() {
-                    Some(true) => self.run_block(then, env),
+                    Some(true) => {
+                        self.valued_block = valued;
+                        self.run_block(then, env)
+                    }
                     Some(false) => match els {
-                        Some(s) => self.exec_stmt(s, env),
+                        Some(s) => {
+                            self.valued_stmt = valued;
+                            self.exec_stmt(s, env)
+                        }
                         None => Ok(Outcome::Normal(Value::Unit)),
                     },
                     None => Err(RuntimeError::new("`if` condition is not bool", cond.span)),
@@ -3048,7 +3141,10 @@ impl Interpreter {
                     }
                 }
             }
-            Stmt::BlockStmt(b) => self.run_block(b, env),
+            Stmt::BlockStmt(b) => {
+                self.valued_block = valued;
+                self.run_block(b, env)
+            }
             // `unsafe { ... }` — no special semantics in the interpreter.
             Stmt::Unsafe { body, .. } => self.run_block(body, env),
             // `defer { body }` — remember it; `flush_defers` runs it (in
@@ -3465,6 +3561,10 @@ fn builtin_method(
                 }
                 Some(Ok(Value::Unit))
             }
+            "pop" if args.is_empty() => Some(Ok(items
+                .borrow_mut()
+                .pop()
+                .map_or_else(Value::none, Value::some))),
             "skip" => {
                 let n = match args.first() {
                     Some(Value::Int(n)) => (*n).max(0) as usize,
@@ -3774,6 +3874,16 @@ fn named_type_matches(name: &str, v: &Value) -> bool {
         "Option" => matches!(v, Value::Enum { ty, .. } if ty == "Option"),
         "Result" => matches!(v, Value::Enum { ty, .. } if ty == "Result"),
         "Vec" => matches!(v, Value::Vec(_)),
+        "json" | "JsonValue" => match v {
+            Value::Struct { name, .. } => name == "object",
+            Value::Unit
+            | Value::Bool(_)
+            | Value::Int(_)
+            | Value::Float(_)
+            | Value::Str(_)
+            | Value::Vec(_) => true,
+            _ => false,
+        },
         "json::JsonDocument" => matches!(v, Value::JsonDocument(_)),
         "pqc::PrivateKey" | "pqc::PublicKey" | "pqc::SharedSecret" => {
             matches!(v, Value::Pqc(pqc) if pqc.type_name() == name)
@@ -4063,7 +4173,7 @@ mod tests {
 
     #[test]
     fn reflect_import_exposes_runtime_fields() {
-        let src = "import { of } from reflect\nstruct Point { x: int, y: int }\nmut p = Point { x: 1, y: 2 }\nmut r = of(p)\nr.get(\"x\").unwrap()";
+        let src = "import { of } from @reflect\nstruct Point { x: int, y: int }\nmut p = Point { x: 1, y: 2 }\nmut r = of(p)\nr.get(\"x\").unwrap()";
         assert_eq!(run_prog(src), Value::Int(1));
     }
 

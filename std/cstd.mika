@@ -1,5 +1,5 @@
 // Mikasa standard library — written in Mikasa itself.
-// Loaded automatically when a program does `import { ... } from cstd`.
+// Loaded automatically when a program does `import { ... } from @std`.
 // The compiler wraps everything below in `pub mod cstd { ... }` and
 // rewrites every `fn` into `pub fn` so user `use cstd::{X};` resolves.
 //
