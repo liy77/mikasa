@@ -3,7 +3,7 @@ import createModule from './mocida/mui-web.js';
 import {compileUIKit} from './uikit-playground-compiler.js';
 export const MAX_WASM_PAGES=1024, MAX_FRAME_BYTES=512*1024, MAX_INPUT_BYTES=4096;
 const encoder=new TextEncoder();
-const allowed=new Set([1,2,3,4,5,7,8,32,70,92]);
+const allowed=new Set([1,2,3,4,5,6,7,8,9,10,11,32,70,90,92]);
 // Restrict the *defined* memory in the pinned renderer's module. Fail closed
 // on an unexpected binary shape (imported memories, multiple memories, memory64).
 export function capWasm(bytes){
@@ -33,7 +33,11 @@ export function validateFrame(model){
   if(model.error)throw Error(String(model.error).slice(0,300));
   if(!model.signals||typeof model.signals!=='object'||Object.keys(model.signals).length>256||!Number.isFinite(model.width)||model.width<320||model.width>900||!Number.isFinite(model.height)||model.height<200||model.height>720||
      !Array.isArray(model.nodes)||model.nodes.length>256||(model.fonts!==undefined&&(!Array.isArray(model.fonts)||model.fonts.length))||model.material||!Array.isArray(model.layers)||model.layers.length||
-     model.nodes.some(n=>!allowed.has(n.kind)||n.scene||n.canvas||n.parent>=0||typeof n.text!=='string'||n.text.length>4096||
+     model.nodes.some((n,i)=>!allowed.has(n.kind)||n.scene||n.canvas||
+       (n.kind===6&&n.asset!=='mikasa-bird.png')||
+       ([10,11].includes(n.kind)&&(!Array.isArray(n.items)||n.items.length>16||n.items.some(v=>typeof v!=='string'||v.length>256)))||
+       (n.parent>=0 && (!Number.isInteger(n.parent)||n.parent>=i||model.nodes[n.parent].kind!==9||![1,2,5,8,32].includes(n.kind)))||
+       (n.kind===9&&(n.parent>=0||!Number.isFinite(n.content)||n.content<0||n.content>65536))||typeof n.text!=='string'||n.text.length>4096||
        ![n.x,n.y,n.w,n.h].every(x=>Number.isFinite(x)&&Math.abs(x)<=4096)))throw Error('Invalid or oversized simple frame');
   return model;
 }
@@ -60,10 +64,11 @@ export async function createRuntime(program,bytes){
   return {compiled,frame,event(index,value,content){
     if(!Number.isInteger(index)||index<0||index>=frame.nodes.length||!Number.isFinite(value)||Math.abs(value)>1000000||typeof content!=='string'||encoder.encode(content).length>MAX_INPUT_BYTES)throw Error('Invalid or oversized event');
     const type=frame.nodes[index].kind;
-    if(![2,3,4,5,8,32].includes(type)||([5,32].includes(type)?value!==0:content!=='')||
-       ([2,3,8].includes(type)&&![0,1].includes(value)))throw Error('Invalid event type');
+    if(![2,3,4,5,8,10,11,32,90].includes(type)||([5,32].includes(type)?value!==0:content!=='')||
+       ([10,11].includes(type)&&(!Number.isInteger(value)||value<0||value>=frame.nodes[index].items.length))||
+       ([2,3,8,90].includes(type)&&![0,1].includes(value)))throw Error('Invalid event type');
     const next=validateFrame(dispatch(index,value,content));
-    if(next.nodes.length!==frame.nodes.length||next.nodes.some((n,i)=>n.kind!==frame.nodes[i].kind))throw Error('Unexpected dynamic widgets');
+    if(next.nodes.length!==frame.nodes.length||next.nodes.some((n,i)=>n.kind!==frame.nodes[i].kind||n.parent!==frame.nodes[i].parent))throw Error('Unexpected dynamic widgets');
     return frame=next;
   }};
 }

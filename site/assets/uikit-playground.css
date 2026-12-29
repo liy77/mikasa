@@ -144,3 +144,21 @@
   .uikit-playground .uikit-code [data-uikit-highlight]{display:none}
   .uikit-playground .uikit-code textarea{color:CanvasText;caret-color:CanvasText;background:Canvas}
 }
+
+.uikit-preview-root .mui .bar {display:flex;gap:5px;padding:3px;background:var(--form-input);border:1px solid var(--form-rule);border-radius:6px}
+.uikit-preview-root .mui .bar button {flex:1;min-width:0;background:transparent;border:0;border-radius:4px;color:var(--form-muted);font:550 .85rem var(--sans);cursor:pointer}
+.uikit-preview-root .mui .bar button[aria-pressed=true],.uikit-preview-root .mui .nav-choice:has(:checked) {background:var(--kit-accent);color:white}
+.uikit-preview-root .mui .kit-scroll {scrollbar-width:thin;scrollbar-color:var(--form-muted) var(--form-input);overscroll-behavior:contain}
+.uikit-preview-root .mui .nav-choice {justify-content:center;border-radius:5px}
+.uikit-preview-root .mui .nav-choice input {position:absolute;opacity:0}
+.uikit-preview-root .mui img.control {border-radius:12px;object-fit:contain}
+.uikit-preview-root .mui .nav-choice:focus-within {outline:2px solid var(--form-ink);outline-offset:-2px}
+
+.uikit-playground [data-uikit-components] {font:500 .78rem/1.6 var(--mono);overflow-wrap:anywhere;color:var(--muted)}
+.uikit-playground .uikit-toolbar select {min-width:0;max-width:100%}
+.uikit-preview-root .mui .bar button:focus-visible {outline:2px solid var(--form-ink);outline-offset:-2px}
+.uikit-playground .uikit-preview-root .mui .kit-scroll button.control {background:var(--kit-accent)}
+.uikit-playground .uikit-preview-root .mui .kit-scroll button.control:hover {background:var(--kit-accent);filter:brightness(1.1)}
+
+.uikit-desktop select {background:var(--surface);color:inherit;border:1px solid var(--form-rule,var(--border));border-radius:6px;padding:.45rem .8rem}
+.uikit-desktop [data-uikit-snippet] {white-space:pre;overflow:auto;max-width:100%;padding:1rem;font:500 .8rem/1.55 var(--mono)}

@@ -117,6 +117,41 @@ func main() {
 | `FlexSpacer::new(length: int)` | `app.flex_spacer(...)` |
 | `StretchDivider::new(color: int)` | `app.stretch_divider(...)` |
 
+## Menus, navigation and grids
+
+Use `Menu::new(gap, padding)` to group actions in a column inside the window. Each `MenuItem::new(label, width, height, event_id)` sends its own button event. Read the ID with `poll_event()` and implement the action in your program. This leaves the system menu bar unchanged.
+
+Use a zero-based initial index. Pair `SegmentedControl::new(width, height, selected, event_id)` with `Segment::new(label)` and `NavBar::new(width, height, selected)` with `NavItem::new(label)`. The navigation bar does not change pages automatically. For a scrolling grid use `GridView::new(columns, cell_width, cell_height, height)`. Allow 50 px for insets and scrolling, plus 10 px between columns.
+
+```mikasa
+import { Window, Menu, MenuItem, SegmentedControl, Segment,
+         NavBar, NavItem, GridView, ButtonEvent, VStack, Align } from @uikit
+
+func main() {
+    app = Window::new("Mikasa", 420, 520)
+    app.layout(VStack::fill(12, 24, Align::stretch()))
+    app.begin(NavBar::new(372, 56, 0))
+    app.widget(NavItem::new("Home"))
+    app.widget(NavItem::new("Files"))
+    app.end()
+    app.begin(Menu::new(8, 0))
+    app.widget(MenuItem::new("New", 372, 42, 10))
+    app.widget(MenuItem::new("Open", 372, 42, 11))
+    app.end()
+    app.begin(SegmentedControl::new(372, 40, 0, 21))
+    app.widget(Segment::new("Day"))
+    app.widget(Segment::new("Week"))
+    app.end()
+    app.begin(GridView::new(2, 156, 52, 128))
+    app.widget(ButtonEvent::new("A", 156, 40, 31))
+    app.widget(ButtonEvent::new("B", 156, 40, 32))
+    app.end()
+    app.show()
+    app.wait(60000)
+    app.close()
+}
+```
+
 ## Typed layouts and colors
 
 No property JSON is needed for simple stacks and layers. `HStack::new(spacing, padding, alignment)`, `VStack::new(spacing, padding, alignment)`, and `ZStack::new(height, alignment, padding)` return a reusable `Layout`. Set the root with `app.layout(layout)` before adding widgets; nest with `app.begin(layout)` and close with `app.end()`. The browser playground keeps a vertical stretch root.

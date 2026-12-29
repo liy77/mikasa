@@ -2365,6 +2365,20 @@ impl UiState {
                 false,
             ),
             33 => ("Text", json!({"size":a,"color":b,"weight":"bold"}), false),
+            34 => (
+                "SegmentedControl",
+                json!({"width":a,"height":b,"selected":c,"eventId":d}),
+                true,
+            ),
+            35 => ("Segment", json!({}), false),
+            36 => ("NavBar", json!({"width":a,"height":b,"selected":c}), true),
+            37 => ("NavItem", json!({}), false),
+            // GridView reserves 12px insets, a 10px gutter and a scrollbar.
+            38 if (1..=16).contains(&a) && (1..=4096).contains(&b) => (
+                "GridView",
+                json!({"columns":a,"width":a*b+10*(a-1)+50,"cellWidth":b,"cellHeight":c,"height":d}),
+                true,
+            ),
             24 => return self.declare_string_signal(id, a, label),
             _ => return INVALID,
         };

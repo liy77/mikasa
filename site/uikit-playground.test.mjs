@@ -24,14 +24,14 @@ async function runtime(program){
 }
 const program=body=>'import { Window } from @uikit\nfunc main() {\n app = Window::new("Test", 480, 440)\n'+body+'\n app.show()\n app.close()\n}';
 
-test('real WASM mounts localized form, counter and aligned layers from actual UIKit source',async()=>{
+test('real WASM mounts all localized presets from actual UIKit source',async()=>{
   for(const locale of ['en','pt'])for(const sample of examples(locale)){
     const {model,compiled}=await runtime(sample.code);
     assert.equal(model.width,compiled.width);
     assert.equal(model.height,compiled.height);
     assert.equal(model.fonts.length,0);
     assert.ok(model.nodes.length>=3);
-    assert.ok(model.nodes.every(n=>[1,2,3,4,5,7,8,32,70,92].includes(n.kind)));
+    assert.ok(model.nodes.every(n=>[1,2,3,4,5,6,7,8,9,10,11,32,70,90,92].includes(n.kind)));
     if(sample.id==='anchor'){
       const rect=model.nodes.find(n=>n.kind===70&&n.w===160),text=model.nodes.find(n=>n.text=== (locale==='pt'?'Camada':'Layer'));
       assert.ok(rect.x>240&&rect.y>100,'bottom-trailing alignment calculated by WASM');
@@ -44,6 +44,13 @@ test('both palettes fit the WASM form and keep explicit sample colors',async()=>
     const {model}=await runtime(sample.code);
     assert.deepEqual(model.background.slice(0,3),theme==='dark'?[18,18,21]:[241,236,228]);
     for(const n of model.nodes){
+      // Scroll children have local coordinates and may extend past the viewport.
+      if(n.parent>=0){
+        const parent=model.nodes[n.parent];
+        assert.equal(parent.kind,9);
+        assert.ok(n.x>=0 && n.x+n.w<=parent.w && n.y>=0 && n.y+n.h<=parent.content,sample.id);
+        continue;
+      }
       assert.ok(n.x>=0 && n.x+n.w<=model.width && n.y>=0 && n.y+n.h<=model.height,sample.id);
     }
     if(sample.id==='anchor')assert.ok(model.nodes.some(n=>n.kind===70&&n.color===0xffd51d3b));
@@ -212,4 +219,23 @@ test('ordinary UIKit guides use typed code snippets and retain advanced JSON API
     assert.ok(snippets.every(s=>!s.match(/\.(?:widget_json|root_layout|begin_zstack|begin_container)\(/)));
     assert.ok(source.includes('widget_json(kind:'));
   }
+});
+
+test('every typed component appears in the gallery, and navigation sends real signals',async()=>{
+  const samples=examples('en');
+  const code=samples.map(s=>s.code).join('\n');
+  const typed=await readFile(new URL('../std/native_easy_uikit.mika',import.meta.url),'utf8');
+  for(const [,name,body] of typed.matchAll(/class (\w+) \{([\s\S]*?)\n\}/g)){
+    if(/static (Widget|Layout) new\(/.test(body))assert.ok(code.includes(name+'::'),name);
+  }
+  const {createRuntime}=await import('./assets/uikit-playground-runtime.js');
+  for(const [id,kind,value,expected] of [['menu',2,1,1],['tabs',10,2,2],['segments',11,0,0],['nav',90,1,1],['radio',90,1,3]]){
+    const r=await createRuntime(samples.find(s=>s.id===id).code,wasm);
+    const index=r.frame.nodes.findLastIndex(n=>n.kind===kind);
+    if(kind===10||kind===11)assert.throws(()=>r.event(index,100,''),/event type/);
+    const signals=r.event(index,value,'').signals;
+    assert.equal(signals[id==='menu'?'ui_preview_2':'ui_preview_0'],expected,id);
+  }
+  const image=samples.find(s=>s.id==='image').code;
+  assert.throws(()=>compileUIKit(image.replace('mikasa-bird.png','https://example.org/a.png')),UIKitSyntaxError);
 });

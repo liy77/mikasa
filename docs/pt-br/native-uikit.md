@@ -117,6 +117,41 @@ func main() {
 | `FlexSpacer::new(length: int)` | `app.flex_spacer(...)` |
 | `StretchDivider::new(color: int)` | `app.stretch_divider(...)` |
 
+## Menus, navegação e grades
+
+Use `Menu::new(gap, padding)` para agrupar ações em uma coluna dentro da janela. Cada `MenuItem::new(label, width, height, event_id)` dispara um evento de botão próprio. Leia o ID com `poll_event()` e implemente a ação no seu programa. Esse menu não altera a barra do sistema.
+
+Use um índice inicial a partir de zero. Combine `SegmentedControl::new(width, height, selected, event_id)` com `Segment::new(label)` e `NavBar::new(width, height, selected)` com `NavItem::new(label)`. A barra de navegação não troca de página automaticamente. Para uma grade rolável, use `GridView::new(columns, cell_width, cell_height, height)`. Reserve 50 px para margens e rolagem e 10 px entre colunas.
+
+```mikasa
+import { Window, Menu, MenuItem, SegmentedControl, Segment,
+         NavBar, NavItem, GridView, ButtonEvent, VStack, Align } from @uikit
+
+func main() {
+    app = Window::new("Mikasa", 420, 520)
+    app.layout(VStack::fill(12, 24, Align::stretch()))
+    app.begin(NavBar::new(372, 56, 0))
+    app.widget(NavItem::new("Home"))
+    app.widget(NavItem::new("Files"))
+    app.end()
+    app.begin(Menu::new(8, 0))
+    app.widget(MenuItem::new("New", 372, 42, 10))
+    app.widget(MenuItem::new("Open", 372, 42, 11))
+    app.end()
+    app.begin(SegmentedControl::new(372, 40, 0, 21))
+    app.widget(Segment::new("Day"))
+    app.widget(Segment::new("Week"))
+    app.end()
+    app.begin(GridView::new(2, 156, 52, 128))
+    app.widget(ButtonEvent::new("A", 156, 40, 31))
+    app.widget(ButtonEvent::new("B", 156, 40, 32))
+    app.end()
+    app.show()
+    app.wait(60000)
+    app.close()
+}
+```
+
 ## Layouts e cores tipados
 
 Stacks e camadas simples não precisam de JSON. `HStack::new(spacing, padding, alignment)`, `VStack::new(spacing, padding, alignment)` e `ZStack::new(height, alignment, padding)` retornam um `Layout` reutilizável. Defina a raiz com `app.layout(layout)` antes dos widgets; aninhe com `app.begin(layout)` e feche com `app.end()`. O playground mantém a raiz vertical stretch.

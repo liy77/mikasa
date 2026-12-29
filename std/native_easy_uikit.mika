@@ -266,6 +266,50 @@ class TabItem {
         return __uikit_component(2,10,label,0,0,0,0)
     }
 }
+// A menu is a vertical group of independently dispatched button events.
+// It reuses the same layout and one-shot descriptor rules as VStack.
+class Menu {
+    marker: int
+    static Layout new(gap: int, padding: int) {
+        return Layout { kind: 17, spacing: gap, padding: padding, alignment: 3, height: 0 }
+    }
+}
+class MenuItem {
+    marker: int
+    static Widget new(label: &str, width: int, height: int, event_id: int) {
+        return __uikit_component(2,4,label,width,height,event_id,0)
+    }
+}
+class SegmentedControl {
+    marker: int
+    static Layout new(width: int, height: int, selected: int, event_id: int) {
+        return Layout { kind: 34, spacing: width, padding: height, alignment: selected, height: event_id }
+    }
+}
+class Segment {
+    marker: int
+    static Widget new(label: &str) {
+        return __uikit_component(2,35,label,0,0,0,0)
+    }
+}
+class NavBar {
+    marker: int
+    static Layout new(width: int, height: int, selected: int) {
+        return Layout { kind: 36, spacing: width, padding: height, alignment: selected, height: 0 }
+    }
+}
+class NavItem {
+    marker: int
+    static Widget new(label: &str) {
+        return __uikit_component(2,37,label,0,0,0,0)
+    }
+}
+class GridView {
+    marker: int
+    static Layout new(columns: int, cell_width: int, cell_height: int, height: int) {
+        return Layout { kind: 38, spacing: columns, padding: cell_width, alignment: cell_height, height: height }
+    }
+}
 class Align {
     marker: int
     static int start() { return 0 }
@@ -394,14 +438,14 @@ class Window {
         if component.route == 1 && component.kind >= 1 && component.kind <= 11 {
             result = __uikit_widget(self.handle,component.kind,text,component.a,component.b,component.c)
         }
-        if component.route == 2 && ((component.kind >= 1 && component.kind <= 5) || component.kind == 10 || component.kind == 11 || component.kind == 12 || component.kind == 22 || component.kind == 23 || component.kind == 30 || component.kind == 31 || component.kind == 32 || component.kind == 33) {
+        if component.route == 2 && ((component.kind >= 1 && component.kind <= 5) || component.kind == 10 || component.kind == 11 || component.kind == 12 || component.kind == 22 || component.kind == 23 || component.kind == 30 || component.kind == 31 || component.kind == 32 || component.kind == 33 || component.kind == 35 || component.kind == 37) {
             result = __uikit_easy(self.handle,component.kind,text,component.a,component.b,component.c,component.d)
         }
         label.free()
         return result
     }
     int begin(layout: Layout) {
-        if (layout.kind < 16 || layout.kind > 18) && (layout.kind < 6 || layout.kind > 9) { return -3 }
+        if (layout.kind < 16 || layout.kind > 18) && (layout.kind < 6 || layout.kind > 9) && layout.kind != 34 && layout.kind != 36 && layout.kind != 38 { return -3 }
         return __uikit_easy(self.handle,layout.kind,"",layout.spacing,layout.padding,layout.alignment,layout.height)
     }
     int layout(layout: Layout) {

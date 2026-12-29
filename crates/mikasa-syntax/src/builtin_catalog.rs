@@ -81,8 +81,10 @@ pub fn documentation(name: &str) -> String {
         "Native Command and Child handles; real host processes and bounded capture. VM, owned VM, JIT, hosted AOT and Rust. No implicit shell."
     } else if canonical == "native_terminal" {
         "Terminal, Color, Style and Key: ANSI palette/RGB foreground and background, text styling, frames/tables/progress, bounded key events, menu and interactive RGB picker with scoped terminal restoration. Plain output for pipes. VM, owned VM, JIT, hosted AOT and Rust."
+    } else if canonical == "asm" {
+        "Assemble a bounded EAX/i32 instruction sequence into x86-64 bytes or a standalone WebAssembly module exporting run. No executable memory or host imports."
     } else if canonical == "native_uikit" {
-        "Native AOT-first MocidaUI Window with typed controls and an installed renderer. SignalBridge reads/writes integer, boolean and UTF-8 signals by ID or name; open_mui loads trusted MUI documents. DesktopGlass is a separate click-through Windows overlay using mui-glass-host, not arbitrary HWND capture; other hosts return Unsupported (-13). Scene3D builds strict native Mocida GPU viewports with explicit planar/dynamic shadow profiles; directional depth-map PCF requires matching Win32/D3D12 renderer with map property support. Same API on VM, owned VM, JIT and generated Rust."
+        "Native AOT-first MocidaUI Window with typed menus, navigation, grids, controls and an installed renderer. SignalBridge reads/writes integer, boolean and UTF-8 signals by ID or name; open_mui loads trusted MUI documents. DesktopGlass is a separate click-through Windows overlay using mui-glass-host, not arbitrary HWND capture; other hosts return Unsupported (-13). Scene3D builds strict native Mocida GPU viewports with explicit planar/dynamic shadow profiles; directional depth-map PCF requires matching Win32/D3D12 renderer with map property support. Same API on VM, owned VM, JIT and generated Rust."
     } else if canonical == "native_schema" {
         "Bounded JSON schema validation, defaults, constraints and JSON Pointer error paths. Shared Astra hosted and Rust implementation."
     } else if canonical == "native_effect" {
@@ -1251,6 +1253,17 @@ mod tests {
     #[test]
     fn uikit_class_methods_are_visible_to_check_and_lsp() {
         let lib = get("@uikit").unwrap();
+        for name in [
+            "Menu",
+            "MenuItem",
+            "SegmentedControl",
+            "Segment",
+            "NavBar",
+            "NavItem",
+            "GridView",
+        ] {
+            assert!(lib.classes[name].methods["new"].is_static);
+        }
         let window = &lib.classes["Window"];
         assert!(window.methods["new"].is_static);
         for method in [

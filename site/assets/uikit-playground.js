@@ -69,6 +69,9 @@ for(const section of document.querySelectorAll('[data-uikit-playground]')){
           eventStatus.textContent=t.event+' '+e.id+' · '+t.value+' '+(e.kind==='button'?1:value);
         }
       });
+      staged.querySelectorAll('.spinner').forEach((node,i)=>{
+        node.style.borderTopColor=model.spinnerColors[i];
+      });
       handle={stopWorker(){isolated.destroy()},destroy(){isolated.destroy();presented.destroy()}};
       preparing=null;
       if(disposed||ticket!==revision){handle.destroy();staged.remove();return}
@@ -86,10 +89,45 @@ for(const section of document.querySelectorAll('[data-uikit-playground]')){
       if(scheduled&&!disposed)void render();
     }
   }
-  for(const sample of samples){
-    const option=document.createElement('option');option.value=sample.id;option.textContent=sample.name;preset.append(option);
+  const groups=[
+    ['Forms and controls','Formulários e controles',['form','counter','notes','radio','audio','progress']],
+    ['Menus and navigation','Menus e navegação',['menu','tabs','segments','nav']],
+    ['Collections','Coleções',['grid','list','scroll','tiles']],
+    ['Layout and media','Layout e mídia',['anchor','image']]
+  ];
+  for(const [en,pt,ids] of groups){
+    const group=document.createElement('optgroup');
+    group.label=locale==='pt'?pt:en;
+    for(const id of ids){
+      const sample=samples.find(item=>item.id===id);
+      group.append(new Option(sample.name,id));
+    }
+    preset.append(group);
   }
-  function load(){editor.value=samples.find(e=>e.id===preset.value)?.code||samples[0].code;schedule(0)}
+  // Display inert, copyable desktop source separately from the worker input.
+  const desktop=find('desktop');
+  const home='https://liy77.github.io/mikasa/';
+  const json=props=>JSON.stringify(JSON.stringify(props));
+  const snippets={
+    ...Object.fromEntries(['Glass','Dialog','Popup'].map(kind=>[kind,
+      'app.begin_container("'+kind+'", '+json({visible:true})+')\n'+
+      'app.text("Mikasa", 18, 16777215)\napp.end_container()'])),
+    Icon:'app.widget_json("Icon", "★", '+json({size:28})+')',
+    Link:'app.widget_json("Link", "Mikasa", '+json({href:home})+')',
+    Video:'app.widget_json("Video", "demo.mp4", '+json({width:320,height:180})+')',
+    WebView:'app.widget_json("WebView", "", '+json({url:home,width:320,height:240})+')'
+  };
+  for(const kind of Object.keys(snippets))desktop.append(new Option(kind,kind));
+  const showSnippet=()=>{find('snippet').textContent=snippets[desktop.value]};
+  desktop.addEventListener('change',showSnippet);
+  showSnippet();
+  function selectSource(){
+    const sample=samples.find(e=>e.id===preset.value)??samples[0];
+    editor.value=sample.code;
+    const names=sample.code.match(/\{([^}]+)\}/)[1].split(',').map(s=>s.trim());
+    find('components').textContent=names.filter(name=>!['Window','VStack','Align','Color'].includes(name)).join(' · ');
+  }
+  function load(){selectSource();schedule(0)}
   editor.addEventListener('input',()=>schedule());
   editor.addEventListener('keydown',event=>{
     // Allow indentation without using a contenteditable or evaluating input.
@@ -115,7 +153,7 @@ for(const section of document.querySelectorAll('[data-uikit-playground]')){
   },{once:true});
   // Mount once the interactive form is near view; controls are not decorative
   // and no animation is required. Editing or resetting also triggers mount.
-  editor.value=samples[0].code;repaint();
+  selectSource();repaint();
   if('IntersectionObserver' in window){
     const visible=new IntersectionObserver(([entry])=>{if(entry.isIntersecting){visible.disconnect();schedule(0)}},{rootMargin:'200px'});
     visible.observe(section);

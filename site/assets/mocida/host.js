@@ -592,22 +592,26 @@ export function presentSimpleForm(root, initial, send, onSignals) {
   view.dataset.simpleForm=''; view.dataset.renderer='css';
   if(initial.background)view.style.background='rgb('+initial.background.slice(0,3).join(',')+')';
   const fallback=make('div','paint');view.append(fallback);
-  const controls=initial.nodes.map((c,i)=>{
-    const el=control(c,(value,content='')=>send(i,value,content));
+  const controls=[];
+  initial.nodes.forEach((c,i)=>{
+    const node=c.kind===6?{...c,mode:0,asset:new URL('../mikasa-bird.png',import.meta.url).href}:c;
+    const el=control(node,(value,content='')=>send(i,value,content));
     if(el){
       el.dataset.index=i;
       if(c.kind===2)el.classList.add('painted');
       if([5,32].includes(c.kind))el.maxLength=1024;
       const previous=initial.nodes[i-1];
       if([4,5,7,32].includes(c.kind)&&previous?.kind===1)el.setAttribute('aria-label',previous.text);
-      view.append(el);
+      if(c.kind===9){el.classList.add('kit-scroll');el.tabIndex=0}
+      if(c.parent>=0)controls[c.parent].append(el);
+      else view.append(el);
     }
-    return el;
+    controls.push(el);
   });
   root.replaceChildren(view);
   function render(frame){
     view.style.width=px(frame.width);view.style.height=px(frame.height);
-    frame.nodes.forEach((c,i)=>sync(controls[i],c,()=>{}));
+    frame.nodes.forEach((c,i)=>sync(controls[i],c,value=>send(i,value,'')));
     paintFallback(fallback,paintBoxes(frame),true);
     onSignals?.(frame.signals);
   }

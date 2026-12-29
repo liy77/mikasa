@@ -12,7 +12,7 @@ self.onmessage=async ({data})=>{
       const bytes=new Uint8Array(await res.arrayBuffer());
       if(bytes.length>4*1024*1024)throw Error('Oversized renderer');
       runtime=await createRuntime(data.source,bytes);
-      self.postMessage({id,frame:runtime.frame,compiled:{width:runtime.compiled.width,height:runtime.compiled.height,events:runtime.compiled.events}});
+      self.postMessage({id,frame:runtime.frame,compiled:{width:runtime.compiled.width,height:runtime.compiled.height,events:runtime.compiled.events,spinnerColors:runtime.compiled.spinnerColors}});
     }else if(op==='event'&&runtime){
       self.postMessage({id,frame:runtime.event(data.index,data.value,data.content)});
     }else throw Error('Invalid worker operation');

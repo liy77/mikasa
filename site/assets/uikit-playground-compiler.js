@@ -40,13 +40,13 @@ function lex(source){
   }
   out.push({type:'end',value:'<end>',line,column});return out;
 }
-const componentMethods=Object.freeze({Text:'text',Button:'button',Input:'input',Rectangle:'rectangle',TextArea:'text_area',Image:'image',Counter:'counter',Toggle:'toggle',Slider:'slider',Spacer:'spacer',Divider:'divider',Checkbox:'checkbox',ProgressBar:'progress',Spinner:'spinner',ButtonEvent:'button_event',SliderEvent:'slider_event',FlexSpacer:'flex_spacer',StretchDivider:'stretch_divider'});
+const componentMethods=Object.freeze({TabItem:'tab',Segment:'segment',NavItem:'nav_item',MenuItem:'button_event',RadioButton:'radio',Text:'text',Button:'button',Input:'input',Rectangle:'rectangle',TextArea:'text_area',Image:'image',Counter:'counter',Toggle:'toggle',Slider:'slider',Spacer:'spacer',Divider:'divider',Checkbox:'checkbox',ProgressBar:'progress',Spinner:'spinner',ButtonEvent:'button_event',SliderEvent:'slider_event',FlexSpacer:'flex_spacer',StretchDivider:'stretch_divider'});
 // Names from before the library moved to snake_case still work.
 const current=name=>name.replace(/([HVZ])Stack/,'$1stack').replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 const alignmentNames=['start','center','end','stretch','topLeading','top','topTrailing','leading','trailing','bottomLeading','bottom','bottomTrailing'];
 const alignmentIndex=name=>alignmentNames.findIndex(n=>current(n)===current(name));
 const colorNames={black:0,white:16777215,red:16711680,green:65280,blue:255,gray:8421504,cyan:65535,orange:16753920,purple:8388736,yellow:16776960,pink:16738740};
-const layoutTypes=['HStack','VStack','ZStack'];
+const layoutTypes=['HStack','VStack','ZStack','Menu','Grid','GridView','ListView','Scroll','TabBar','NavBar','SegmentedControl'];
 class Parser{
   constructor(text){this.tokens=lex(text);this.i=0}
   get t(){return this.tokens[this.i]}
@@ -118,7 +118,7 @@ export function compileUIKit(input){
   if(!title.trim())first('badString','title');
   const width=int(window[1],320,900,first,'width'),height=int(window[2],200,720,first,'height');
   let background='#1e293b', entryCount=0, signalCount=0, ended=false, closed=false;
-  const declarations=[],events=[],ids=new Set();
+  const declarations=[],events=[],ids=new Set(),radios=new Map(),spinnerColors=[];
   const root={kind:'VStack',props:{width:'Window.width',height:'Window.height',alignment:'stretch',padding:16,spacing:12},body:[]};
   const stack=[root];
   const addSignal=initial=>{const name='ui_preview_'+signalCount++;declarations.push('mut '+name+' = signal('+(typeof initial==='string'?quote(initial):initial)+')');return name}
@@ -217,9 +217,42 @@ export function compileUIKit(input){
     const a=call.args,fail=failFor(call);
     if(closed)fail('afterShow');
     if(ended&&!['wait','close'].includes(call.name))fail('afterShow');
+    const expectedItem={TabBar:'tab',SegmentedControl:'segment',NavBar:'nav_item'}[stack.at(-1).kind];
+    if(expectedItem && ![expectedItem,'end','end_container','end_stack'].includes(call.name))fail('badValue',expectedItem);
     switch(call.name){
       case 'background':countArgs(a,1,fail);background=color(a[0],fail);break;
       case 'typedRoot':case 'typedContainer':{
+        if(call.name==='typedRoot' && a[0]!=='VStack')fail('unsupportedRoot',a[0]);
+        const [type,b,c,d,e]=a;
+        if(type==='Menu'){
+          countArgs(a,3,fail);
+          appendGroup('VStack',layoutProps('VStack',{spacing:b,padding:c},false,fail),fail);
+          break;
+        }
+        const columnWidth=width-2*root.props.padding;
+        if(['TabBar','SegmentedControl','NavBar'].includes(type)){
+          countArgs(a,type==='NavBar'?4:5,fail);
+          if(b!==columnWidth)fail('badValue','bar width = window − 2 × padding');
+          int(c,24,100,fail,'height');
+          const index=int(d,0,15,fail,'selected'),sig=addSignal(index);
+          if(type!=='NavBar')event(e,sig,'selection',index,fail);
+          appendGroup(type,{selected:sig,height:c},fail);
+          stack.at(-1).selection=index;
+          break;
+        }
+        if(['Grid','ListView','GridView','Scroll'].includes(type)){
+          countArgs(a,type==='GridView'?5:4,fail);
+          let props;
+          if(type==='Grid')props={width:columnWidth,columns:int(b,1,16,fail,'columns'),gap:int(c,0,48,fail,'gap'),cellHeight:int(d,12,300,fail,'cellHeight')};
+          else if(type==='GridView')props={width:int(b*c+10*(b-1)+50,1,columnWidth,fail,'grid width'),columns:int(b,1,16,fail,'columns'),cellWidth:int(c,16,columnWidth,fail,'cellWidth'),cellHeight:int(d,12,300,fail,'cellHeight'),height:int(e,32,height,fail,'height')};
+          else{
+            props={width:int(b,25,columnWidth,fail,'width'),height:int(c,32,height,fail,'height')};
+            if(type==='Scroll')Object.assign(props,{gap:int(d,0,48,fail,'gap'),scrollbar:true,dragScroll:false});
+            else props.itemHeight=int(d,12,300,fail,'itemHeight');
+          }
+          appendGroup(type,props,fail);
+          break;
+        }
         countArgs(a,4,fail);let [kind,x,y,z]=a;
         const alignment=alignmentNames[kind==='ZStack'?y:z];
         if(!alignment||(kind==='ZStack'?[0,2,3].includes(y):z>3))fail('badValue','alignment');
@@ -251,6 +284,7 @@ export function compileUIKit(input){
       case 'end':case 'end_container':case 'end_stack':{
         countArgs(a,0,fail);if(stack.length===1)fail('unbalanced');
         const done=stack.pop();if(!done.body.length)fail('emptyGroup');
+        if(expectedItem && (done.selection>=done.body.length || done.body.length>16))fail('badValue','selection');
         stack.at(-1).body.push(group(done.kind,done.props,done.body));break;
       }
       case 'widget_json':countArgs(a,3,fail);widget(a[0],a[1],a[2],fail);break;
@@ -268,6 +302,34 @@ export function compileUIKit(input){
         const p={value:sig,onChange:'{ |v| '+sig+' = v }',width:int(a[1],32,width-32,fail,'width'),height:int(a[2],isInput?36:48,240,fail,'height')};
         if(isInput)p.placeholder=quote(label);
         appendLeaf(isInput?'TextField':'TextArea',undefined,p,fail);break;
+      }
+      case 'tab':case 'segment':case 'nav_item':{
+        countArgs(a,1,fail);
+        const tag={tab:'TabItem',segment:'Segment',nav_item:'NavItem'}[call.name];
+        if(!expectedItem||expectedItem!==call.name)fail('badValue',tag);
+        checkEntry(fail);
+        stack.at(-1).body.push(element(tag,str(a[0],80,fail,'label')));
+        break;
+      }
+      case 'radio':{
+        countArgs(a,3,fail);
+        const groupId=int(a[1],1,256,fail,'group'),selected=bool(a[2],fail,'selected');
+        if(!radios.has(groupId))radios.set(groupId,{signal:addSignal(0),count:0,selected:false});
+        const radio=radios.get(groupId),index=++radio.count;
+        if(selected){
+          if(radio.selected)fail('badValue','one selected radio per group');
+          radio.selected=true;
+          const declaration=declarations.findIndex(line=>line.startsWith('mut '+radio.signal+' ='));
+          declarations[declaration]='mut '+radio.signal+' = signal('+index+')';
+        }
+        appendLeaf('RadioButton',str(a[0],128,fail,'label'),{group:quote('group_'+groupId),selected:radio.signal+' == '+index,onClick:'{ '+radio.signal+' = '+index+' }'},fail);
+        break;
+      }
+      case 'image':{
+        countArgs(a,3,fail);
+        if(a[0]!=='mikasa-bird.png')fail('badValue','mikasa-bird.png');
+        appendLeaf('Image',a[0],{width:int(a[1],1,width-32,fail,'width'),height:int(a[2],1,height-16,fail,'height')},fail);
+        break;
       }
       case 'checkbox':
         countArgs(a,2,fail);appendLeaf('Checkbox',str(a[0],256,fail,'label'),{value:addSignal(bool(a[1],fail,'checked')?1:0)},fail);break;
@@ -288,7 +350,7 @@ export function compileUIKit(input){
         if(call.name==='slider_event')event(a[3],sig,'slider',initial,fail);
         appendLeaf('Slider',undefined,{min,max,bind:sig,height:36},fail);break;
       }
-      case 'spinner':countArgs(a,2,fail);appendLeaf('Spinner',undefined,{radius:int(a[0],4,64,fail,'radius'),color:color(a[1],fail)},fail);break;
+      case 'spinner':countArgs(a,2,fail);spinnerColors.push(color(a[1],fail));appendLeaf('Spinner',undefined,{radius:int(a[0],8,32,fail,'radius')},fail);break;
       case 'progress':
         countArgs(a,4,fail);appendLeaf('ProgressBar',undefined,{value:int(a[0],0,int(a[1],1,1000000,fail,'max'),fail,'value'),max:a[1],width:int(a[2],4,width-32,fail,'width'),height:int(a[3],4,96,fail,'height')},fail);break;
       case 'rectangle':
@@ -308,9 +370,10 @@ export function compileUIKit(input){
     }
   }
   if(stack.length!==1)parser.error('unbalanced');
+  for(const group of radios.values())if(!group.selected)parser.error('badValue','one selected radio per group');
   if(!root.body.length)parser.error('emptyGroup');
   const source='App() {\n title: '+quote(title)+'\n width: '+width+'\n height: '+height+'\n minWidth: '+width+'\n minHeight: '+height+'\n background: '+background+'\n entry: UIKitPreview\n}\n\nview UIKitPreview() {\n'+declarations.join('\n')+'\n'+group(root.kind,root.props,root.body)+'\n}\n';
-  return {source,width,height,events};
+  return {source,width,height,events,spinnerColors};
 }
 // These examples are actual straight-line programmatic UIKit syntax. Some
 // native convenience controls are lowered to a native-form-compatible row.
@@ -328,6 +391,34 @@ export function examples(locale='en',theme='dark'){
         "//  MIKASA", 12, Color::rgb(${red})))
     app.widget(Text::bold(
         "${title}", 26, Color::rgb(${ink})))`;
+  const t=(en,br)=>pt?br:en;
+  const sample=(id,name,height,uses,lines)=>({
+    id,name,code:`import {
+    Window, Text, Color, VStack, Align,
+    ${uses}
+} from @uikit
+
+func main() {
+${heading(name,name,height)}
+${lines.map(line=>'    app.'+line).join('\n')}
+    app.show()
+    app.wait(60000)
+    app.close()
+}`
+  });
+  const widget=item=>'widget('+item+')';
+  const action=(text,id,w=372)=>widget(`ButtonEvent::new("${text}", ${w}, 40, ${id})`);
+  const choice=(id,name,type,child,bar,labels)=>sample(id,name,254,type+', '+child+', ButtonEvent',[
+    'begin('+type+'::new('+bar+'))',
+    ...labels.map(s=>widget(child+'::new("'+s+'")')),
+    'end()',action(t('Apply','Aplicar'),28)
+  ]);
+  const cards=(id,name,type,settings,labels,width,height)=>sample(id,name,height,type+', ButtonEvent',[
+    'begin('+type+'::new('+settings+'))',
+    ...labels.map((s,i)=>action(s,100+i,width)), 'end()'
+  ]);
+  const pages=[t('Home','Início'),t('Search','Busca'),t('Profile','Perfil')];
+  const projects=['Mikasa','Astra','Mocida','UIKit','Effect','CLI'];
   return [
     {id:'form',name:pt?'Formulário':'Form',code:`import {
     Window, Text, Input, Checkbox, SliderEvent,
@@ -396,6 +487,47 @@ ${heading(pt?'Camadas':'Layers','ZStack',338,456)}
     app.show()
     app.wait(60000)
     app.close()
-}`}
+}`},
+    sample('menu',t('Action menu','Menu de ações'),328,'Menu, MenuItem',[
+      'begin(Menu::new(8, 0))',
+      widget(`MenuItem::new("${t('New project','Novo projeto')}", 372, 42, 10)`),
+      widget(`MenuItem::new("${t('Open file','Abrir arquivo')}", 372, 42, 11)`),
+      widget(`MenuItem::new("${t('Settings','Configurações')}", 372, 42, 12)`),
+      'end()'
+    ]),
+    choice('tabs',t('Tabs','Abas'),'TabBar','TabItem','372, 56, 0, 20',pages),
+    choice('segments',t('Segments','Segmentos'),'SegmentedControl','Segment','372, 40, 1, 21',
+      [t('Day','Dia'),t('Week','Semana'),t('Month','Mês')]),
+    choice('nav',t('Navigation','Navegação'),'NavBar','NavItem','372, 56, 0',pages.slice(0,2)),
+    sample('radio',t('Single choice','Opção única'),308,'RadioButton, ButtonEvent',[
+      widget(`RadioButton::new("${t('Automatic','Automática')}", 1, true)`),
+      widget(`RadioButton::new("${t('Light','Clara')}", 1, false)`),
+      widget(`RadioButton::new("${t('Dark','Escura')}", 1, false)`),
+      action(t('Confirm','Confirmar'),24)
+    ]),
+    sample('notes',t('Notes','Notas'),374,'Input, TextArea, ButtonEvent',[
+      widget(`Input::new("${t('Title','Título')}", 372, 40)`),
+      widget(`TextArea::new("${t('Write a note','Escreva uma nota')}", 372, 124)`),
+      action(t('Save draft','Salvar rascunho'),31)
+    ]),
+    sample('audio',t('Sound controls','Controles de som'),358,'Toggle, Divider, Slider, Spacer, ButtonEvent',[
+      widget(`Toggle::new("${t('Audio','Áudio')}", true)`),
+      widget(`Divider::new(Color::rgb(${rule}))`),
+      widget(`Text::new("Volume", 14, Color::rgb(${muted}))`),
+      widget('Slider::new(0, 100, 45)'),widget('Spacer::new(8)'),
+      action(t('Apply','Aplicar'),25)
+    ]),
+    sample('progress',t('Progress','Progresso'),290,'Spinner, ProgressBar, ButtonEvent',[
+      widget(`Spinner::new(14, Color::rgb(${red}))`),
+      widget(`Text::new("${t('Building','Compilando')} · 75%", 14, Color::rgb(${muted}))`),
+      widget('ProgressBar::new(75, 100, 372, 10)'),action(t('Cancel','Cancelar'),26)
+    ]),
+    cards('grid',t('Button grid','Grade de botões'),'Grid','2, 8, 48',projects,164,320),
+    cards('list',t('Project list','Lista de projetos'),'ListView','372, 156, 50',projects,324,300),
+    cards('scroll',t('Scrolling','Rolagem'),'Scroll','372, 160, 10',projects,340,310),
+    cards('tiles',t('Scrolling grid','Grade com rolagem'),'GridView','2, 156, 52, 128',projects,156,290),
+    sample('image',t('Image','Imagem'),362,'Image, ButtonEvent',[
+      widget('Image::new("mikasa-bird.png", 160, 160)'),action(t('Select','Selecionar'),27)
+    ])
   ];
 }

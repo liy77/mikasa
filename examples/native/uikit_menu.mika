@@ -1,0 +1,26 @@
+import { Window, Menu, MenuItem, SegmentedControl, Segment,
+         NavBar, NavItem, GridView, ButtonEvent, VStack, Align } from @uikit
+
+func main() {
+    app = Window::new("Mikasa", 420, 520)
+    app.layout(VStack::fill(12, 24, Align::stretch()))
+    app.begin(NavBar::new(372, 56, 0))
+    app.widget(NavItem::new("Home"))
+    app.widget(NavItem::new("Files"))
+    app.end()
+    app.begin(Menu::new(8, 0))
+    app.widget(MenuItem::new("New", 372, 42, 10))
+    app.widget(MenuItem::new("Open", 372, 42, 11))
+    app.end()
+    app.begin(SegmentedControl::new(372, 40, 0, 21))
+    app.widget(Segment::new("Day"))
+    app.widget(Segment::new("Week"))
+    app.end()
+    app.begin(GridView::new(2, 156, 52, 128))
+    app.widget(ButtonEvent::new("A", 156, 40, 31))
+    app.widget(ButtonEvent::new("B", 156, 40, 32))
+    app.end()
+    app.show()
+    app.wait(60000)
+    app.close()
+}

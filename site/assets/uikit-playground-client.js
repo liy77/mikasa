@@ -12,7 +12,19 @@ export function isolatedPreview(onFailure){
     if(!pending||data.id!==pending.id)return;
     const p=pending;pending=null;clearTimeout(p.timer);
     if(data.error){p.reject(Object.assign(Error(data.error.message),data.error));return}
-    try{validateFrame(data.frame);if(data.compiled){const c=data.compiled;if(c.width!==data.frame.width||c.height!==data.frame.height||!Array.isArray(c.events)||c.events.length>64||c.events.some(e=>!Number.isSafeInteger(e.id)||typeof e.signal!=='string'||e.signal.length>128||!['button','slider'].includes(e.kind)))throw Error('Invalid worker metadata')}p.resolve(data)}catch(e){p.reject(e);fail(e)}
+    try{
+      validateFrame(data.frame);
+      if(data.compiled){
+        const c=data.compiled;
+        if(c.width!==data.frame.width||c.height!==data.frame.height||
+           !Array.isArray(c.spinnerColors)||c.spinnerColors.length>64||
+           c.spinnerColors.some(value=>typeof value!=='string'||!/^#[a-f0-9]{6}(?:[a-f0-9]{2})?$/i.test(value))||
+           !Array.isArray(c.events)||c.events.length>64||
+           c.events.some(e=>!Number.isSafeInteger(e.id)||typeof e.signal!=='string'||e.signal.length>128||
+             !['button','slider','selection'].includes(e.kind)))throw Error('Invalid worker metadata');
+      }
+      p.resolve(data);
+    }catch(e){p.reject(e);fail(e)}
   };
   worker.onerror=()=>fail(Error('WebAssembly worker failed'));
   worker.onmessageerror=()=>fail(Error('Invalid worker message'));
