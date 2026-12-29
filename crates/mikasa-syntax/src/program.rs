@@ -193,15 +193,26 @@ pub enum Item {
 
 /// Parse a whole Mikasa source file into a [`Program`]. Never panics.
 pub fn parse_program(source: &str) -> Program {
-    parse_program_mode(source, false)
+    parse_program_mode(source, false, false)
 }
 
 /// Astra admits only task-forwarding async declarations, not general coroutines.
 pub fn parse_native_program(source: &str) -> Program {
-    parse_program_mode(source, true)
+    parse_program_mode(source, true, false)
 }
 
-fn parse_program_mode(source: &str, native_async: bool) -> Program {
+/// Import names provided directly by the managed AOT runtime.
+pub const MANAGED_LIBRARIES: &[&str] = &[
+    "json", "fs", "os", "time", "thread", "process", "http", "regex", "crypto", "url", "html",
+    "ffi", "ui", "ai",
+];
+
+/// Preserve managed library names before native aliases are resolved.
+pub fn parse_managed_program(source: &str) -> Program {
+    parse_program_mode(source, true, true)
+}
+
+fn parse_program_mode(source: &str, native_async: bool, managed: bool) -> Program {
     match crate::macros::expand_source(source) {
         Ok(expansion) => {
             let wrappers = match crate::property_wrappers::lower_source(&expansion.source) {
@@ -246,11 +257,13 @@ fn parse_program_mode(source: &str, native_async: bool) -> Program {
                 }
             };
             let text = links.source.as_ref();
-            let mut program = parse_tokens(
+            let mut program = parse_tokens_mode(
                 text,
                 Tokenizer::new(text.to_owned()).into_tokens(),
                 false,
                 native_async,
+                false,
+                managed,
             );
             crate::import_aliases::lower_flat(&mut program);
             for error in &mut program.errors {
@@ -395,7 +408,7 @@ fn parse_diagnostics_mode(
             token
         })
         .collect();
-    let mut program = parse_tokens_mode(expanded, tokens, false, false, editor);
+    let mut program = parse_tokens_mode(expanded, tokens, false, false, editor, false);
     // The editor is backend-neutral; well-formed async function bodies are
     // allowed in Rust and checked again by the native-specific loader.
     // Do not suppress syntax errors or capability-checking diagnostics.
@@ -479,7 +492,7 @@ fn is_editor_hint(attribute: &str) -> bool {
 }
 
 fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async: bool) -> Program {
-    parse_tokens_mode(source, raw, check_effects, native_async, false)
+    parse_tokens_mode(source, raw, check_effects, native_async, false, false)
 }
 
 fn parse_tokens_mode(
@@ -488,6 +501,7 @@ fn parse_tokens_mode(
     check_effects: bool,
     native_async: bool,
     editor: bool,
+    managed: bool,
 ) -> Program {
     let field_schemas = contracts::FieldSchemas::scan(&raw);
     let toks: Vec<Token> = raw
@@ -509,6 +523,7 @@ fn parse_tokens_mode(
         check_effects,
         native_async,
         editor,
+        managed,
         nested_items: 0,
         field_schemas,
     };
@@ -546,6 +561,7 @@ struct ItemParser {
     check_effects: bool,
     native_async: bool,
     editor: bool,
+    managed: bool,
     nested_items: usize,
     field_schemas: contracts::FieldSchemas,
 }
@@ -922,7 +938,16 @@ impl ItemParser {
         {
             self.errors.push(ProgramError { span, message });
         }
-        if path.starts_with('@') && crate::builtin_imports::cargo_adapter_alias(&path).is_none() {
+        if self.managed && path.starts_with('@') {
+            if MANAGED_LIBRARIES.contains(&&path[1..]) {
+                path.remove(0);
+            } else {
+                self.errors.push(ProgramError {
+                    span,
+                    message: format!("unknown managed library: {path}"),
+                });
+            }
+        } else if path.starts_with('@') && crate::builtin_imports::cargo_adapter_alias(&path).is_none() {
             if let Some(module) = crate::builtin_imports::resolve(&path) {
                 // Explicit built-in utilities must bypass the legacy sibling
                 // fallback. The loader clears this marker when merging them;
