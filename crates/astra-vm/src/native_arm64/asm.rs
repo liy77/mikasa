@@ -168,29 +168,29 @@ impl Module {
         self.emit(0x9a9f_07e0 | (cond as u32 ^ 1) << 12 | rd); // cset
     }
 
-    fn to_label(&mut self, op: u32, label: Label) {
+    fn emit_branch_to_label(&mut self, op: u32, label: Label) {
         self.branches.push((self.text.len(), label));
         self.emit(op);
     }
 
     pub fn jump(&mut self, label: Label) {
-        self.to_label(0x1400_0000, label);
+        self.emit_branch_to_label(0x1400_0000, label);
     }
 
     pub fn call(&mut self, label: Label) {
-        self.to_label(0x9400_0000, label);
+        self.emit_branch_to_label(0x9400_0000, label);
     }
 
     pub fn branch(&mut self, cond: Cond, label: Label) {
-        self.to_label(0x5400_0000 | cond as u32, label);
+        self.emit_branch_to_label(0x5400_0000 | cond as u32, label);
     }
 
     pub fn if_zero(&mut self, rt: u32, label: Label) {
-        self.to_label(0xb400_0000 | rt, label);
+        self.emit_branch_to_label(0xb400_0000 | rt, label);
     }
 
     pub fn if_not_zero(&mut self, rt: u32, label: Label) {
-        self.to_label(0xb500_0000 | rt, label);
+        self.emit_branch_to_label(0xb500_0000 | rt, label);
     }
 
     pub fn symbol(&mut self, name: &str) -> usize {

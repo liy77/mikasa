@@ -43,17 +43,14 @@ fn valid_windows_component(name: &str) -> bool {
         .unwrap_or("")
         .trim_end()
         .to_ascii_uppercase();
-    if matches!(
+    let reserved = matches!(
         base.as_str(),
         "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
     ) || base
         .strip_prefix("COM")
         .or_else(|| base.strip_prefix("LPT"))
-        .is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n))
-    {
-        return false;
-    }
-    true
+        .is_some_and(|n| n.chars().count() == 1 && "0123456789¹²³".contains(n));
+    !reserved
 }
 
 pub(super) fn valid_absolute(path: &Path, writing: bool) -> bool {

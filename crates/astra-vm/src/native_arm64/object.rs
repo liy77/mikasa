@@ -236,7 +236,8 @@ pub(super) fn elf(module: &Module) -> Vec<u8> {
         relocs.u64(u64::from(position[reloc.symbol] + 1) << 32 | kind);
         relocs.u64(0);
     }
-    let sections: [(&str, u32, u64, &[u8], u32, u32, u64, u64); 8] = [
+    type ElfSection<'a> = (&'a str, u32, u64, &'a [u8], u32, u32, u64, u64);
+    let sections: [ElfSection<'_>; 8] = [
         (".text", 1, 6, &text, 0, 0, 4, 0),
         (".rodata", 1, 2, &module.constants, 0, 0, 8, 0),
         (".data", 1, 3, &module.data, 0, 0, 8, 0),
