@@ -74,7 +74,10 @@ test('HTTP chart recomputes the medians and rejects missing samples and historic
   const data = JSON.parse(read('docs/benchmarks/http1-2026-12-27.json'));
   for (const pt of [false,true]) {
     const html = renderHttpBenchmark(data,pt);
-    for(const name of Object.keys(data.executables)) assert.ok(html.includes(name));
+    const labels={'Mikasa Precise':pt?'Mikasa · Rust gerado':'Mikasa · generated Rust','Mikasa Astra VM':'Astra VM'};
+    for(const name of Object.keys(data.executables)) assert.ok(html.includes(labels[name]??name));
+    assert.ok(!html.includes('Precise'));
+    assert.ok(html.indexOf('Mikasa Native AOT')<html.indexOf('Astra VM'));
   }
   assert.throws(()=>renderHttpBenchmark({...data,reference_only:true}),/Invalid HTTP receipt/);
   const row = data.cases['4096'];

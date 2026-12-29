@@ -399,7 +399,7 @@ Names are 1–64-byte ASCII identifiers starting with a letter or `_`. Check sta
 
 ## Advanced in-process Mocida integration
 
-A Rust-backed project with `syntax = "precise"` can import the **real** Mocida
+A Rust-backed project with `syntax = "rust"` can import the **real** Mocida
 host APIs:
 
 ```mikasa
@@ -421,7 +421,7 @@ the project's matching Mocida source/SDK. Declare the dependency explicitly in
 `properties.kson`, adjusting the path to your checkout:
 
 ```kson
-syntax = "precise"
+syntax = "rust"
 $dependencies
     mui-runtime = { path = "../mocida/mocida-rs/mui-runtime", features = ["desktop-glass"] }
 ```

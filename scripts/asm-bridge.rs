@@ -8,11 +8,7 @@ thread_local! {
 
 #[no_mangle]
 pub extern "C" fn put(byte: u8) {
-    INPUT.with_borrow_mut(|s| {
-        if s.len() <= 65536 {
-            s.push(byte);
-        }
-    });
+    INPUT.with_borrow_mut(|s| s.push(byte));
 }
 
 #[no_mangle]
@@ -30,6 +26,12 @@ pub extern "C" fn assemble(bits: i32, params: i32, locals: i32) -> i32 {
         mikasa_asm::assemble_arm32(source)
     } else if bits == -4 {
         mikasa_asm::assemble_riscv64(source)
+    } else if (-12..=-6).contains(&bits) {
+        let target =
+            ["x86", "x64", "arm32", "thumb", "arm64", "rv32", "rv64"][(-bits - 6) as usize];
+        mikasa_asm::assemble_target(target, source)
+    } else if bits == -5 {
+        mikasa_asm::assemble_component(source)
     } else if bits == -1 {
         mikasa_asm::assemble_wat(source)
     } else {
@@ -57,6 +59,9 @@ pub extern "C" fn preview_safe() -> bool {
     use wasmparser::{Parser, Payload};
     OUTPUT.with_borrow(|bytes| {
         let wasm = bytes.iter().map(|b| *b as u8).collect::<Vec<_>>();
+        if !Parser::is_core_wasm(&wasm) {
+            return false;
+        }
         for part in Parser::new(0).parse_all(&wasm) {
             match part {
                 Ok(Payload::MemorySection(memories)) => {
@@ -80,5 +85,34 @@ pub extern "C" fn preview_safe() -> bool {
             }
         }
         true
+    })
+}
+
+// Count only the public interface. Nested module and component names are private.
+#[no_mangle]
+pub extern "C" fn component_count(exports: bool) -> i32 {
+    use wasmparser::{Parser, Payload};
+    OUTPUT.with_borrow(|bytes| {
+        if bytes.get(..8) != Some(&[0, 97, 115, 109, 13, 0, 1, 0]) {
+            return -1;
+        }
+        let wasm = bytes.iter().map(|b| *b as u8).collect::<Vec<_>>();
+        let mut depth = 0;
+        let mut count = 0;
+        for part in Parser::new(0).parse_all(&wasm) {
+            match part {
+                Ok(Payload::ModuleSection { .. } | Payload::ComponentSection { .. }) => depth += 1,
+                Ok(Payload::End(_)) if depth > 0 => depth -= 1,
+                Ok(Payload::ComponentExportSection(section)) if depth == 0 && exports => {
+                    count += section.count()
+                }
+                Ok(Payload::ComponentImportSection(section)) if depth == 0 && !exports => {
+                    count += section.count()
+                }
+                Err(_) => return -1,
+                _ => {}
+            }
+        }
+        count as i32
     })
 }

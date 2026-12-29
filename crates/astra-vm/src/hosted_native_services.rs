@@ -463,10 +463,47 @@ pub fn run(source: &Path, wsl: bool, timeout: u64) -> Result<u8, String> {
 
 /// Runs an image the native compiler made for the services: now, or when the app was built.
 pub(crate) fn run_image(
+    bytes: Vec<u8>,
+    target: Target,
+    wsl: bool,
+    timeout: u64,
+) -> Result<u8, String> {
+    run_image_scoped(bytes, target, wsl, timeout, true)
+}
+
+// Pure library calls use the same implementation as VM and JIT. Granting
+// them must never grant process, filesystem, network, FFI or UI access.
+fn local_operation(op: i64) -> bool {
+    // Restrict data operations to in-memory buffers. 529 and 530 open files.
+    matches!(
+        op,
+        500..=528
+            | 736..=744
+            | 750..=759
+            | 800..=805
+            | 810..=821
+            | 850..=899
+            | 960..=989
+            | 1140..=1154
+            | 1250..=1261
+            | 1290..=1299
+            | 1555
+    )
+}
+
+pub(crate) fn run_local(bytes: Vec<u8>, target: Target) -> Result<u8, String> {
+    if bytes.len() as u64 > MAX_IMAGE {
+        return Err("native service image exceeds size limit".into());
+    }
+    run_image_scoped(bytes, target, false, 120, false)
+}
+
+fn run_image_scoped(
     #[cfg_attr(not(windows), allow(unused_mut))] mut bytes: Vec<u8>,
     target: Target,
     wsl: bool,
     timeout: u64,
+    host_access: bool,
 ) -> Result<u8, String> {
     if timeout > 3600 {
         return Err("native service timeout must be 0 (none) or 1..3600 seconds".into());
@@ -533,6 +570,9 @@ pub(crate) fn run_image(
             bank,
             mail.as_ref(),
             |op, mut args, bank| {
+                if !host_access && !local_operation(op) {
+                    return Err("external host access requires explicit permission via mikasa run --services FILE".into());
+                }
                 let timeout_index = match op {
                     215 => Some(2),
                     223 | 1062 | 1066 | 1068 => Some(3),
@@ -606,6 +646,20 @@ pub(crate) fn run_image(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn automatic_library_access_excludes_external_services() {
+        for op in [
+            500, 528, 736, 750, 752, 753, 800, 810, 850, 883, 960, 1153, 1250, 1290, 1555,
+        ] {
+            assert!(super::local_operation(op));
+        }
+        for op in [
+            -1, 100, 200, 529, 530, 658, 700, 830, 940, 1040, 1060, 1080, 1180, 1540, 1556,
+        ] {
+            assert!(!super::local_operation(op));
+        }
+    }
+
     #[test]
     fn named_uikit_and_terminal_opcodes_reach_the_host() {
         for op in (1240i64..=1243).chain(1270..=1273) {

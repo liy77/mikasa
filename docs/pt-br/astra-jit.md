@@ -1,12 +1,19 @@
-# Astra JIT
+# JIT no Mikasa e na Astra VM
 
 [English](../en/astra-jit.md)
 
+O Mikasa usa Native por padrão. Os dois comandos abaixo usam o mesmo JIT e as mesmas bibliotecas.
+
+```sh
+mikasa jit main.mika
+astra jit main.mika
+```
+
 O JIT é um modo explícito para executar um subconjunto verificado de Mikasa.
-O Astra gera WebAssembly a partir da fonte; o Wasmtime/Cranelift compila
+O JIT gera WebAssembly a partir da fonte; o Wasmtime/Cranelift compila
 esse módulo em código de máquina no mesmo processo. Não chama `rustc`, Cargo
 ou um linker para executar o programa e não cai silenciosamente na VM.
-É separado tanto de `astra run` quanto do executável que `astra native` gera.
+É separado tanto de `astra run` quanto do executável que `mikasa build` gera.
 O JIT e o AOT compartilham a resolução de funções, os tipos escalares e
 a verificação de contratos, efeitos e empréstimos. No JIT, uma representação
 intermediária tipada resolve também variáveis, chamadas e controle de fluxo
@@ -22,7 +29,7 @@ Isso inclui rejeitar as primitivas de fluxo de bytes exclusivas do AOT.
 
 ## Instalar e usar
 
-O recurso é opcional. Para instalar uma versão do Astra com JIT a partir da
+O recurso vem habilitado por padrão nos dois CLIs. Para instalar uma versão do Astra com JIT a partir da
 raiz do repositório:
 
 ```sh

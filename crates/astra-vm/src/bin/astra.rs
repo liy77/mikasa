@@ -30,14 +30,14 @@ mod property;
 #[command(
     name = "astra",
     version,
-    about = "Run, verify, and compile Mikasa programs",
+    about = "Astra VM for Mikasa programs with optional JIT",
     styles = cli_styles(),
     after_help = "Examples:
   astra main.mika                      Run source in the VM
-  astra --jit main.mika                Run it with the JIT
+  astra jit main.mika                  Run it with the JIT
   astra check --owned main.mika        Verify ownership without running
   astra build --owned main.mika        Package checked sources into main.ast
-  astra native main.mika               Build a standalone executable
+  mikasa build main.mika               Build a Native executable
   astra jq '.name' input.json           Query JSON without an external jq"
 )]
 struct Cli {

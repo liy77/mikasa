@@ -2,7 +2,7 @@
 
 [English](../en/native-ai.md)
 
-`@ai` conversa com modelos de linguagem: texto, conversas, imagens, ferramentas, objetos JSON, embeddings e streams. O mesmo motor ([crates/mikasa-ai](../../crates/mikasa-ai/src/lib.rs)) funciona na Astra VM, na VM checada, no JIT, no AOT com serviços, no Rust gerado e em projetos precise. Os pedidos saem pelo `@http`: as conexões ficam abertas entre um pedido e outro e são compartilhadas (HTTP/1.1 e HTTP/2), e quantas respostas quiser podem chegar ao mesmo tempo. Não usa Node.js nem programa externo.
+`@ai` conversa com modelos de linguagem: texto, conversas, imagens, ferramentas, objetos JSON, embeddings e streams. O mesmo motor ([crates/mikasa-ai](../../crates/mikasa-ai/src/lib.rs)) funciona na Astra VM, na VM checada, no JIT, no AOT com serviços, no Rust gerado. Os pedidos saem pelo `@http`: as conexões ficam abertas entre um pedido e outro e são compartilhadas (HTTP/1.1 e HTTP/2), e quantas respostas quiser podem chegar ao mesmo tempo. Não usa Node.js nem programa externo.
 
 ```mikasa
 import { AiClient } from @ai
@@ -119,9 +119,9 @@ Quando algo deu errado: `error()` com as palavras do provedor, `error_code()`, `
 
 Não há limite fixo de entrada, resposta ou pedidos abertos; feche o que terminou. Na VM os textos passam pelo banco de memória dela (32 MiB). Para rodar: [ai.mika](../../examples/native/ai.mika), [ai_chat.mika](../../examples/native/ai_chat.mika).
 
-## Projetos precise
+## Importações diretas com Rust gerado
 
-`import {AiClient, AiEvent} from @ai` também funciona com `syntax = "precise"`. Declare o motor no `properties.kson`: `mikasa-ai = { path = "../mikasa/crates/mikasa-ai" }`. Os métodos são os mesmos com tipos do Rust e sem `close()`: soltar um stream o cancela. O pedido pode entregar os eventos a uma função, e um sinal de outra thread o encerra em milissegundos, mesmo com o provedor calado:
+`import {AiClient, AiEvent} from @ai` também funciona com `syntax = "rust"`. Declare o motor no `properties.kson`: `mikasa-ai = { path = "../mikasa/crates/mikasa-ai" }`. Os métodos são os mesmos com tipos do Rust e sem `close()`: soltar um stream o cancela. O pedido pode entregar os eventos a uma função, e um sinal de outra thread o encerra em milissegundos, mesmo com o provedor calado:
 
 ```mika
 answer = chat.each(&cancel, |event| {

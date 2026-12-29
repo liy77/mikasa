@@ -123,4 +123,4 @@ byte bank, then runs the selected branch. Multiline bodies and embedded NUL
 are preserved. The worker receives data only over the inherited pipe.
 
 Do not substitute ordinary `mikasa run --backend rust`, unguarded `mikasa jit`, standalone
-Astra AOT, or owned artifacts for these explicit profiles.
+Mikasa Native, or owned artifacts for these explicit profiles.

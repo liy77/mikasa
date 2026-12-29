@@ -51,7 +51,7 @@ export function renderSocialMetadata(html,path,versions){
     if(versions?.[card])image.searchParams.set('v',versions[card]);
     const alt=effect?(pt?'@effect no Mikasa. Aprenda executando efeitos nativos.':'Mikasa @effect. Learn by running native effects.'):benchmark?(pt?'Mikasa: medições de desempenho, metodologia e testes reproduzíveis':'Mikasa: reproducible benchmarks, methodology and measured results'):
       home?'Mikasa. Small syntax. Native code. The white Mikasa bird with its red scarf.':
-      pt?'Mikasa: documentação da linguagem, bibliotecas e Astra AOT':'Mikasa: language documentation, libraries and Astra AOT';
+      pt?'Mikasa: documentação da linguagem, bibliotecas e Mikasa Native':'Mikasa: language documentation, libraries and Mikasa Native';
     // Normalize pre-existing OG/Twitter tags once, preserving other head metadata.
     const cleaned=head.replace(/<meta\b[^>]*>/gi,tag=>{
       const key=attribute(tag,'property')||attribute(tag,'name');

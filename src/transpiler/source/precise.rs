@@ -1,4 +1,4 @@
-//! Projects written in precise Mikasa (`syntax = "precise"` in `properties.kson`).
+//! Projects with direct Rust imports (`syntax = "rust"` in `properties.kson`).
 //!
 //! Every `.mika` file under the configured source roots is translated by `mikasa-precise` into
 //! `dist/rust/src/<same relative path>.rs`, so `mod` declarations and `#[path]` attributes keep
@@ -9,7 +9,7 @@
 //! ```kson
 //! name = "moonfall"
 //! version = "0.1.0"
-//! syntax = "precise"
+//! syntax = "rust"
 //! sources = ["app", "host"]
 //! main = "app/main.mika"
 //! bin_name = "MoonFall"
@@ -43,12 +43,12 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// The parsed `properties.kson` when the project opts into precise Mikasa.
+/// The parsed `properties.kson` when the project opts into direct Rust imports.
 pub fn precise_properties(project_dir: &Path) -> Option<Value> {
     let text = std::fs::read_to_string(project_dir.join("properties.kson")).ok()?;
     let props =
         crate::transpiler::packages::kson::parse_native_kson(text.trim_start_matches('\u{feff}'))?;
-    (props["syntax"].as_str() == Some("precise")).then_some(props)
+    matches!(props["syntax"].as_str(), Some("rust" | "precise")).then_some(props)
 }
 
 pub fn is_precise(project_dir: &Path) -> bool {

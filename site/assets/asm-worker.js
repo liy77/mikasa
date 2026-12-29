@@ -5,7 +5,7 @@ self.onmessage=async({data:{bits,args,locals,source}})=>{
   let phase='load';
   try{
     const input=new TextEncoder().encode(source);
-    if(input.length>8192||!input.length)return postMessage({error:1});
+    if(!input.length||(bits!==-1&&bits!==-5&&bits>=-4&&input.length>65536))return postMessage({error:1});
     const res=await fetch(url,{cache:'force-cache',redirect:'error'});
     if(!res.ok)throw Error();
     const {instance:{exports:asm}}=await WebAssembly.instantiate(await res.arrayBuffer(),{});
@@ -14,7 +14,9 @@ self.onmessage=async({data:{bits,args,locals,source}})=>{
     const size=asm.assemble(bits,args.length,locals);
     if(size<0)return postMessage({error:-size});
     const bytes=Uint8Array.from({length:size},(_,i)=>asm.byte_at(i));
-    if(bits===0||bits< -1)return postMessage({bytes});
+    if(bits===0||bits< -1&&bits!==-5)return postMessage({bytes});
+    const imports=asm.component_count(false);
+    if(imports>=0)return postMessage({bytes,component:true,imports,exports:asm.component_count(true)});
     // WAT modules may be downloaded without granting them host capabilities.
     if(bits===-1&&(!asm.preview_safe()||!WebAssembly.validate(bytes)))return postMessage({bytes,preview:false});
     const module=await WebAssembly.compile(bytes);

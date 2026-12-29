@@ -64,8 +64,8 @@ test('both standard library matrices keep direct AOT and JIT separate', () => {
     assert.ok(matrix, locale + ' stdlib matrix');
     const headings = [...matrix.matchAll(/<th scope="col">([^<]+)<\/th>/g)].map(m => m[1]);
     assert.equal(headings.length, 5);
-    assert.match(headings[3], /AOT/);
-    assert.match(headings[4], /JIT/);
+    assert.deepEqual(headings.slice(1,4), ['Mikasa Native (AOT)', 'Astra VM', 'JIT']);
+    assert.match(headings[4], /Rust/);
     const rows = [...matrix.matchAll(/<tr><th scope="row">[\s\S]*?<\/tr>/g)].map(m => m[0]);
     assert.ok(rows.length >= 7);
     for (const row of rows) assert.equal([...row.matchAll(/<td>/g)].length, 4);

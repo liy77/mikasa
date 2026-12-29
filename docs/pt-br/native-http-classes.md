@@ -118,13 +118,13 @@ func main() {
 
 Arquivo executável: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). Imprime `200`, `5`, `hello`.
 
-## Projetos precise
+## Importações diretas com Rust gerado
 
-`import {HttpRequest} from @http` também funciona com `syntax = "precise"`. Declare o motor no `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`.
+`import {HttpRequest} from @http` também funciona com `syntax = "rust"`. Declare o motor no `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`.
 
-### Métodos específicos de Precise
+### Métodos específicos de Rust gerado
 
-Em Precise, use fatias de bytes no lugar de [Buffer](native_services_buffer.md). A resposta é fechada quando sai de escopo. Use `Option` para distinguir ausência de um valor vazio.
+Em Rust gerado, use fatias de bytes no lugar de [Buffer](native_services_buffer.md). A resposta é fechada quando sai de escopo. Use `Option` para distinguir ausência de um valor vazio.
 
 | Método | Uso |
 |---|---|
@@ -139,7 +139,7 @@ Em Precise, use fatias de bytes no lugar de [Buffer](native_services_buffer.md).
 
 ### HttpStream
 
-Em Precise, start() devolve um HttpStream. Descartá-lo cancela o trabalho pendente.
+Em Rust gerado, start() devolve um HttpStream. Descartá-lo cancela o trabalho pendente.
 
 | Método | Uso |
 |---|---|
@@ -176,7 +176,7 @@ func main() {
 Disponível nas rotas Astra VM, VM com ownership e Native AOT com serviços, sem transpilação
 Rust. Execute `astra native-services main.mika`. O [exemplo loopback](../../examples/native/http_server.mika)
 testa servidor e cliente reais no mesmo processo. O teste também inclui JIT quando
-habilitado; Rust gerado e Precise não implementam essas classes.
+habilitado; Os dois modos de geração Rust não implementam essas classes.
 
 ## HttpServer
 

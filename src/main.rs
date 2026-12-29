@@ -67,7 +67,7 @@ use once_cell::sync::Lazy;
 static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
     astra_vm::cli_tools::Tool::augment_subcommands(ClapCommand::new("mikasa")
         .about("Mikasa native language toolchain. Start with mikasa init, then mikasa run.")
-        .after_help("Run/build default to native machine code. Use --backend vm or --backend rust explicitly. Tools: mikasa jq, awk, grep, sed, fd, du. Project defaults: mikasa config init. Legacy -c -i FILE still works.")
+        .after_help("Mikasa Native (AOT) is the default. Astra VM: astra run FILE. JIT: mikasa jit FILE or astra jit FILE. Generated Rust: --backend rust. Tools: mikasa jq, awk, grep, sed, fd, du. Project defaults: mikasa config init. Legacy -c -i FILE still works.")
         .arg(Arg::new("input").hide(true)
             .short('i')
             .long("input")
@@ -192,7 +192,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("trust").long("trust").action(clap::ArgAction::SetTrue)
                 .help("Authorize compilation of reviewed Rust adapters and their Cargo build scripts")))
         .subcommand(ClapCommand::new("jit")
-            .about("Run with the optional Astra JIT (default: project entry or main.mika)")
+            .about("Run with JIT, also available via astra jit (default: project entry or main.mika)")
             .arg(Arg::new("input").value_name("FILE").index(1))
             .arg(Arg::new("repeat").long("repeat").value_name("COUNT")
                 .value_parser(clap::value_parser!(u32).range(1..=10000))
@@ -265,7 +265,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("output").short('o').long("output").value_name("DIR")
                 .help("Output directory (default: dist/c/<library>)")))
         .subcommand(ClapCommand::new("port-rust")
-            .about("Port Rust sources to precise Mikasa, proving each port lossless by a round trip")
+            .about("Port Rust sources to Mikasa for generated Rust and verify the round trip")
             .arg(Arg::new("inputs").value_name("FILE|DIR").required(true).num_args(1..))
             .arg(Arg::new("output").short('o').long("output").value_name("DIR")
                 .help("Write .mika files here, mirroring the inputs (default: next to each .rs)"))
@@ -476,7 +476,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .action(clap::ArgAction::SetTrue)
                 .help("Heavy path without Miri: transpile + cargo check (type/borrow only)"))
             .arg(target_flag("Evaluate source configuration for this target"))
-            .arg(Arg::new("backend").long("backend").value_parser(["native", "rust", "vm"]).help("Check the selected backend, instead of fast source diagnostics"))
+            .arg(Arg::new("backend").long("backend").value_parser(["native", "vm", "rust"]).help("Check the selected backend, instead of fast source diagnostics"))
         ))
 });
 
@@ -517,7 +517,7 @@ fn native_lock_command() -> ClapCommand {
 fn backend_flag() -> Arg {
     Arg::new("backend")
         .long("backend")
-        .value_parser(["native", "vm", "rust", "jit"])
+        .value_parser(["native", "vm", "jit", "rust"])
         .help("Execution backend (default: native); --jit is short for --backend jit")
 }
 
@@ -1211,10 +1211,18 @@ fn doctor() -> i32 {
             );
         }
     }
+    transpiler::diagnostics::pretty::field(
+        "Mikasa Native targets",
+        astra_vm::native_cli::BUILD_TARGETS.join(", "),
+    );
     transpiler::diagnostics::pretty::field("Astra VM", "built in");
     transpiler::diagnostics::pretty::field(
-        "Astra native targets",
-        astra_vm::native_cli::BUILD_TARGETS.join(", "),
+        "JIT",
+        if cfg!(feature = "jit") {
+            "mikasa jit / astra jit"
+        } else {
+            "disabled in this build"
+        },
     );
     i32::from(result.is_err())
 }
@@ -1745,7 +1753,11 @@ async fn compiler_main(matches: clap::ArgMatches) {
             "."
         };
     let input = project.input(explicit_input, default_entry);
-    let package = compile && input.is_dir() && transpiler::source::is_mikasa_package(&input);
+    // Direct Rust projects use the same source roots and Cargo manifest for
+    // run and build. Ordinary single-file execution still defaults to Native.
+    let rust_project = input.is_dir() && transpiler::source::precise::is_precise(&input);
+    let package = rust_project
+        || (compile && input.is_dir() && transpiler::source::is_mikasa_package(&input));
     let output = if package && explicit_output.is_none() && project.config.is_none() {
         input.join("dist")
     } else {
@@ -1835,7 +1847,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
     let backend = requested_backend.unwrap_or_else(|| {
         if run && is_artifact {
             "vm"
-        } else if input.is_dir() && transpiler::source::precise::is_precise(&input) {
+        } else if rust_project {
             "rust"
         } else if ui
             || matches.subcommand_name().is_none()
@@ -1951,12 +1963,19 @@ async fn compiler_main(matches: clap::ArgMatches) {
                 std::process::exit(i32::from(code));
             }
             let cwd = project.root().unwrap_or(&project.cwd);
-            let code = astra_vm::native_cli::run_source(&input, native_target, None, cwd, &args)
-                .unwrap_or_else(|error| {
-                    fail(format!(
-                        "{error}; explicit alternatives: --backend vm or --backend rust"
-                    ))
-                });
+            let code = astra_vm::native_cli::run_source_with_libraries(
+                &input,
+                native_target,
+                None,
+                cwd,
+                &args,
+                !flag(sub, "no-services") && runtime.and_then(|cfg| cfg.services) != Some(false),
+            )
+            .unwrap_or_else(|error| {
+                fail(format!(
+                    "{error}; explicit alternatives: --backend vm or --backend rust"
+                ))
+            });
             std::process::exit(code);
         }
         let extension = match native_target {
@@ -2095,7 +2114,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
         let rust_dir = transpiler::source::precise::transpile(&input, &output, &props)
             .unwrap_or_else(|e| fail(e));
         transpiler::diagnostics::pretty::ok(&format!(
-            "Transpiled precise Mikasa project → {}",
+            "Generated Rust project → {}",
             rust_dir.display()
         ));
         if run {

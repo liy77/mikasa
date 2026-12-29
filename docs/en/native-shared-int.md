@@ -5,7 +5,7 @@
 All three named modules resolve to the same bounded hosted-AOT service and
 export `RcInt`, `WeakInt`, `CellInt`, `RefCellInt`, `IntBorrow`, and `IntAccess`.
 They use actual managed i64 state, not unchecked raw pointers. In the
-Rust/Cargo Precise backend the same library import names still expose the
+Rust/Cargo backend the same library import names still expose the
 real Rust `std::rc`, `std::cell`, and `std::borrow` types. These integer
 classes are intentionally a different, limited API; generic Rust Rc,
 RefCell, Borrow/Cow, generic Weak, destructor-driven lifetimes, and shared-memory

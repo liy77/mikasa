@@ -51,7 +51,7 @@ vectors; position returns Err(1) for no match, min/max Err(1) for empty input.
 all_equal of an empty vector is true. slice compares borrowed vectors; range
 copies allocate a fresh Vec and Err(1) for invalid half-open bounds.
 
-Ordinary VM, bytecode, Rust transpiler and direct Astra AOT support is
+Ordinary VM, bytecode, Rust transpiler and direct Mikasa Native support is
 exercised by the CLI examples. JIT support follows the checked native subset;
 use the optional feature and its tests, rather than inferring JIT from AOT.
 Checked ownership/source locks require an explicit project-local source copy

@@ -120,7 +120,7 @@ Runnable file: [http_buffer_get.mika](../examples/native/http_buffer_get.mika). 
 
 ## Precise projects
 
-`import {HttpRequest} from @http` also works with `syntax = "precise"`. Add the engine to `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`.
+`import {HttpRequest} from @http` also works with `syntax = "rust"`. Add the engine to `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`.
 
 ### Precise methods
 

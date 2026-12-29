@@ -171,10 +171,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "asm-kit"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b36a469841f1e380aadfc0af47ca26b9cd6d850814aa8bbb672edded0244f2b1"
+
+[[package]]
 name = "astra-vm"
 version = "0.1.0"
 dependencies = [
  "anstream",
+ "asm-kit",
  "aws-lc-rs",
  "base64",
  "bincode",

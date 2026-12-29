@@ -3466,23 +3466,25 @@ fn collect(
                 if visited.owned_files.is_some() || visited.source_trace.is_some() {
                     return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));
                 }
-                // Keep raw instruction encoders standalone. Only the named WAT
-                // import links the host parser, even across multiple imports.
+                // Only link native parsers for explicit imports. Keep compact
+                // encoders usable in standalone AOT, even across multiple imports.
                 let mut body = library.source;
                 if library.name == "asm" {
                     const WAT: &str = include_str!("../../../std/asm_wat.mika");
                     body = portable_std::ASM_ENCODERS;
-                    if matches!(kind, ImportKind::Items(names) if names.iter().any(|n| n == "assemble_wat"))
+                    const HOSTED: &[&str] =
+                        &["assemble_wat", "assemble_component", "assemble_target"];
+                    if matches!(kind, ImportKind::Items(names) if names.iter().any(|n| HOSTED.contains(&n.as_str())))
                     {
                         let host = SourceModule {
                             name: "asm_wat",
                             label: "bundled std/asm_wat.mika",
                             source: WAT,
-                            exports: &["assemble_wat"],
+                            exports: HOSTED,
                         };
                         merge_source_library(
                             &host,
-                            &ImportKind::Items(vec!["assemble_wat".into()]),
+                            &ImportKind::Items(HOSTED.iter().map(|s| (*s).to_owned()).collect()),
                             out,
                             visited,
                         )?;

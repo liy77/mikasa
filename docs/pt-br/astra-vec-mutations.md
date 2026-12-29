@@ -2,7 +2,7 @@
 
 [English](../en/astra-vec-mutations.md)
 
-No Astra AOT Linux/Windows x86-64, na VM com `--owned` e no JIT, os
+No Mikasa Native Linux/Windows x86-64, na VM com `--owned` e no JIT, os
 vetores `Vec<int>` e `Vec<bool>` aceitam também:
 
 - `clear()`: esvazia sem reduzir a capacidade.

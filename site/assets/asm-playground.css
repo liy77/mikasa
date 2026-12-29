@@ -32,3 +32,5 @@
   .asm-lab .uikit-code textarea {min-height:14rem}
   .asm-lab .asm-readout {padding:.85rem}
 }
+
+.asm-lab [data-result] strong.asm-interface {font-size:clamp(.83rem,2cqi,1.15rem);letter-spacing:0}

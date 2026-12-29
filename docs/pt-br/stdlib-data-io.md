@@ -2,57 +2,31 @@
 
 [English](../en/stdlib-data-io.md)
 
-## Escolha a API pelo backend
+## Execute com Mikasa Native
 
-A compatibilidade vale para cada API e rota, não para o nome da linguagem. Um executável gerado via Rust não usa o backend nativo direto do Astra. O JIT executa um subconjunto verificado em Wasm e precisa da opção de build `jit`. Passar em uma rota ou cair na VM não confirma a outra.
+O Mikasa compila para código de máquina por padrão. Comece com `mikasa run main.mika`. Use `mikasa build main.mika` para gerar o executável.
 
-| Família de APIs | Mikasa · Rust gerado | Astra · VM | Astra · nativo direto (AOT) | Astra · JIT |
-| --- | --- | --- | --- | --- |
-| I/O nativo com banco de bytes, ambiente/processos e TCP/UDP IPv4 | Nao esta API | Nao esta API | PE Windows x86-64 e ELF Linux; banco de bytes e sockets cliente limitados [limites](astra-native-streams.md) | Nao esta API |
-| Tempo | APIs escalares existentes | APIs escalares existentes | Relogios reais, sleep verificado, Duration/Instant/SystemTime tipados [limites](native-time.md) | Novos auxiliares tipados nao portados |
-| Colecoes genericas | Modulo Rust complementar | Tipos int/bool | HashMap/HashSet, VecDeque circular e iteradores escalares [limites](native-collections.md) | Nao verificado nesta expansao |
-| Auxiliares numericos e de colecoes | Sete modulos portateis | Modulos portateis nomeados | PE Windows e ELF Linux executados | Nao verificado nesta expansao |
-| Atomics e sincronizacao | Atomics e sync genericos do Rust; funcoes do banco nomeado | Rejeitado | Sete funções SeqCst, quatro operações nomeadas relaxed/acquire/release e 44 imports sync escalares; threads reais, 64 workers, guardas RAII e Arc tipado; [limites](concurrency.md) | Rejeitado |
-| JSON tipado · `json.decode`, `lookup` | Disponível | VM comum com código-fonte e artefato comum | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` |
-| CSV em memória · `csv_text` | Disponível | VM comum com código-fonte e artefato comum | `parse`, `stringify` e `normalize` | Analisa e serializa tabelas somente leitura; não cria matrizes |
-| Consulta hospedada de uma célula CSV literal · `hosted_csv` | Não se aplica ao perfil | Não se aplica ao perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil |
-| CSV de tabelas com host · perfil de `csv_text` | Não se aplica ao perfil | Não se aplica ao perfil | PE e ELF: editar células/linhas e serializar | Não se aplica ao perfil |
-| Tabela CSV portátil por bytes · `portable_csv_table.mika` | Caso de teste verificado | Verificado | PE e ELF realmente executados, sem host | Não verificado nesta matriz |
-| Texto e coleções próprios · `text_data` | Disponível | VM comum | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `utf8_from_bytes`, `stable_unique_ints` | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito |
-| Checagens portáteis de texto, CSV e caminhos · `portable_data` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
-| Conversão portátil para bytes UTF-8 · `portable_data` | Verificado | VM comum, com `match` explícito | PE no Windows e ELF no Linux executados | JIT ativado no Windows executou |
-| Átomos JSON limitados · arquivo `portable_json.mika` | Verificado | VM comum verificada | Windows PE e Linux ELF executados | JIT ativado no Windows executou |
-| Documentos JSON com host · `hosted_json` | Não disponível | Não disponível | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível |
-| Consulta JSON portátil · `portable_json_locate` | Caso de teste verificado | Verificado | PE e ELF executados, sem host | Caso de teste verificado |
-| UTF-8 portátil · import de fonte `std/utf8.mika` | Disponível | VM comum | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer |
-| Arquivos com limites · `fs` | Disponível com caminhos reais do host | VM comum; fixtures virtuais suportadas em `astra test` | `join_path`, `read_text_bounded`, `list_sorted` e `write_text_atomic` nomeados no PE Windows e no ELF Linux | Funções com limites nomeadas no JIT com a opção ativada |
-| Leitura hospedada de um arquivo UTF-8 · `hosted_file` | Não disponível nesse perfil | Não disponível nesse perfil | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Apenas `astra jit-hosted-file` com `jit` ativado |
-| Listagem e gravação com host · `hosted_file` | Não se aplica ao perfil | Não se aplica ao perfil | PE/ELF com concessões separadas e sem fallback | Não disponível |
-| HTTP com autorização · `http_guarded` | Só `mikasa run-guarded-rust`, subconjunto restrito | Apenas `astra run-guarded` com a origem autorizada | PE Windows ou ELF Linux x86-64 com host; apenas `mikasa aot-guarded` | Apenas `mikasa jit-guarded` com `jit` ativado |
-| ML-KEM-768 · `pqc` | Disponível via provedor | Apenas VM comum a partir do código-fonte | Não disponível | Não disponível |
-| ML-KEM-768 hospedado, perfil fechado | Não se aplica ao perfil | Não se aplica ao perfil | PE Windows ou ELF Linux x86-64; `native-hosted-pqc` com autorização | Somente `astra jit-pqc`, com autorização explícita |
+| Execução | Comando | Uso |
+| --- | --- | --- |
+| Mikasa Native (AOT) | `mikasa run main.mika` | Compilação nativa por padrão |
+| Astra VM | `astra run main.mika` | Interpretação e artefatos .ast |
+| JIT | `mikasa jit main.mika` | Também disponível com `astra jit main.mika` |
+| Mikasa · Rust gerado | `mikasa run --backend rust main.mika` | Projeto configurado com Cargo |
 
-A tabela fala das APIs nomeadas, não de alternativas parecidas. Um exemplo nativo mais restrito não torna a API em memória ou do host disponível.
+Use o mesmo import nas quatro rotas. Em `@asm`, por exemplo, uma única implementação monta o WAT e valida o binário. Salve este exemplo em `main.mika`. O resultado é 8, o tamanho de um componente vazio.
 
-### Verifique a compatibilidade na rota que vai usar
+```mikasa
+import { assemble_component } from @asm
 
-- Use o mesmo código-fonte, entradas e saídas esperadas em cada rota solicitada. Inclua entradas inválidas, limites e permissões negadas. Um import incompatível deve ser recusado sem emitir um artefato nem trocar de backend silenciosamente.
-- Para o Rust gerado, confirme que a CLI gerou e compilou o projeto Rust; `mikasa run --backend rust` exige Cargo e não troca automaticamente para a VM. A VM explícita é `astra run`. Para o nativo direto, use `astra build --native main.mika --target linux-x86_64 -o main` e execute o artefato no sistema-alvo. Gerar para outro sistema ou ler o cabeçalho do binário não equivale a executá-lo.
-- O SDK padrão publicado por tag não habilita o JIT. No Linux ou Windows x86-64, compile o Astra na mesma revisão do código com `--features jit` e rode `astra jit` com esse binário. O diagnóstico de recurso desativado não conta como teste do JIT. Consulte o [guia do JIT](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md) para saber o que esse perfil aceita.
-- Os testes do HTTP com autorização usam um servidor de loopback descartável, recusam antes de abrir um socket, aceitam só uma origem aprovada e conferem prazo, limite do corpo e recusa de redirecionamentos. Isso não autoriza requisições remotas. Os testes do provedor verificam a troca local e erros sem registrar chaves privadas, compartilhadas ou derivadas.
-
-Com binários da mesma revisão do checkout, rode os testes direcionados. Ajuste os caminhos dos executáveis; no Windows, inclua .exe. Um teste pode recusar uma rota de propósito: isso confirma a recusa, não a compatibilidade.
-
-```sh
-python tests/stdlib_data_cli.py --mikasa path-to-mikasa --astra path-to-astra
-node scripts/check-text-data.mjs path-to-mikasa path-to-astra
-python tests/portable_files_cli.py --mikasa path-to-mikasa --astra path-to-astra
-cargo test --locked -p astra-vm --test native_heap_cli utf8_validation
-cargo test --locked -p astra-vm --test guarded_http_cli
-cargo test --locked -p mikasa --features jit --test mikasa_guarded_rust_cli
-cargo test --locked -p astra-vm --features jit --test jit_cli
-python tests/pqc_cli.py --mikasa path-to-mikasa --astra path-to-astra
+func main() {
+    match assemble_component("(component)") {
+        Ok(bytes) => { println(bytes.len()) }
+        Err(code) => { println(0-code) }
+    }
+}
 ```
+
+O Native carrega automaticamente o suporte local para montagem, operações matemáticas, buffers, compressão, formatos e efeitos. Para um programa confiável que precise de acesso externo, use `mikasa run --services main.mika`. Use `--no-services` para exigir execução independente.
 
 ## 1. Leia dados tipados e caracteres UTF-8 completos
 
@@ -341,7 +315,7 @@ O perfil opcional `astra jit-pqc` roda um exemplo local e fechado, com autoriza�
 astra jit-pqc --allow-ml-kem768 examples/mikasa/ml-kem-768-jit.mika
 ```
 
-Há também o perfil separado `astra native-hosted-pqc`: o emissor direto do Astra compila um PE Windows ou ELF Linux x86-64 e o processo host mantém o provedor e todo o material de chave. No Windows, o padrão é PE nativo; no Linux, ELF. No Windows, `--wsl` escolhe explicitamente o ELF Linux no Ubuntu WSL. Não aceita bytes externos nem habilita `pqc` no AOT independente. [Perfil nativo hospedado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-hosted-native-pqc.md).
+Há também o perfil separado `astra native-hosted-pqc`: o emissor direto do Mikasa compila um PE Windows ou ELF Linux x86-64 e o processo host mantém o provedor e todo o material de chave. No Windows, o padrão é PE nativo; no Linux, ELF. No Windows, `--wsl` escolhe explicitamente o ELF Linux no Ubuntu WSL. Não aceita bytes externos nem habilita `pqc` no AOT independente. [Perfil nativo hospedado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-hosted-native-pqc.md).
 
 ```sh
 astra native-hosted-pqc --allow-ml-kem768 --trace examples/mikasa/ml-kem-768-hosted-aot.mika
@@ -402,3 +376,32 @@ verificado, ELF Linux standalone (PATH vazio) e Rust gerado. Os dois
 artefatos x86-64 foram gerados: ELF 30.088 bytes (29,38 KiB), PE 31.232 bytes
 (30,50 KiB). É o tamanho do executável, não uso de RAM nem tempo de execução;
 o PE não foi executado nesta verificação em Linux.
+
+## Referência por operação
+
+| Família de APIs | Mikasa Native (AOT) | Astra VM | JIT | Mikasa · Rust gerado |
+| --- | --- | --- | --- | --- |
+| @asm · WAT, Component Model | assemble_wat | assemble_wat | assemble_wat | assemble_wat |
+| I/O nativo com banco de bytes, ambiente/processos e TCP/UDP IPv4 | PE Windows x86-64 e ELF Linux; banco de bytes e sockets cliente limitados [limites](astra-native-streams.md) | Nao esta API | Nao esta API | Nao esta API |
+| Tempo | Relogios reais, sleep verificado, Duration/Instant/SystemTime tipados [limites](native-time.md) | APIs escalares existentes | Novos auxiliares tipados nao portados | APIs escalares existentes |
+| Colecoes genericas | HashMap/HashSet, VecDeque circular e iteradores escalares [limites](native-collections.md) | Tipos int/bool | Nao verificado nesta expansao | Modulo Rust complementar |
+| Auxiliares numericos e de colecoes | PE Windows e ELF Linux executados | Modulos portateis nomeados | Nao verificado nesta expansao | Sete modulos portateis |
+| Atomics e sincronizacao | Sete funções SeqCst, quatro operações nomeadas relaxed/acquire/release e 44 imports sync escalares; threads reais, 64 workers, guardas RAII e Arc tipado; [limites](concurrency.md) | Rejeitado | Rejeitado | Atomics e sync genericos do Rust; funcoes do banco nomeado |
+| JSON tipado · `json.decode`, `lookup` | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | VM comum com código-fonte e artefato comum | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` | Disponível |
+| CSV em memória · `csv_text` | `parse`, `stringify` e `normalize` | VM comum com código-fonte e artefato comum | Analisa e serializa tabelas somente leitura; não cria matrizes | Disponível |
+| Consulta hospedada de uma célula CSV literal · `hosted_csv` | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil | Não se aplica ao perfil | Não se aplica ao perfil |
+| CSV de tabelas com host · perfil de `csv_text` | PE e ELF: editar células/linhas e serializar | Não se aplica ao perfil | Não se aplica ao perfil | Não se aplica ao perfil |
+| Tabela CSV portátil por bytes · `portable_csv_table.mika` | PE e ELF realmente executados, sem host | Verificado | Não verificado nesta matriz | Caso de teste verificado |
+| Texto e coleções próprios · `text_data` | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `utf8_from_bytes`, `stable_unique_ints` | VM comum | Cinco funções; chamadas diretas, `.unwrap()` ou `match` restrito | Disponível |
+| Checagens portáteis de texto, CSV e caminhos · `portable_data` | Windows PE e Linux ELF executados | VM comum verificada | JIT ativado no Windows executou | Verificado |
+| Conversão portátil para bytes UTF-8 · `portable_data` | PE no Windows e ELF no Linux executados | VM comum, com `match` explícito | JIT ativado no Windows executou | Verificado |
+| Átomos JSON limitados · arquivo `portable_json.mika` | Windows PE e Linux ELF executados | VM comum verificada | JIT ativado no Windows executou | Verificado |
+| Documentos JSON com host · `hosted_json` | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível | Não disponível | Não disponível |
+| Consulta JSON portátil · `portable_json_locate` | PE e ELF executados, sem host | Verificado | Caso de teste verificado | Caso de teste verificado |
+| UTF-8 portátil · import de fonte `std/utf8.mika` | Veja [o subconjunto portátil e os limites do alvo](https://github.com/liy77/mikasa/blob/main/docs/pt-br/portable-utf8-map.md) | VM comum | Veja [o subconjunto JIT verificado](https://github.com/liy77/mikasa/blob/main/docs/pt-br/astra-jit.md); não presuma todos os auxiliares de buffer | Disponível |
+| Arquivos com limites · `fs` | `join_path`, `read_text_bounded`, `list_sorted` e `write_text_atomic` nomeados no PE Windows e no ELF Linux | VM comum; fixtures virtuais suportadas em `astra test` | Funções com limites nomeadas no JIT com a opção ativada | Disponível com caminhos reais do host |
+| Leitura hospedada de um arquivo UTF-8 · `hosted_file` | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não disponível nesse perfil | Apenas `astra jit-hosted-file` com `jit` ativado | Não disponível nesse perfil |
+| Listagem e gravação com host · `hosted_file` | PE/ELF com concessões separadas e sem fallback | Não se aplica ao perfil | Não disponível | Não se aplica ao perfil |
+| HTTP com autorização · `http_guarded` | PE Windows ou ELF Linux x86-64 com host; apenas `mikasa aot-guarded` | Apenas `astra run-guarded` com a origem autorizada | Apenas `mikasa jit-guarded` com `jit` ativado | Só `mikasa run-guarded-rust`, subconjunto restrito |
+| ML-KEM-768 · `pqc` | Não disponível | Apenas VM comum a partir do código-fonte | Não disponível | Disponível via provedor |
+| ML-KEM-768 hospedado, perfil fechado | PE Windows ou ELF Linux x86-64; `native-hosted-pqc` com autorização | Não se aplica ao perfil | Somente `astra jit-pqc`, com autorização explícita | Não se aplica ao perfil |

@@ -2,7 +2,7 @@
 
 [Português (Brasil)](../pt-br/native-size.md)
 
-An Astra AOT program is not a copy of the Astra SDK executable. The supported
+An Mikasa Native program is not a copy of the Astra SDK executable. The supported
 subset produces a Linux ELF or Windows PE without embedding the compiler, a VM,
 or a Rust runtime. Local x86-64 jumps use the shorter encoding when the assembler
 can prove the displacement fits. This does not change the program's checks.

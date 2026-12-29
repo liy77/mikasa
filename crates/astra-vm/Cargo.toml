@@ -59,8 +59,9 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 webpki-roots = "1"
 tokio = { version = "1.52.3", features = ["rt", "rt-multi-thread", "net", "time", "macros"] }
 wasmi = "1.1.0"
+asm-kit = { version = "=0.3.0", features = ["riscv_v", "sve"] }
 wat = "=1.252.0"
-wasmparser = { version = "=0.252.0", default-features = false, features = ["std", "validate", "features", "simd"] }
+wasmparser = { version = "=0.252.0", default-features = false, features = ["std", "validate", "features", "simd", "component-model"] }
 quinn = { version = "=0.11.11", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 bytes = "1"
 rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }

@@ -3,7 +3,7 @@
 [English](../en/concurrency.md)
 
 Os módulos são implementados com primitivas reais do Rust e estão disponíveis
-no backend que transpila para Rust. O Astra AOT tambem implementa atomics e sync nativos com API escalar. Não são simulados na VM.
+no backend que transpila para Rust. O Mikasa Native tambem implementa atomics e sync nativos com API escalar. Não são simulados na VM.
 
 - atomic: AtomicInt (AtomicI64, equivalente ao int), AtomicUInt, AtomicBool,
   tipos atômicos com diferentes larguras, AtomicPtr<T>, Ordering, fence e compiler_fence.
@@ -58,7 +58,7 @@ com rejeição explícita de Ordering, tipos genéricos e ponteiros.
 [Exemplo completo](../../examples/mikasa/atomic-sync.mika).
 
 
-No [Precise](precise-stdlib.md), os imports nomeados de `@atomic` resolvem diretamente os itens públicos de `std::sync::atomic` do Rust, incluindo o `Ordering` real e os atomics disponíveis no alvo. Esse perfil usa Rust/Cargo; não é o banco AOT independente.
+No [Rust gerado](precise-stdlib.md), os imports nomeados de `@atomic` resolvem diretamente os itens públicos de `std::sync::atomic` do Rust, incluindo o `Ordering` real e os atomics disponíveis no alvo. Esse perfil usa Rust/Cargo; não é o banco AOT independente.
 
 ## Banco atômico AOT direto (Linux/Windows x86-64)
 
@@ -100,7 +100,7 @@ aceitam esse banco. As operacoes sao efeitos, nao funcoes puras.
 
 [Exemplo nativo](../../examples/native/atomic_bank.mika).
 
-## Sincronizacao nativa direta (Astra AOT x86-64)
+## Sincronizacao nativa direta (Mikasa Native x86-64)
 
 Importe funcoes nomeadas de sync. O Astra emite threads reais do sistema
 operacional: CreateThread/WaitForSingleObject/CloseHandle no Windows, clone/futex

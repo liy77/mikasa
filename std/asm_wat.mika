@@ -1,18 +1,44 @@
-// The service reads and replaces one bounded, managed scratch region.
-// It returns only compiled bytes. Imports and start functions never run.
-func Result<Vec<int>,int> assemble_wat(source: &str) {
+// One managed region holds the source and then the binary. The service
+// reports the required size without writing if the output needs more space.
+func Result<Vec<int>,int> asm_native(source: &str, mode: int) {
     n = source.byte_len()
-    if n == 0 || n > 65536 { return Err(1) }
-    handle = native_service(750,65536,0,0,0)
-    base = native_service(752,handle,0,65536,0)
-    for i in 0..n { native_byte_set(base+i,source.byte_at(i)) }
-    length = native_service(1555,base,n,65536,0)
-    mut out: Vec<int> = []
-    if length > 0 && length <= 65536 {
-        for j in 0..length { out.push(native_byte_get(base+j)) }
+    if n == 0 { return Err(1) }
+    mut capacity = n + 128
+    if n > 32505856 { return Err(1) }
+    if capacity > 32505856 { capacity = n }
+    for pass in 0..2 {
+        handle = native_service(750,capacity,0,0,0)
+        base = native_service(752,handle,0,capacity,0)
+        for i in 0..n { native_byte_set(base+i,source.byte_at(i)) }
+        length = native_service(1555,base,n,capacity,mode)
+        mut out: Vec<int> = []
+        if length > 0 && length <= capacity {
+            for j in 0..length { out.push(native_byte_get(base+j)) }
+        }
+        native_service(753,handle,0,0,0)
+        if length < 0 { return Err(0-length) }
+        if length == 0 || length > 32505856 { return Err(1) }
+        if length <= capacity { return Ok(out) }
+        capacity = length
     }
-    native_service(753,handle,0,0,0)
-    if length < 0 { return Err(0-length) }
-    if length == 0 || length > 65536 { return Err(1) }
-    return Ok(out)
+    return Err(1)
+}
+
+func Result<Vec<int>,int> assemble_wat(source: &str) {
+    return asm_native(source,0)
+}
+
+func Result<Vec<int>,int> assemble_component(source: &str) {
+    return asm_native(source,1)
+}
+
+func Result<Vec<int>,int> assemble_target(target: &str, source: &str) {
+    if target == "x86" { return asm_native(source,2) }
+    if target == "x64" || target == "x86_64" || target == "x86-64" { return asm_native(source,3) }
+    if target == "arm32" || target == "arm" { return asm_native(source,4) }
+    if target == "thumb" { return asm_native(source,5) }
+    if target == "arm64" || target == "aarch64" { return asm_native(source,6) }
+    if target == "rv32" || target == "riscv32" { return asm_native(source,7) }
+    if target == "rv64" || target == "riscv64" { return asm_native(source,8) }
+    return Err(2)
 }

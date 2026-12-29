@@ -17,7 +17,7 @@ The ordinary generated-Rust module exports `c_void`, `c_char`, `c_schar`, `c_uch
 `c_ushort`, `c_int`, `c_uint`, `c_long`, `c_ulong`, `c_longlong`,
 `c_ulonglong`, `c_float`, `c_double`, `CStr` and `CString`. These are
 the real Rust `std::ffi` types, not integer handles. In a project using
-`syntax = "precise"`, for example:
+`syntax = "rust"`, for example:
 
 ```mikasa
 import { c_void } from @c

@@ -6,7 +6,7 @@ Essas APIs implementadas em Mikasa operam sobre vetores de bytes lógicos
 Vec<int> e offsets. Não exigem chamadas ao alocador do sistema operacional,
 serviços hospedados ou ponteiros estrangeiros. O mesmo código portátil é
 destinado à VM, Rust gerado e Native AOT independente. Não são as APIs de
-ponteiros brutos e alocadores arbitrários do Rust. No Precise, os imports
+ponteiros brutos e alocadores arbitrários do Rust. No Rust gerado, os imports
 resolvem os [módulos Rust reais](precise-stdlib.md).
 
 | Módulo | Função | Resultado |

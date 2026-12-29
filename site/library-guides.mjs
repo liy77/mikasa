@@ -196,7 +196,7 @@ export function legacyMarkdown(guide,locale,sections,manualText='',exampleText='
  if(!section)throw Error('Missing library API section: '+guide.section);
  const lines=['# '+guide[pt?'pt':'en'],'',
   pt?'[Todas as bibliotecas](library-index.md) · [Referência geral](stdlib-reference.md)':'[All libraries](library-index.md) · [General reference](stdlib-reference.md)',''];
- const addDemo=()=>lines.push('## '+(pt?'Exemplo':'Example'),'',pt?'Salve como main.mika e execute com astra run main.mika. Confira a compatibilidade e os limites na API.':'Save as main.mika and use astra run main.mika. See the API for supported backends and limits.','','```mika',guide.demo,'```','');
+ const addDemo=()=>lines.push('## '+(pt?'Exemplo':'Example'),'',pt?'Salve como main.mika. Para Native, use `mikasa run main.mika`. Para a VM, use `astra run main.mika`.':'Save as main.mika. For Native, use `mikasa run main.mika`. For the VM, use `astra run main.mika`.','','```mika',guide.demo,'```','');
  if(guide.demo&&guide.quickstartFirst)addDemo();
  lines.push('## '+(pt?'API e compatibilidade':'API and compatibility'),'',section,'');
  if(guide.demo&&!guide.quickstartFirst)addDemo();
@@ -216,6 +216,6 @@ export function legacyMarkdown(guide,locale,sections,manualText='',exampleText='
   for(const key of guide.related){const rel=allLibraries.find(l=>l.key===key);if(!rel)throw Error('Unknown related library '+key);lines.push('- ['+rel[pt?'pt':'en']+']('+rel.file+')')}
   lines.push('');
  }
- lines.push(pt?'Consulte também a [matriz de backends](stdlib-data-io.md). Os nomes acima não implicam suporte nativo irrestrito.':'Also check the [backend matrix](stdlib-data-io.md). The names above do not imply unrestricted native support.','');
+ lines.push(pt?'Veja [como executar com o Mikasa Native, a Astra VM, o JIT e o Rust gerado](stdlib-data-io.md).':'See [running with Mikasa Native, Astra VM, JIT and generated Rust](stdlib-data-io.md).','');
  return lines.join('\n');
 }

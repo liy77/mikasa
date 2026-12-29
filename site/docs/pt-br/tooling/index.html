@@ -88,16 +88,18 @@ output_dir = "dist"
 watch_interval_ms = 250</code></pre>
 <pre><code data-lang="shell">mikasa config
 mikasa doctor
-mikasa run --backend rust
+mikasa run
+mikasa build
 mikasa check
 astra run
 astra build
-astra native
-astra targets</code></pre>
+mikasa jit main.mika
+astra jit main.mika
+mikasa run --backend rust</code></pre>
 <h2 id="checks">Formate e verifique</h2><p>mikasa check relata diagnósticos sem compilar por padrão. Use --deny-warnings na integração contínua. Para verificar tipos e empréstimos via Cargo, use --no-miri.</p><pre><code data-lang="shell">mikasa format --check main.mika
 mikasa format --stdout main.mika
 mikasa check main.mika
-astra check --native main.mika</code></pre>
+mikasa check --backend native main.mika</code></pre>
 <h2 id="watch">Acompanhe alterações</h2><p>astra watch verifica o subconjunto nativo e reaproveita resultados durante a sessão. Alterar uma assinatura ou importação pode invalidar outras funções. O comando não grava executáveis nem mantém cache entre sessões.</p><pre><code data-lang="shell">astra watch main.mika
 astra watch main.mika --once --target linux-x86_64</code></pre>
 <h2 id="virtual-tests">Teste com arquivos e relógio virtuais</h2><p>Execute o exemplo da raiz do repositório. As gravações ficam em memória; arquivos ausentes não são procurados no sistema real. sleep_ms avança o relógio virtual sem esperar.</p><p>Os arquivos indicados em --file alimentam caminhos virtuais. Alterações não atingem os arquivos de origem. Use --time-ms para fixar a hora inicial e repetir os cenários independentemente do relógio real.</p><pre><code data-lang="shell">astra test examples/mikasa/dev-tools/services.mika --time-ms 1700000000000 --file input.txt=examples/mikasa/dev-tools/input.txt</code></pre>

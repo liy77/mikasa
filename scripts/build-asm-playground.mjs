@@ -22,7 +22,7 @@ crate-type = ["cdylib"]
 path = "bridge.rs"
 [dependencies]
 mikasa_asm = { path = "dist/rust/__mikasa__/std/asm" }
-wasmparser = { version = "=0.252.0", default-features = false, features = ["std", "validate", "features", "simd"] }
+wasmparser = { version = "=0.252.0", default-features = false, features = ["std", "validate", "features", "simd", "component-model"] }
 [profile.release]
 opt-level = "z"
 lto = true

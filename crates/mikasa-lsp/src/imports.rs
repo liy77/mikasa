@@ -493,7 +493,7 @@ pub fn precise_project(dir: Option<&Path>) -> bool {
                 return false;
             }
             let value = value.split('#').next().unwrap_or("").trim();
-            matches!(value, "\"precise\"" | "'precise'")
+            matches!(value, "\"rust\"" | "'rust'" | "\"precise\"" | "'precise'")
         })
 }
 

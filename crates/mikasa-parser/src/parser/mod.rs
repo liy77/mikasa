@@ -6131,8 +6131,9 @@ impl Parser {
     fn std_module_crate_deps(name: &str) -> &'static [&'static str] {
         match name {
             "asm" => &[
+                "asm-kit@=0.3.0+riscv_v+sve",
                 "wat@=1.252.0",
-                "wasmparser@!=0.252.0+std+validate+features+simd",
+                "wasmparser@!=0.252.0+std+validate+features+simd+component-model",
             ],
             "http" => &["ureq@2", "serde_json@1"],
             "json" => &["serde_json@1"],

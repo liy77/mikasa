@@ -145,12 +145,32 @@ Aritmetica inteira portavel checada e saturada. Err(1) indica overflow, Err(2) d
 
 ## asm
 
-Monte código de máquina e WebAssembly em Mikasa sem @js ou montador externo. As sete APIs retornam bytes na ordem de emissão. O limite de entrada é 65.536 bytes UTF-8. Fora do WAT, separe instruções com espaços, quebras de linha ou ponto e vírgula e use decimais com sinal ou hexadecimais com 0x. O caractere # inicia um comentário de linha, exceto em imediatos ARM.
+Use `assemble_target` para montar código de máquina e `assemble_wat` para WebAssembly. Ambas devolvem os bytes em ordem de emissão. Native, VM, JIT e Rust gerado usam o mesmo montador, sem @js. A montagem não executa o código gerado.
+
+- [`func Result<Vec<int>,int> assemble_target(target: &str, source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_wat.mika#L35)
+- [`func Result<Vec<int>,int> assemble_wat(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_wat.mika#L27)
+- [`func Result<Vec<int>,int> assemble_component(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_wat.mika#L31)
+
+### Arquiteturas
+
+`assemble_target("arm64", "mov x0, #3; again: sub x0, x0, #1; cbnz x0, again; ret")` resolve o rótulo local e gera 16 bytes. Use uma instrução por linha ou separe por ponto e vírgula. O montador aceita trechos sem retorno final.
+
+| Alvo | Exemplos de recursos |
+| --- | --- |
+| x86, x64 | Pilha, endereçamento indexado e saltos. Em x64, SSE, AVX e AVX-512 |
+| arm32, thumb | A32 e Thumb, registradores, pilha e desvios |
+| arm64 | AArch64, ponto flutuante, NEON e SVE |
+| rv32, rv64 | RISC-V, instruções inteiras, ponto flutuante e vetores |
+
+A cobertura de instruções segue [asm-kit 0.3](https://docs.rs/asm-kit/0.3.0/asm_kit/). O resultado é binário bruto, sem linkedição. O alvo seleciona a codificação dos bytes. Para compilar o próprio programa Mikasa, use `mikasa build`.
+
+### Montadores compactos
+
+Estas funções continuam disponíveis para AOT independente. Aceitam até 65.536 bytes de entrada. As regras de retorno e operandos abaixo se aplicam a elas.
 
 - [`func Result<Vec<int>,int> assemble_x64(src: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L287)
 - [`func Result<Vec<int>,int> assemble_wasm_fn(src: &str, params: int, locals: int, bits: int)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L641)
 - [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L821)
-- [`func Result<Vec<int>,int> assemble_wat(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_wat.mika#L3)
 - [`func Result<Vec<int>,int> assemble_arm64(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_targets.mika#L219)
 - [`func Result<Vec<int>,int> assemble_arm32(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_targets.mika#L222)
 - [`func Result<Vec<int>,int> assemble_riscv64(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_targets.mika#L225)
@@ -181,13 +201,22 @@ Os montadores de largura fixa retornam instruções em ordem little-endian. Use 
 
 **RISC-V (subconjunto RV64IM)** usa x0–x31, zero, ra e a0–a7. Aceita add, sub, mul, and, or, xor, sll, srl, sra, slt, sltu e imediatos com sinal de 12 bits em addi, andi, ori e xori.
 
-### WebAssembly Text · WAT
+### WebAssembly Text e Component Model
 
-Passe um módulo do núcleo WebAssembly a `assemble_wat`. O parser nativo wat 1.252 e o validador wasmparser 0.252 aceitam sintaxe linear e aninhada, múltiplas funções, tipos, importações, exportações, globais, tabelas, memória, dados, f32/f64 e SIMD v128. O módulo gerado deve caber em 65.536 bytes. As importações não são resolvidas durante a montagem. A API não cobre o Component Model nem propostas desativadas no validador.
+`assemble_wat` aceita tanto `(module …)` quanto `(component …)`. Use `assemble_component` para exigir um componente. Um módulo comum nesse caso devolve Err(2). O parser wat e o validador wasmparser verificam tipos, importações, exportações, instâncias, módulos internos e a ABI canônica. Erros de validação devolvem Err(4).
 
-Teste `mikasa run --services examples/native/assembly_wat.mika` com a CLI atual para AOT nativo com serviços. A VM e o backend Rust também aceitam WAT. Apenas o playground executa automaticamente os módulos compatíveis. O editor aceita até 8 KiB.
+O exemplo `assembly_component.mika` usa `canon lift` para expor um retorno i32 como s32. No playground, edite a interface e confira as contagens públicas. Baixe o componente validado para uso em um runtime compatível. O playground só executa módulos do núcleo compatíveis com a prévia.
 
-[assembly_wat.mika](https://github.com/liy77/mikasa/blob/main/examples/native/assembly_wat.mika) · [assembly_targets.mika](https://github.com/liy77/mikasa/blob/main/examples/native/assembly_targets.mika)
+Texto e binário WAT podem ultrapassar 64 KiB. O tamanho depende da memória disponível. Em Native, VM e JIT a região de transferência compartilha até 31 MiB com outros buffers. A prévia hexadecimal exibe os primeiros 4 KiB e preserva o arquivo inteiro no download.
+
+```sh
+mikasa run examples/native/assembly_component.mika
+astra run examples/native/assembly_component.mika
+mikasa jit examples/native/assembly_component.mika
+astra jit examples/native/assembly_component.mika
+```
+
+[assembly_component.mika](https://github.com/liy77/mikasa/blob/main/examples/native/assembly_component.mika) · [assembly_wat.mika](https://github.com/liy77/mikasa/blob/main/examples/native/assembly_wat.mika) · [assembly_targets.mika](https://github.com/liy77/mikasa/blob/main/examples/native/assembly_targets.mika)
 
 ### WebAssembly · sintaxe abreviada para inteiros
 
@@ -273,7 +302,7 @@ Comparações de vetores emprestados e cópias de intervalos com verificação.
 
 ## derives
 
-Atributo explicito `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]` nas declaracoes suportadas. Rust verifica os limites reais dos traits. Astra nativo implementa os nove derives nomeados em registros nao genericos com int/bool ou registros escalares derivados no mesmo arquivo: defaults, copia por valor, comparacao de campos, hash estavel e debug estrutural. A interface generica de traits do Rust permanece separada; a VM comum rejeita derives explicitos.
+Atributo explicito `#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]` nas declaracoes suportadas. Rust verifica os limites reais dos traits. Mikasa Native implementa os nove derives nomeados em registros nao genericos com int/bool ou registros escalares derivados no mesmo arquivo: defaults, copia por valor, comparacao de campos, hash estavel e debug estrutural. A interface generica de traits do Rust permanece separada; a VM comum rejeita derives explicitos.
 
 [Guia de derives](https://github.com/liy77/mikasa/blob/main/docs/derives.md)
 

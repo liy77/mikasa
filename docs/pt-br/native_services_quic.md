@@ -11,8 +11,8 @@ O módulo `@quic` implementa QUIC v1 real sobre UDP usando Quinn e Rustls TLS 1.
 | Backend | Execução |
 | --- | --- |
 | Astra VM e VM com ownership | Implementação nativa compartilhada, sem transpilação para Rust. |
-| Astra JIT | Mesma implementação; exige Astra compilado com a feature `jit`. |
-| Astra AOT hospedado | Código de máquina x86-64 verificado em processo PE/ELF real, com runtime intermediário via `astra native-services`. |
+| JIT | Mesma implementação; exige Astra compilado com a feature `jit`. |
+| Mikasa Native hospedado | Código de máquina x86-64 verificado em processo PE/ELF real, com runtime intermediário via `astra native-services`. |
 | AOT independente | QUIC exige o runtime intermediário; o modo independente `astra native` não executa esses serviços. |
 
 O AOT hospedado suporta Windows x64 e Linux x86-64. No Windows, `--wsl` executa um ELF, mas os sockets pertencem ao runtime no Windows. Execute apenas programas confiáveis: os serviços acessam a rede do host, não a sandbox protegida. Duas threads Tokio processam os pacotes; as chamadas de serviço são síncronas e limitadas por timeout, e workers nativos não compartilham o estado do serviço. Veja [serviços nativos compartilhados](native-services.md) e [sockets TCP/UDP](native_services_net.md).

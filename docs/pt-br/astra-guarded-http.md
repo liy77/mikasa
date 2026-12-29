@@ -88,7 +88,7 @@ A fonte conferida é traduzida em Wasm e compilada em código de máquina por Wa
 
 ## Perfil AOT nativo hospedado explícito
 
-No Windows ou Linux x86-64, o mesmo código fechado pode rodar com o emissor direto do Astra:
+No Windows ou Linux x86-64, o mesmo código fechado pode rodar com o emissor direto do Mikasa:
 
 ```sh
 mikasa aot-guarded --allow-http-origin http://127.0.0.1:8080 examples/mikasa/guarded-http.mika

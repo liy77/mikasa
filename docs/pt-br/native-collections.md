@@ -2,7 +2,7 @@
 [English](../en/native-collections.md)
 
 O módulo nomeado `generic_collections` adiciona coleções tipadas ao
-backend nativo direto do Astra (Windows PE e Linux ELF x86-64).
+backend nativo direto do Mikasa (Windows PE e Linux ELF x86-64).
 São algoritmos em Mikasa usando o heap de vetores verificado, sem chamadas
 Rust, ponteiros do host, dependência do runtime Rust ou fallback para a VM.
 Os argumentos de tipo são especializados explicitamente. Os tipos nativos

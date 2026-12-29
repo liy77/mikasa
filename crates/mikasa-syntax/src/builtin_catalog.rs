@@ -68,7 +68,7 @@ pub fn documentation(name: &str) -> String {
     let backend = if canonical == "native_gpu" {
         "Astra shared GPU services: real DX12, Vulkan or Metal hardware only; adapter and device availability varies by OS. No CPU fallback. VM, owned VM, JIT and service-backed AOT."
     } else if canonical == "native_shared_int" {
-        "Astra bounded managed i64 values: explicit RcInt owners, non-owning WeakInt tokens, CellInt, RefCellInt and IntBorrow leases; no raw pointers or generic Rust types. VM and hosted AOT. Precise uses actual Rust borrow, rc and cell exports."
+        "Bounded managed i64 values: explicit RcInt owners, non-owning WeakInt tokens, CellInt, RefCellInt and IntBorrow leases; no raw pointers or generic Rust types. Mikasa Native and Astra VM. Direct Rust imports expose borrow, rc and cell."
     } else if canonical == "native_path" {
         "Lexical UTF-8 Path and managed PathBuf using host OS path syntax. Astra VM, owned VM, JIT, service-backed AOT and generated Rust text methods. No filesystem I/O or containment guarantee."
     } else if canonical == "native_cpu" {
@@ -82,7 +82,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_terminal" {
         "Terminal, Color, Style and Key: ANSI palette/RGB foreground and background, text styling, frames/tables/progress, bounded key events, menu and interactive RGB picker with scoped terminal restoration. Plain output for pipes. VM, owned VM, JIT, hosted AOT and Rust."
     } else if canonical == "asm" {
-        "Native assembly for x86-64 (integer, SSE and AVX), ARM32, ARM64 (FP and NEON), RV64 and WebAssembly. Parse and validate WAT core modules without executing code or resolving imports."
+        "Native assembly for x86, x86-64, ARM32, Thumb, ARM64, RV32 and RV64. Assemble and validate WebAssembly core modules and components without executing code or resolving imports."
     } else if canonical == "native_uikit" {
         "Native AOT-first MocidaUI Window with typed menus, navigation, grids, controls and an installed renderer. SignalBridge reads/writes integer, boolean and UTF-8 signals by ID or name; open_mui loads trusted MUI documents. DesktopGlass is a separate click-through Windows overlay using mui-glass-host, not arbitrary HWND capture; other hosts return Unsupported (-13). Scene3D builds strict native Mocida GPU viewports with explicit planar/dynamic shadow profiles; directional depth-map PCF requires matching Win32/D3D12 renderer with map property support. Same API on VM, owned VM, JIT and generated Rust."
     } else if canonical == "native_schema" {
@@ -96,7 +96,7 @@ pub fn documentation(name: &str) -> String {
     } else if canonical == "native_tasks" {
         "Task and Promise objects use bounded native OS workers on Astra (VM, owned VM, JIT, service-backed AOT), and real Tokio tasks on the Rust backend. Arbitrary coroutine callbacks are not supported by the native worker runtime; Rust also provides Tokio async/await. The raw bank opcodes are Astra-only."
     } else if canonical == "native_ai" {
-        "Model clients for Chat Completions, Responses, Anthropic and Gemini: conversations, pictures, tools, JSON objects, embeddings and streams, any number of them at once, with retries and backups. VM, checked VM, JIT, hosted AOT, generated Rust and precise projects."
+        "Model clients for Chat Completions, Responses, Anthropic and Gemini: conversations, pictures, tools, JSON objects, embeddings and streams, any number of them at once, with retries and backups. Mikasa Native, Astra VM, JIT and generated Rust."
     } else if canonical == "native_browser" {
         "Native Chromium/Edge automation over local CDP, with isolated browser profiles, Page/Locator classes, navigation, DOM actions and PNG screenshots. Requires an installed Chromium-based browser. VM, owned VM, JIT, hosted AOT and generated Rust."
     } else if canonical == "native_js" {
@@ -104,7 +104,7 @@ pub fn documentation(name: &str) -> String {
     } else if builtin_imports::is_service(canonical) {
         "Astra shared services: VM, owned VM, optional JIT, and service-backed native AOT. Not Rust transpilation or freestanding AOT."
     } else if NATIVE_MODULES.iter().any(|m| m.name == canonical) {
-        "Direct Astra native Linux x86-64 utility, not Rust transpilation or a portable VM library."
+        "Direct Mikasa Native Linux x86-64 utility, not Rust transpilation or a portable VM library."
     } else if canonical == portable_data::NAME || portable_std::module(canonical).is_some() {
         "Bundled portable library. Backend-specific type restrictions may apply."
     } else {
@@ -305,7 +305,7 @@ fn build(module: &str) -> Library {
                     "list_sorted",
                     "write_text_atomic",
                 ]),
-                "Bounded Astra native/JIT filesystem API",
+                "Bounded Mikasa Native/JIT filesystem API",
             ),
             (
                 "native_easy_io.mika",

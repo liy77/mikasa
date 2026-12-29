@@ -119,7 +119,7 @@ There is no fixed limit on inputs, answers or open requests; close what is done 
 
 ## Precise projects
 
-`import {AiClient, AiEvent} from @ai` also works with `syntax = "precise"`. Add the engine to `properties.kson`: `mikasa-ai = { path = "../mikasa/crates/mikasa-ai" }`. The methods are the same with Rust types and without `close()`: dropping a stream cancels it. A request can hand its events to a function, and a flag of another thread stops it within milliseconds, also while the provider is silent:
+`import {AiClient, AiEvent} from @ai` also works with `syntax = "rust"`. Add the engine to `properties.kson`: `mikasa-ai = { path = "../mikasa/crates/mikasa-ai" }`. The methods are the same with Rust types and without `close()`: dropping a stream cancels it. A request can hand its events to a function, and a flag of another thread stops it within milliseconds, also while the provider is silent:
 
 ```mika
 answer = chat.each(&cancel, |event| {

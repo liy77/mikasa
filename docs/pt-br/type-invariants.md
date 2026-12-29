@@ -37,5 +37,5 @@ não a código estrangeiro ou operações explicitamente inseguras.
 
 O transpiler do Mikasa e o Astra comum verificam a mesma regra.
 O Astra grava structs com invariantes no formato `.ast` v5 e mantém a
-leitura dos formatos anteriores. Astra Native, JIT e `--owned` recusam
+leitura dos formatos anteriores. Mikasa Native, JIT e `--owned` recusam
 cláusulas de invariantes em vez de ignorá-las.

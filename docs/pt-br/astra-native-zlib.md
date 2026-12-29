@@ -1,4 +1,4 @@
-# Zlib no Astra nativo
+# Zlib no Mikasa Native
 
 [English](../en/astra-native-zlib.md)
 

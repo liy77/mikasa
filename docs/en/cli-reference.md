@@ -116,7 +116,7 @@ Commands:
   aot-guarded       Run the guarded HTTP expression subset as hosted Windows or Linux x86-64 machine code
   config            Show the current project settings
   prepare           Explicitly restore Cargo packages and trusted Rust adapters declared in properties.kson
-  jit               Run with the optional Astra JIT (default: project entry or main.mika)
+  jit               Run with the optional JIT (default: project entry or main.mika)
   verify            Prove selected straight-line integer checks without executing the program
   proof             Type-check a bounded proof file without executing Mikasa
   fix               Explain a checked Astra borrow conflict without editing source
@@ -124,7 +124,7 @@ Commands:
   doctor            Check the project, Cargo and rustc without changing files
   js-lib            Build a real native Node-API addon from Mikasa functions [aliases: napi]
   c-lib             Build a host C static library and header from Mikasa functions
-  port-rust         Port Rust sources to precise Mikasa, proving each port lossless by a round trip
+  port-rust         Port Rust sources to Mikasa for generated Rust and verify the round trip
   package           Manage pinned Mikasa source packages (shared cache)
   init              Scaffold a new Mikasa project (properties.kson, main.mika, .gitignore) — no cargo needed
   install           Register dependencies; @cargo/NAME[@VERSION] downloads through Cargo into the shared cache without compiling. Bare names retain registry metadata mode.
@@ -193,7 +193,7 @@ Options:
       --target <TARGET>
           Native target (host by default); Rust target with --backend rust
       --backend <backend>
-          Execution backend (default: native) [possible values: native, vm, rust, jit]
+          Execution backend (default: native) [possible values: native, vm, jit, rust]
       --owned
           Check local heap ownership with --backend vm
       --services
@@ -337,7 +337,7 @@ Entry: main.mika
 Output directory: ./dist
 Release: false
 Rust target: host
-Astra native target: host
+Mikasa Native target: host
 Astra watch interval: default
 ```
 
@@ -465,7 +465,7 @@ Options:
 
 ## mikasa jit
 
-Run with the optional Astra JIT (default: project entry or main.mika)
+Run with the optional JIT (default: project entry or main.mika)
 
 **Practical example**
 
@@ -484,7 +484,7 @@ mikasa jit main.mika --repeat 2
 
 <!-- cli-help:start -->
 ```text
-Run with the optional Astra JIT (default: project entry or main.mika)
+Run with the optional JIT (default: project entry or main.mika)
 
 Usage: mikasa jit [OPTIONS] [FILE]
 
@@ -660,7 +660,7 @@ Release: false
 Rust target: host
 [… 4 lines omitted …]
 Astra VM: built in
-Astra native targets: linux-x86_64, windows-x86_64
+Mikasa Native targets: linux-x86_64, windows-x86_64
 ```
 
 <!-- cli-help:start -->
@@ -754,11 +754,11 @@ Options:
 
 ## mikasa port-rust
 
-Port Rust sources to precise Mikasa, proving each port lossless by a round trip
+Port Rust sources to Mikasa for generated Rust and verify the round trip
 
 **Practical example**
 
-Check Rust → Mikasa Precise conversion without writing files.
+Check Rust → Mikasa with generated Rust conversion without writing files.
 
 ```sh
 mikasa port-rust helper.rs --check
@@ -773,7 +773,7 @@ ok   helper.rs
 
 <!-- cli-help:start -->
 ```text
-Port Rust sources to precise Mikasa, proving each port lossless by a round trip
+Port Rust sources to Mikasa for generated Rust and verify the round trip
 
 Usage: mikasa port-rust [OPTIONS] <FILE|DIR>...
 
@@ -1509,7 +1509,7 @@ Arguments:
 
 Options:
   -o, --output <output>    Output executable path; directory for Rust or Node-API builds
-      --backend <backend>  Execution backend (default: native) [possible values: native, vm, rust, jit]
+      --backend <backend>  Execution backend (default: native) [possible values: native, vm, jit, rust]
       --owned              Build checked source artifact with --backend vm
   -r, --release            Compile in release mode
       --debug              Use debug mode even if the project defaults to release
@@ -1709,7 +1709,7 @@ Options:
       --miri               Transpile + run the Rust verifier (Miri). Needs cargo/rustup; pass a single .mika file.
       --no-miri            Heavy path without Miri: transpile + cargo check (type/borrow only)
       --target <TARGET>    Evaluate source configuration for this target
-      --backend <backend>  Check the selected backend, instead of fast source diagnostics [possible values: native, rust, vm]
+      --backend <backend>  Check the selected backend, instead of fast source diagnostics [possible values: native, vm, rust]
   -h, --help               Print help
 ```
 <!-- cli-help:end -->

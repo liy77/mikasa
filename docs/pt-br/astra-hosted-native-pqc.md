@@ -2,7 +2,7 @@
 
 [English](../en/astra-hosted-native-pqc.md)
 
-O perfil experimental compila um arquivo verificado para código de máquina em um PE Windows ou ELF Linux x86-64, com o emissor direto do Astra. O processo Astra confiável usa o provedor AWS-LC para ML-KEM-768. Não usa VM, JIT ou transpilação para Rust, nem torna `pqc` disponível em `astra native` independente. No Windows x86-64, o padrão é PE nativo; `--wsl` escolhe um ELF Linux no Ubuntu WSL. No Linux x86-64, o padrão é ELF.
+O perfil experimental compila um arquivo verificado para código de máquina em um PE Windows ou ELF Linux x86-64, com o emissor direto do Mikasa. O processo Astra confiável usa o provedor AWS-LC para ML-KEM-768. Não usa VM, JIT ou transpilação para Rust, nem torna `pqc` disponível em `astra native` independente. No Windows x86-64, o padrão é PE nativo; `--wsl` escolhe um ELF Linux no Ubuntu WSL. No Linux x86-64, o padrão é ELF.
 
 ~~~sh
 astra native-hosted-pqc --allow-ml-kem768 --trace examples/mikasa/ml-kem-768-hosted-aot.mika

@@ -53,4 +53,4 @@ Use `-o DIR` para escolher a pasta de saída. Sem ele, a saída usa
   fronteira C. Não é um mecanismo de recuperação de erros nem uma
   sandbox para código não confiável.
 
-O comando usa o alvo da máquina e não é o backend AOT do Astra.
+O comando usa o alvo da máquina e não é o backend AOT do Mikasa.

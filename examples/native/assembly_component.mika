@@ -1,0 +1,21 @@
+import { assemble_component, assemble_wat, assemble_target } from @asm
+
+func main() {
+    // Lift the core result into the component's public interface.
+    match assemble_component("(component   (core module     (func (export \"answer\") (result i32)       i32.const 42))   (core instance (instantiate 0))   (func (result s32)     (canon lift (core func 0 \"answer\")))   (export \"answer\" (func 0)))") {
+        Ok(component) => {
+            println(component.len())
+            println(component[4])
+        }
+        Err(code) => { println(0-code) }
+    }
+    match assemble_wat("(module (func (export \"answer\") (result i32) i32.const 42))") {
+        Ok(core) => { println(core[4]) }
+        Err(reason) => { println(0-reason) }
+    }
+    // A symbolic label and a conditional branch, with no execution.
+    match assemble_target("arm64","mov x0, #3; again: sub x0, x0, #1; cbnz x0, again; ret") {
+        Ok(code_bytes) => { println(code_bytes.len()) }
+        Err(problem) => { println(0-problem) }
+    }
+}

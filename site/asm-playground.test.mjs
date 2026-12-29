@@ -23,6 +23,13 @@ test('all browser templates assemble and integer modules execute with exact resu
     const out=assemble(s.source,s.bits,s.args.length,s.locals);
     assert.ok(Buffer.isBuffer(out),s.name);
     if(s.bits>0||s.bits===-1)assert.equal(run(out,...s.args.map(s.bits===64?BigInt:Number)),outputs[s.id]);
+    else if(s.bits===-5){
+      assert.equal(out.subarray(0,8).toString('hex'),'0061736d0d000100');
+      assert.equal(asm.preview_safe(),0);
+      assert.equal(asm.component_count(false),Number(s.id==='contract'));
+      assert.equal(asm.component_count(true),1);
+    }
+    else if(s.bits<=-6)assert.ok(out.length>0);
     else if(!s.bits)assert.equal(out.at(-1),195);
     else assert.equal(out.length%4,0);
   }
@@ -82,4 +89,32 @@ test('WAT validates without instantiating imports or a start function',()=>{
   const good=assemble('(module (memory 1 2) (func (export "run") (result f32) f32.const 1.5))',-1);
   assert.equal(asm.preview_safe(),1);
   assert.equal(run(good),1.5);
+});
+
+test('WAT and components exceed 64 KiB in both directions and preserve the module kind',()=>{
+  const inner='(memory 2 2) (data (i32.const 0) "'+'x'.repeat(70000)+'") (func (export "run") (result i32) i32.const 69999 i32.load8_u)';
+  const core=assemble('(module '+inner+')',-1);
+  assert.ok(core.length>65536);
+  assert.equal(run(core),120);
+  const source='(component (core module '+inner+'))';
+  const component=assemble(source,-5);
+  assert.ok(component.length>65536);
+  assert.deepEqual(assemble(source,-1),component);
+  assert.equal(asm.preview_safe(),0);
+  assert.equal(assemble('(module)',-5),-2);
+  assert.equal(assemble('(component (core module (func (result i32) f32.const 1)))',-5),-4);
+  assert.ok(assemble('(component)',-5).length===8);
+});
+test('extended assembly handles seven instruction sets and rejects unsupported operands',()=>{
+  const expected={
+    x86stack:'5589e58b450883c0075dc3',avx512:'62f1744858c2c3',x64index:'8b44b708c3',
+    armstack:'10402de92840a0e3020084e21080bde8',thumb:'232007307047',
+    armloop:'600080d2000400d1e0ffffb5c0035fd6',armsve:'e0e398252000a204c0035fd6',
+    rv32:'130530001305f5ffe31e05fe67800000',rvfloat:'53f0200067800000',rvvector:'d780210267800000'
+  };
+  for(const [id,bytes] of Object.entries(expected)){
+    const s=asmSamples(false).find(s=>s.id===id);
+    assert.equal(assemble(s.source,s.bits).toString('hex'),bytes,id);
+    assert.ok(assemble('unknown_op xyz',s.bits)<0);
+  }
 });

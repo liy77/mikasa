@@ -153,10 +153,8 @@ impl ServiceState {
             700..=735 | 745..=749 => self.system.invoke(op, args, bank),
             1400..=1431 | 1433..=1434 => self.system.invoke(op, args, bank),
             1555 => {
-                let [offset, length, capacity, 0] = args else {
-                    return Ok(-1);
-                };
-                if !(1..=65536).contains(&length) || capacity != 65536 {
+                let [offset, length, capacity, mode] = args;
+                if !(1..=capacity).contains(&length) || capacity > (BANK_SIZE - BANK_FLOOR) as i64 {
                     return Ok(-1);
                 }
                 let Ok(start) = usize::try_from(offset) else {
@@ -169,10 +167,23 @@ impl ServiceState {
                 let Ok(text) = std::str::from_utf8(&region[..length as usize]) else {
                     return Ok(-2);
                 };
-                match asm_wat::assemble_wat(text) {
+                let result = match mode {
+                    0 => asm_wat::assemble_wat(text),
+                    1 => asm_wat::assemble_component(text),
+                    2..=8 => {
+                        let arch = ["x86", "x64", "arm32", "thumb", "arm64", "rv32", "rv64"]
+                            [(mode - 2) as usize];
+                        asm_wat::assemble_target(arch, text)
+                    }
+                    _ => return Ok(-2),
+                };
+                match result {
                     Err(code) => Ok(-code),
                     Ok(bytes) => {
                         let n = bytes.len();
+                        if n > region.len() {
+                            return Ok(n as i64);
+                        }
                         for (dest, byte) in region.iter_mut().zip(bytes) {
                             *dest = byte as u8;
                         }

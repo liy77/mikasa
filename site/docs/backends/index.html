@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <meta name="description" content="Choose the Mikasa Rust backend, Astra VM or direct Astra native compilation.">
+  <meta name="description" content="Run with Mikasa Native, Astra VM, JIT or generated Rust.">
   <title>Backends | Mikasa</title>
   <link rel="canonical" href="https://liy77.github.io/mikasa/docs/backends/">
   <link rel="icon" type="image/png" href="../../assets/mikasa-bird.png">
@@ -94,7 +94,7 @@
       <ul>
         <li><strong>Deploy the binary, not the toolchain.</strong> Standalone output is an ELF or PE executable. It does not embed Astra, a VM or the Rust runtime. Native emission does not invoke Cargo or an external linker.</li>
         <li><strong>Predictable checks.</strong> Supported arithmetic, contracts, bounds and effects retain their checks in machine code. Unsupported native source is rejected instead of silently switching engines.</li>
-        <li><strong>Small outputs and quick feedback.</strong> A recorded Linux x86-64 arithmetic size pilot produced 935 B and 838 B Mikasa binaries (two particular programs). A separate 512-function compilation study recorded a median of 4.18 ms for Astra AOT, 57.44 ms for checked C23 and 70.55 ms for Rust. These are historical, workload-specific measurements, not universal size or speed guarantees.</li>
+        <li><strong>Small outputs and quick feedback.</strong> A recorded Linux x86-64 arithmetic size pilot produced 935 B and 838 B Mikasa binaries (two particular programs). A separate 512-function compilation study recorded a median of 4.18 ms for Mikasa Native, 57.44 ms for checked C23 and 70.55 ms for Rust. These are historical, workload-specific measurements, not universal size or speed guarantees.</li>
       </ul>
       <p>Inspect the <a href="../native-size/">size receipt and reproduction commands</a>, the <a href="../benchmarks/">benchmark methodology and results</a>, and the <a href="https://github.com/liy77/mikasa/tree/main/scripts/benchmarks/">benchmark sources</a>. Compile time is distinct from runtime.</p>
       <h2 id="run-and-build">Build and run native</h2>
@@ -119,10 +119,10 @@ mikasa run main.mika</code></pre>
       <div class="table-scroll"><table>
         <thead><tr><th scope="col">Path</th><th scope="col">Use it for</th><th scope="col">Command and runtime</th></tr></thead>
         <tbody>
-          <tr><th scope="row">Standalone AOT (default)</th><td>Independent executables using supported native operations</td><td><code>mikasa build main.mika</code>; no Astra runtime needed by the resulting binary.</td></tr>
-          <tr><th scope="row">Hosted AOT</th><td>Managed libraries that need host services, e.g. supported path, filesystem, HTTP or cryptography operations</td><td><code>mikasa run --services main.mika</code> or <code>astra native-services main.mika</code>; executes machine code with a companion broker, not an interpreter.</td></tr>
-          <tr><th scope="row">Astra VM</th><td>Interpretation or portable .ast artifacts</td><td><code>mikasa run --backend vm main.mika</code>; <code>mikasa build --backend vm main.mika -o hello.ast</code> requires Astra at execution.</td></tr>
-          <tr><th scope="row">Optional JIT</th><td>In-process compilation, where supported</td><td><code>mikasa run --backend jit main.mika</code>; requires an SDK with the JIT feature.</td></tr>
+          <tr><th scope="row">Mikasa Native (AOT, default)</th><td>Independent executables using supported native operations</td><td><code>mikasa build main.mika</code>; no Astra runtime needed by the resulting binary.</td></tr>
+          <tr><th scope="row">Hosted AOT</th><td>Managed libraries that need host services, e.g. supported path, filesystem, HTTP or cryptography operations</td><td><code>mikasa run --services main.mika</code>; executes machine code with a companion broker, not an interpreter.</td></tr>
+          <tr><th scope="row">Astra VM</th><td>Interpretation or portable .ast artifacts</td><td><code>astra run main.mika</code>; <code>mikasa build --backend vm main.mika -o hello.ast</code> requires Astra at execution.</td></tr>
+          <tr><th scope="row">JIT</th><td>Compile at runtime</td><td><code>mikasa jit main.mika</code> / <code>astra jit main.mika</code></td></tr>
           <tr><th scope="row">Optional Rust interoperability</th><td>Rust/Cargo dependencies or features specific to that backend</td><td><code>mikasa run --backend rust main.mika</code> with Cargo in a configured project; <code>mikasa build --backend rust</code> emits Rust for CLI projects.</td></tr>
         </tbody>
       </table></div>

@@ -2,7 +2,7 @@
 
 [Português (Brasil)](../pt-br/astra-csv.md)
 
-Astra compiles the CSV module and example CLI into a standalone Linux x86-64 ELF. Both reading and writing are implemented in [Mikasa](../../std/native/csv.mika). The executable uses no VM, Cargo, rustc, shell, dynamic libraries or external CSV command.
+Mikasa compiles the CSV module and example CLI into a standalone Linux x86-64 ELF. Both reading and writing are implemented in [Mikasa](../../std/native/csv.mika). The executable uses no VM, Cargo, rustc, shell, dynamic libraries or external CSV command.
 
 ```sh
 astra native examples/native/csv_filter.mika --target linux-x86_64 -o ./mika-csv

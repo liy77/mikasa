@@ -1,11 +1,11 @@
 # Cobertura da biblioteca padrão no Native AOT
 
-[English](../en/aot-stdlib-coverage.md) · [Biblioteca padrão Rust no Precise](precise-stdlib.md)
+[English](../en/aot-stdlib-coverage.md) · [Biblioteca padrão Rust no Rust gerado](precise-stdlib.md)
 
-O Native AOT do Astra é o caminho principal de execução do Mikasa. Sua biblioteca
+O Native AOT do Mikasa é o caminho principal de execução do Mikasa. Sua biblioteca
 padrão própria e verificada permite operações de sistemas, dados e aplicações sem
 gerar Rust. A tabela indica o perfil AOT de cada módulo; não garante suporte a
-traits, genéricos, ponteiros ou ABI arbitrários do Rust. O Precise oferece
+traits, genéricos, ponteiros ou ABI arbitrários do Rust. O Rust gerado oferece
 módulos reais do Rust via Cargo como integração opcional.
 
 - **AOT independente:** o programa PE/ELF gerado executa sem interpretador
@@ -33,10 +33,10 @@ módulos reais do Rust via Cargo como integração opcional.
 | @array, @vec, @option, @result, @default, @ops | [Auxiliares de valores e contêineres portáteis](portable-std.md); tipos escalares e vetores suportados, sem genéricos Rust irrestritos. |
 | @task, @future | [Operações Task/Promise hospedadas](native_services_tasks.md); sem Future, executores ou Pin arbitrários do Rust. |
 | @fmt, @primitive, @error, @panic | [Formatação escalar portátil para bytes UTF-8, limites/classificação, códigos de erro e término fatal verificado](portable-std.md). Sem traits genéricos de formatação/erro nem unwind do Rust. |
-| @any, @marker, @pin | Módulos reais no Precise; apagamento arbitrário de tipos, marker traits, pinning e módulo de nomes primitivos não estão implementados como módulos nativos. |
+| @any, @marker, @pin | Módulos reais no Rust gerado; apagamento arbitrário de tipos, marker traits, pinning e módulo de nomes primitivos não estão implementados como módulos nativos. |
 | @backtrace, @hint | Backtraces nativos completos e intrínsecos de dica ao compilador permanecem trabalho separado; sem dicas falsas. |
 
 Use os exemplos AOT indicados acima e escolha explicitamente o alvo e perfil.
-Não substitua um build Precise por um teste AOT independente ou hospedado.
-Para mais capacidades Rust no Precise, também é possível usar um caminho Rust
+Não substitua um build com Cargo por um teste AOT independente ou hospedado.
+Para mais capacidades Rust no Rust gerado, também é possível usar um caminho Rust
 normal de importação.

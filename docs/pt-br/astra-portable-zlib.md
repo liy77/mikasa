@@ -27,7 +27,7 @@ A VM e o projeto Rust gerado usam o mesmo codec: compressor nível 1 de miniz_ox
 a biblioteca e roda sem Cargo; o transpiler só adiciona a dependência
 ao projeto Rust quando a fonte importa `zlib_bytes`.
 
-No Astra nativo Linux x86-64, use a [biblioteca Mikasa `zlib`](astra-native-zlib.md)
+No Mikasa Native Linux x86-64, use a [biblioteca Mikasa `zlib`](astra-native-zlib.md)
 baseada no banco de bytes. As duas interfaces interoperam pelo formato
 RFC 1950, mas não usam os mesmos tipos de parâmetro.
 

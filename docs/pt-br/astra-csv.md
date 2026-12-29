@@ -2,7 +2,7 @@
 
 [English](../en/astra-csv.md)
 
-O Astra compila o módulo `csv` e a CLI de exemplo para um ELF independente
+O Mikasa compila o módulo `csv` e a CLI de exemplo para um ELF independente
 em Linux x86-64. Tanto a leitura quanto a escrita são implementadas em
 [Mikasa](../../std/native/csv.mika). O executável gerado não usa a VM, Cargo,
 rustc, shell, bibliotecas dinâmicas ou um comando CSV externo.

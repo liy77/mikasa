@@ -17,7 +17,7 @@ export async function renderAsmPlayground(stage){
       <div class="uikit-grid">
         <div class="uikit-editor">
           <label for="asm-source" class="uikit-column-title"><b data-target></b><span data-signature></span></label>
-          <div class="uikit-code"><div data-uikit-highlight aria-hidden="true"></div><textarea id="asm-source" spellcheck="false" autocapitalize="off" autocomplete="off" maxlength="8192"></textarea></div>
+          <div class="uikit-code"><div data-uikit-highlight aria-hidden="true"></div><textarea id="asm-source" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>
           <div data-inputs></div>
         </div>
         <figure class="uikit-output">
@@ -31,8 +31,8 @@ export async function renderAsmPlayground(stage){
       </div>
       <details class="uikit-help"><summary>${t('How does it work?','Como funciona?')}</summary>
         <p>${t('The Mikasa assembler runs locally as WebAssembly. Edit the source to rebuild. x86-64, ARM and RISC-V output is raw machine code for inspection only. A WebAssembly example runs in a dedicated worker with a time limit and no host imports.','O montador escrito em Mikasa roda localmente como WebAssembly. Edite o código para remontar. O navegador só exibe os bytes x86-64, ARM e RISC-V. Os exemplos WebAssembly rodam em um worker com limite de tempo e sem importações do host.')}</p>
-        <p>${t('Choose a template for the signature and number of local variables. Download the current .bin or .wasm. The editor accepts up to 8 KiB.','Escolha um exemplo para definir a assinatura e a quantidade de variáveis locais. Baixe o arquivo .bin ou .wasm gerado. O editor aceita até 8 KiB.')}</p>
-        <p>${t("WAT accepts complete core modules. To preview, export a scalar run() without arguments, imports, a start section or tables. Declare at most one private memory with an explicit maximum of 16 pages. Other valid modules can still be downloaded.","O WAT aceita módulos completos do núcleo WebAssembly. Para ver o resultado, exporte run() com retorno escalar, sem parâmetros, importações, seção start ou tabelas. Declare no máximo uma memória privada com limite explícito de até 16 páginas. Outros módulos válidos continuam disponíveis para download.")}</p>
+        <p>${t('Choose a template for the signature and number of local variables. Download the current .bin or .wasm. Preview shows the first 4 KiB. The download contains the full binary.','Escolha um exemplo para definir a assinatura e a quantidade de variáveis locais. Baixe o arquivo .bin ou .wasm gerado. A prévia mostra os primeiros 4 KiB. O download contém o binário completo.')}</p>
+        <p>${t("WAT accepts core modules and components. Components are validated and their public imports and exports counted without instantiation. To preview, export a scalar run() without arguments, imports, a start section or tables. Declare at most one private memory with an explicit maximum of 16 pages. Other valid modules can still be downloaded.","O WAT aceita módulos e componentes. O playground valida componentes e conta as importações e exportações públicas sem instanciá-los. Para ver o resultado, exporte run() com retorno escalar, sem parâmetros, importações, seção start ou tabelas. Declare no máximo uma memória privada com limite explícito de até 16 páginas. Outros módulos válidos continuam disponíveis para download.")}</p>
       </details>
     </section>`;
     if(!/<h1\b/.test(html))throw Error('Missing @asm heading');

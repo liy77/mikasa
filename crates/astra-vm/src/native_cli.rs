@@ -351,6 +351,18 @@ pub fn run_source(
     working_dir: &Path,
     args: &[String],
 ) -> Result<i32, String> {
+    run_source_with_libraries(file, name, lock, working_dir, args, false)
+}
+
+/// Allow the Native launcher to link local computation without granting external services.
+pub fn run_source_with_libraries(
+    file: &Path,
+    name: Option<&str>,
+    lock: Option<SourceLockOptions<'_>>,
+    working_dir: &Path,
+    args: &[String],
+    local_libraries: bool,
+) -> Result<i32, String> {
     let host = target(None)?;
     let selected = target(name)?;
     if selected != host {
@@ -361,6 +373,10 @@ pub fn run_source(
         None => kept_artifact(file, selected, false)?,
     };
     if artifact.has_service {
+        if local_libraries && args.is_empty() && lock.is_none() {
+            return crate::hosted_native_services::run_local(artifact.bytes, selected)
+                .map(i32::from);
+        }
         return Err(
             "this program requires the native service companion; use mikasa run --services FILE"
                 .into(),

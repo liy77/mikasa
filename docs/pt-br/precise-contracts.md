@@ -1,6 +1,6 @@
-# Contratos e compilação do Precise
+# Contratos e compilação do Rust gerado
 
-Com `syntax = "precise"`, use contratos em funções escalares síncronas. Escreva expressões Rust sem efeitos colaterais nas cláusulas. O compilador verifica `requires` na entrada e `ensures` em cada retorno normal, inclusive os antecipados. `ghost` guarda um valor de entrada para o contrato. O corpo da função não pode ler essa variável.
+Com `syntax = "rust"`, use contratos em funções escalares síncronas. Escreva expressões Rust sem efeitos colaterais nas cláusulas. O compilador verifica `requires` na entrada e `ensures` em cada retorno normal, inclusive os antecipados. `ghost` guarda um valor de entrada para o contrato. O corpo da função não pode ler essa variável.
 
 ```mikasa
 func i64 step(n: i64)
@@ -13,7 +13,7 @@ func i64 step(n: i64)
 }
 ```
 
-O Precise gera asserções Rust que continuam ativas em release. Evite trabalho caro dentro dos contratos. O otimizador pode remover verificações redundantes.
+O Rust gerado gera asserções Rust que continuam ativas em release. Evite trabalho caro dentro dos contratos. O otimizador pode remover verificações redundantes.
 
 ## Compilação incremental
 

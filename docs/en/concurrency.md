@@ -3,7 +3,7 @@
 [Português (Brasil)](../pt-br/concurrency.md)
 Mikasa exposes real Rust standard-library concurrency primitives in its
 **Rust-transpiled backend**, and hardware atomics plus OS synchronization in the
-**Astra direct-native backend** on Linux and Windows x86-64. No VM counter
+**Mikasa Native backend** on Linux and Windows x86-64. No VM counter
 or ordinary integer is substituted for an atomic. The generated Rust
 library crates use only Rust's standard library (no third-party packages).
 
@@ -62,8 +62,8 @@ flags, locks, one-time initialization and channel communication.
 | --- | --- |
 | Rust transpilation | Real Rust atomics, sharing, threads and synchronization on supported host targets |
 | Astra VM / bytecode | Explicitly rejected |
-| Astra direct native on Linux/Windows x86-64 | Named atomic bank and native scalar sync APIs below; real OS threads |
-| Astra JIT | Explicitly rejected |
+| Mikasa Native on Linux/Windows x86-64 | Named atomic bank and native scalar sync APIs below; real OS threads |
+| JIT | Explicitly rejected |
 | Checked ownership / source package | Explicitly rejected |
 
 Ordinary Rust ownership and `Send`/`Sync` checking applies to this host-backed
@@ -75,7 +75,7 @@ Bare module names `atomic` and `sync` are reserved; a project-local module with
 the same filename must be imported through an explicit file path.
 
 
-In [Precise](precise-stdlib.md), named `@atomic` imports resolve directly to public Rust `std::sync::atomic` items, including real `Ordering` and target-supported atomics. This is a Rust/Cargo profile, not the standalone AOT bank.
+In [direct Rust imports](precise-stdlib.md), named `@atomic` imports resolve directly to public Rust `std::sync::atomic` items, including real `Ordering` and target-supported atomics. This is a Rust/Cargo profile, not the standalone AOT bank.
 
 ## Direct-native atomic bank (ELF and PE, x86-64)
 
@@ -134,7 +134,7 @@ VM, JIT, checked ownership packages and native source locks do not support
 this AOT bank. Atomic reads, writes and fences remain effectful.
 
 
-## Direct-native synchronization (Astra AOT x86-64)
+## Direct-native synchronization (Mikasa Native x86-64)
 
 Import named functions from sync. Astra emits real concurrent OS threads using
 Windows CreateThread/WaitForSingleObject/CloseHandle or Linux clone/futex and a

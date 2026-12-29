@@ -118,13 +118,13 @@ func main() {
 
 Runnable file: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). Prints `200`, `5`, `hello`.
 
-## Precise projects
+## Projects with direct Rust imports
 
-`import {HttpRequest} from @http` also works with `syntax = "precise"`. Add the engine to `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`.
+`import {HttpRequest} from @http` also works with `syntax = "rust"`. Add the engine to `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`.
 
-### Precise methods
+### Methods with direct Rust imports
 
-Precise uses byte slices in place of [Buffer](native_services_buffer.md). Dropping a response closes it. Use `Option` to distinguish missing values from empty ones.
+Generated Rust uses byte slices in place of [Buffer](native_services_buffer.md). Dropping a response closes it. Use `Option` to distinguish missing values from empty ones.
 
 | Method | Behavior |
 |---|---|
@@ -139,7 +139,7 @@ Precise uses byte slices in place of [Buffer](native_services_buffer.md). Droppi
 
 ### HttpStream
 
-In Precise, start() returns an HttpStream. Drop it to cancel pending work.
+In direct Rust imports, start() returns an HttpStream. Drop it to cancel pending work.
 
 | Method | Behavior |
 |---|---|
@@ -177,7 +177,7 @@ The same server classes are available in Astra VM, owned VM, and the service-bac
 Native AOT profile (no Rust transpilation). Build with `astra native-services main.mika`.
 See the [loopback test](../../examples/native/http_server.mika) for a complete
 client/server exchange in one process. Feature-enabled JIT is covered by the same test
-when enabled; generated Rust and Precise do not implement these classes.
+when enabled; generated Rust and direct Rust imports do not implement these classes.
 
 ## HttpServer
 

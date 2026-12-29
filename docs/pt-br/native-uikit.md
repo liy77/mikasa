@@ -2,14 +2,14 @@
 
 [English](../en/native-uikit.md)
 
-Crie interfaces desktop em Mikasa **Native AOT**, com componentes tipados, eventos e sinais reais do Mocida. O código do aplicativo vira código de máquina nativo; o renderer continua um processo especializado. Não é necessário usar Precise. A biblioteca não instala automaticamente o renderer.
+Crie interfaces desktop em Mikasa **Native AOT**, com componentes tipados, eventos e sinais reais do Mocida. O código do aplicativo vira código de máquina nativo; o renderer continua um processo especializado. Não é necessário usar Rust gerado. A biblioteca não instala automaticamente o renderer.
 
 [Primeira janela](#primeira-janela) · [Ciclo de vida](#ciclo-de-vida-da-janela) · [Controles](#controles-e-feedback) · [Layout](#layout-e-composição) · [Anchors](#anchors-e-posicionamento) · [Eventos](#eventos-e-polling) · [Propriedades](#propriedades-json) · [Erros](#limites-e-erros) · [Vidro desktop](#vidro-líquido-sobre-a-área-de-trabalho-windows) · [Host avançado](#integração-avançada-mocida-no-mesmo-processo) · [Capturas](#captura-reproduzível)
 
 | Perfil | Importação | Execução |
 | --- | --- | --- |
 | Native AOT (principal) | `Window`, `SignalBridge`, `DesktopGlass` | Código nativo hospedado; renderer externo compatível. VM, JIT e Rust gerado usam a mesma API. |
-| Host avançado no mesmo processo | APIs emprestadas de `mui-runtime` | Integração opcional Precise; não exigida pelo SignalBridge normal. |
+| Host avançado no mesmo processo | APIs emprestadas de `mui-runtime` | Integração opcional em Rust; não exigida pelo SignalBridge normal. |
 
 ## Primeira janela
 
@@ -399,7 +399,7 @@ Nomes de 1 a 64 bytes seguem identificadores ASCII, começando por letra ou `_`.
 
 ## Integração avançada Mocida no mesmo processo
 
-Um projeto com backend Rust e `syntax = "precise"` pode importar as APIs
+Um projeto com backend Rust e `syntax = "rust"` pode importar as APIs
 **reais** do host do Mocida:
 
 ```mikasa
@@ -421,7 +421,7 @@ a fonte/SDK compatível do Mocida. Declare a dependência explicitamente em
 `properties.kson`, ajustando o caminho para seu checkout:
 
 ```kson
-syntax = "precise"
+syntax = "rust"
 $dependencies
     mui-runtime = { path = "../mocida/mocida-rs/mui-runtime", features = ["desktop-glass"] }
 ```
@@ -440,9 +440,9 @@ O construtor `Window` documentado aqui usa um processo separado. Seu protocolo
 limitado de eventos não pode transferir HWND, uma referência mutável emprestada
 ou callback do host entre processos. As duas importações novas **não** são APIs
 Astra VM/JIT/Native AOT hospedado e não possuem fallback SDL nem simulado;
-um projeto Precise Cargo deve fornecer a dependência nativa compatível.
+um projeto Cargo deve fornecer a dependência nativa compatível.
 Inversamente, o construtor hospedado não vira implicitamente a API no mesmo
-processo em código Precise.
+processo em código Rust.
 
 | API real | Descrição |
 | --- | --- |
@@ -526,7 +526,7 @@ normalmente, -1 falha, -2 handle inválido/expirado, -3 geometria inválida,
 renderizador indisponível. `wait(ms)` respeita o limite temporal do UIKit,
 retornando -12 se o renderizador continuar ativo. Encerre com `close()` ou
 na finalização da execução; o processo depende do pipe do aplicativo.
-Nenhum pixel é retornado por essa API. O import Precise do módulo
+Nenhum pixel é retornado por essa API. O import direto do Rust do módulo
 desktop_glass real do Mocida continua sendo outra interface de host Rust.
 
 ## Viewports Scene3D nativos

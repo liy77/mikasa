@@ -1,12 +1,12 @@
 # Standard library coverage in Native AOT
 
-[Português (Brasil)](../pt-br/aot-stdlib-coverage.md) · [Precise Rust standard library](precise-stdlib.md)
+[Português (Brasil)](../pt-br/aot-stdlib-coverage.md) · [Direct Rust imports](precise-stdlib.md)
 
-Astra Native AOT is the primary execution route for Mikasa. Its own checked
+Mikasa Native is the primary execution route for Mikasa. Its own checked
 standard library makes common systems, data and application operations available
 without generating Rust. This table identifies the available AOT profile for each
 module; it is not a claim that arbitrary Rust traits, generics, pointers or ABIs
-are supported. Precise provides actual Rust modules through Cargo as an optional
+are supported. Direct Rust imports provide actual Rust modules through Cargo as an optional
 interoperability route.
 
 - **Standalone AOT:** the generated PE/ELF program performs the operation
@@ -33,9 +33,9 @@ interoperability route.
 | @array, @vec, @option, @result, @default, @ops | [Portable value and container helpers](portable-std.md); supported scalar and vector lanes, not unrestricted Rust generic types. |
 | @task, @future | [Hosted Task/Promise operations](native_services_tasks.md); not arbitrary Rust Future, executors, or Pin. |
 | @fmt, @primitive, @error, @panic | [Portable scalar formatting to UTF-8 bytes, bounds/classification, explicit error codes and checked fatal termination](portable-std.md). No generic formatting/error traits or Rust panic unwinding. |
-| @any, @marker, @pin | Precise exposes actual Rust modules; arbitrary type erasure, marker traits, pinning and primitive-name module are not implemented as native library modules. |
+| @any, @marker, @pin | Direct Rust imports expose actual Rust modules; arbitrary type erasure, marker traits, pinning and primitive-name module are not implemented as native library modules. |
 | @backtrace, @hint | Full native backtraces and compiler hint intrinsics remain separate work; no no-op hints. |
 
 Use the exact AOT examples linked above, and choose the target/profile explicitly.
-Do not substitute a Precise build for a standalone or hosted AOT test. For
-more Rust capabilities in Precise, an ordinary Rust use path is also available.
+Do not substitute a Cargo build for a standalone or hosted AOT test. For
+more Rust capabilities in direct Rust imports, an ordinary Rust use path is also available.

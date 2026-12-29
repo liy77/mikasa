@@ -211,7 +211,7 @@ mikasa run --backend rust examples/mui/inventory/inventory.mui
 | Mikasa with Cargo | Runs function contracts, field snapshots and invariants through generated Rust. |
 | Ordinary Astra VM | Executes those checks; reads legacy v1 and ordinary v2. Writes v4 for function contracts (including field snapshots) and v5 when type invariants are present. Rebuild with current Astra when an older reader cannot interpret the new syntax. |
 | Astra `--owned` / format v3 | This is checked-source packaging, not normal VM bytecode. It rejects these features. |
-| Astra Native and JIT | Scalar `requires`, `ensures`, `ghost`, and `old(parameter)` run on both backends. A failed check stops the program. `int` and `bool` invariants are checked on construction, assignment, `set_<field>`, and `try_set_<field>`. Field snapshots such as `old(account.balance)` still need the ordinary VM or the Rust backend. |
+| Mikasa Native and JIT | Scalar `requires`, `ensures`, `ghost`, and `old(parameter)` run on both backends. A failed check stops the program. `int` and `bool` invariants are checked on construction, assignment, `set_<field>`, and `try_set_<field>`. Field snapshots such as `old(account.balance)` still need the ordinary VM or the Rust backend. |
 
 ```sh
 astra build examples/mikasa/contracts-combined.mika -o checked.ast

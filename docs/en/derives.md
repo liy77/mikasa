@@ -59,7 +59,7 @@ The Rust transpiler supports the derives above. Rust compilation verifies trait
 bounds; Mikasa check recognizes derive declarations and rejects malformed or
 misplaced attributes.
 
-The checked Astra native AOT compiler supports explicit derives on a
+The checked Mikasa Native (AOT) compiler supports explicit derives on a
 non-generic named struct with int/bool fields and nested scalar records
 declared and explicitly derived in the same source file. Every requested
 trait is verified on the fields, including its prerequisite traits, even

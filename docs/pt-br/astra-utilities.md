@@ -32,7 +32,7 @@ de leitura. Não isolam a operação de alterações concorrentes na árvore.
 
 ## grep independente, escrito em Mikasa
 
-Em Linux x86-64, o Astra compila [`grep.mika`](../../examples/native/grep.mika)
+Em Linux x86-64, o Mikasa compila [`grep.mika`](../../examples/native/grep.mika)
 para um ELF independente. O executável usa operações nativas de leitura e
 escrita com limites, sem VM, Cargo, rustc ou subprocessos:
 

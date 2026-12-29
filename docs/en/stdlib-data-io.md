@@ -2,57 +2,31 @@
 
 [Português (Brasil)](../pt-br/stdlib-data-io.md)
 
-## Choose the API for your backend
+## Run with Mikasa Native
 
-Compatibility is per API and route, not per language name. A Rust-generated executable is not the Astra direct-native backend. The JIT runs a separate checked Wasm subset and requires the `jit` build feature. Success in one route or a silent VM fallback does not certify another.
+Mikasa compiles to machine code by default. Start with `mikasa run main.mika`. Use `mikasa build main.mika` to produce the executable.
 
-| API family | Mikasa · generated Rust | Astra · VM | Astra · direct native (AOT) | Astra · JIT |
-| --- | --- | --- | --- | --- |
-| Native OS byte-bank I/O, env/process, IPv4 TCP/UDP | Not this API | Not this API | Windows x86-64 PE and Linux ELF; bounded byte bank and client sockets [limits](astra-native-streams.md) | Not this API |
-| Time | Legacy scalar time APIs | Legacy scalar time APIs | Real wall/monotonic clocks, checked sleep, typed Duration/Instant/SystemTime [limits](native-time.md) | New typed helpers not ported |
-| Generic collections | Rust companion module | int/bool scalar lanes | Open-addressed HashMap/HashSet, circular VecDeque and scalar iterators [limits](native-collections.md) | Not verified for this expansion |
-| Native numeric and collection helpers | Seven portable modules | Named portable modules | Windows PE and Linux ELF executed | Not verified for this expansion |
-| Atomic and synchronization | Rust atomic and generic sync types; named bank functions | Rejected | Seven SeqCst bank functions plus four named relaxed/acquire/release operations and 44 named scalar sync imports; real OS threads, 64 workers, scoped guards and typed Arc; [limits](concurrency.md) | Rejected |
-| Typed JSON · `json.decode`, `lookup` | Supported | Ordinary source VM and ordinary VM artifact | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | Named read operations, including `as_float` and `object_keys` |
-| CSV in memory · `csv_text` | Supported | Ordinary source VM and ordinary VM artifact | `parse`, `stringify`, and `normalize` | Parses and stringifies read-only tables; no matrix construction |
-| Hosted lookup of one literal CSV cell · `hosted_csv` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile |
-| Hosted CSV tables · `csv_text` profile | Not this profile | Not this profile | PE and ELF: edit cells/rows and stringify | Not this profile |
-| Portable byte-based CSV table · `portable_csv_table.mika` | Fixture verified | Verified | Executed in PE and ELF without a host | Not verified in this matrix |
-| Owned text and collection helpers · `text_data` | Supported | Ordinary VM | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `utf8_from_bytes`, `stable_unique_ints` | Five functions; direct call with `.unwrap()` or restricted `match` |
-| Portable text, CSV and path checks · `portable_data` | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
-| Portable UTF-8 byte extraction · `portable_data` | Verified | Ordinary VM, with explicit `match` | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
-| Bounded JSON atoms · `portable_json.mika` file | Verified | Ordinary VM verified | Windows PE and Linux ELF executed | Feature-enabled Windows JIT executed |
-| Hosted JSON documents · `hosted_json` | Not available | Not available | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not available |
-| Portable JSON lookup · `portable_json_locate` | Fixture verified | Verified | Executed in PE and ELF without a host | Fixture verified |
-| Portable UTF-8 slice · `std/utf8.mika` source import | Supported | Ordinary VM | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper |
-| Bounded files · `fs` | Supported with real host paths | Ordinary VM; supported virtual cases via `astra test` | Named `join_path`, `read_text_bounded`, `list_sorted`, and `write_text_atomic` on Windows PE and Linux ELF | Named bounded functions on the feature-enabled JIT |
-| Hosted read of one UTF-8 file · `hosted_file` | Not this profile | Not this profile | Hosted Windows x86-64 PE and Linux x86-64 ELF | Feature-enabled `astra jit-hosted-file` only |
-| Hosted listing and atomic write · `hosted_file` | Not this profile | Not this profile | PE/ELF with separate grants and no fallback | Not available |
-| Guarded HTTP · `http_guarded` | Restricted `mikasa run-guarded-rust` only | Only `astra run-guarded` with an origin grant | Hosted Windows PE and Linux ELF; `mikasa aot-guarded` only | Feature-enabled `mikasa jit-guarded` only |
-| ML-KEM-768 · `pqc` | Supported via the provider | Ordinary source VM only | Not supported | Not supported |
-| Hosted ML-KEM-768, closed profile | Not this profile | Not this profile | Windows PE and Linux ELF; authorized `native-hosted-pqc` | Explicitly authorized `astra jit-pqc` only |
+| Execution | Command | Use |
+| --- | --- | --- |
+| Mikasa Native (AOT) | `mikasa run main.mika` | Default native compilation |
+| Astra VM | `astra run main.mika` | Interpretation and .ast artifacts |
+| JIT | `mikasa jit main.mika` | Also available with `astra jit main.mika` |
+| Mikasa · generated Rust | `mikasa run --backend rust main.mika` | Configured project with Cargo |
 
-The matrix refers to the named APIs, not analogous replacements. A link to a narrower native example does not make the buffered or host-backed API available.
+Keep the same import across the four paths. For example, `@asm` uses one implementation to assemble WAT and validate the binary. Save this example in `main.mika`. The result is 8, the size of an empty component.
 
-### Verify compatibility at its actual entry point
+```mikasa
+import { assemble_component } from @asm
 
-- Use the same source, inputs, and expected output on each requested route. Include malformed input and cap/permission failures; unsupported imports must fail before writing an artifact or silently using another backend.
-- For generated Rust, verify the CLI generated and built its Rust project; `mikasa run --backend rust` requires Cargo; there is no VM fallback. Explicit VM is `astra run`. For direct native, use `astra build --native main.mika --target linux-x86_64 -o main` and execute the artifact on its target OS. Cross-emission or a file header alone is not execution.
-- The standard tagged SDK does not enable JIT. On x86-64 Linux or Windows, build Astra from the same source revision with `--features jit` and run that binary's `astra jit`. A disabled-feature diagnostic is not a JIT test. Use the [JIT guide](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md) for the supported runtime profile.
-- Guarded HTTP tests use a disposable loopback responder, deny before opening a socket, allow only a single approved origin, and verify deadline, body limits and no redirects. The test does not authorize real remote requests. Provider tests exercise local functional agreement and error cases without logging private, shared or derived material.
-
-Use binaries from the same checkout revision for targeted checks. Substitute the actual executable paths (including .exe on Windows). Tests that deliberately refuse a route confirm the rejection, not positive support.
-
-```sh
-python tests/stdlib_data_cli.py --mikasa path-to-mikasa --astra path-to-astra
-node scripts/check-text-data.mjs path-to-mikasa path-to-astra
-python tests/portable_files_cli.py --mikasa path-to-mikasa --astra path-to-astra
-cargo test --locked -p astra-vm --test native_heap_cli utf8_validation
-cargo test --locked -p astra-vm --test guarded_http_cli
-cargo test --locked -p mikasa --features jit --test mikasa_guarded_rust_cli
-cargo test --locked -p astra-vm --features jit --test jit_cli
-python tests/pqc_cli.py --mikasa path-to-mikasa --astra path-to-astra
+func main() {
+    match assemble_component("(component)") {
+        Ok(bytes) => { println(bytes.len()) }
+        Err(code) => { println(0-code) }
+    }
+}
 ```
+
+Native automatically loads local support for assembly, math, buffers, compression, formats and effects. Use `mikasa run --services main.mika` for trusted programs that need external access. Use `--no-services` to require standalone execution.
 
 ## 1. Read typed data and complete UTF-8 characters
 
@@ -292,7 +266,7 @@ cargo test --locked -p astra-vm --features jit --test jit_hosted_file_cli
 
 Use `http_guarded.get_text(url, timeout_ms, max_bytes)` through the Astra VM's `run-guarded` entry point. This is a separate client from the legacy `http` module, not a global permission toggle. It starts denied; grant only the origin required by an authorized request.
 
-Use `astra run-guarded` for the VM. The separate `mikasa run-guarded-rust` route compiles only a closed one-request example with a literal URL and limits, then brokers the request through the same guarded launcher. It is not ordinary `mikasa run --backend rust`, general Rust transpilation, standalone Astra AOT or ordinary JIT, a standalone HTTP executable, or an OS sandbox. The launcher retains the grant; the compiled example receives only the bounded result. Use a trusted Rust compiler and linker for this route.
+Use `astra run-guarded` for the VM. The separate `mikasa run-guarded-rust` route compiles only a closed one-request example with a literal URL and limits, then brokers the request through the same guarded launcher. It is not ordinary `mikasa run --backend rust`, general Rust transpilation, standalone Mikasa Native or ordinary JIT, a standalone HTTP executable, or an OS sandbox. The launcher retains the grant; the compiled example receives only the bounded result. Use a trusted Rust compiler and linker for this route.
 
 For JIT, use `mikasa jit-guarded` with the `jit` feature enabled. The Rust and JIT profiles accept the same closed subset: one call with a literal URL and limits. The JIT compiles to Wasm and executes Cranelift machine code, with the grant and network held by the host. It does not use an interpreter, Cargo, or a Rust compiler, and does not change ordinary `mikasa jit` or standalone AOT. Without a grant it returns `http_denied` without connecting.
 
@@ -402,3 +376,32 @@ VM, standalone Linux ELF (empty PATH), and generated Rust. Both x86-64
 artifacts were emitted: ELF 30,088 bytes (29.38 KiB), PE 31,232 bytes
 (30.50 KiB). This is executable file size, not RAM or timing; the PE was
 not executed in this Linux verification.
+
+## Coverage by operation
+
+| API family | Mikasa Native (AOT) | Astra VM | JIT | Mikasa · generated Rust |
+| --- | --- | --- | --- | --- |
+| @asm · WAT, Component Model | assemble_wat | assemble_wat | assemble_wat | assemble_wat |
+| Native OS byte-bank I/O, env/process, IPv4 TCP/UDP | Windows x86-64 PE and Linux ELF; bounded byte bank and client sockets [limits](astra-native-streams.md) | Not this API | Not this API | Not this API |
+| Time | Real wall/monotonic clocks, checked sleep, typed Duration/Instant/SystemTime [limits](native-time.md) | Legacy scalar time APIs | New typed helpers not ported | Legacy scalar time APIs |
+| Generic collections | Open-addressed HashMap/HashSet, circular VecDeque and scalar iterators [limits](native-collections.md) | int/bool scalar lanes | Not verified for this expansion | Rust companion module |
+| Native numeric and collection helpers | Windows PE and Linux ELF executed | Named portable modules | Not verified for this expansion | Seven portable modules |
+| Atomic and synchronization | Seven SeqCst bank functions plus four named relaxed/acquire/release operations and 44 named scalar sync imports; real OS threads, 64 workers, scoped guards and typed Arc; [limits](concurrency.md) | Rejected | Rejected | Rust atomic and generic sync types; named bank functions |
+| Typed JSON · `json.decode`, `lookup` | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | Ordinary source VM and ordinary VM artifact | Named read operations, including `as_float` and `object_keys` | Supported |
+| CSV in memory · `csv_text` | `parse`, `stringify`, and `normalize` | Ordinary source VM and ordinary VM artifact | Parses and stringifies read-only tables; no matrix construction | Supported |
+| Hosted lookup of one literal CSV cell · `hosted_csv` | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile | Not this profile | Not this profile |
+| Hosted CSV tables · `csv_text` profile | PE and ELF: edit cells/rows and stringify | Not this profile | Not this profile | Not this profile |
+| Portable byte-based CSV table · `portable_csv_table.mika` | Executed in PE and ELF without a host | Verified | Not verified in this matrix | Fixture verified |
+| Owned text and collection helpers · `text_data` | `scalar_count`, `scalar_slice`, `utf8_to_bytes`, `utf8_from_bytes`, `stable_unique_ints` | Ordinary VM | Five functions; direct call with `.unwrap()` or restricted `match` | Supported |
+| Portable text, CSV and path checks · `portable_data` | Windows PE and Linux ELF executed | Ordinary VM verified | Feature-enabled Windows JIT executed | Verified |
+| Portable UTF-8 byte extraction · `portable_data` | Windows PE and Linux ELF executed | Ordinary VM, with explicit `match` | Feature-enabled Windows JIT executed | Verified |
+| Bounded JSON atoms · `portable_json.mika` file | Windows PE and Linux ELF executed | Ordinary VM verified | Feature-enabled Windows JIT executed | Verified |
+| Hosted JSON documents · `hosted_json` | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not available | Not available | Not available |
+| Portable JSON lookup · `portable_json_locate` | Executed in PE and ELF without a host | Verified | Fixture verified | Fixture verified |
+| Portable UTF-8 slice · `std/utf8.mika` source import | See [portable subset and target limits](https://github.com/liy77/mikasa/blob/main/docs/en/portable-utf8-map.md) | Ordinary VM | See [checked JIT subset](https://github.com/liy77/mikasa/blob/main/docs/en/astra-jit.md); do not assume every buffer helper | Supported |
+| Bounded files · `fs` | Named `join_path`, `read_text_bounded`, `list_sorted`, and `write_text_atomic` on Windows PE and Linux ELF | Ordinary VM; supported virtual cases via `astra test` | Named bounded functions on the feature-enabled JIT | Supported with real host paths |
+| Hosted read of one UTF-8 file · `hosted_file` | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile | Feature-enabled `astra jit-hosted-file` only | Not this profile |
+| Hosted listing and atomic write · `hosted_file` | PE/ELF with separate grants and no fallback | Not this profile | Not available | Not this profile |
+| Guarded HTTP · `http_guarded` | Hosted Windows PE and Linux ELF; `mikasa aot-guarded` only | Only `astra run-guarded` with an origin grant | Feature-enabled `mikasa jit-guarded` only | Restricted `mikasa run-guarded-rust` only |
+| ML-KEM-768 · `pqc` | Not supported | Ordinary source VM only | Not supported | Supported via the provider |
+| Hosted ML-KEM-768, closed profile | Windows PE and Linux ELF; authorized `native-hosted-pqc` | Not this profile | Explicitly authorized `astra jit-pqc` only | Not this profile |

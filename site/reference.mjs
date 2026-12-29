@@ -14,7 +14,7 @@ export const guides=[
   {key:'native-cli', file:'native-cli.md', en:'Native CLI tools', pt:'Ferramentas nativas da CLI', after:'cli-reference'},
   {key:'frontend-sdk', file:'frontend-sdk.md', en:'Lightweight CLI SDK (optional)', pt:'SDK CLI leve (opcional)', after:'native-cli'},
   {key:'stdlib-reference', file:'stdlib-reference.md', en:'Standard library API', pt:'API da biblioteca padrão'},
-  {key:'precise-stdlib', file:'precise-stdlib.md', en:'Rust standard library in Precise', pt:'Biblioteca padrão Rust no Precise', after:'stdlib-reference'},
+  {key:'precise-stdlib', file:'precise-stdlib.md', en:'Direct imports in generated Rust', pt:'Importações diretas no Rust gerado', after:'stdlib-reference'},
   {key:'module-visibility', file:'module-visibility.md', en:'Explicit module visibility', pt:'Visibilidade explícita de módulos', after:'generics'},
   {key:'portable-std', file:'portable-std.md', en:'Portable array, vector and value helpers', pt:'Arrays, vetores e valores portáteis', after:'stdlib-reference'},
   {key:'stdlib-numeric', file:'stdlib-numeric.md', en:'Numbers and collections', pt:'Números e coleções', after:'stdlib-reference'},

@@ -2,14 +2,14 @@
 
 [Português (Brasil)](../pt-br/native-uikit.md)
 
-Build desktop interfaces in **Native AOT** with typed components, events and live Mocida signals. App logic compiles to native machine code; the specialized renderer runs separately. Precise is not required. The library does not automatically install the renderer.
+Build desktop interfaces in **Native AOT** with typed components, events and live Mocida signals. App logic compiles to native machine code; the specialized renderer runs separately. Direct Rust integration is not required. The library does not automatically install the renderer.
 
 [First window](#first-window) · [Lifecycle](#window-lifecycle) · [Controls](#controls-and-feedback) · [Layout](#layout-and-composition) · [Anchors](#anchors-and-positioning) · [Events](#events-and-polling) · [Properties](#json-properties) · [Errors](#limits-and-errors) · [Desktop glass](#live-desktop-glass-overlay-windows) · [Advanced host](#advanced-in-process-mocida-integration) · [Captures](#reproducible-screenshot)
 
 | Profile | Import | Execution |
 | --- | --- | --- |
 | Native AOT (primary) | `Window`, `SignalBridge`, `DesktopGlass` | Hosted native machine code; compatible external renderer. Same API on VM, optional JIT and generated Rust. |
-| Advanced linked host | Borrowed `mui-runtime` APIs | Optional Precise integration; not required by ordinary SignalBridge. |
+| Advanced linked host | Borrowed `mui-runtime` APIs | Optional Rust integration; not required by ordinary SignalBridge. |
 
 ## First window
 
@@ -399,7 +399,7 @@ Names are 1–64-byte ASCII identifiers starting with a letter or `_`. Check sta
 
 ## Advanced in-process Mocida integration
 
-A Rust-backed project with `syntax = "precise"` can import the **real** Mocida
+A Rust-backed project with `syntax = "rust"` can import the **real** Mocida
 host APIs:
 
 ```mikasa
@@ -421,7 +421,7 @@ the project's matching Mocida source/SDK. Declare the dependency explicitly in
 `properties.kson`, adjusting the path to your checkout:
 
 ```kson
-syntax = "precise"
+syntax = "rust"
 $dependencies
     mui-runtime = { path = "../mocida/mocida-rs/mui-runtime", features = ["desktop-glass"] }
 ```
@@ -440,9 +440,9 @@ The `Window` builder documented here is a different, subprocess-backed
 service profile. Its bounded renderer event protocol cannot pass an HWND,
 a mutable borrowed host reference or its callback across the process boundary.
 These low-level borrowed APIs are separate from the normal `SignalBridge` and `DesktopGlass` APIs, and have no
-SDL or synthetic fallback; a Precise Cargo project must supply the compatible
+SDL or synthetic fallback; a Cargo project must supply the compatible
 native renderer dependency. Conversely, the hosted builder is not implicitly
-aliased to the in-process API in Precise code.
+aliased to the in-process API in Rust code.
 
 | Real API | Description |
 | --- | --- |
@@ -527,7 +527,7 @@ geometry, -7 invalid state, -11 capacity, -12 timeout, -13 unsupported/host
 absent. `wait(ms)` uses the ordinary UIKit time limit; it returns -12 if the
 renderer remains live. Close explicitly or on execution cleanup; the host
 lifetime is tied to the parent pipe. Pixels are never returned by this API.
-The existing Precise import of Mocida's actual in-process desktop_glass
+The existing direct Rust import of Mocida's actual in-process desktop_glass
 module remains a separate Rust host interface.
 
 ## Native Scene3D viewports

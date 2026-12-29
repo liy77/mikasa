@@ -1,6 +1,6 @@
-# Precise contracts and builds
+# Contracts and generated Rust
 
-With `syntax = "precise"`, use contracts on synchronous scalar functions. Write side-effect-free Rust expressions in the clauses. The compiler checks `requires` on entry and `ensures` on every normal return, including early returns. A `ghost` binding captures an entry value for use in the contract. The function body cannot read that binding.
+With `syntax = "rust"`, use contracts on synchronous scalar functions. Write side-effect-free Rust expressions in the clauses. The compiler checks `requires` on entry and `ensures` on every normal return, including early returns. A `ghost` binding captures an entry value for use in the contract. The function body cannot read that binding.
 
 ```mikasa
 func i64 step(n: i64)
@@ -13,7 +13,7 @@ func i64 step(n: i64)
 }
 ```
 
-Precise emits Rust assertions that remain active in release builds. Avoid costly work inside contracts. The optimizer may remove redundant checks.
+Generated Rust emits Rust assertions that remain active in release builds. Avoid costly work inside contracts. The optimizer may remove redundant checks.
 
 ## Incremental builds
 

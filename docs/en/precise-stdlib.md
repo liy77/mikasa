@@ -1,8 +1,8 @@
-# Rust standard library imports in Precise Mikasa
+# Direct imports in generated Rust
 
 [Português (Brasil)](../pt-br/precise-stdlib.md)
 
-A project with `syntax = "precise"` uses the Rust compiler and Cargo. Named
+A project with `syntax = "rust"` uses the Rust compiler and Cargo. Named
 imports in this dialect are direct Rust `use` paths, not reimplementations
 of Rust libraries. Rust resolves public names, generics, lifetimes, target
 configuration and stable/unstable availability.
@@ -32,7 +32,7 @@ ordinary Rust `use` syntax.
 | @alloc, @arch, @ascii, @backtrace, @default, @future, @hint | corresponding std modules |
 | @option, @pin, @primitive, @result, @task | corresponding std modules |
 
-`@uikit` is a separate linked-host mapping: Precise supports
+`@uikit` is a separate linked-host mapping: Generated Rust supports
 `desktop_glass` and `SignalBridge` from `mui_runtime::native`. Cargo must
 provide a compatible Mocida `mui-runtime` dependency. These symbols are
 not simulated by the Astra renderer process.
@@ -41,7 +41,7 @@ The ordinary Mikasa VM, standalone Native AOT, service-backed AOT and
 generated Rust profiles have their own documented native library APIs.
 For example, the Astra `@path` API uses checked lexical operations rather
 than borrowed Rust `Path`, and the Astra `@c` broker supports only its
-documented homogeneous scalar signatures. Precise mappings do not add new
+documented homogeneous scalar signatures. Direct Rust mappings do not add new
 standalone AOT capabilities or imply identical APIs across profiles.
 
 [AOT standard library coverage](aot-stdlib-coverage.md).

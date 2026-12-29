@@ -4,7 +4,7 @@
 
 A biblioteca @c carrega uma biblioteca C compartilhada local pelo próprio sistema operacional, vincula assinaturas escalares C declaradas explicitamente e chama a função nativa real. Use exclusivamente **código nativo confiável** cuja ABI você conhece. Não é uma sandbox. O comando [mikasa c-lib](mikasa-c-interop.md) exporta funções Mikasa para um programa C; aqui é o caminho inverso.
 
-## Tipos da ABI C no Mikasa com backend Rust e Precise
+## Tipos da ABI C no Mikasa com Rust gerado
 
 Importe tipos C do alvo real sem supor que `char` tem sinal ou que `long`
 sempre tem 64 bits:
@@ -17,7 +17,7 @@ O módulo Rust gerado exporta `c_void`, `c_char`, `c_schar`, `c_uchar`, `c_short
 `c_ushort`, `c_int`, `c_uint`, `c_long`, `c_ulong`, `c_longlong`,
 `c_ulonglong`, `c_float`, `c_double`, `CStr` e `CString`. São os tipos
 reais de `std::ffi` do Rust, não handles inteiros. Em projetos com
-`syntax = "precise"`, por exemplo:
+`syntax = "rust"`, por exemplo:
 
 ```mikasa
 import { c_void } from @c
@@ -26,14 +26,14 @@ extern "C" func *mut c_void identity(p: *mut c_void) { return p }
 
 Um ponteiro `c_void` é um endereço opaco, não um inteiro Mikasa.
 Desreferenciá-lo ou chamar funções estrangeiras inseguras exige respeitar
-as invariantes de segurança do Rust. Precise usa Rust/Cargo; o backend Rust
+as invariantes de segurança do Rust. A geração de Rust usa Cargo; o backend Rust
 gerado também fornece essas importações de tipos. Endereços brutos, callbacks,
 tipos sem sinal e assinaturas misturadas arbitrárias **não** são expostos pelo broker
 escalar Astra. Nas declarações `#[link]` hospedadas de VM/AOT, use diretamente
 os aliases exatos `c_int` (i32), `c_longlong` (i64), `c_float` (f32) e
 `c_double` (f64), sem importá-los, e os demais tipos de [qualquer assinatura C](#qualquer-assinatura-c).
 As outras grafias de ABI são rejeitadas, não aproximadas. As funções Mikasa
-geradas conservam os tipos de valores int/f32/f64 existentes. No [Precise](precise-stdlib.md), o compilador Rust resolve os nomes públicos de todo o módulo std::ffi; o broker escalar continua separado.
+geradas conservam os tipos de valores int/f32/f64 existentes. No [Rust gerado](precise-stdlib.md), o compilador Rust resolve os nomes públicos de todo o módulo std::ffi; o broker escalar continua separado.
 
 ## Chame uma função C
 
@@ -145,7 +145,7 @@ func main() {
 
 Com o exemplo C confiável, as três saídas são 42, 1 e 2. O runtime carrega a biblioteca na primeira chamada, mantém o símbolo tipado em cache e preserva a referência da biblioteca até o fim do registro. Assim variáveis globais C persistem entre as chamadas. `#[link_name = "export"]` é opcional; sem ele, o nome Mikasa é o nome exato da função C exportada. As declarações especificam i32, i64, f32 ou f64 e aridade de 0 a 3 parâmetros do mesmo tipo. As funções Mikasa geradas disponibilizam inteiros C das duas larguras como int (CI32 continua checando o intervalo) e preservam f32/f64. Cada função termina com ponto e vírgula, não com corpo Mikasa. Você também pode usar a grafia Rust `fn add(a: i32,b: i32) -> i32;` ou escrever `unsafe extern "C"` explicitamente.
 
-Informe `path`, o caminho absoluto da biblioteca confiável, ou `name`, uma biblioteca do sistema operacional; `kind = "dylib"` é opcional. `kind = "static"` funciona apenas em [objetos arm64](native-cli.md#objetos-arm64-para-ios-macos-e-linux). Outras ABIs, funções variádicas e atributos desconhecidos são recusados. O atributo implementa **carregamento dinâmico**, não a diretiva Rust de vinculação estática em compilação. Astra AOT independente não chama linker externo; no nativo com serviços, a biblioteca C real é chamada pelo host.
+Informe `path`, o caminho absoluto da biblioteca confiável, ou `name`, uma biblioteca do sistema operacional; `kind = "dylib"` é opcional. `kind = "static"` funciona apenas em [objetos arm64](native-cli.md#objetos-arm64-para-ios-macos-e-linux). Outras ABIs, funções variádicas e atributos desconhecidos são recusados. O atributo implementa **carregamento dinâmico**, não a diretiva Rust de vinculação estática em compilação. Mikasa Native independente não chama linker externo; no nativo com serviços, a biblioteca C real é chamada pelo host.
 Em hosts nativos suportados, use `mikasa run --services ARQUIVO.mika`; escolha `--backend vm` ou `--backend rust` para os outros caminhos. O [exemplo completo de vínculo](../../examples/native/c_link.mika) verifica os quatro tipos e várias chamadas que preservam estado C. Para gerenciar o registro diretamente, `CLibrary::open_linked(path)` e `bind_linked_i32/I64/F32/F64(symbol,arity)` expõem os mesmos handles dinâmicos em cache. Fechar um desses handles o invalida; chamadas posteriores reabrem/revinculam se necessário. Para controlar a vida útil de cada objeto independentemente, utilize `open_trusted` e `bind_i32/I64/F32/F64` comuns.
 
 Os tipos declarados são uma promessa sobre a **ABI C real**. Os símbolos não permitem verificar essa promessa. Nunca carregue bibliotecas não confiáveis nem teste assinaturas por tentativa e erro.

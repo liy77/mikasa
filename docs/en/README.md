@@ -32,7 +32,7 @@ AOT native is the primary path: direct ELF/PE machine code on supported x86-64 h
 - [Conditional configuration](astra-config.md)
 - [Native CSV](astra-csv.md)
 - [Watch, tests and early evaluation](astra-dev-tools.md)
-- [Running the Astra JIT](astra-jit.md)
+- [Running the JIT](astra-jit.md)
 - [Filtering JSON with astra jq](astra-jq.md)
 - [Input lifetimes](astra-lifetimes.md)
 - [Checked scalar records and enums](astra-named-adt.md)

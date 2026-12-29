@@ -1,8 +1,15 @@
-# Astra JIT
+# JIT in Mikasa and Astra VM
 
 [Portuguese edition](pt-br/astra-jit.md)
 
-The JIT explicitly runs a checked subset of Mikasa. Astra generates WebAssembly from source; Wasmtime/Cranelift compiles that module to machine code in-process. It does not invoke rustc, Cargo, or a linker, or silently fall back to the VM. It is separate from both astra run and the executable produced by astra native. JIT and AOT share function resolution, scalar types, and contract, effect, and borrow checks. A typed JIT intermediate representation also resolves variables, calls, and control flow before emitting Wasm; validation does not require generating ELF or PE. JIT compilation uses the OS and CPU architecture of the running process with `backend = "native"`. It requires a native Cranelift backend. On macOS it can run checked code without a standalone Mach-O emitter. The standalone AOT targets remain x86-64 Linux and Windows. Wasmtime enforces its stack limit rather than AOT physical slots. It does not run .ast artifacts, Cargo libraries, or third-party Wasm modules. Text output is the host import; guests have no WASI, filesystem, or network access. AOT-only byte-stream primitives are rejected.
+Mikasa uses Native by default. Both commands below use the same JIT and libraries.
+
+```sh
+mikasa jit main.mika
+astra jit main.mika
+```
+
+The JIT explicitly runs a checked subset of Mikasa. The JIT generates WebAssembly from source; Wasmtime/Cranelift compiles that module to machine code in-process. It does not invoke rustc, Cargo, or a linker, or silently fall back to the VM. It is separate from both astra run and the executable produced by mikasa build. JIT and AOT share function resolution, scalar types, and contract, effect, and borrow checks. A typed JIT intermediate representation also resolves variables, calls, and control flow before emitting Wasm; validation does not require generating ELF or PE. JIT compilation uses the OS and CPU architecture of the running process with `backend = "native"`. It requires a native Cranelift backend. On macOS it can run checked code without a standalone Mach-O emitter. The standalone AOT targets remain x86-64 Linux and Windows. Wasmtime enforces its stack limit rather than AOT physical slots. It does not run .ast artifacts, Cargo libraries, or third-party Wasm modules. Text output is the host import; guests have no WASI, filesystem, or network access. AOT-only byte-stream primitives are rejected.
 
 <a id="instalar-e-usar"></a>
 

@@ -2,7 +2,7 @@
 
 [Português (Brasil)](../pt-br/astra-vec-mutations.md)
 
-In Astra AOT for Linux/Windows x86-64, the VM with `--owned`, and the JIT, `Vec<int>` and `Vec<bool>` also support:
+In Mikasa Native for Linux/Windows x86-64, the VM with `--owned`, and the JIT, `Vec<int>` and `Vec<bool>` also support:
 
 - `clear()`: empties the vector without reducing capacity.
 - `truncate(n)`: keeps the first `n` elements. If `n` exceeds the length, nothing changes. Negative `n` is an error.

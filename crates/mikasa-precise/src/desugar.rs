@@ -632,7 +632,7 @@ impl<'a> Translator<'a> {
                 None => {
                     fail(
                         self,
-                        "unsupported Precise builtin import; use an explicit Rust use path",
+                        "unsupported direct Rust import; use an explicit Rust use path",
                     );
                     return;
                 }
@@ -647,7 +647,7 @@ impl<'a> Translator<'a> {
             {
                 fail(
                     self,
-                    &format!("unsupported Precise export {name} from @{}", self.text(lib)),
+                    &format!("unsupported Rust export {name} from @{}", self.text(lib)),
                 );
                 return;
             }

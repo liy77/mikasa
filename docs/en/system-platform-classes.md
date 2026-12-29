@@ -7,7 +7,7 @@ The shared service broker queries the actual running host. No OS pointers,
 kernel handles or arbitrary system calls are exposed. Native service-backed
 AOT builds real PE/ELF code on the supported Windows/Linux hosts and brokers
 those operations; freestanding AOT does not provide these classes. VM, owned
-VM and optional JIT use the same service dispatcher. Precise uses actual
+VM and optional JIT use the same service dispatcher. Generated Rust uses actual
 Rust OS/FFI APIs separately. macOS/iOS/Android toolchain exposure is not the
 same as verified end-to-end deployment to those platforms.
 

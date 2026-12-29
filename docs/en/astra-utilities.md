@@ -20,7 +20,7 @@ Both traverse one tree at a time without loading the entire path list. They skip
 
 ## Standalone grep written in Mikasa
 
-On Linux x86-64, Astra compiles [`grep.mika`](../../examples/native/grep.mika) into a standalone ELF. The executable uses bounded native read and write operations without a VM, Cargo, rustc or subprocesses:
+On Linux x86-64, Mikasa compiles [`grep.mika`](../../examples/native/grep.mika) into a standalone ELF. The executable uses bounded native read and write operations without a VM, Cargo, rustc or subprocesses:
 
 ```sh
 astra native examples/native/grep.mika -o /tmp/mikasa-grep

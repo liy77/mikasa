@@ -43,7 +43,7 @@ module API or a security boundary. Visibility is not an OS sandbox.
 The generated Rust module path preserves the source visibility of named
 functions, structs/classes, enums, traits and type aliases instead of
 promoting them all. Member/field visibility and foreign ABI exports have
-their own existing rules. Precise syntax delegates Rust visibility directly
+their own existing rules. Direct Rust syntax delegates Rust visibility directly
 to Rust. Legacy projects that used implicit exports must annotate those
 module entry points with `pub` or `pub(crate)`.
 

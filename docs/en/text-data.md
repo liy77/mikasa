@@ -2,7 +2,7 @@
 
 [Português (Brasil)](../pt-br/text-data.md)
 
-`text_data` is a pure module for Mikasa generated Rust, the Astra VM, standalone Astra AOT, and the JIT subset below. It reads no files, starts no processes, and needs no module-specific dependency.
+`text_data` is a pure module for Mikasa generated Rust, the Astra VM, standalone Mikasa Native, and the JIT subset below. It reads no files, starts no processes, and needs no module-specific dependency.
 
 | Function | Result |
 | --- | --- |
@@ -24,7 +24,7 @@ See [the example](../../examples/mikasa/text_data.mika). After building both CLI
 node scripts/check-text-data.mjs path/to/mikasa path/to/astra
 ```
 
-## Standalone Astra AOT
+## Standalone Mikasa Native
 
 On Windows x86-64 (PE) and Linux x86-64 (ELF), `astra native` compiles all five named `text_data` imports without a companion process or VM fallback. Consume the result with an immediate `.unwrap()` or an exhaustive `Ok`/`Err` match; this does not enable general native `Result` support. Newly created strings share a 1 MiB budget per process. The named imports are not supported in `--locked` or `--owned` mode. See [native text limits](stdlib-data-io.md#standalone-aot-text).
 
@@ -38,7 +38,7 @@ On either supported host, run the native execution suite and check that it runs 
 cargo test --locked -p astra-vm --test native_text_data_cli
 ```
 
-## Checked Astra JIT
+## Checked JIT
 
 With Astra built using `--features jit`, all five functions support direct calls immediately followed by `.unwrap()` or consumed in a simple exhaustive `Ok`/`Err` match. The subset allows checked operations on the returned text or vector, not passing arbitrary `Result` values between functions. `.unwrap()` terminates on error; prefer a match for input that can fail.
 

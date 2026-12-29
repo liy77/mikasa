@@ -54,7 +54,7 @@ de qualquer operação real. Use `@fs` para E/S; normalizar não cria sandbox.
 O backend Rust gerado, via `mikasa run --backend rust`, compartilha a mesma implementação
 lexical para métodos de texto e predicados. Os métodos Into com Buffer/banco
 existem apenas no Astra. O [exemplo sem Buffer](../../examples/native/path_text_example.mika)
-serve para ambos. O [Precise](precise-stdlib.md), ao mapear `@path` para a biblioteca padrão Rust,
+serve para ambos. O [Rust gerado](precise-stdlib.md), ao mapear `@path` para a biblioteca padrão Rust,
 usa a API Rust: `std::path::Path` emprestado e `PathBuf` proprietário;
 não é esta classe estática.
 
@@ -94,7 +94,7 @@ func main() {
   strings de sistema arbitrárias.
 
 As APIs ordinárias usam código lexical compartilhado no Astra e Rust gerado,
-sem acesso aos arquivos. O Precise usa diretamente
+sem acesso aos arquivos. O Rust gerado usa diretamente
 `std::path::{Path, PathBuf, Component, Components}` e as regras de
 propriedade/empréstimo do Rust.
 

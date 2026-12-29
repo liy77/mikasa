@@ -102,18 +102,20 @@ output_dir = "dist"
 watch_interval_ms = 250</code></pre>
       <pre><code data-lang="shell">mikasa config
 mikasa doctor
-mikasa run --backend rust
+mikasa run
+mikasa build
 mikasa check
 astra run
 astra build
-astra native
-astra targets</code></pre>
-      <p>Both tools use the nearest configuration file. Explicit arguments override it, and paths in the file are relative to that file. <code>astra build</code> produces a VM artifact; <code>astra native</code> explicitly selects the direct native compiler. For all keys and examples, see the <a href="https://github.com/liy77/mikasa/blob/main/docs/project-cli.md">project CLI guide</a>.</p>
+mikasa jit main.mika
+astra jit main.mika
+mikasa run --backend rust</code></pre>
+      <p>Both tools use the nearest configuration file. Explicit arguments override it, and paths in the file are relative to that file. <code>astra build</code> produces a VM artifact; <code>mikasa build</code> explicitly selects the direct native compiler. For all keys and examples, see the <a href="https://github.com/liy77/mikasa/blob/main/docs/project-cli.md">project CLI guide</a>.</p>
       <h2 id="checks">Format and check</h2>
       <pre><code data-lang="shell">mikasa format --check main.mika
 mikasa format --stdout main.mika
 mikasa check main.mika
-astra check --native main.mika</code></pre>
+mikasa check --backend native main.mika</code></pre>
       <p><code>mikasa check</code> reports source diagnostics without compiling by default. Use <code>--deny-warnings</code> to reject warnings in CI. For Rust type and borrow checking, use <code>mikasa check --no-miri main.mika</code> with Cargo. <code>--miri</code> is the separate Rust/Miri verification path. <code>astra check --native</code> validates the native subset without producing an executable.</p>
       <h2 id="watch">Watch native source changes</h2>
       <pre><code data-lang="shell">astra watch main.mika
