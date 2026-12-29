@@ -8,7 +8,14 @@ import {join, resolve} from 'node:path';
 
 const [mikasa, astra] = process.argv.slice(2).map(p => resolve(p));
 assert(mikasa && astra, 'Pass paths to mikasa and astra, built with JIT');
-const cases = [['system_permissions', 4], ['system_buffer_parity', 10], ['services_parity', 23], ['json_readers_parity', 4]];
+const cases = [
+  ['system_permissions', 4],
+  ['system_buffer_parity', 10],
+  ['services_parity', 23],
+  ['json_readers_parity', 4],
+  ['math_classes', 11],
+  ['math_managed', 13]
+];
 for (const [name, lines] of cases) {
   const cwd = mkdtempSync(join(tmpdir(), 'mikasa-system-'));
   try {

@@ -36,7 +36,7 @@ Keep your imports and program code when switching backends. The Rust generator c
 - Networking and transport · `@net`, `@quic`, `@tls`, `@http`, `@ws`, `@mqtt`
 - Data and compression · `@data`, `@formats`, `@zip`, `@zlib_fast`
 
-Copy the [services example](https://github.com/liy77/mikasa/blob/main/examples/native/services_parity.mika) into `main.mika` in a Mikasa project. It prints `true` 23 times. The example opens loopback sockets on system-assigned ports and closes the resources. It checks invalid GPU and MQTT arguments and creates an HTTP request without sending it. Use `--services` only with trusted code.
+Copy the [services example](https://github.com/liy77/mikasa/blob/main/examples/native/services_parity.mika) into `main.mika` in a Mikasa project. It prints `true` 23 times. The example opens loopback sockets on system-assigned ports and closes the resources. It enumerates GPU adapters, checks an invalid index and invalid MQTT arguments and creates an HTTP request without sending it. Use `--services` only with trusted code.
 
 ```sh
 mikasa run --services main.mika

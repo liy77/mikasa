@@ -132,3 +132,12 @@ fn named_import_aliases_are_not_casts_and_preserve_original_exports() {
         "{invalid}"
     );
 }
+
+#[test]
+fn initialized_float_locals_stay_typed() {
+    let rust =
+        transpile("func main() {\n    x: f32 = 3.0\n    mut y: f64 = 4.0\n    println(x)\n}\n");
+    let compact = rust.split_whitespace().collect::<String>();
+    assert!(compact.contains("letx:f32=3.0"), "{rust}");
+    assert!(compact.contains("letmuty:f64=4.0"), "{rust}");
+}

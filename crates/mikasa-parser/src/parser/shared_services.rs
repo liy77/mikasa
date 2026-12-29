@@ -61,8 +61,23 @@ macro_rules! codec {
 
 pub(super) fn sources(name: &str) -> Option<Sources> {
     match name {
+        "native_math" => Some((
+            concat!(include_str!("../../../../std/math_geometry.mika"),"\n",facade!("math")),
+            binding!(concat!(host!("math"),
+                "fn native_math_to_bits64(value: f64) -> i64 { value.to_bits() as i64 }\n",
+                "fn native_math_from_bits64(bits: i64) -> f64 { f64::from_bits(bits as u64) }\n",
+                "fn native_math_to_bits32(value: f32) -> i64 { i64::from(value.to_bits()) }\n",
+                "fn native_math_from_bits32(bits: i64) -> f32 { f32::from_bits(bits as u32) }\n"
+            ),"()","math::invoke(op,args,bank).unwrap()")
+        )),
         "native_net" => service!("net","net::NetState"),
-        "native_gpu" => service!("gpu","gpu::GpuState"),
+        "native_gpu" => Some((facade!("gpu"),concat!(
+            binding!(host!("gpu"),"gpu::GpuState","state.invoke(op,args,bank).unwrap()"),
+            // Driver teardown must happen before Windows starts destroying
+            // thread-local storage under the loader lock.
+            "\npub struct Session;\nimpl Drop for Session {\n",
+            "fn drop(&mut self) { STATE.with_borrow_mut(|s| *s = Default::default()); }\n}\n"
+        ))),
         "native_mqtt" => service!("mqtt","mqtt::MqttState"),
         "native_quic" => service!("quic","quic::QuicState"),
         "native_formats" => service!("formats","formats::FormatsState"),

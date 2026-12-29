@@ -36,7 +36,7 @@ Para trocar de backend, mantenha os imports e o código do programa. O gerador R
 - Rede e transporte · `@net`, `@quic`, `@tls`, `@http`, `@ws`, `@mqtt`
 - Dados e compressão · `@data`, `@formats`, `@zip`, `@zlib_fast`
 
-Copie o [exemplo de serviços](https://github.com/liy77/mikasa/blob/main/examples/native/services_parity.mika) para `main.mika` em um projeto Mikasa. Ele imprime 23 vezes `true`. O exemplo abre sockets locais em portas atribuídas pelo sistema e fecha os recursos. Valida parâmetros inválidos para GPU e MQTT e cria uma requisição HTTP sem enviá-la. Use `--services` apenas com código confiável.
+Copie o [exemplo de serviços](https://github.com/liy77/mikasa/blob/main/examples/native/services_parity.mika) para `main.mika` em um projeto Mikasa. Ele imprime 23 vezes `true`. O exemplo abre sockets locais em portas atribuídas pelo sistema e fecha os recursos. Consulta os adaptadores de GPU, testa um índice inválido e parâmetros incorretos de MQTT e cria uma requisição HTTP sem enviá-la. Use `--services` apenas com código confiável.
 
 ```sh
 mikasa run --services main.mika

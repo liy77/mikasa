@@ -766,7 +766,7 @@ impl Parser {
             if !name.is_empty() {
                 self.fn_locals.insert(name.clone());
             }
-            if let Some((ty, end)) = self.generic_binding_type(self.current + 1) {
+            if let Some((ty, end)) = self.initialized_binding_type(self.current + 1) {
                 self.append(
                     &format!("let mut {name}: {ty}"),
                     AppendMode::AppendWithSpace,
@@ -1339,11 +1339,37 @@ impl Parser {
 
     /// Preserve and normalize the complete named generic annotation of a
     /// binding, including aliases such as Buffer<int> and Table<int>.
-    fn generic_binding_type(&self, name_at: usize) -> Option<(String, usize)> {
+    fn initialized_binding_type(&self, name_at: usize) -> Option<(String, usize)> {
         if (self.result.is_function && !self.result.is_inside_function)
             || self.select(name_at + 1)?.value != ":"
         {
             return None;
+        }
+        // Consume an initialized scalar just like a generic binding. In
+        // particular, leave '=' to the expression parser instead of treating
+        // it as a continuation of a struct field.
+        let scalar = self.select(name_at + 2)?.value.as_str();
+        if self.select(name_at + 3)?.value == "="
+            && matches!(
+                scalar,
+                "f32"
+                    | "f64"
+                    | "float"
+                    | "int"
+                    | "bool"
+                    | "i8"
+                    | "i16"
+                    | "i32"
+                    | "i64"
+                    | "u8"
+                    | "u16"
+                    | "u32"
+                    | "u64"
+                    | "isize"
+                    | "usize"
+            )
+        {
+            return Some((convert_type(scalar), name_at + 3));
         }
         let (ty, end) = self.generic_type_at(name_at + 2)?;
         (self.select(end)?.value == "=").then_some((ty, end))
@@ -1456,7 +1482,7 @@ impl Parser {
             {
                 return Consumed::consume(0);
             }
-            if let Some((ty, end)) = self.generic_binding_type(self.current) {
+            if let Some((ty, end)) = self.initialized_binding_type(self.current) {
                 let name = self.value();
                 self.fn_locals.insert(name.clone());
                 let prefix = match self.previous_significant().map(|t| t.value.as_str()) {
@@ -5887,18 +5913,44 @@ impl Parser {
             "sync" => Some(("", SYNC_NATIVE)),
             "native_tasks" => Some(("", include_str!("../../../../std/native_tasks.rs"))),
             "native_buffer" => Some((
-                concat!(include_str!("../../../../std/native_buffer.mika"),"\n",include_str!("../../../../std/buffer.mika")),
-                concat!("\nmod buffer {\n",include_str!("../../../../crates/astra-vm/src/native_services/buffer.rs"),"\n}\n",
-                include_str!("../../../../std/native_buffer_host.rs")),
+                concat!(
+                    include_str!("../../../../std/native_buffer.mika"),
+                    "\n",
+                    include_str!("../../../../std/buffer.mika")
+                ),
+                concat!(
+                    "\nmod buffer {\n",
+                    include_str!("../../../../crates/astra-vm/src/native_services/buffer.rs"),
+                    "\n}\n",
+                    include_str!("../../../../std/native_buffer_host.rs")
+                ),
             )),
             "native_system" => Some((
-                concat!(include_str!("../../../../std/native_system.mika"),"\n",include_str!("../../../../std/native_easy_system.mika")),
-                concat!("\nmod system_permissions {\n",include_str!("../../../../crates/astra-vm/src/system_permissions.rs"),"\n}\n",
-"\nmod system_gallery {\n",include_str!("../../../../crates/astra-vm/src/system_gallery.rs"),"\n}\n",
-"\nmod system_platform {\n",include_str!("../../../../crates/astra-vm/src/system_platform.rs"),"\n}\n",
-"\nmod system_advanced {\n",include_str!("../../../../crates/astra-vm/src/native_services/system_advanced.rs"),"\n}\n",
-"\nmod system {\n",include_str!("../../../../crates/astra-vm/src/native_services/system.rs"),"\n}\n",
-                include_str!("../../../../std/native_system_host.rs")),
+                concat!(
+                    include_str!("../../../../std/native_system.mika"),
+                    "\n",
+                    include_str!("../../../../std/native_easy_system.mika")
+                ),
+                concat!(
+                    "\nmod system_permissions {\n",
+                    include_str!("../../../../crates/astra-vm/src/system_permissions.rs"),
+                    "\n}\n",
+                    "\nmod system_gallery {\n",
+                    include_str!("../../../../crates/astra-vm/src/system_gallery.rs"),
+                    "\n}\n",
+                    "\nmod system_platform {\n",
+                    include_str!("../../../../crates/astra-vm/src/system_platform.rs"),
+                    "\n}\n",
+                    "\nmod system_advanced {\n",
+                    include_str!(
+                        "../../../../crates/astra-vm/src/native_services/system_advanced.rs"
+                    ),
+                    "\n}\n",
+                    "\nmod system {\n",
+                    include_str!("../../../../crates/astra-vm/src/native_services/system.rs"),
+                    "\n}\n",
+                    include_str!("../../../../std/native_system_host.rs")
+                ),
             )),
             "native_schema" => Some(("", include_str!("../../../../std/native_schema.rs"))),
             "native_effect" => Some((
@@ -5918,10 +5970,6 @@ impl Parser {
                 ),
             )),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),
-            "native_math" => Some((
-                include_str!("../../../../std/math_geometry.mika"),
-                "fn native_math_to_bits64(value: f64) -> i64 { value.to_bits() as i64 }\nfn native_math_from_bits64(bits: i64) -> f64 { f64::from_bits(bits as u64) }",
-            )),
             "native_ai" => Some(("", native_ai_source())),
             "native_pdf" => Some(("", include_str!("../../../../std/native_pdf.rs"))),
             "native_uikit" => Some(("", include_str!("../../../../std/native_uikit.rs"))),
@@ -6021,7 +6069,8 @@ impl Parser {
                     "fn native_math_to_bits64(value: f64) -> i64 { value.to_bits() as i64 }",
                 )
             }),
-            _ => shared_services::sources(name).or_else(||portable_std::module(name).map(|library| (library.source, ""))),
+            _ => shared_services::sources(name)
+                .or_else(|| portable_std::module(name).map(|library| (library.source, ""))),
         }
     }
 

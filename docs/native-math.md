@@ -2,7 +2,7 @@
 
 [Português (Brasil)](pt-br/native-math.md)
 
-Import named functions from the reserved `@math` library. This is Astra-native numerical computation, not Rust transpilation. Scalar f64/f32 functions use the common runtime's host math facilities; bulk kernels execute a whole vector or matrix per gateway call. The f32 lane stores actual binary32 words, accumulates in f64, and rounds the returned result or stored elements to f32. The existing JIT scalar ABI widens f32 values internally; these math boundary conversions explicitly round to binary32.
+Import named functions from the reserved `@math` library. Scalar f64/f32 functions use the common runtime's host math facilities; bulk kernels execute a whole vector or matrix per gateway call. The f32 lane stores actual binary32 words, accumulates in f64, and rounds the returned result or stored elements to f32. The existing JIT scalar ABI widens f32 values internally; these math boundary conversions explicitly round to binary32.
 
 ## Standalone geometry for 3D applications
 
@@ -60,9 +60,17 @@ mikasa vm build examples/native/math_geometry.mika --native --target linux-x86_6
 ```
 
 Expected output: 23 lines of `true`. The same file also runs with
-`mikasa run --backend rust examples/native/math_geometry.mika`. Existing
-bank-based VectorF64 and MatrixF64 APIs continue to use hosted kernels, not
-the generated Rust route. JIT for the new fixed-size classes is unverified.
+`mikasa run --backend rust examples/native/math_geometry.mika`.
+
+`VectorF64`, `VectorF32`, `MatrixF64` and `MatrixF32` share the same calculations on `Buffer` in Native, VM, JIT and generated Rust. Save [the vector and matrix example](https://github.com/liy77/mikasa/blob/main/examples/native/math_classes.mika) as `main.mika` in a project. Each command prints 11 lines of `true`, including a check of the Fourier transform and its inverse.
+
+```sh
+mikasa run main.mika
+astra run main.mika
+mikasa jit main.mika
+astra jit main.mika
+mikasa run --backend rust main.mika
+```
 
 ## Example: vectors and matrices without bank offsets
 

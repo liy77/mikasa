@@ -209,6 +209,11 @@ impl Result {
         // or the both-top-level-and-main conflict diagnostic.
         let top_level_nonempty = body.chars().any(|c| !c.is_whitespace() && c != ';');
 
+        let gpu = self
+            .std_lib_crates
+            .iter()
+            .any(|(name, _)| name == "native_gpu");
+        let guard = "let _mikasa_gpu_session = mikasa_native_gpu::Session;\n";
         match self.user_main {
             // The user wrote their own `main` (emitted as `__mikasa_main`).
             // Generate the single real `fn main` entry that calls it, and do
@@ -248,11 +253,24 @@ impl Result {
                         ReturnKind::Unit => "\n\nfn main() { __mikasa_main(); }",
                     }
                 };
-                self.force_append(entry, false);
+                if gpu {
+                    // Wrap just the user call. This drops the GPU session even
+                    // for integer entry points that use std::process::exit.
+                    let call = if self.user_main_async {
+                        "__mikasa_main().await"
+                    } else {
+                        "__mikasa_main()"
+                    };
+                    let scoped = entry.replace(call, &format!("{{ {guard} {call} }}"));
+                    self.force_append(&scoped, false);
+                } else {
+                    self.force_append(entry, false);
+                }
             }
             // No user `main`: emit the conventional auto-wrapper around the
             // top-level statements, exactly as before.
             None => {
+                let body = if gpu { format!("{guard}{body}") } else { body };
                 if self.main_function_code.is_empty() {
                     return;
                 }

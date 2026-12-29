@@ -17,7 +17,9 @@ import { CellInt } from @cell
 func main() {
     println(Cpu::logical_count() > 0)
     adapter = GpuAdapter::at(-1)
-    println(!adapter.valid())
+    count = GpuAdapter::count()
+    first = GpuAdapter::at(0)
+    println(!adapter.valid() && (count <= 0 || first.valid()))
     println(Fs::exists("."))
     source = Buffer::from("abc")
     digest = Crypto::sha256(source)
