@@ -13,9 +13,9 @@ pub(crate) fn module_name(path: &str) -> Option<&str> {
 
 pub(crate) fn diagnostic(module: &str) -> String {
     if module == "atomic" {
-        "this `atomic` import requires the Mikasa Rust backend; Native, VM and JIT accept named atomic bank functions outside checked ownership".into()
+        "this `atomic` import requires the Mikasa Rust backend; Native, VM and JIT accept named atomic bank functions".into()
     } else {
-        format!("generic `{module}` imports require the Mikasa Rust backend; Native, VM and JIT support named synchronization functions outside checked ownership")
+        format!("generic `{module}` imports require the Mikasa Rust backend; Native, VM and JIT support named synchronization functions")
     }
 }
 

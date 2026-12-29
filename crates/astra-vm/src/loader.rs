@@ -3518,10 +3518,7 @@ fn collect(
 
             if let Some(root) = crate::rust_only_concurrency::module_name(module) {
                 // AOT seals these calls. VM and JIT bind per-execution banks.
-                if module == "sync"
-                    && visited.owned_files.is_none()
-                    && crate::native_sync::supported_import(kind)
-                {
+                if module == "sync" && crate::native_sync::supported_import(kind) {
                     out.push(item);
                     continue;
                 }
@@ -3533,7 +3530,6 @@ fn collect(
                     continue;
                 }
                 if module == "atomic"
-                    && visited.owned_files.is_none()
                     && crate::rust_only_concurrency::NativeAtomicOp::supported_import(kind)
                 {
                     out.push(item);
