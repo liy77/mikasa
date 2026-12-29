@@ -1007,8 +1007,8 @@ impl<'a> Parser<'a> {
     /// The closing index of the bracket at `idx`.
     fn closing_bracket(&self, idx: usize) -> usize {
         let mut depth = 0i32;
-        for i in idx..self.toks.len() {
-            match self.toks[i].value.as_str() {
+        for (i, token) in self.toks.iter().enumerate().skip(idx) {
+            match token.value.as_str() {
                 "(" | "[" | "{" => depth += 1,
                 ")" | "]" | "}" => {
                     depth -= 1;

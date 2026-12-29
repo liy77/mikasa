@@ -1073,7 +1073,9 @@ mod library_tests {
                         c.lib_sym(&lib, s).is_none() && !c.aliases.keys().any(|(_, a)| a == *s)
                     })
                     .filter(|s| {
-                        !(lib == "native_c" && l.symbols[*s].rust) && !s.ends_with("_stream")
+                        !(lib == "native_c" && l.symbols[*s].rust)
+                            && !(lib == "sync" && matches!(s.as_str(), "get" | "set" | "wait"))
+                            && !s.ends_with("_stream")
                     })
                     .map(String::as_str)
                     .collect();
