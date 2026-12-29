@@ -1,3 +1,4 @@
+import {enhancePresets} from './sample-picker.js';
 import {examples} from './uikit-playground-compiler.js';
 import {presentSimpleForm} from './mocida/host.js';
 import {isolatedPreview} from './uikit-playground-client.js';
@@ -104,6 +105,7 @@ for(const section of document.querySelectorAll('[data-uikit-playground]')){
     }
     preset.append(group);
   }
+  enhancePresets(preset,locale==='pt');
   // Display inert, copyable desktop source separately from the worker input.
   const desktop=find('desktop');
   const home='https://liy77.github.io/mikasa/';

@@ -145,14 +145,33 @@ Aritmetica inteira portavel checada e saturada. Err(1) indica overflow, Err(2) d
 
 ## asm
 
-Monte uma função inteira a partir de até 65.536 bytes de texto. As duas rotinas devolvem bytes de 0 a 255 em ordem de emissão. Separe instruções com espaço, quebra de linha ou ponto e vírgula. Use minúsculas e constantes decimais i32 com sinal.
+Monte funções inteiras diretamente em Mikasa. As três APIs devolvem bytes (0–255) em ordem de emissão, sem montador externo nem @js. A entrada aceita até 65.536 bytes UTF-8. Separe instruções com espaços, quebras de linha ou ponto e vírgula. Use # para comentários de linha, decimais com sinal ou hexadecimais com 0x.
 
-- [`func Result<Vec<int>,int> assemble_x64(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L167)
-- [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L171)
+- [`func Result<Vec<int>,int> assemble_x64(src: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L182)
+- [`func Result<Vec<int>,int> assemble_wasm_fn(src: &str, params: int, locals: int, bits: int)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L506)
+- [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L686)
 
-Para x86-64, comece com `mov eax, 7`, use `add`, `sub`, `and`, `or` ou `xor` com EAX e um imediato e termine com `ret`. A biblioteca nunca executa os bytes. Para WebAssembly, use `i32.const` e operações binárias `i32.add/sub/mul/and/or/xor`. A pilha deve terminar com um valor. O módulo gerado exporta `run() -> i32` sem importações. Os formatos de entrada são subconjuntos, sem rótulos, memória, chamadas ou módulos WAT completos.
+### x86-64 · Intel
 
-`Err(1)` indica texto vazio ou grande demais, `Err(2)` sintaxe não aceita, `Err(3)` imediato inválido e `Err(4)` pilha ou retorno inválido.
+Escreva o destino primeiro. Teste `mov r8, 7; mov rax, 6; imul rax, r8; ret`. Os 16 registradores gerais aceitam nomes de 32 e 64 bits. Combine registradores da mesma largura. Imediatos usam i32 com sinal, exceto `mov r64, imm64` (i64 com sinal) e contagens de deslocamento (0–255). Use uma base de 64 bits e um deslocamento opcional i32, como em `mov eax, [r12 + 8]` ou `mov [rsp], rax`.
+
+Instruções aceitas · `mov`, `add`, `or`, `adc`, `sbb`, `and`, `sub`, `xor`, `cmp`, `test`, `imul`, `lea`, `inc`, `dec`, `neg`, `not`, `push`, `pop`, `shl`, `shr`, `sar`, `rol`, `ror`, `ret`, `nop`, `cqo`, `cdq`, `idiv`, `div`, `mul`, `jmp`, `call`, `jo`, `jno`, `jb`, `jae`, `je`, `jne`, `jbe`, `ja`, `js`, `jns`, `jp`, `jnp`, `jl`, `jge`, `jle`, `jg`, `jz`, `jnz`, `sal`, `jc`, `jnc`.
+
+Termine com `ret`. Rótulos diferenciam maiúsculas e minúsculas e terminam com dois-pontos. Saltos usam rel32 com até 256 rótulos, 64 bytes por nome e 1.024 referências. A saída é código de máquina bruto. Quem chama responde pela convenção de chamada, pelos endereços válidos, pelo equilíbrio da pilha e pelo fluxo. Não há arquivos objeto, linkedição, SIMD ou execução automática.
+
+### WebAssembly
+
+`assemble_wasm` gera um módulo que exporta `run() -> i32`. Use `assemble_wasm_fn` com 0–16 parâmetros e 0–64 variáveis locais extras iniciadas em zero. Os parâmetros ocupam os primeiros índices locais. Todos têm a largura do retorno (32 ou 64). Por exemplo, `assemble_wasm_fn("local.get 0 local.get 1 i64.add", 2, 0, 64)` exporta uma soma de dois i64. Deixe exatamente um valor do tipo declarado na pilha.
+
+Use o prefixo `i32.` ou `i64.` nestas operações · `const eqz eq ne lt_s lt_u gt_s gt_u le_s le_u ge_s ge_u clz ctz popcnt add sub mul div_s div_u rem_s rem_u and or xor shl shr_s shr_u rotl rotr load store`.
+
+`local.get local.set local.tee select drop nop block loop if else end br br_if return i32.load8_u i32.store8 i32.wrap_i64 i64.extend_i32_s i64.extend_i32_u`
+
+Blocos não produzem valores. A pilha deve estar vazia nas fronteiras após consumir a condição i32, quando houver. A profundidade dos saltos começa em 0. Use return apenas no fim da função. Instruções de memória criam uma página privada de 64 KiB com endereços i32. Acessos inválidos e divisão por zero interrompem a execução. A sintaxe é linear para uma função, sem WAT completo, ponto flutuante ou importações.
+
+### Erros
+
+`Err(1)` entrada vazia ou longa demais, `Err(2)` sintaxe ou operando, `Err(3)` número, índice ou assinatura, `Err(4)` pilha, fluxo ou retorno, `Err(5)` rótulo ausente, repetido ou inválido.
 
 ## bits
 

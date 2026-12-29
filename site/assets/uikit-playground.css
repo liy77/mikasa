@@ -162,3 +162,45 @@
 
 .uikit-desktop select {background:var(--surface);color:inherit;border:1px solid var(--form-rule,var(--border));border-radius:6px;padding:.45rem .8rem}
 .uikit-desktop [data-uikit-snippet] {white-space:pre;overflow:auto;max-width:100%;padding:1rem;font:500 .8rem/1.55 var(--mono)}
+
+/* Shared example picker for the component and assembly playgrounds. */
+.uikit-playground .uikit-toolbar select[hidden],.sample-picker [hidden]{display:none!important}
+.uikit-playground .uikit-toolbar .sample-trigger {
+  display:flex;align-items:center;gap:.62rem;width:clamp(12rem,22cqi,18rem);
+  text-align:left;background:var(--surface);min-width:0;
+}
+.sample-trigger span {flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.uikit-playground .sample-trigger svg,.sample-picker svg {
+  width:1.1rem;height:1.1rem;flex:none;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;
+}
+.sample-trigger svg:first-child {color:var(--accent-strong)}
+.sample-trigger svg:last-child {color:var(--muted);width:.9rem}
+.sample-trigger[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+.uikit-playground .sample-trigger[aria-expanded=true] {border-color:var(--accent-strong);box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 16%,transparent)}
+.uikit-playground .sample-picker {
+  position:fixed;inset:auto;box-sizing:border-box;padding:0;margin:0;overflow:hidden;
+  color:var(--ink);background:var(--paper);border:1px solid var(--kit-rule);border-radius:10px;
+  box-shadow:0 15px 46px #0004,0 2px 6px #0001;font:500 .875rem/1.4 var(--sans);text-align:left;
+}
+.uikit-playground .sample-picker:popover-open {display:flex;flex-direction:column}
+.sample-picker .sample-list {overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--kit-rule) transparent;padding:.32rem}
+.sample-picker .sample-search {display:flex;align-items:center;gap:.6rem;padding:.8rem 1rem;border-bottom:1px solid var(--kit-rule);color:var(--muted)}
+.uikit-playground .sample-search input {
+  flex:1;min-width:0;font:inherit;margin:0;border:none;outline:0;box-shadow:none;padding:0;background:none;color:var(--ink);caret-color:var(--accent-strong);
+}
+.uikit-playground .uikit-toolbar .sample-search input:focus-visible {outline:none}
+.sample-picker .sample-search:focus-within {color:var(--accent-strong);border-color:color-mix(in srgb,var(--accent) 45%,var(--kit-rule))}
+.sample-search input::placeholder {color:var(--muted)}
+.sample-picker .sample-label {font:550 .68rem/1.4 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:.68rem .7rem .4rem}
+.sample-picker .sample-row {display:flex;align-items:center;gap:.72rem;padding:.59rem .7rem;cursor:pointer;border-radius:6px}
+.sample-row svg {color:var(--muted)}
+.sample-row svg:last-child {margin-left:auto;visibility:hidden}
+.sample-picker .sample-row:is(:hover,.is-current) {background:var(--surface)}
+.sample-picker .sample-row.is-current {box-shadow:inset 0 0 0 1px var(--kit-rule)}
+.sample-picker .sample-row[aria-selected=true] {background:color-mix(in srgb,var(--accent) 11%,transparent);font-weight:620}
+.sample-row[aria-selected=true] svg {visibility:visible;color:var(--accent-strong)}
+.sample-picker .sample-empty {padding:1rem;text-align:center;color:var(--muted)}
+@container studio (max-width:48rem) {
+  .uikit-playground .uikit-toolbar .sample-trigger {width:auto;flex:1}
+  .uikit-playground .sample-search input {font-size:16px}
+}

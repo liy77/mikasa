@@ -143,14 +143,33 @@ Portable checked and saturating integer arithmetic. Err(1) is signed overflow, E
 
 ## asm
 
-Assemble an integer function from up to 65,536 bytes of text. Both functions return bytes from 0 to 255 in emission order. Separate instructions with whitespace or semicolons. Use lowercase mnemonics and signed decimal i32 constants.
+Assemble integer functions directly in Mikasa. All three APIs return bytes (0–255) in emission order. No external assembler or @js is needed. Limit input to 65,536 UTF-8 bytes. Separate instructions with whitespace or semicolons. Use # for line comments, signed decimal numbers or hexadecimal with 0x.
 
-- [`func Result<Vec<int>,int> assemble_x64(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L167)
-- [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L171)
+- [`func Result<Vec<int>,int> assemble_x64(src: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L182)
+- [`func Result<Vec<int>,int> assemble_wasm_fn(src: &str, params: int, locals: int, bits: int)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L506)
+- [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L686)
 
-For x86-64 start with `mov eax, 7`, use `add`, `sub`, `and`, `or` or `xor` with EAX and an immediate, and finish with `ret`. The library never executes the bytes. For WebAssembly use `i32.const` and binary `i32.add/sub/mul/and/or/xor` instructions. Leave one value on the stack. The module exports `run() -> i32` with no imports. These are subsets without labels, memory, calls or full WAT modules.
+### x86-64 · Intel
 
-`Err(1)` means empty or oversized input, `Err(2)` unsupported syntax, `Err(3)` invalid immediate and `Err(4)` invalid stack or return.
+Use destination first. Try `mov r8, 7; mov rax, 6; imul rax, r8; ret`. All 16 general-purpose registers have 32-bit and 64-bit names. Match register sizes. Register-immediate instructions take signed i32, except `mov r64, imm64` (signed i64) and shift counts (0–255). Use a 64-bit base with optional signed disp32, as in `mov eax, [r12 + 8]` or `mov [rsp], rax`.
+
+Supported mnemonics · `mov`, `add`, `or`, `adc`, `sbb`, `and`, `sub`, `xor`, `cmp`, `test`, `imul`, `lea`, `inc`, `dec`, `neg`, `not`, `push`, `pop`, `shl`, `shr`, `sar`, `rol`, `ror`, `ret`, `nop`, `cqo`, `cdq`, `idiv`, `div`, `mul`, `jmp`, `call`, `jo`, `jno`, `jb`, `jae`, `je`, `jne`, `jbe`, `ja`, `js`, `jns`, `jp`, `jnp`, `jl`, `jge`, `jle`, `jg`, `jz`, `jnz`, `sal`, `jc`, `jnc`.
+
+Terminate with `ret`. Label names are case sensitive and end with a colon. Branches use rel32 with up to 256 labels, 64 bytes per name and 1,024 references. Output is raw machine code. Calling conventions, valid addresses, balanced pushes, and control flow are the caller’s responsibility. No object files, linking, SIMD or automatic execution.
+
+### WebAssembly
+
+`assemble_wasm` emits a module exporting `run() -> i32`. Use `assemble_wasm_fn` for 0–16 parameters and 0–64 extra zero-initialized locals. Parameters occupy the first local indices. All share the return width (32 or 64). For example, `assemble_wasm_fn("local.get 0 local.get 1 i64.add", 2, 0, 64)` exports a sum of two i64 values. Return exactly one value of the declared type.
+
+Prefix the following operations with `i32.` or `i64.` · `const eqz eq ne lt_s lt_u gt_s gt_u le_s le_u ge_s ge_u clz ctz popcnt add sub mul div_s div_u rem_s rem_u and or xor shl shr_s shr_u rotl rotr load store`.
+
+`local.get local.set local.tee select drop nop block loop if else end br br_if return i32.load8_u i32.store8 i32.wrap_i64 i64.extend_i32_s i64.extend_i32_u`
+
+Blocks are void and require an empty stack at each boundary after consuming any i32 condition. Branch depth starts at 0. Use return only at the end of the function. Memory instructions create one private 64 KiB page, addressed by i32. Invalid addresses and division by zero trap at runtime. This is flat instruction syntax for a single function, without full WAT, floating point or imports.
+
+### Errors
+
+`Err(1)` empty or oversized input, `Err(2)` syntax or operand, `Err(3)` number, index or signature, `Err(4)` stack, control flow or return, `Err(5)` missing, duplicate or invalid label.
 
 ## bits
 

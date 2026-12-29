@@ -1,173 +1,688 @@
-// A bounded assembler for leaf functions returning i32. No executable memory,
-// external assembler, host calls, relocations or foreign imports.
+// Portable integer assemblers. No host calls, external assembler or executable memory.
+// Offsets into the original source avoid allocating a string for each token.
+func int asm_byte(src: &str, i: int) {
+    if i >= src.byte_len() { return -1 }
+    return src.byte_at(i)
+}
 func bool asm_space(b: int) {
     return b == 32 || b == 9 || b == 10 || b == 13
 }
-
 func int asm_skip(src: &str, offset: int) {
-    mut pos = offset
-    while pos < src.byte_len() {
-        if !asm_space(src.byte_at(pos)) { return pos }
-        pos += 1
+    mut p = offset
+    while p < src.byte_len() && asm_space(asm_byte(src,p)) { p += 1 }
+    return p
+}
+func int asm_next(src: &str, offset: int) {
+    mut p = offset
+    while p < src.byte_len() {
+        b = asm_byte(src,p)
+        if b == 35 {
+            while p < src.byte_len() && asm_byte(src,p) != 10 { p += 1 }
+        } else {
+            if b != 59 && !asm_space(b) { break }
+            p += 1
+        }
     }
-    return pos
+    return p
+}
+func bool asm_ident(b: int) {
+    return (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || (b >= 48 && b <= 57) || b == 95 || b == 46
+}
+func int asm_end(src: &str, start: int) {
+    mut p = start
+    while p < src.byte_len() && asm_ident(asm_byte(src,p)) { p += 1 }
+    return p
+}
+func bool asm_is(src: &str, pos: int, word: &str) {
+    n = word.byte_len()
+    if pos + n > src.byte_len() { return false }
+    for i in 0..n {
+        mut b = asm_byte(src,pos + i)
+        if b >= 65 && b <= 90 { b += 32 }
+        if b != word.byte_at(i) { return false }
+    }
+    return !asm_ident(asm_byte(src,pos + n))
+}
+// Accumulate negatively so -2^63 is representable. Check before multiplication.
+func Result<int,int> asm_num(src: &str, start: int, stop: int) {
+    mut p = start
+    neg = asm_byte(src,p) == 45
+    if neg || asm_byte(src,p) == 43 { p += 1 }
+    mut radix = 10
+    if asm_byte(src,p) == 48 && (asm_byte(src,p+1) == 120 || asm_byte(src,p+1) == 88) {
+        p += 2
+        radix = 16
+    }
+    if p >= stop { return Err(3) }
+    low = -9223372036854775807 - 1
+    mut v = 0
+    while p < stop {
+        mut d = asm_byte(src,p) - 48
+        if d >= 17 && d <= 22 { d -= 7 } else {
+            if d >= 49 && d <= 54 { d -= 39 } else {
+                if d < 0 || d > 9 { return Err(3) }
+            }
+        }
+        if d >= radix || v < (low + d) / radix { return Err(3) }
+        v = v * radix - d
+        p += 1
+    }
+    if neg { return Ok(v) }
+    if v == low { return Err(3) }
+    return Ok(0 - v)
+}
+func int asm_number_end(src: &str, start: int) {
+    if asm_byte(src,start) == 45 || asm_byte(src,start) == 43 { return asm_end(src,start+1) }
+    return asm_end(src,start)
 }
 
-func bool asm_has(src: &str, pos: int, word: &str) {
-    size = word.byte_len()
-    if pos + size > src.byte_len() { return false }
-    for i in 0..size {
-        if src.byte_at(pos + i) != word.byte_at(i) { return false }
+func bool asm_same(src: &str, a: int, b: int) {
+    mut n = 0
+    while asm_ident(asm_byte(src,a+n)) {
+        if asm_byte(src,a+n) != asm_byte(src,b+n) { return false }
+        n += 1
     }
-    return true
+    return !asm_ident(asm_byte(src,b+n))
 }
 
-// Each backend accepts its own mnemonics. The front end validates operands,
-// statement boundaries, stack depth and the return value before returning bytes.
-func Result<Vec<int>,int> asm_compile(src: &str, wasm_mode: bool) {
+func int asm_reg(src: &str, p: int) {
+    if asm_is(src,p,"eax") { return 0 }
+    if asm_is(src,p,"ecx") { return 1 }
+    if asm_is(src,p,"edx") { return 2 }
+    if asm_is(src,p,"ebx") { return 3 }
+    if asm_is(src,p,"esp") { return 4 }
+    if asm_is(src,p,"ebp") { return 5 }
+    if asm_is(src,p,"esi") { return 6 }
+    if asm_is(src,p,"edi") { return 7 }
+    if asm_is(src,p,"r8d") { return 8 }
+    if asm_is(src,p,"r9d") { return 9 }
+    if asm_is(src,p,"r10d") { return 10 }
+    if asm_is(src,p,"r11d") { return 11 }
+    if asm_is(src,p,"r12d") { return 12 }
+    if asm_is(src,p,"r13d") { return 13 }
+    if asm_is(src,p,"r14d") { return 14 }
+    if asm_is(src,p,"r15d") { return 15 }
+    if asm_is(src,p,"rax") { return 16 }
+    if asm_is(src,p,"rcx") { return 17 }
+    if asm_is(src,p,"rdx") { return 18 }
+    if asm_is(src,p,"rbx") { return 19 }
+    if asm_is(src,p,"rsp") { return 20 }
+    if asm_is(src,p,"rbp") { return 21 }
+    if asm_is(src,p,"rsi") { return 22 }
+    if asm_is(src,p,"rdi") { return 23 }
+    if asm_is(src,p,"r8") { return 24 }
+    if asm_is(src,p,"r9") { return 25 }
+    if asm_is(src,p,"r10") { return 26 }
+    if asm_is(src,p,"r11") { return 27 }
+    if asm_is(src,p,"r12") { return 28 }
+    if asm_is(src,p,"r13") { return 29 }
+    if asm_is(src,p,"r14") { return 30 }
+    if asm_is(src,p,"r15") { return 31 }
+    return -1
+}
+func int asm_xop(src: &str, p: int) {
+    if asm_is(src,p,"mov") { return 0 }
+    if asm_is(src,p,"add") { return 1 }
+    if asm_is(src,p,"or") { return 2 }
+    if asm_is(src,p,"adc") { return 3 }
+    if asm_is(src,p,"sbb") { return 4 }
+    if asm_is(src,p,"and") { return 5 }
+    if asm_is(src,p,"sub") { return 6 }
+    if asm_is(src,p,"xor") { return 7 }
+    if asm_is(src,p,"cmp") { return 8 }
+    if asm_is(src,p,"test") { return 9 }
+    if asm_is(src,p,"imul") { return 10 }
+    if asm_is(src,p,"lea") { return 11 }
+    if asm_is(src,p,"inc") { return 12 }
+    if asm_is(src,p,"dec") { return 13 }
+    if asm_is(src,p,"neg") { return 14 }
+    if asm_is(src,p,"not") { return 15 }
+    if asm_is(src,p,"push") { return 16 }
+    if asm_is(src,p,"pop") { return 17 }
+    if asm_is(src,p,"shl") { return 18 }
+    if asm_is(src,p,"shr") { return 19 }
+    if asm_is(src,p,"sar") { return 20 }
+    if asm_is(src,p,"rol") { return 21 }
+    if asm_is(src,p,"ror") { return 22 }
+    if asm_is(src,p,"ret") { return 23 }
+    if asm_is(src,p,"nop") { return 24 }
+    if asm_is(src,p,"cqo") { return 25 }
+    if asm_is(src,p,"cdq") { return 26 }
+    if asm_is(src,p,"idiv") { return 27 }
+    if asm_is(src,p,"div") { return 28 }
+    if asm_is(src,p,"mul") { return 29 }
+    if asm_is(src,p,"jmp") { return 30 }
+    if asm_is(src,p,"call") { return 31 }
+    if asm_is(src,p,"jo") { return 32 }
+    if asm_is(src,p,"jno") { return 33 }
+    if asm_is(src,p,"jb") { return 34 }
+    if asm_is(src,p,"jae") { return 35 }
+    if asm_is(src,p,"je") { return 36 }
+    if asm_is(src,p,"jne") { return 37 }
+    if asm_is(src,p,"jbe") { return 38 }
+    if asm_is(src,p,"ja") { return 39 }
+    if asm_is(src,p,"js") { return 40 }
+    if asm_is(src,p,"jns") { return 41 }
+    if asm_is(src,p,"jp") { return 42 }
+    if asm_is(src,p,"jnp") { return 43 }
+    if asm_is(src,p,"jl") { return 44 }
+    if asm_is(src,p,"jge") { return 45 }
+    if asm_is(src,p,"jle") { return 46 }
+    if asm_is(src,p,"jg") { return 47 }
+    if asm_is(src,p,"jz") { return 36 }
+    if asm_is(src,p,"jnz") { return 37 }
+    if asm_is(src,p,"sal") { return 18 }
+    if asm_is(src,p,"jc") { return 34 }
+    if asm_is(src,p,"jnc") { return 35 }
+    return -1
+}
+
+// Registers 0..15 are dwords, 16..31 are qwords. Branches have fixed rel32
+// widths so a forward reference never changes the size of a later instruction.
+func Result<Vec<int>,int> assemble_x64(src: &str) {
     size = src.byte_len()
     if size == 0 || size > 65536 { return Err(1) }
     mut code: Vec<int> = []
+    mut labels: Vec<int> = []
+    mut locations: Vec<int> = []
+    mut refs: Vec<int> = []
+    mut patches: Vec<int> = []
     mut pos = 0
-    mut depth = 0
-    mut finished = false
+    mut last_ret = false
+    mut instructions = 0
     while pos < size {
-        pos = asm_skip(src,pos)
+        pos = asm_next(src,pos)
         if pos == size { break }
-        if src.byte_at(pos) == 59 {
+        start = pos
+        pos = asm_end(src,pos)
+        if pos == start { return Err(2) }
+        if asm_byte(src,pos) == 58 {
+            if labels.len() >= 256 || pos - start > 64 { return Err(5) }
+            known = labels.len()
+            for k in 0..(known as i64) {
+                if asm_same(src,start,labels[k as usize]) { return Err(5) }
+            }
+            labels.push(start)
+            offset = code.len()
+            locations.push(offset as i64)
             pos += 1
             continue
         }
-        if finished { return Err(4) }
-        mut op = 0
-        mut immediate = false
-        if wasm_mode {
-            if asm_has(src,pos,"i32.const") {
-                op = 65
-                immediate = true
-                pos += 9
-                depth += 1
-            } else {
-                if asm_has(src,pos,"i32.add") { op = 106 }
-                if asm_has(src,pos,"i32.sub") { op = 107 }
-                if asm_has(src,pos,"i32.mul") { op = 108 }
-                if asm_has(src,pos,"i32.and") { op = 113 }
-                if asm_has(src,pos,"i32.xor") { op = 115 }
-                if asm_has(src,pos,"i32.or") { op = 114 }
-                if op == 0 { return Err(2) }
-                if depth < 2 { return Err(4) }
-                depth -= 1
-                pos += 7
-                if op == 114 { pos -= 1 }
-            }
+        op = asm_xop(src,start)
+        if op < 0 { return Err(2) }
+        if last_ret && labels.len() == 0 { return Err(4) }
+        last_ret = op == 23
+        if op >= 23 && op <= 26 {
+            if last_ret && instructions == 0 { return Err(4) }
+            if op == 23 { code.push(195) }
+            if op == 24 { code.push(144) }
+            if op == 25 { code.push(72) }
+            if op >= 25 { code.push(153) }
         } else {
-            if asm_has(src,pos,"ret") {
-                if depth != 1 { return Err(4) }
-                op = 195
-                pos += 3
-                finished = true
+            if !asm_space(asm_byte(src,pos)) { return Err(2) }
+            pos = asm_skip(src,pos)
+            if op >= 30 {
+                if refs.len() >= 1024 { return Err(5) }
+                refs.push(pos)
+                stop = asm_end(src,pos)
+                if stop == pos || stop-pos > 64 { return Err(5) }
+                pos = stop
+                if op == 30 { code.push(233) }
+                if op == 31 { code.push(232) }
+                if op >= 32 { code.push(15); code.push(128 + op - 32) }
+                origin = code.len()
+                patches.push(origin as i64)
+                for pad in 0..4 { code.push(0) }
             } else {
-                if asm_has(src,pos,"mov") { op = 184 }
-                if asm_has(src,pos,"add") { op = 5 }
-                if asm_has(src,pos,"sub") { op = 45 }
-                if asm_has(src,pos,"and") { op = 37 }
-                if asm_has(src,pos,"xor") { op = 53 }
-                if asm_has(src,pos,"or") { op = 13 }
-                if op == 0 { return Err(2) }
-                if depth == 0 && op != 184 { return Err(4) }
-                depth = 1
-                pos += 3
-                if op == 13 { pos -= 1 }
-                if pos >= size { return Err(2) }
-                if !asm_space(src.byte_at(pos)) { return Err(2) }
-                pos = asm_skip(src,pos)
-                if !asm_has(src,pos,"eax") { return Err(2) }
-                pos = asm_skip(src,pos + 3)
-                if !asm_has(src,pos,",") { return Err(2) }
-                pos += 1
-                immediate = true
+                // A single memory operand uses a 64-bit base and optional signed disp32.
+                store_mem = asm_byte(src,pos) == 91
+                mut dst = -1
+                mut rhs = -1
+                mut imm = 0
+                mut disp = 0
+                mut base = -1
+                binary = op <= 11 || (op >= 18 && op <= 22)
+                if !store_mem {
+                    dst = asm_reg(src,pos)
+                    if dst < 0 { return Err(2) }
+                    pos = asm_end(src,pos)
+                    if binary {
+                        pos = asm_skip(src,pos)
+                        if asm_byte(src,pos) != 44 { return Err(2) }
+                        pos = asm_skip(src,pos+1)
+                    }
+                }
+                if binary && asm_byte(src,pos) == 91 {
+                    if op != 0 && op != 11 { return Err(2) }
+                    pos = asm_skip(src,pos+1)
+                    base = asm_reg(src,pos) - 16
+                    if base < 0 { return Err(2) }
+                    pos = asm_skip(src,asm_end(src,pos))
+                    if asm_byte(src,pos) == 43 || asm_byte(src,pos) == 45 {
+                        sign = asm_byte(src,pos)
+                        pos = asm_skip(src,pos+1)
+                        limit = asm_end(src,pos)
+                        match asm_num(src,pos,limit) {
+                            Ok(v) => { disp = v }
+                            Err(e) => { return Err(e) }
+                        }
+                        if sign == 45 { disp = 0 - disp }
+                        if disp < (0 - 2147483648) || disp > 2147483647 { return Err(3) }
+                        pos = asm_skip(src,limit)
+                    }
+                    if asm_byte(src,pos) != 93 { return Err(2) }
+                    pos += 1
+                    if store_mem {
+                        pos = asm_skip(src,pos)
+                        if op != 0 || asm_byte(src,pos) != 44 { return Err(2) }
+                        pos = asm_skip(src,pos+1)
+                        dst = asm_reg(src,pos)
+                        if dst < 0 { return Err(2) }
+                        pos = asm_end(src,pos)
+                    }
+                } else {
+                    if store_mem || op == 11 { return Err(2) }
+                    if binary {
+                        rhs = asm_reg(src,pos)
+                        if rhs >= 0 {
+                            if dst / 16 != rhs / 16 { return Err(2) }
+                            pos = asm_end(src,pos)
+                        } else {
+                            stop_num = asm_number_end(src,pos)
+                            match asm_num(src,pos,stop_num) {
+                                Ok(number) => { imm = number }
+                                Err(reason) => { return Err(reason) }
+                            }
+                            pos = stop_num
+                            if op != 0 || dst < 16 {
+                                if imm < (0 - 2147483648) || imm > 2147483647 { return Err(3) }
+                            }
+                        }
+                    }
+                }
+                mut prefix = 64 + (dst / 16)*8
+                mut field = 0
+                mut rm = dst % 16
+                mut opcode = 0
+                mut bytes = 0
+                mut modrm = true
+                mut extended = false
+                if base >= 0 {
+                    rm = base
+                    field = dst % 16
+                    opcode = 139
+                    if store_mem { opcode = 137 }
+                    if op == 11 { opcode = 141 }
+                    bytes = 4
+                    imm = disp
+                } else {
+                    if op <= 9 {
+                        if rhs >= 0 {
+                            field = rhs % 16
+                            opcode = (op-1)*8 + 1
+                            if op == 0 { opcode = 137 }
+                            if op == 9 { opcode = 133 }
+                        } else {
+                            bytes = 4
+                            if op == 0 {
+                                opcode = 184 + rm % 8
+                                modrm = false
+                                if dst >= 16 { bytes = 8 }
+                            } else {
+                                field = op - 1
+                                opcode = 129
+                                if op == 9 { field = 0; opcode = 247 }
+                                if rm == 0 {
+                                    opcode = (op-1)*8 + 5
+                                    if op == 9 { opcode = 169 }
+                                    modrm = false
+                                }
+                            }
+                        }
+                    }
+                    if op == 10 {
+                        if rhs < 0 { return Err(2) }
+                        extended = true
+                        opcode = 175
+                        field = dst % 16
+                        rm = rhs % 16
+                    }
+                    if op == 12 || op == 13 { opcode = 255; field = op - 12 }
+                    if op == 14 || op == 15 { opcode = 247; field = 17 - op }
+                    if op == 16 || op == 17 {
+                        if dst < 16 { return Err(2) }
+                        prefix = 64
+                        opcode = 80 + (op-16)*8 + rm % 8
+                        modrm = false
+                    }
+                    if op >= 18 && op <= 22 {
+                        if rhs >= 0 || imm < 0 || imm > 255 { return Err(3) }
+                        bytes = 1
+                        opcode = 193
+                        field = op-14
+                        if op == 20 { field = 7 }
+                        if op >= 21 { field = op-21 }
+                    }
+                    if op >= 27 { opcode = 247; field = 34-op }
+                    if op == 29 { field = 4 }
+                }
+                prefix += (field / 8)*4 + rm / 8
+                if prefix > 64 { code.push(prefix) }
+                if extended { code.push(15) }
+                code.push(opcode)
+                if modrm {
+                    mut mode = 192
+                    if base >= 0 { mode = 128 }
+                    code.push(mode + (field % 8)*8 + rm % 8)
+                    if base >= 0 && rm % 8 == 4 { code.push(36) }
+                }
+                for j in 0..bytes {
+                    mut part = imm % 256
+                    if part < 0 { part += 256 }
+                    code.push(part)
+                    imm = (imm - part) / 256
+                }
             }
         }
+        instructions += 1
+        if pos < size {
+            sep = asm_byte(src,pos)
+            if sep != 35 && sep != 59 && !asm_space(sep) { return Err(2) }
+        }
+    }
+    if !last_ret { return Err(4) }
+    total = refs.len()
+    count = labels.len()
+    extent = code.len()
+    for i in 0..(total as i64) {
+        mut target = -1
+        for j in 0..(count as i64) {
+            if asm_same(src,refs[i as usize],labels[j as usize]) {
+                target = locations[j as usize]
+                break
+            }
+        }
+        if target < 0 || target >= (extent as i64) { return Err(5) }
+        patch = patches[i as usize]
+        mut delta = target - patch - 4
+        if delta < 0 { delta += 4294967296 }
+        for b in 0..4 {
+            code[(patch + b) as usize] = delta % 256
+            delta /= 256
+        }
+    }
+    return Ok(code)
+}
+
+func int asm_wop(src: &str, p: int) {
+    if asm_is(src,p,"nop") { return 1 }
+    if asm_is(src,p,"block") { return 2 }
+    if asm_is(src,p,"loop") { return 3 }
+    if asm_is(src,p,"if") { return 4 }
+    if asm_is(src,p,"else") { return 5 }
+    if asm_is(src,p,"end") { return 11 }
+    if asm_is(src,p,"br") { return 12 }
+    if asm_is(src,p,"br_if") { return 13 }
+    if asm_is(src,p,"return") { return 15 }
+    if asm_is(src,p,"drop") { return 26 }
+    if asm_is(src,p,"select") { return 27 }
+    if asm_is(src,p,"local.get") { return 32 }
+    if asm_is(src,p,"local.set") { return 33 }
+    if asm_is(src,p,"local.tee") { return 34 }
+    if asm_is(src,p,"i32.load") { return 40 }
+    if asm_is(src,p,"i64.load") { return 41 }
+    if asm_is(src,p,"i32.load8_u") { return 45 }
+    if asm_is(src,p,"i32.store") { return 54 }
+    if asm_is(src,p,"i64.store") { return 55 }
+    if asm_is(src,p,"i32.store8") { return 58 }
+    if asm_is(src,p,"i32.const") { return 65 }
+    if asm_is(src,p,"i64.const") { return 66 }
+    if asm_is(src,p,"i32.wrap_i64") { return 167 }
+    if asm_is(src,p,"i64.extend_i32_s") { return 172 }
+    if asm_is(src,p,"i64.extend_i32_u") { return 173 }
+    if asm_is(src,p,"i32.eqz") { return 69 }
+    if asm_is(src,p,"i32.eq") { return 70 }
+    if asm_is(src,p,"i32.ne") { return 71 }
+    if asm_is(src,p,"i32.lt_s") { return 72 }
+    if asm_is(src,p,"i32.lt_u") { return 73 }
+    if asm_is(src,p,"i32.gt_s") { return 74 }
+    if asm_is(src,p,"i32.gt_u") { return 75 }
+    if asm_is(src,p,"i32.le_s") { return 76 }
+    if asm_is(src,p,"i32.le_u") { return 77 }
+    if asm_is(src,p,"i32.ge_s") { return 78 }
+    if asm_is(src,p,"i32.ge_u") { return 79 }
+    if asm_is(src,p,"i32.clz") { return 103 }
+    if asm_is(src,p,"i32.ctz") { return 104 }
+    if asm_is(src,p,"i32.popcnt") { return 105 }
+    if asm_is(src,p,"i32.add") { return 106 }
+    if asm_is(src,p,"i32.sub") { return 107 }
+    if asm_is(src,p,"i32.mul") { return 108 }
+    if asm_is(src,p,"i32.div_s") { return 109 }
+    if asm_is(src,p,"i32.div_u") { return 110 }
+    if asm_is(src,p,"i32.rem_s") { return 111 }
+    if asm_is(src,p,"i32.rem_u") { return 112 }
+    if asm_is(src,p,"i32.and") { return 113 }
+    if asm_is(src,p,"i32.or") { return 114 }
+    if asm_is(src,p,"i32.xor") { return 115 }
+    if asm_is(src,p,"i32.shl") { return 116 }
+    if asm_is(src,p,"i32.shr_s") { return 117 }
+    if asm_is(src,p,"i32.shr_u") { return 118 }
+    if asm_is(src,p,"i32.rotl") { return 119 }
+    if asm_is(src,p,"i32.rotr") { return 120 }
+    if asm_is(src,p,"i64.eqz") { return 80 }
+    if asm_is(src,p,"i64.eq") { return 81 }
+    if asm_is(src,p,"i64.ne") { return 82 }
+    if asm_is(src,p,"i64.lt_s") { return 83 }
+    if asm_is(src,p,"i64.lt_u") { return 84 }
+    if asm_is(src,p,"i64.gt_s") { return 85 }
+    if asm_is(src,p,"i64.gt_u") { return 86 }
+    if asm_is(src,p,"i64.le_s") { return 87 }
+    if asm_is(src,p,"i64.le_u") { return 88 }
+    if asm_is(src,p,"i64.ge_s") { return 89 }
+    if asm_is(src,p,"i64.ge_u") { return 90 }
+    if asm_is(src,p,"i64.clz") { return 121 }
+    if asm_is(src,p,"i64.ctz") { return 122 }
+    if asm_is(src,p,"i64.popcnt") { return 123 }
+    if asm_is(src,p,"i64.add") { return 124 }
+    if asm_is(src,p,"i64.sub") { return 125 }
+    if asm_is(src,p,"i64.mul") { return 126 }
+    if asm_is(src,p,"i64.div_s") { return 127 }
+    if asm_is(src,p,"i64.div_u") { return 128 }
+    if asm_is(src,p,"i64.rem_s") { return 129 }
+    if asm_is(src,p,"i64.rem_u") { return 130 }
+    if asm_is(src,p,"i64.and") { return 131 }
+    if asm_is(src,p,"i64.or") { return 132 }
+    if asm_is(src,p,"i64.xor") { return 133 }
+    if asm_is(src,p,"i64.shl") { return 134 }
+    if asm_is(src,p,"i64.shr_s") { return 135 }
+    if asm_is(src,p,"i64.shr_u") { return 136 }
+    if asm_is(src,p,"i64.rotl") { return 137 }
+    if asm_is(src,p,"i64.rotr") { return 138 }
+    return -1
+}
+
+// A single exported integer function. Parameters, extra locals and result
+// share the requested width. Stack entries store the WASM value type byte.
+func Result<Vec<int>,int> assemble_wasm_fn(src: &str, params: int, locals: int, bits: int) {
+    size = src.byte_len()
+    if size == 0 || size > 65536 { return Err(1) }
+    if params < 0 || params > 16 || locals < 0 || locals > 64 { return Err(3) }
+    if bits != 32 && bits != 64 { return Err(3) }
+    mut kind = 127
+    if bits == 64 { kind = 126 }
+    mut code: Vec<int> = []
+    mut stack: Vec<int> = []
+    mut blocks: Vec<int> = []
+    mut depth = 0
+    mut level = 0
+    mut pos = 0
+    mut memory = false
+    mut returned = false
+    while pos < size {
+        pos = asm_next(src,pos)
+        if pos == size { break }
+        if returned { return Err(4) }
+        op = asm_wop(src,pos)
+        if op < 0 { return Err(2) }
+        pos = asm_end(src,pos)
         code.push(op)
-        if immediate {
+        mut value = 0
+        if op == 65 || op == 66 || (op >= 32 && op <= 34) || op == 12 || op == 13 {
             if pos >= size { return Err(3) }
-            if wasm_mode && !asm_space(src.byte_at(pos)) { return Err(2) }
+            if !asm_space(asm_byte(src,pos)) { return Err(2) }
             pos = asm_skip(src,pos)
-            mut negative = false
-            if asm_has(src,pos,"-") {
-                negative = true
-                pos += 1
+            stop = asm_number_end(src,pos)
+            match asm_num(src,pos,stop) {
+                Ok(v) => { value = v }
+                Err(e) => { return Err(e) }
             }
-            start = pos
-            mut value = 0
-            while pos < size {
-                digit = src.byte_at(pos) - 48
-                if digit < 0 || digit > 9 { break }
-                value = value * 10 + digit
-                if value > 2147483648 { return Err(3) }
-                pos += 1
+            pos = stop
+        }
+        mut push_type = 0
+        if op == 65 || op == 66 {
+            if op == 65 && (value < (0 - 2147483648) || value > 2147483647) { return Err(3) }
+            push_type = 192 - op
+            mut more = true
+            while more {
+                mut part = value % 128
+                if part < 0 { part += 128 }
+                value = (value - part) / 128
+                more = !((value == 0 && part < 64) || (value == -1 && part >= 64))
+                if more { part += 128 }
+                code.push(part)
             }
-            if start == pos { return Err(3) }
-            if negative { value = 0 - value }
-            if value > 2147483647 { return Err(3) }
-            if wasm_mode {
-                // Signed LEB128 uses floor division for negative inputs.
-                mut more = true
-                while more {
-                    mut part = value % 128
-                    if part < 0 { part += 128 }
-                    value = (value - part) / 128
-                    more = !((value == 0 && part < 64) || (value == -1 && part >= 64))
-                    if more { part += 128 }
-                    code.push(part)
-                }
+        }
+        if op >= 32 && op <= 34 {
+            if value < 0 || value >= params + locals { return Err(3) }
+            code.push(value)
+            if op != 32 {
+                if depth == 0 || stack[(depth-1) as usize] != kind { return Err(4) }
+                depth -= 1
+            }
+            if op != 33 { push_type = kind }
+        }
+        if op >= 2 && op <= 13 {
+            // Void control frames start and finish with an empty stack.
+            if op == 4 || op == 13 {
+                if depth != 1 || stack[0] != 127 { return Err(4) }
+                depth -= 1
+            }
+            if depth != 0 { return Err(4) }
+            if op <= 4 {
+                if level >= 64 { return Err(4) }
+                allocated = blocks.len()
+                if (allocated as i64) == level { blocks.push(op) } else { blocks[level as usize] = op }
+                level += 1
+                code.push(64)
             } else {
-                if value < 0 { value += 4294967296 }
-                for i in 0..4 {
-                    code.push(value % 256)
-                    value = value / 256
+                if level == 0 { return Err(4) }
+                if op == 5 {
+                    if blocks[(level-1) as usize] != 4 { return Err(4) }
+                    blocks[(level-1) as usize] = 5
+                }
+                if op == 11 { level -= 1 }
+                if op == 12 || op == 13 {
+                    if value < 0 || value >= level { return Err(4) }
+                    code.push(value)
                 }
             }
+        }
+        if op == 15 {
+            if level != 0 { return Err(4) }
+            returned = true
+        }
+        if op == 26 {
+            if depth < 1 { return Err(4) }
+            depth -= 1
+        }
+        if op == 27 {
+            if depth < 3 { return Err(4) }
+            if stack[(depth-1) as usize] != 127 || stack[(depth-2) as usize] != stack[(depth-3) as usize] { return Err(4) }
+            depth -= 2
+        }
+        if op >= 40 && op <= 58 {
+            memory = true
+            mut cell = 127
+            if op == 41 || op == 55 { cell = 126 }
+            if op >= 54 {
+                if depth == 0 || stack[(depth-1) as usize] != cell { return Err(4) }
+                depth -= 1
+            } else { push_type = cell }
+            if depth == 0 || stack[(depth-1) as usize] != 127 { return Err(4) }
+            depth -= 1
+            // Conservative alignment hint and a zero displacement.
+            code.push(0)
+            code.push(0)
+        }
+        if op >= 69 {
+            mut operand = 127
+            if (op >= 80 && op <= 90) || (op >= 121 && op <= 167) { operand = 126 }
+            mut arity = 2
+            if op == 69 || op == 80 || (op >= 103 && op <= 105) || (op >= 121 && op <= 123) || op >= 167 { arity = 1 }
+            if depth < arity { return Err(4) }
+            for j in 0..arity {
+                depth -= 1
+                if stack[depth as usize] != operand { return Err(4) }
+            }
+            push_type = operand
+            if op <= 90 || op == 167 { push_type = 127 }
+            if op >= 172 { push_type = 126 }
+        }
+        if push_type != 0 {
+            capacity = stack.len()
+            if (capacity as i64) == depth { stack.push(push_type) } else { stack[depth as usize] = push_type }
+            depth += 1
         }
         if pos < size {
-            sep = src.byte_at(pos)
-            if sep != 59 && !asm_space(sep) { return Err(2) }
+            sep = asm_byte(src,pos)
+            if sep != 35 && sep != 59 && !asm_space(sep) { return Err(2) }
         }
     }
-    if depth != 1 { return Err(4) }
-    if !wasm_mode {
-        if !finished { return Err(4) }
-        return Ok(code)
+    if depth != 1 || level != 0 { return Err(4) }
+    if stack[0] != kind { return Err(4) }
+    // Type, function, optional one-page private memory, export and code.
+    mut module_bytes: Vec<int> = [0,97,115,109,1,0,0,0,1]
+    module_bytes.push(5 + params)
+    module_bytes.push(1)
+    module_bytes.push(96)
+    module_bytes.push(params)
+    for arg in 0..params { module_bytes.push(kind) }
+    module_bytes.push(1)
+    module_bytes.push(kind)
+    function_section: Vec<int> = [3,2,1,0]
+    for f in 0..4 { module_bytes.push(function_section[f as usize]) }
+    if memory {
+        memory_section: Vec<int> = [5,4,1,1,1,1]
+        for m in 0..6 { module_bytes.push(memory_section[m as usize]) }
     }
-    // One type () -> i32, one function, one export "run", no locals.
-    mut module_bytes: Vec<int> = [0,97,115,109,1,0,0,0,1,5,1,96,0,1,127,3,2,1,0,7,7,1,3,114,117,110,0,0,10]
+    export_section: Vec<int> = [7,7,1,3,114,117,110,0,0,10]
+    for x in 0..10 { module_bytes.push(export_section[x as usize]) }
     n = code.len()
-    body_size = (n as i64) + 2
+    mut body_size = (n as i64) + 2
+    if locals > 0 { body_size += 2 }
     mut section_size = body_size + 2
     if body_size >= 128 { section_size += 1 }
     if body_size >= 16384 { section_size += 1 }
     while section_size >= 128 {
         module_bytes.push(128 + section_size % 128)
-        section_size = section_size / 128
+        section_size /= 128
     }
     module_bytes.push(section_size)
     module_bytes.push(1)
-    mut remaining = body_size
-    while remaining >= 128 {
-        module_bytes.push(128 + remaining % 128)
-        remaining = remaining / 128
+    while body_size >= 128 {
+        module_bytes.push(128 + body_size % 128)
+        body_size /= 128
     }
-    module_bytes.push(remaining)
-    module_bytes.push(0)
-    for i in 0..(n as i64) { module_bytes.push(code[i as usize]) }
+    module_bytes.push(body_size)
+    if locals > 0 {
+        module_bytes.push(1)
+        module_bytes.push(locals)
+        module_bytes.push(kind)
+    } else { module_bytes.push(0) }
+    for k in 0..(n as i64) { module_bytes.push(code[k as usize]) }
     module_bytes.push(11)
     return Ok(module_bytes)
 }
-
-func Result<Vec<int>,int> assemble_x64(source: &str) {
-    return asm_compile(source,false)
-}
-
 func Result<Vec<int>,int> assemble_wasm(source: &str) {
-    return asm_compile(source,true)
+    return assemble_wasm_fn(source,0,0,32)
 }

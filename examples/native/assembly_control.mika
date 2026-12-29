@@ -1,0 +1,20 @@
+import { assemble_x64, assemble_wasm_fn } from @asm
+
+func main() {
+    // Expected machine code: b9 05 00 00 00 31 c0 01 c8 ff c9 0f 85 f6 ff ff ff c3
+    match assemble_x64("mov ecx, 5; xor eax, eax; again: add eax, ecx; dec ecx; jnz again; ret") {
+        Ok(bytes) => {
+            n = bytes.len()
+            for i in 0..(n as i64) { println(bytes[i as usize]) }
+        }
+        Err(code) => { println(0 - code) }
+    }
+    // run(i64, i64) -> i64. The extra local at index 2 holds the product.
+    match assemble_wasm_fn("local.get 0 local.get 1 i64.mul local.set 2 local.get 2", 2, 1, 64) {
+        Ok(module_bytes) => {
+            size = module_bytes.len()
+            for k in 0..(size as i64) { println(module_bytes[k as usize]) }
+        }
+        Err(reason) => { println(0 - reason) }
+    }
+}

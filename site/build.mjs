@@ -1,3 +1,4 @@
+import { renderAsmPlayground } from './asm-playground.mjs';
 // Copy only the public site into an isolated GitHub Pages artifact.
 import { execFileSync } from 'node:child_process';
 import { cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -233,6 +234,7 @@ try {
   await renderImagePlayground(stage);
   await renderEffectPlayground(stage);
   await renderUIKitPlayground(stage);
+  await renderAsmPlayground(stage);
   if (hasViews) await renderRecordedExamples(source,stage);
   await highlightDocs(stage);
   await renderWebBrand(stage);

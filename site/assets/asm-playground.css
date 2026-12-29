@@ -1,0 +1,34 @@
+.asm-lab.uikit-playground {--studio-height:19rem}
+.asm-lab .uikit-toolbar h2::before {content:"<>";background:none;border:0;font:600 1.05rem/1 var(--mono);height:auto;width:auto}
+.asm-lab .uikit-code textarea {resize:none}
+.asm-lab .uikit-column-title b {font-weight:550}
+.asm-lab .uikit-output {background:var(--surface)}
+.asm-lab .asm-readout {
+  padding:1.1rem;flex:1;
+  background:radial-gradient(var(--kit-rule) .7px,transparent .8px) 0 0/9px 9px;
+}
+.asm-lab [data-result] {display:flex;flex-direction:column;gap:.32rem;margin:0 0 1rem}
+.asm-lab [data-result] span {color:var(--muted);font:500 .75rem/1.5 var(--mono)}
+.asm-lab [data-result] strong {font:600 clamp(1.14rem,3cqi,1.65rem)/1.2 var(--mono);letter-spacing:-.04em;color:var(--ink);overflow-wrap:anywhere}
+.asm-lab .asm-bytes {
+  background:var(--paper);color:var(--ink);font:500 clamp(.7rem,1.5cqi,.84rem)/2 var(--mono);
+  border:1px solid var(--kit-rule);border-radius:6px;padding:.65rem .85rem;
+  overflow:auto;white-space:pre;max-height:12rem;scrollbar-width:thin;
+}
+.asm-lab .asm-bytes:empty {display:none}
+.asm-lab .asm-bytes span {color:var(--accent-strong);margin-right:1rem;user-select:none}
+.asm-lab .asm-actions,.asm-lab [data-inputs]:not(:empty) {
+  display:flex;align-items:center;flex-wrap:wrap;gap:.6rem;padding:.7rem .85rem;
+  border-top:1px solid var(--kit-rule);background:var(--paper);
+}
+.asm-lab [data-inputs] label {flex:1;display:flex;align-items:center;gap:.5rem;min-width:7rem;white-space:nowrap;font:.76rem var(--mono);color:var(--muted)}
+.asm-lab [data-inputs] input {border:1px solid var(--kit-rule);border-radius:5px;min-width:0;width:100%;font:.84rem var(--mono);color:var(--ink);background:var(--surface);padding:.55rem}
+.asm-lab .asm-actions .uikit-status {background:transparent;border:0;padding:0;flex:1;min-width:7rem}
+.asm-lab .asm-actions button {border:0;border-radius:6px;cursor:pointer;font:550 .8rem var(--sans);background:var(--kit-accent);color:#fff;padding:.62rem .8rem}
+.asm-lab .asm-actions button:hover {filter:brightness(1.12)}
+.asm-lab .asm-actions button:disabled {opacity:.55;cursor:default}
+@container studio (max-width:48rem) {
+  .asm-lab .uikit-grid .uikit-output {order:1;border-bottom:0;border-top:1px solid var(--kit-rule)}
+  .asm-lab .uikit-code textarea {min-height:14rem}
+  .asm-lab .asm-readout {padding:.85rem}
+}
