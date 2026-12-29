@@ -11,6 +11,7 @@ AOT native is the primary path: direct ELF/PE machine code on supported x86-64 h
 - [What's new in Mikasa and Astra](whats-new.md)
 - [Complete command and flag reference](cli-reference.md)
 - [Standard-library function index](stdlib-reference.md)
+- [Managed AOT backend](managed-aot.md)
 - [Concurrency: atomic and sync](concurrency.md)
 - [Debug diagnostics](debugging-library.md)
 - [Numeric and comparison libraries](stdlib-numeric.md)

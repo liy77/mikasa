@@ -113,7 +113,7 @@ if answer.tool_count() > 0 {
 
 Quando algo deu errado: `error()` com as palavras do provedor, `error_code()`, `status()` (HTTP, 0 quando não veio resposta), `failure()` (os números do `@http`: -4 demorou demais, -9 cortado, -16 cancelado), `retry_after()`.
 
-`prompt_tokens()`, `completion_tokens()`, `total_tokens()`, `cached_tokens()` e `reasoning_tokens()` são as contagens do próprio provedor, -1 quando ele não contou; nada é estimado. `first_millis()` e `total_millis()` dizem quanto demorou.
+`prompt_tokens()`, `completion_tokens()`, `total_tokens()`, `cached_tokens()` e `reasoning_tokens()` são as contagens do próprio provedor, -1 quando ele não contou; nada é estimado. `first_millis()` e `total_millis()` dizem quanto demorou. `quota_left()` e `quota_total()` são os pedidos restantes e o total da janela de limite do provedor, -1 quando a resposta não informou os dois.
 
 `generate_object` confere que a resposta é um objeto JSON, não cada regra do schema: para isso use `Schema.safe_parse(answer.output_json())` do `@schema`.
 

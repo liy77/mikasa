@@ -2479,6 +2479,7 @@ dependencies = [
  "clap",
  "colored 3.1.1",
  "lson",
+ "mikasa-managed",
  "mikasa-parser",
  "mikasa-syntax",
  "mui-codegen",
@@ -2545,6 +2546,17 @@ dependencies = [
  "serde_json",
  "tokio",
  "tower-lsp",
+]
+
+[[package]]
+name = "mikasa-managed"
+version = "0.1.0"
+dependencies = [
+ "astra-vm",
+ "mikasa-syntax",
+ "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

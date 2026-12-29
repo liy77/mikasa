@@ -336,9 +336,6 @@ pub struct Tokenizer {
     // Byte offsets just after each physical newline in this logical line.
     // Location queries must never rescan the prefix for each token.
     newline_ends: Vec<usize>,
-    // Legacy lookahead uses a character ordinal, even after multibyte text.
-    // Reuse the last seek rather than restarting at the beginning each time.
-    peek_cursor: (usize, usize),
     chunk_line: isize,
     chunk_column: usize,
     chunk_offset: usize,
@@ -452,7 +449,6 @@ impl Tokenizer {
             index: 0,
             chunk: String::new(),
             newline_ends: Vec::new(),
-            peek_cursor: (0, 0),
             chunk_line: 0,
             chunk_column: 0,
             chunk_offset: 0,
@@ -591,7 +587,6 @@ impl Tokenizer {
     fn load_chunk(&mut self, line_end: usize) {
         self.chunk.clear();
         self.chunk.push_str(&self.source[self.index..line_end]);
-        self.peek_cursor = (0, 0);
         self.newline_ends.clear();
         self.newline_ends
             .extend(memchr::memchr_iter(b'\n', self.chunk.as_bytes()).map(|i| i + 1));
@@ -2327,23 +2322,11 @@ impl Tokenizer {
     }
 
     fn peek(&mut self) -> char {
-        let target = self.chunk_column + 1;
-        let (ordinal, byte) = self.peek_cursor;
-        let (ordinal, byte) = if target < ordinal {
-            (0, 0)
-        } else {
-            (ordinal, byte)
-        };
-        // On the common ASCII path the ordinal and the byte offset coincide.
-        let step = target - ordinal;
-        let rest = &self.chunk[byte..];
-        let advance = if rest.as_bytes().get(..step).is_some_and(|s| s.is_ascii()) {
-            step
-        } else {
-            rest.char_indices().nth(step).map_or(rest.len(), |(i, _)| i)
-        };
-        self.peek_cursor = (target, byte + advance);
-        rest[advance..].chars().next().unwrap_or_default()
+        // `chunk_column` is a byte offset.
+        self.chunk
+            .get(self.chunk_column..)
+            .and_then(|rest| rest.chars().nth(1))
+            .unwrap_or_default()
     }
 }
 

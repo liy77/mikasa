@@ -72,7 +72,7 @@ The `$cargo` requirements are restored in one Cargo fetch graph and kept in the 
 | Runtime key | Meaning |
 | --- | --- |
 | entry | Source path relative to the project root |
-| backend | native, vm, rust, or jit; run/build default |
+| backend | native, managed, vm, rust, or jit; run/build default |
 | services | Grants host services for native run only |
 | wsl | Use WSL for hosted native services; requires services = true |
 | timeout_seconds | Hosted execution timeout, 1–3600 seconds (default 120) |

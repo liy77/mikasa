@@ -130,6 +130,37 @@ pub fn sources(module: &str) -> Vec<String> {
     files
 }
 
+/// A bundled Mikasa source and the names it exports.
+#[derive(Debug, Clone, Copy)]
+pub struct Source {
+    pub label: &'static str,
+    pub source: &'static str,
+    pub exports: &'static [&'static str],
+}
+
+/// The service sources registered for `module`, easy classes first.
+pub fn service_sources(module: &str) -> Vec<Source> {
+    let of = |m: &SourceModule| Source {
+        label: m.label,
+        source: m.source,
+        exports: m.exports,
+    };
+    let mut out = Vec::new();
+    match module {
+        "native_buffer" => out.push(of(&BUFFER_OBJECT)),
+        "native_math" => out.push(of(&GEOMETRY_MATH)),
+        _ => {}
+    }
+    out.extend(
+        EASY_SERVICES
+            .iter()
+            .filter(|(owner, _)| *owner == module)
+            .map(|(_, m)| of(m)),
+    );
+    out.extend(SERVICE_MODULES.iter().filter(|m| m.name == module).map(of));
+    out
+}
+
 /// Embedded contents of a file named by [`sources`].
 pub fn source_text(file: &str) -> Option<&'static str> {
     source(file)

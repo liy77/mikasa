@@ -10,6 +10,7 @@ O AOT nativo é o caminho principal: código de máquina ELF/PE direto em hosts 
 - [Novidades do Mikasa e Astra](whats-new.md)
 - [Referência de comandos e opções](cli-reference.md)
 - [Índice de funções da biblioteca padrão](stdlib-reference.md)
+- [Backend AOT gerenciado](managed-aot.md)
 - [Concorrência: atomic e sync](concurrency.md)
 - [Diagnósticos de depuração](debugging-library.md)
 - [Bibliotecas numéricas e de comparação](stdlib-numeric.md)

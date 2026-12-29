@@ -728,6 +728,25 @@ class DesktopGlass {
     int wait(timeout:int) {return native_service(1473,self.handle,timeout,0,0)}
     int close() {return native_service(1474,self.handle,0,0,0)}
 }
+// A MocidaUI document rendered inside this process by `mui_host.dll`. Each `next` waits for
+// the renderer's tick; signals are read and written directly until the following `next`.
+class UiHost {
+    code: int
+    static UiHost open(path: &str, hidden: bool) {
+        mut flag = 0
+        if hidden { flag = 1 }
+        return UiHost { code: __uihost_start(path, flag) }
+    }
+    bool valid() { return self.code == 0 }
+    bool next() { return self.code == 0 && __uihost_next() == 1 }
+    int get_i32(name: &str) { return __uihost_get_i32(name) }
+    void set_i32(name: &str, value: int) { __uihost_set_i32(name, value) }
+    str get(name: &str) { return __uihost_get(name) }
+    void set(name: &str, value: &str) { __uihost_set(name, value) }
+    void keep_animating() { __uihost_animate() }
+    str error() { return __uihost_error() }
+}
+
 func DesktopGlass desktop_glass(x:int,y:int,width:int,height:int) {
     return DesktopGlass::new(x,y,width,height)
 }

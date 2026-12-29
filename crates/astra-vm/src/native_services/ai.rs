@@ -12,6 +12,11 @@ fn range(bank: &[u8], offset: i64, length: i64) -> Result<std::ops::Range<usize>
         .ok_or_else(|| "AI: invalid range".into())
 }
 
+pub(super) fn input(bank: &[u8], offset: i64, length: i64) -> Option<String> {
+    let r = range(bank, offset, length).ok()?;
+    std::str::from_utf8(&bank[r]).ok().map(str::to_owned)
+}
+
 pub(super) fn invoke(all: &AiState, op: i64, a: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
     let text = |bank: &[u8], offset: i64, length: i64| {
         let r = range(bank, offset, length)?;

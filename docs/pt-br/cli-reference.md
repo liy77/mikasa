@@ -191,7 +191,7 @@ Options:
       --target <TARGET>
           Native target (host by default); Rust target with --backend rust
       --backend <backend>
-          Execution backend (default: native) [possible values: native, vm, jit, rust]
+          Execution backend (default: native); --jit is short for --backend jit [possible values: native, managed, vm, jit, rust]
       --owned
           Check local heap ownership with --backend vm
       --services
@@ -203,7 +203,7 @@ Options:
       --no-wsl
           Disable configured WSL for this run
       --timeout-seconds <timeout-seconds>
-          Native service execution timeout (default: 120 seconds)
+          Native service execution timeout; 0 runs until the program ends (default: 120 seconds)
       --listen [<PORT>]
           Serve a MocidaUI file as a WASM site on PORT (default 3000). Example: mikasa run --listen=3000 app.mui
   -h, --help
@@ -1472,15 +1472,16 @@ Arguments:
 
 Options:
   -o, --output <output>    Output executable path; directory for Rust or Node-API builds
-      --backend <backend>  Execution backend (default: native) [possible values: native, vm, jit, rust]
+      --backend <backend>  Execution backend (default: native); --jit is short for --backend jit [possible values: native, managed, vm, jit, rust]
       --owned              Build checked source artifact with --backend vm
   -r, --release            Compile in release mode
       --debug              Use debug mode even if the project defaults to release
       --clean              Clean the output directory before compiling
   -b, --bundle             Embed app.bundle into the executable (.mui only)
       --web                Build browser package <name>_web/ for a MocidaUI file
-      --target <TARGET>    Native windows-x86_64/linux-x86_64; napi addon; Rust target with --backend rust
+      --target <TARGET>    Native windows-x86_64/linux-x86_64, or an object for ios-arm64/ios-simulator-arm64/macos-arm64/linux-arm64/android-arm64/freebsd-arm64/netbsd-arm64/openbsd-arm64; napi addon; Rust target with --backend rust
       --max-bytes <BYTES>  Refuse native executable exceeding this size
+      --gui                Build a Windows GUI executable without a console (--backend managed)
       --locked             Verify native source lock
       --lockfile <FILE>
   -V, --verbose            Enable verbose output
@@ -1634,9 +1635,10 @@ Arguments:
   [FILTER]  Only run tests whose name contains this text
 
 Options:
-      --list       List test names without running them
-      --cases <N>  Number of seeds for a property test [default: 16]
-  -h, --help       Print help
+      --list               List test names without running them
+      --cases <N>          Number of seeds for a property test [default: 16]
+      --backend <backend>  Run the tests as managed AOT code [possible values: managed]
+  -h, --help               Print help
 ```
 <!-- cli-help:end -->
 

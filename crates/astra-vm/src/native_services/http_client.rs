@@ -36,6 +36,17 @@ fn length(n: Option<u64>) -> i64 {
     n.map_or(NO_HEADER, |n| i64::try_from(n).unwrap_or(i64::MAX))
 }
 impl HttpState {
+    pub(crate) fn request_copy(&self, id: i64) -> Option<HttpRequest> {
+        match self.table.get(&id)? {
+            Handle::Request(r) => Some((**r).clone()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn keep(&mut self, response: HttpResponse) -> i64 {
+        self.answer(response)
+    }
+
     pub(super) fn summary(&self, id: i64) -> Option<[i64; 3]> {
         let Handle::Response(r) = self.table.get(&id)? else {
             return None;

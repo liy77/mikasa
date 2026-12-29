@@ -75,7 +75,7 @@ pub(crate) fn scalar_only(op: i64) -> bool {
 pub(crate) struct ServiceState {
     paths: path::PathBufState,
     containers: container::Plans,
-    ai: ai::AiState,
+    ai: std::sync::Arc<ai::AiState>,
     buffers: buffer::Buffers,
     schema: schema::SchemaState,
     effects: effect::runtime::Sessions,
@@ -103,6 +103,35 @@ pub(crate) struct ServiceState {
     ws: ws::WsState,
 }
 
+pub(crate) enum Detached {
+    Http(Box<mikasa_http::HttpRequest>),
+    Ai(std::sync::Arc<ai::AiState>, i64, i64, String),
+    Stream(std::sync::Arc<ai::AiState>, i64, i64, i64),
+    C(Box<dyn FnOnce() -> Result<i64, String> + Send>),
+}
+
+pub(crate) enum Finished {
+    Http(Box<mikasa_http::HttpResponse>),
+    Value(i64),
+    Failed(String),
+}
+
+impl Detached {
+    pub(crate) fn run(self) -> Finished {
+        match self {
+            Detached::Http(r) => Finished::Http(Box::new(r.send_hosted())),
+            Detached::Ai(all, handle, mode, input) => {
+                Finished::Value(all.request(handle, mode, &input))
+            }
+            Detached::Stream(all, handle, mode, ms) => Finished::Value(all.next(handle, mode, ms)),
+            Detached::C(call) => match call() {
+                Ok(v) => Finished::Value(v),
+                Err(e) => Finished::Failed(e),
+            },
+        }
+    }
+}
+
 impl ServiceState {
     /// How much of the bank is in use; the service pipe transfers only that.
     pub(crate) fn bank_touched(&self, op: i64) -> (usize, usize) {
@@ -110,6 +139,31 @@ impl ServiceState {
             self.buffers.touched()
         } else {
             (0, 0)
+        }
+    }
+
+    /// Takes a blocking network call out of the shared state, so that it can wait elsewhere.
+    pub(crate) fn detach(&mut self, op: i64, args: [i64; 4], bank: &[u8]) -> Option<Detached> {
+        let bank = &bank[..self.bank_extent()];
+        match op {
+            1466..=1469 => self.c.take(op, args).map(Detached::C),
+            655 => Some(Detached::Http(Box::new(self.tls.http_request(args[0])?))),
+            1113 if !matches!(args[1], 2 | 7 | 8) => {
+                let input = ai::input(bank, args[2], args[3])?;
+                Some(Detached::Ai(self.ai.clone(), args[0], args[1], input))
+            }
+            1116 if matches!(args[1], 0 | 1 | 2 | 4) || (args[1] == 3 && args[2] > 0) => {
+                Some(Detached::Stream(self.ai.clone(), args[0], args[1], args[2]))
+            }
+            _ => None,
+        }
+    }
+
+    pub(crate) fn attach(&mut self, done: Finished) -> i64 {
+        match done {
+            Finished::Http(r) => self.tls.http_keep(*r),
+            Finished::Value(v) => v,
+            Finished::Failed(_) => -1,
         }
     }
 

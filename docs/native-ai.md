@@ -111,7 +111,7 @@ if answer.tool_count() > 0 {
 
 When something went wrong: `error()` with the provider's words, `error_code()`, `status()` (HTTP, 0 when no answer came), `failure()` (the numbers of `@http`: -4 too slow, -9 cut, -16 cancelled), `retry_after()`.
 
-`prompt_tokens()`, `completion_tokens()`, `total_tokens()`, `cached_tokens()` and `reasoning_tokens()` are the provider's own counts, -1 when it did not count; nothing is estimated. `first_millis()` and `total_millis()` tell how long it took.
+`prompt_tokens()`, `completion_tokens()`, `total_tokens()`, `cached_tokens()` and `reasoning_tokens()` are the provider's own counts, -1 when it did not count; nothing is estimated. `first_millis()` and `total_millis()` tell how long it took. `quota_left()` and `quota_total()` are the remaining and total requests of the provider's rate-limit window, -1 when the response did not report both.
 
 `generate_object` checks that the answer is a JSON object, not every rule of the schema: for that use `Schema.safe_parse(answer.output_json())` from `@schema`.
 

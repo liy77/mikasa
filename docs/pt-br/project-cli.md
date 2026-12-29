@@ -83,7 +83,7 @@ manualmente são mantidos; remova-os explicitamente com
 | Campo runtime | Finalidade |
 | --- | --- |
 | entry | Caminho da fonte relativo à raiz |
-| backend | native, vm, rust ou jit; padrão de run/build |
+| backend | native, managed, vm, rust ou jit; padrão de run/build |
 | services | Autoriza serviços do host somente no run nativo |
 | wsl | Usa WSL para serviços nativos; requer services = true |
 | timeout_seconds | Limite da execução hospedada, 1–3600 s (padrão 120) |

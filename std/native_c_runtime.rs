@@ -939,6 +939,24 @@ impl CRegistry {
         unsafe { signature.call(at, &args) }
     }
 
+    /// The call `invoke_general` would make, ready to run without the registry.
+    pub(crate) fn take_general(
+        &mut self,
+        function: i64,
+        count: usize,
+        values: [i64; 3],
+    ) -> Option<Box<dyn FnOnce() -> Result<i64, String> + Send>> {
+        let f = self.extra.functions.get_mut(&function)?;
+        if f.library != 0 && !self.libraries.contains_key(&f.library) {
+            return None;
+        }
+        let mut args = std::mem::take(&mut f.pending);
+        args.extend(&values[..count.min(3)]);
+        let (at, signature) = (f.at, f.signature.clone());
+        // SAFETY: as in `invoke_general`; the caller keeps the library loaded.
+        Some(Box::new(move || unsafe { signature.call(at, &args) }))
+    }
+
     pub(crate) fn alloc(&mut self, size: i64) -> Result<i64, String> {
         if !(0..=C_MAX_BLOCK).contains(&size) {
             return Err("C: invalid memory size".into());

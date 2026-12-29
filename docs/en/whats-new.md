@@ -2,6 +2,10 @@
 
 [Português (Brasil)](../pt-br/whats-new.md)
 
+## Managed AOT backend
+
+`mikasa run`, `build` and `test` accept `--backend managed`, which compiles classes, closures, collections and `json` to x86-64 code with a garbage-collected runtime. See [Managed AOT backend](managed-aot.md).
+
 ## One Mikasa syntax
 
 The Precise dialect (`syntax = "rust"` or `"precise"` in `properties.kson`) and the `mikasa port-rust` command were removed. Use `mikasa build --backend rust` to generate Rust, or `mikasa rust bind` to import Rust sources from Native AOT. See [Native packages](native-packages.md).

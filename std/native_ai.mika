@@ -118,6 +118,8 @@ class AiResult {
     int first_millis() {return native_service(1114,self.handle,10,0,0)}
     int total_millis() {return native_service(1114,self.handle,11,0,0)}
     int winner() {return native_service(1114,self.handle,12,0,0)}
+    int quota_left() {return native_service(1114,self.handle,15,0,0)}
+    int quota_total() {return native_service(1114,self.handle,16,0,0)}
     str usage_json() {return __mika_ai_output(self.handle,2)}
     str tool_calls_json() {return __mika_ai_output(self.handle,3)}
     int tool_count() {return native_service(1114,self.handle,13,0,0)}

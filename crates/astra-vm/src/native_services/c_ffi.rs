@@ -31,6 +31,15 @@ fn lane(code: i64) -> Result<&'static str, String> {
 }
 
 impl CState {
+    pub(super) fn take(
+        &mut self,
+        op: i64,
+        [a, b, c, d]: [i64; 4],
+    ) -> Option<Box<dyn FnOnce() -> Result<i64, String> + Send>> {
+        self.registry
+            .take_general(a, (op - 1466) as usize, [b, c, d])
+    }
+
     pub(super) fn invoke(
         &mut self,
         op: i64,
