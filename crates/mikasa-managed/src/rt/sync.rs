@@ -131,7 +131,7 @@ pub fn lookup(name: &str) -> Option<Builtin> {
             native(Barrier {
                 parties: n(a, 0),
                 arrived: 0,
-                round: 0,
+                round: std::cell::Cell::new(0),
             })
         },
         "sync::Condvar::new" => |_| {
@@ -185,7 +185,7 @@ impl Native for Weak {
 struct Barrier {
     parties: i64,
     arrived: i64,
-    round: u64,
+    round: std::cell::Cell<u64>,
 }
 impl Native for Barrier {
     native_impl!(Barrier, "Barrier");
@@ -196,11 +196,11 @@ impl Native for Barrier {
         self.arrived += 1;
         if self.arrived >= self.parties {
             self.arrived = 0;
-            self.round += 1;
+            self.round.set(self.round.get() + 1);
             return Some(native(Leader(true)));
         }
-        let round = self.round;
-        while self.round == round {
+        let round = self.round.get();
+        while self.round.get() == round {
             pause();
         }
         Some(native(Leader(false)))
