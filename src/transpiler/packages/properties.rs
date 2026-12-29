@@ -510,10 +510,21 @@ impl<'a> Properties<'a> {
     }
 
     pub fn to_toml(&self) -> String {
-        let mut deps_str = String::new();
+        let mut normal = String::new();
+        let mut dev = String::new();
+        let mut build = String::new();
 
         for dep in &self.dependencies {
-            let defaults = if dep.default_features { "" } else { ", default-features = false" };
+            let deps_str = match dep.kind {
+                DepKind::NormalOnlyVersion | DepKind::NormalJson => &mut normal,
+                DepKind::DevOnlyVersion | DepKind::DevJson => &mut dev,
+                DepKind::BuildOnlyVersion | DepKind::BuildJson => &mut build,
+            };
+            let defaults = if dep.default_features {
+                ""
+            } else {
+                ", default-features = false"
+            };
             if let Some(p) = &dep.path {
                 let p = toml::Value::String(p.clone());
                 if dep.features.is_empty() {
@@ -531,7 +542,10 @@ impl<'a> Properties<'a> {
                     ));
                 }
             } else if let Some(git_url) = &dep.git {
-                deps_str.push_str(&format!("{} = {{ git = \"{}\"{defaults}", dep.name, git_url));
+                deps_str.push_str(&format!(
+                    "{} = {{ git = \"{}\"{defaults}",
+                    dep.name, git_url
+                ));
                 if let Some(branch) = &dep.branch {
                     deps_str.push_str(&format!(", branch = \"{}\"", branch));
                 }
@@ -565,11 +579,16 @@ impl<'a> Properties<'a> {
             }
         }
 
-        let dependencies_section = if deps_str.is_empty() {
-            String::new()
-        } else {
-            format!("\n[dependencies]\n{}", deps_str)
-        };
+        let mut dependencies_section = String::new();
+        for (header, entries) in [
+            ("dependencies", normal),
+            ("dev-dependencies", dev),
+            ("build-dependencies", build),
+        ] {
+            if !entries.is_empty() {
+                dependencies_section.push_str(&format!("\n[{header}]\n{entries}"));
+            }
+        }
 
         let target_section = match self.kind.as_str() {
             "lib" => {
@@ -624,5 +643,42 @@ edition = "{edition}"
             dependencies_section = dependencies_section,
             profile_section = profile_section,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preserves_dependency_scopes_and_default_features() {
+        let mut package = Properties {
+            name: "fixture",
+            version: "1.0.0",
+            ..Properties::new()
+        };
+        for (kind, version, default_features) in [
+            (DepKind::NormalOnlyVersion, "1", true),
+            (DepKind::DevJson, "2", false),
+            (DepKind::BuildOnlyVersion, "3", true),
+        ] {
+            package.dependencies.push(Dependency {
+                name: "helper".into(),
+                version: version.into(),
+                features: vec![],
+                default_features,
+                kind,
+                git: None,
+                branch: None,
+                tag: None,
+                path: None,
+            });
+        }
+        let manifest: toml::Table = toml::from_str(&package.to_toml()).unwrap();
+        assert_eq!(manifest["dependencies"]["helper"].as_str(), Some("1"));
+        let dev = &manifest["dev-dependencies"]["helper"];
+        assert_eq!(dev["version"].as_str(), Some("2"));
+        assert_eq!(dev["default-features"].as_bool(), Some(false));
+        assert_eq!(manifest["build-dependencies"]["helper"].as_str(), Some("3"));
     }
 }
