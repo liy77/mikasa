@@ -52,6 +52,15 @@ Expected: SHA-256 of abc in lowercase hex (ba7816bf…15ad).
 | `Crypto::x3dh_seal_each(identity: Buffer, peers: Buffer, plain: Buffer) -> Buffer` | starts a Signal session (X3DH) with each 161-byte peer and seals `plain` for it; length 0 when the signature is not valid |
 | `Crypto::seal_file(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | AES-256-CBC of a whole file plus the first 10 bytes of HMAC-SHA256(iv, ciphertext); returns SHA-256 of the plain and of the sealed file |
 | `Crypto::open_file(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | opens what `seal_file` made; the target appears only when it is authentic |
+| `Crypto::pqc_keygen() -> Buffer` | new 3649-byte hybrid ML-KEM-768 + X25519 private key |
+| `Crypto::pqc_public(private_key: Buffer) -> Buffer` | 1216-byte public key of a hybrid private key |
+| `Crypto::pqc_seal(public_key: Buffer, aad: Buffer, plain: Buffer) -> Buffer` | hybrid post-quantum envelope, 1149 bytes longer than `plain` |
+| `Crypto::pqc_open_into(private_key: Buffer, aad: Buffer, sealed: Buffer, output: Buffer) -> int` | opens an envelope and trims `output`; negative when it does not authenticate |
+| `Crypto::argon2id(password: Buffer, salt: Buffer, memory_kib: int, passes: int, lanes: int, length: int) -> Buffer` | Argon2id password hash |
+| `Crypto::constant_time_equal(left: Buffer, right: Buffer) -> bool` | compares secrets without leaking where they differ |
+| `Crypto::mldsa65_public(seed: Buffer) -> Buffer` | 1952-byte ML-DSA-65 public key from a 32-byte seed |
+| `Crypto::mldsa65_sign(seed: Buffer, message: Buffer) -> Buffer` | 3309-byte ML-DSA-65 signature |
+| `Crypto::mldsa65_verify(public_key: Buffer, message: Buffer, signature: Buffer) -> bool` | checks an ML-DSA-65 signature |
 | `Binary::hex_encode(input: Buffer) -> Buffer` | owned lowercase hex Buffer |
 | `Binary::base64_encode(input: Buffer) -> Buffer` | owned canonical padded Base64 Buffer |
 | `Binary::hex_decode_into(input: Buffer, output: Buffer) -> int` | decoded byte count or negative status |
@@ -104,6 +113,15 @@ Static helpers returning Buffer allocate a new independent Buffer, which the cal
 | 526 | `hkdf_sha256_each(descriptor: int, length: int, output: int, capacity: int) -> int` | derived bytes of every item |
 | 527 | `aes_cbc_decrypt_each(descriptor: int, length: int, output: int, capacity: int) -> int` | framed plaintext bytes |
 | 528 | `x3dh_seal_each(descriptor: int, length: int, output: int, capacity: int) -> int` | framed record bytes |
+| 531 | `pqc_keygen(0, 0, output: int, capacity: int) -> int` | 3649 private-key bytes |
+| 532 | `pqc_public(offset: int, length: int, output: int, capacity: int) -> int` | 1216 public-key bytes |
+| 533 | `pqc_seal(descriptor: int, length: int, output: int, capacity: int) -> int` | data length + 1149 bytes |
+| 534 | `pqc_open(descriptor: int, length: int, output: int, capacity: int) -> int` | plaintext length |
+| 535 | `argon2id(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` derived bytes |
+| 536 | `constant_time_equal(descriptor: int, length: int) -> int` | 1 equal, 0 different |
+| 537 | `mldsa65_public(offset: int, length: int, output: int, capacity: int) -> int` | 1952 public-key bytes |
+| 538 | `mldsa65_sign(descriptor: int, length: int, output: int, capacity: int) -> int` | 3309 signature bytes |
+| 539 | `mldsa65_verify(descriptor: int, length: int) -> int` | 1 valid, 0 invalid |
 
 Except random generation, HMAC and the descriptor ops 510–515 and 517–519, 521–522, the arguments describe the input byte range (offset, length) and output byte range (output, capacity). The result is the actual number of bytes written, or a negative status. It can be zero for an empty decoded payload. Input and output ranges are checked before use; output is first computed independently and overlapping input/output ranges are safe. Only the returned number of bytes is written; bytes after that are unchanged.
 
@@ -146,6 +164,12 @@ Ops 510–515 and 517–519, 521–522 take a descriptor of little-endian i64 `(
 | 527 `aes_cbc_decrypt_each` | key (32), framed records | AES-256-CBC with PKCS#7 padding per record: 4-byte little-endian length, iv, data. Output uses the same frame; length 0 marks a record that does not open. |
 | 528 `x3dh_seal_each` | identity private key (32), peers, plaintext | per peer: identity key, signed prekey, signature (64), one-time prekey and a byte that says if there is one; the output is a 4-byte little-endian length, ephemeral public key, root key, ratchet private key, next chain key and the SignalMessage |
 | 529 `seal_file`, 530 `open_file` | key (32), IV (16), MAC key, source path, target path | 64 bytes (plain and sealed SHA-256) or 32 bytes (plain SHA-256) |
+| 533 `pqc_seal` | public key (1216), aad, plaintext | ML-KEM-768 (FIPS 203) and ephemeral X25519 secrets are combined with HKDF-SHA256 over a SHA-256 transcript of the header and recipient key. AES-256-GCM authenticates that transcript and `aad`. Layout: version 1, ML-KEM ciphertext (1088), X25519 public (32), nonce (12), ciphertext and tag. |
+| 534 `pqc_open` | private key (3649), aad, sealed | Returns -3 when the envelope does not authenticate. The private key is version 1, ML-KEM secret (2400), X25519 secret (32) and the public key. |
+| 535 `argon2id` | password, salt (8..1024), parameters (three little-endian i64: memory KiB, passes, lanes) | Argon2id v1.3. Memory 8..1048576 KiB, 1..64 passes, 1..16 lanes, output 16..1024 bytes. |
+| 536 `constant_time_equal` | left, right | Constant-time comparison of equal-length inputs. |
+| 538 `mldsa65_sign` | seed (32), message | ML-DSA-65 (FIPS 204). The seed is the root secret. |
+| 539 `mldsa65_verify` | public key (1952), message, signature (3309) | Returns 1 or 0. |
 
 SHA-1 and AES-IGE exist for protocols that require them, such as MTProto; do not choose them for new designs. `mod_pow` is not constant-time, so use it only on public values or protocol exponents generated for one session.
 

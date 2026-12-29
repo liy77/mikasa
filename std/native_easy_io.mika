@@ -380,7 +380,6 @@ func int __mika_fs_pair(op: int, source: &str, target: &str) {
 
 func int __mika_fs_write_text(path: &str, text: &str, flags: int) {
     if path.byte_len() < 1 || path.byte_len() > 32768 { return -1 }
-    if text.byte_len() > 262144 { return -9 }
     data = Buffer::from(text)
     if !data.valid() { return -9 }
     file = File::open(path,flags)
@@ -441,19 +440,47 @@ class Fs {
     }
     static Buffer read_bytes(path: &str, limit: int) {
         if path.byte_len() < 1 || path.byte_len() > 32768 { return Buffer { handle:-1 } }
-        if limit < 0 || limit > 262144 { return Buffer { handle:-9 } }
+        if limit < 0 { return Buffer { handle:-9 } }
+        // Start from the file's size so a generous limit reserves nothing extra.
+        mut room = limit
+        info = Fs::stat(path)
+        if info.is_file() && info.size > 0 && info.size < room { room = info.size }
+        if !info.is_file() && room > 262144 { room = 262144 }
+        if info.is_file() && info.size == 0 && room > 4096 { room = 4096 }
         file = File::open_read(path)
         if !file.valid() { return Buffer { handle:file.status() } }
-        result = Buffer::alloc(limit)
-        if !result.valid() { _c = file.close(); return result }
+        mut held = Buffer::alloc(room).handle
+        if held < 0 { _c = file.close(); return Buffer { handle:held } }
         mut total = 0
         mut status = 0
         while total < limit {
-            n = file.read_into_at(result,total,limit-total)
-            if n < 0 { status = n; break }
-            if n == 0 { break }
-            total += n
+            if total == room {
+                probe = Buffer::alloc(1)
+                seen = file.read_into(probe)
+                if seen <= 0 {
+                    probe.free()
+                    if seen < 0 { status = seen }
+                    break
+                }
+                mut next = room * 2
+                if next > limit { next = limit }
+                grown = Buffer::alloc(next)
+                old = Buffer { handle:held }
+                old.copy_to(grown,0,0,total)
+                probe.copy_to(grown,total,0,1)
+                probe.free()
+                old.free()
+                held = grown.handle
+                room = next
+                total += 1
+            } else {
+                n = file.read_into_at(Buffer { handle:held },total,room-total)
+                if n < 0 { status = n; break }
+                if n == 0 { break }
+                total += n
+            }
         }
+        result = Buffer { handle:held }
         if status == 0 && total == limit {
             extra = Buffer::alloc(1)
             if !extra.valid() { status = -9 } else {

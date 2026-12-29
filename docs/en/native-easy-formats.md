@@ -58,9 +58,8 @@ field to an existing object (it does not create intermediate parents or shift
 array items). Use append to add an array element. Text convenience edits quote
 strings correctly, including quotes, backslashes, control characters and UTF-8.
 
-The document service still limits input/output to 256 KiB, path text to 4096
-bytes, 128 live document/node handles and 8 MiB estimated tree memory.
-from_text and text edits check the escaped JSON length against 256 KiB.
+The document service sets no quota on document size, path length, node count,
+live handles or tree memory.
 The managed Buffer pool has 31 MiB shared capacity and its own checked
 allocation limit; exhausted/invalid Buffer allocations trap according to the
 Buffer contract. Do not mix raw writes into its reserved bank region. No raw

@@ -113,11 +113,11 @@ em strings. Inteiros JSON acima do i64 assinado são rejeitados sem arredondamen
 | -10 | UTF-8 inválido |
 | -11 | Tipo incorreto ou serialização/edição incompatível |
 
-Entrada e saída serializada são limitadas a 256 KiB; profundidade da árvore
-48, 8192 nós, 128 identificadores ativos e 8 MiB de memória estimada agregada
-das árvores. O aninhamento de elementos XML é menor (16) por causa de sua
-estrutura de objetos projetada. Os caminhos são limitados a 4096 bytes e
-48 segmentos. O analisador KSON também limita as declarações de seção a 48.
+Documentos não têm cota de tamanho de entrada ou saída, de nós, de
+identificadores ativos nem de memória. O aninhamento vai até 128 níveis para
+proteger a pilha nativa. O aninhamento de elementos XML é menor (42) por causa de sua
+estrutura de objetos projetada. Os caminhos aceitam até 128 segmentos.
+O analisador KSON também limita aninhamento e declarações de seção a 48.
 Entradas malformadas não alocam identificadores. Isto não é uma sandbox; use
 programas confiáveis. A execução protegida e funções Pure não autorizam o
 gateway nativo compartilhado; operações desconhecidas causam erro de execução.

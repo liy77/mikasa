@@ -157,9 +157,6 @@ impl Gateway {
         self.bank.get_or_insert_with(|| vec![0; CAPACITY])
     }
     pub(crate) fn decode_utf8(&mut self, offset: i64, len: i64) -> Result<String, String> {
-        if len > 65536 {
-            return Err("Buffer: UTF-8 conversion exceeds 65536 bytes".into());
-        }
         let bytes = self.bank.get_or_insert_with(|| vec![0; CAPACITY]);
         let range = range(offset, len)?;
         std::str::from_utf8(&bytes[range])

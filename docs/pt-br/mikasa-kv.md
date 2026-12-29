@@ -54,8 +54,8 @@ rejeitadas em vez de acessarem silenciosamente o disco do host.
   autenticar dados. Um arquivo malformado não é tratado como vazio nem
   sobrescrito. Sem criptografia, backup, compactação incremental ou migração
   de formato automática.
-- Limites: 16 MiB de snapshot, 100 mil chaves, 4 KiB por chave (não vazia),
-  1 MiB por valor, 16 MiB de dados em uma operação em lote. Cada operação
+- Limites: 4 KiB por chave (não vazia). Valores e quantidade de chaves só são
+  limitados pelos campos de 32 bits do formato, e o snapshot não tem teto fixo. Cada operação
   lê o snapshot; cada alteração o regrava. Use `put_many` para cargas
   pequenas com várias chaves. O Rust gerado requer Rust 1.89 ou posterior
   para os locks de arquivos da biblioteca padrão. Validação desta entrega:
@@ -116,7 +116,7 @@ simulação em memória.
 
 Retornos -3 para parâmetros inválidos, -5 para falhas de armazenamento/SO e
 -11 para falha de alocação do buffer. Limite de 4096 bytes UTF-8 para caminho
-e chave, 1 MiB por valor e 16 MiB/100.000 entradas no banco.
+e chave; valores e banco não têm teto fixo.
 O buffer de saída não é truncado automaticamente; use o comprimento retornado.
 A classe usa códigos de status explícitos e não as assinaturas Result/Option
 anteriores; inserção em lote e cursores nativos ainda não estão disponíveis.

@@ -251,6 +251,14 @@ impl Runtime {
         }
     }
 
+    pub fn size_service_text(&mut self) {
+        if self.has_service() {
+            if let Some(strings) = &mut self.strings {
+                strings.allow_service_text();
+            }
+        }
+    }
+
     pub fn has_service(&self) -> bool {
         self.stream
             .as_ref()

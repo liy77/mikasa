@@ -7,7 +7,6 @@ func int __mika_doc_invalid(handle: int) {
 
 func int __mika_doc_parse(format: int, text: &str) {
     size = text.byte_len()
-    if size > 262144 { return -9 }
     data = Buffer::from(text)
     at = __mika_buffer_base(data,size)
     result = native_service(880,format,at,size,0)
@@ -18,7 +17,6 @@ func int __mika_doc_parse(format: int, text: &str) {
 func int __mika_doc_path(op: int, handle: int, path: &str) {
     if handle <= 0 { return __mika_doc_invalid(handle) }
     size = path.byte_len()
-    if size > 4096 { return -9 }
     temp = Buffer::from(path)
     at = __mika_buffer_base(temp,size)
     result = native_service(op,handle,at,size,0)
@@ -30,7 +28,6 @@ func int __mika_doc_edit(handle: int, path: &str, value: int, mode: int) {
     if handle <= 0 { return __mika_doc_invalid(handle) }
     if value <= 0 { return __mika_doc_invalid(value) }
     size = path.byte_len()
-    if size > 4096 { return -9 }
     temp = Buffer::from(path)
     at = __mika_buffer_base(temp,size)
     mut result = 0
@@ -77,7 +74,6 @@ func int __mika_doc_hex_digit(value: int) {
 // Preflight the exact length before touching the pool.
 func int __mika_doc_string(value: &str) {
     size = value.byte_len()
-    if size > 262142 { return -9 }
     mut encoded = 2
     for i in 0..size {
         b = value.byte_at(i)
@@ -88,7 +84,6 @@ func int __mika_doc_string(value: &str) {
         } else {
             encoded += 1
         }
-        if encoded > 262144 { return -9 }
     }
     temp = Buffer::alloc(encoded)
     at = __mika_buffer_base(temp,encoded)

@@ -400,6 +400,7 @@ pub fn lower_flat(program: &mut Program) {
         members: None,
         statics: BTreeSet::new(),
         errors: Vec::new(),
+        statics: BTreeSet::new(),
     };
     let mut global_scope = BTreeSet::new();
     for item in &mut program.items {
@@ -432,6 +433,18 @@ pub fn lower_module_privates(program: &mut Program, names: &BTreeMap<String, Str
         members: None,
         statics,
         errors: Vec::new(),
+        statics: program
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Const {
+                    name,
+                    changes: true,
+                    ..
+                } if names.contains_key(name) => Some(name.clone()),
+                _ => None,
+            })
+            .collect(),
     };
     let mut globals = BTreeSet::new();
     for item in &mut program.items {
@@ -468,6 +481,7 @@ pub(crate) fn rename_members<'a>(
         members: Some(rename),
         statics: BTreeSet::new(),
         errors: Vec::new(),
+        statics: BTreeSet::new(),
     };
     let mut globals = BTreeSet::new();
     for item in &mut program.items {
@@ -483,6 +497,8 @@ struct Walker<'a> {
     /// Statics of the module being renamed; `NAME = value` assigns to them.
     statics: BTreeSet<String>,
     errors: Vec<ProgramError>,
+    /// Renamed `static mut` items: a plain assignment to one writes that item.
+    statics: BTreeSet<String>,
 }
 impl Walker<'_> {
     fn member(&self, name: &mut String) {

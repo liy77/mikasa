@@ -6,6 +6,8 @@ mod csv_text;
 mod fs;
 mod json;
 mod text_data;
+#[cfg(feature = "jit")]
+pub(crate) use text_data::link_jit_buffer;
 pub(crate) mod time;
 
 use crate::native::{self, NativeArtifact, Target};

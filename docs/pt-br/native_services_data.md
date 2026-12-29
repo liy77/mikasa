@@ -52,6 +52,15 @@ Saída esperada: SHA-256 de abc em hexadecimal minúsculo (ba7816bf…15ad).
 | `Crypto::x3dh_seal_each(identity: Buffer, peers: Buffer, plain: Buffer) -> Buffer` | inicia uma sessão Signal (X3DH) com cada peer de 161 bytes e cifra `plain` para ele; tamanho 0 quando a assinatura não é válida |
 | `Crypto::seal_file(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | AES-256-CBC de um arquivo inteiro mais os 10 primeiros bytes de HMAC-SHA256(iv, cifra); devolve o SHA-256 do arquivo aberto e do cifrado |
 | `Crypto::open_file(key, iv, mac: Buffer, source: &str, target: &str) -> Buffer` | abre o que `seal_file` fez; o destino só aparece se for autêntico |
+| `Crypto::pqc_keygen() -> Buffer` | nova chave privada híbrida ML-KEM-768 + X25519 de 3649 bytes |
+| `Crypto::pqc_public(private_key: Buffer) -> Buffer` | chave pública de 1216 bytes de uma chave privada híbrida |
+| `Crypto::pqc_seal(public_key: Buffer, aad: Buffer, plain: Buffer) -> Buffer` | envelope híbrido pós-quântico, 1149 bytes maior que `plain` |
+| `Crypto::pqc_open_into(private_key: Buffer, aad: Buffer, sealed: Buffer, output: Buffer) -> int` | abre um envelope e ajusta `output`; negativo quando não autentica |
+| `Crypto::argon2id(password: Buffer, salt: Buffer, memory_kib: int, passes: int, lanes: int, length: int) -> Buffer` | hash de senha Argon2id |
+| `Crypto::constant_time_equal(left: Buffer, right: Buffer) -> bool` | compara segredos sem revelar onde diferem |
+| `Crypto::mldsa65_public(seed: Buffer) -> Buffer` | chave pública ML-DSA-65 de 1952 bytes a partir de uma semente de 32 bytes |
+| `Crypto::mldsa65_sign(seed: Buffer, message: Buffer) -> Buffer` | assinatura ML-DSA-65 de 3309 bytes |
+| `Crypto::mldsa65_verify(public_key: Buffer, message: Buffer, signature: Buffer) -> bool` | verifica uma assinatura ML-DSA-65 |
 | `Binary::hex_encode(input: Buffer) -> Buffer` | Buffer próprio de hexadecimal minúsculo |
 | `Binary::base64_encode(input: Buffer) -> Buffer` | Buffer próprio de Base64 canônico preenchido |
 | `Binary::hex_decode_into(input: Buffer, output: Buffer) -> int` | quantidade de bytes decodificados ou status negativo |
@@ -104,6 +113,15 @@ Utilitários estáticos que retornam Buffer alocam um Buffer independente, que o
 | 526 | `hkdf_sha256_each(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes derivados de todos os itens |
 | 527 | `aes_cbc_decrypt_each(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes de texto claro com os tamanhos |
 | 528 | `x3dh_seal_each(descriptor: int, length: int, output: int, capacity: int) -> int` | bytes dos registros com tamanho |
+| 531 | `pqc_keygen(0, 0, output: int, capacity: int) -> int` | 3649 bytes da chave privada |
+| 532 | `pqc_public(offset: int, length: int, output: int, capacity: int) -> int` | 1216 bytes da chave pública |
+| 533 | `pqc_seal(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho dos dados + 1149 bytes |
+| 534 | `pqc_open(descriptor: int, length: int, output: int, capacity: int) -> int` | tamanho do texto aberto |
+| 535 | `argon2id(descriptor: int, length: int, output: int, capacity: int) -> int` | `capacity` bytes derivados |
+| 536 | `constant_time_equal(descriptor: int, length: int) -> int` | 1 igual, 0 diferente |
+| 537 | `mldsa65_public(offset: int, length: int, output: int, capacity: int) -> int` | 1952 bytes da chave pública |
+| 538 | `mldsa65_sign(descriptor: int, length: int, output: int, capacity: int) -> int` | 3309 bytes da assinatura |
+| 539 | `mldsa65_verify(descriptor: int, length: int) -> int` | 1 válida, 0 inválida |
 
 Exceto para geração aleatória, HMAC e as operações com descritor 510–515, 517–519 e 521–522, os argumentos descrevem o intervalo de bytes de entrada (offset, length) e o intervalo de saída (output, capacity). O retorno é o número real de bytes gravados ou um código negativo. Pode ser zero para uma carga decodificada vazia. Os intervalos de entrada e saída são verificados antes do uso; a saída é calculada separadamente primeiro, garantindo segurança mesmo com sobreposição entre entrada e saída. Apenas o número de bytes devolvido é gravado; os bytes seguintes permanecem inalterados.
 
@@ -146,6 +164,12 @@ As operações 510–515, 517–519 e 521–522 recebem um descritor de pares `(
 | 527 `aes_cbc_decrypt_each` | chave (32), registros | AES-256-CBC com padding PKCS#7 por registro: tamanho de 4 bytes little-endian, iv, dados. A saída usa o mesmo formato; tamanho 0 marca um registro que não abre. |
 | 528 `x3dh_seal_each` | chave de identidade privada (32), peers, texto | por peer: chave de identidade, prekey assinada, assinatura (64), prekey de uso único e um byte que diz se ela existe; a saída é tamanho de 4 bytes little-endian, chave efêmera pública, root key, chave privada do ratchet, próxima chave da cadeia e a SignalMessage |
 | 529 `seal_file`, 530 `open_file` | chave (32), IV (16), chave do MAC, caminho de origem, caminho de destino | 64 bytes (SHA-256 aberto e cifrado) ou 32 bytes (SHA-256 aberto) |
+| 533 `pqc_seal` | chave pública (1216), aad, texto | Os segredos ML-KEM-768 (FIPS 203) e X25519 efêmero são combinados com HKDF-SHA256 sobre um resumo SHA-256 do cabeçalho e da chave do destinatário. AES-256-GCM autentica esse resumo e `aad`. Formato: versão 1, texto cifrado ML-KEM (1088), chave pública X25519 (32), nonce (12), texto cifrado e tag. |
+| 534 `pqc_open` | chave privada (3649), aad, envelope | Retorna -3 quando o envelope não autentica. A chave privada é versão 1, segredo ML-KEM (2400), segredo X25519 (32) e a chave pública. |
+| 535 `argon2id` | senha, sal (8..1024), parâmetros (três i64 little-endian: memória KiB, passagens, faixas) | Argon2id v1.3. Memória 8..1048576 KiB, 1..64 passagens, 1..16 faixas, saída 16..1024 bytes. |
+| 536 `constant_time_equal` | esquerda, direita | Comparação em tempo constante para entradas do mesmo tamanho. |
+| 538 `mldsa65_sign` | semente (32), mensagem | ML-DSA-65 (FIPS 204). A semente é o segredo raiz. |
+| 539 `mldsa65_verify` | chave pública (1952), mensagem, assinatura (3309) | Retorna 1 ou 0. |
 
 SHA-1 e AES-IGE existem para protocolos que os exigem, como o MTProto; não os escolha para projetos novos. `mod_pow` não é de tempo constante: use-o só com valores públicos ou expoentes de protocolo gerados para uma sessão.
 

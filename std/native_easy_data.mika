@@ -388,6 +388,87 @@ class Crypto {
     static Buffer x3dh_seal_each(identity: Buffer, peers: Buffer, plain: Buffer) {
         return x3dh_seal_each_buffer(identity,peers,plain)
     }
+    // Hybrid post-quantum envelope: ML-KEM-768 + X25519, HKDF-SHA256, AES-256-GCM.
+    // The 3649-byte private key also carries its 1216-byte public key.
+    static Buffer pqc_keygen() {
+        out = Buffer::alloc(3649)
+        at = __mika_buffer_base(out,3649)
+        mut n = native_service(531,0,0,at,3649)
+        if n < 0 { n = 0 }
+        _status = native_service(754,out.handle,n,0,0)
+        return out
+    }
+    static Buffer pqc_public(private_key: Buffer) {
+        k_n = __mika_buffer_size(private_key)
+        out = Buffer::alloc(1216)
+        at = __mika_buffer_base(out,1216)
+        mut n = native_service(532,__mika_buffer_base(private_key,k_n),k_n,at,1216)
+        if n < 0 { n = 0 }
+        _status = native_service(754,out.handle,n,0,0)
+        return out
+    }
+    // Sealed output is 1149 bytes longer than `plain`.
+    static Buffer pqc_seal(public_key: Buffer, aad: Buffer, plain: Buffer) {
+        k_n = __mika_buffer_size(public_key)
+        a_n = __mika_buffer_size(aad)
+        d_n = __mika_buffer_size(plain)
+        return __mika_data_desc(533,__mika_buffer_words([__mika_buffer_base(public_key,k_n),k_n,__mika_buffer_base(aad,a_n),a_n,__mika_buffer_base(plain,d_n),d_n]),d_n+1149)
+    }
+    // Writes the plaintext into `output`; negative when authentication fails.
+    static int pqc_open_into(private_key: Buffer, aad: Buffer, sealed: Buffer, output: Buffer) {
+        k_n = __mika_buffer_size(private_key)
+        a_n = __mika_buffer_size(aad)
+        d_n = __mika_buffer_size(sealed)
+        o_n = __mika_buffer_size(output)
+        desc = __mika_buffer_words([__mika_buffer_base(private_key,k_n),k_n,__mika_buffer_base(aad,a_n),a_n,__mika_buffer_base(sealed,d_n),d_n])
+        n = native_service(534,__mika_buffer_base(desc,48),48,__mika_buffer_base(output,o_n),o_n)
+        _released = native_service(753,desc.handle,0,0,0)
+        if n >= 0 {
+            _status = native_service(754,output.handle,n,0,0)
+        }
+        return n
+    }
+    // Argon2id v1.3. `memory_kib` is 8..1048576, passes 1..64, lanes 1..16.
+    static Buffer argon2id(password: Buffer, salt: Buffer, memory_kib: int, passes: int, lanes: int, length: int) {
+        p_n = __mika_buffer_size(password)
+        s_n = __mika_buffer_size(salt)
+        params = __mika_buffer_words([memory_kib,passes,lanes])
+        out = __mika_data_desc(535,__mika_buffer_words([__mika_buffer_base(password,p_n),p_n,__mika_buffer_base(salt,s_n),s_n,__mika_buffer_base(params,24),24]),length)
+        _released = native_service(753,params.handle,0,0,0)
+        return out
+    }
+    static bool constant_time_equal(left: Buffer, right: Buffer) {
+        l_n = __mika_buffer_size(left)
+        r_n = __mika_buffer_size(right)
+        desc = __mika_buffer_words([__mika_buffer_base(left,l_n),l_n,__mika_buffer_base(right,r_n),r_n])
+        ok = native_service(536,__mika_buffer_base(desc,32),32,0,0)
+        _released = native_service(753,desc.handle,0,0,0)
+        return ok == 1
+    }
+    // ML-DSA-65 (FIPS 204) from a 32-byte seed: 1952-byte public key, 3309-byte signature.
+    static Buffer mldsa65_public(seed: Buffer) {
+        s_n = __mika_buffer_size(seed)
+        out = Buffer::alloc(1952)
+        at = __mika_buffer_base(out,1952)
+        mut n = native_service(537,__mika_buffer_base(seed,s_n),s_n,at,1952)
+        if n < 0 { n = 0 }
+        _status = native_service(754,out.handle,n,0,0)
+        return out
+    }
+    static Buffer mldsa65_sign(seed: Buffer, message: Buffer) {
+        s_n = __mika_buffer_size(seed)
+        m_n = __mika_buffer_size(message)
+        return __mika_data_desc(538,__mika_buffer_words([__mika_buffer_base(seed,s_n),s_n,__mika_buffer_base(message,m_n),m_n]),3309)
+    }
+    static bool mldsa65_verify(public_key: Buffer, message: Buffer, signature: Buffer) {
+        k_n = __mika_buffer_size(public_key)
+        m_n = __mika_buffer_size(message)
+        s_n = __mika_buffer_size(signature)
+        desc = __mika_buffer_words([__mika_buffer_base(public_key,k_n),k_n,__mika_buffer_base(message,m_n),m_n,__mika_buffer_base(signature,s_n),s_n])
+        ok = native_service(539,__mika_buffer_base(desc,48),48,0,0)
+        _released = native_service(753,desc.handle,0,0,0)
+        return ok == 1
+    }
 }
 
 class Binary {

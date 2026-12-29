@@ -30,7 +30,7 @@ The parent directory must exist. The database file is created on the first write
 - A persistent advisory lock beside the database (`app.kv.mikasa-kv.lock`) coordinates readers and writers using the library. The lock is released when the process or descriptor closes. Do not delete or replace the lock file while it is in use. Use one path per database, without hard-link aliases, in a trusted directory on a local filesystem supporting locks and atomic replacement. Do not mix with external writers.
 - A write stores a snapshot in a new file in the same directory, calls `sync_all`, and only then replaces the database file with `rename`. On Unix it synchronizes the directory too. A disruption before replacement leaves the previous version intact and may leave an orphan temporary file, which is never read as the database. A failure to synchronize the directory may be reported after replacement, in which case the new version may already be visible. Durability after power loss depends on the filesystem and device.
 - The binary format is versioned and includes a checksum for accidental errors, not data authentication. A malformed file is neither treated as empty nor overwritten. There is no encryption, backup, incremental compaction, or automatic format migration.
-- Limits: 16 MiB per snapshot, 100,000 keys, 4 KiB per nonempty key, 1 MiB per value, and 16 MiB of data per batch. Every operation reads the snapshot; every change rewrites it. Use `put_many` for small workloads with multiple keys. Generated Rust needs Rust 1.89 or later for the standard library's file locks. This implementation was validated on Linux x86-64.
+- Limits: 4 KiB per nonempty key. Values and key counts are bounded only by the format's 32-bit fields, and snapshots have no fixed size cap. Every operation reads the snapshot; every change rewrites it. Use `put_many` for small workloads with multiple keys. Generated Rust needs Rust 1.89 or later for the standard library's file locks. This implementation was validated on Linux x86-64.
 
 ## Local measurement
 
@@ -83,7 +83,7 @@ persists between executions; this is not an in-memory emulation.
 
 All methods return -3 on invalid parameters, -5 on store/OS errors and
 -11 if the managed buffer cannot be allocated. The path/key cap is 4096
-UTF-8 bytes; values up to 1 MiB; store up to 16 MiB/100,000 entries.
+UTF-8 bytes; values and the store have no fixed size cap.
 Output is not automatically truncated; use the returned length.
 The class uses explicit status codes, not the legacy Result/Option signatures,
 and does not yet implement native batch insertion or cursors.

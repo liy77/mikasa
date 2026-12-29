@@ -4,7 +4,7 @@ func int __kv_call(op: int, path: &str, key: &str, value: &str, expected: &str, 
     kn = key.byte_len()
     vn = value.byte_len()
     en = expected.byte_len()
-    if pn < 1 || pn > 4096 || (kn < 1 && op != 1534) || kn > 4096 || vn > 1048576 || en > 1048576 { return -3 }
+    if pn < 1 || pn > 4096 || (kn < 1 && op != 1534) || kn > 4096 { return -3 }
     // One allocation and one descriptor, checked before writing.
     total = 64 + pn + kn + vn + en
     record = Buffer::alloc(total)

@@ -45,7 +45,7 @@ func main() {
 | `Fs::write_bytes(path, buffer)` | Astra managed bytes written |
 | `Fs::list_into(path, buffer)` | Astra sorted NUL-separated UTF-8 entry names; byte count |
 
-Status -1 invalid, -2 not found, -3 permissions, -4 already exists, -5 I/O, -6 capacity, -7 invalid handle, -9 limit, -10 encoding. Metadata code 0 means success, otherwise fields are not meaningful. Metadata kind 1 regular, 2 directory, 3 symlink, 0 other. Unavailable modification time is min i64. Paths up to 32 KiB; text writes and bounded binary reads up to 256 KiB; the shared Buffer allocation limit still applies, including failures when its pool is exhausted. Copy uses efficient OS file transfers where supported; a failed copy may leave a partial new target. For atomic replacement use `write_text_atomic`, rather than a truncate/write.
+Status -1 invalid, -2 not found, -3 permissions, -4 already exists, -5 I/O, -6 capacity, -7 invalid handle, -9 limit, -10 encoding. Metadata code 0 means success, otherwise fields are not meaningful. Metadata kind 1 regular, 2 directory, 3 symlink, 0 other. Unavailable modification time is min i64. Paths up to 32 KiB; text writes and binary reads have no fixed size cap, and read_bytes reserves only what the file holds; the shared Buffer allocation limit still applies, including failures when its pool is exhausted. Copy uses efficient OS file transfers where supported; a failed copy may leave a partial new target. For atomic replacement use `write_text_atomic`, rather than a truncate/write.
 
 ## Binary file buffers
 

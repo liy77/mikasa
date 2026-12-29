@@ -74,6 +74,26 @@ fn statics_keep_their_value_on_vm_and_aot() {
 }
 
 #[test]
+fn statics_work_in_modules_and_beside_records() {
+    let d = dir("statics-modules");
+    fs::write(
+        d.0.join("cell.mika"),
+        "static mut VALUE: int = 1\npub func void put(v: int) { VALUE = v }\npub func int get() { return VALUE }\n",
+    )
+    .unwrap();
+    both(
+        &d,
+        "import { put, get } from cell\nfunc main() { println(get()); put(9); println(get()) }\n",
+        "1\n9\n",
+    );
+    both(
+        &d,
+        "struct Pair { a: int, b: int }\nstatic mut N: int = 2\nfunc int sum(p: Pair) { return p.a + p.b + N }\nfunc main() { N = 5; println(sum(Pair { a: 1, b: 2 })) }\n",
+        "8\n",
+    );
+}
+
+#[test]
 fn statics_that_cannot_change_say_why() {
     let d = dir("statics-errors");
     let main = d.0.join("main.mika");

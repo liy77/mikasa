@@ -13,20 +13,17 @@ pub(super) fn dispatch(name: &str, args: &[Value], span: Span) -> Result<Value, 
         ("put_many", [Value::Str(p), Value::Vec(records)]) => {
             let records = records.borrow();
             let mut items = Vec::new();
-            let mut bytes = 0;
             for record in records.iter() {
                 if let Value::Tuple(pair) = record {
                     if let [Value::Str(k), Value::Str(v)] = pair.as_slice() {
                         if items.len() >= store::MAX_ENTRIES
                             || k.len() > store::MAX_KEY
                             || v.len() > store::MAX_VALUE
-                            || k.len() + v.len() + 8 > store::MAX_DB - bytes
                         {
                             return Ok(Value::err(Value::Str(
                                 "kv batch exceeds input limits".into(),
                             )));
                         }
-                        bytes += k.len() + v.len() + 8;
                         items.push((k.clone(), v.clone()));
                         continue;
                     }

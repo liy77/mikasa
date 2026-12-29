@@ -109,10 +109,10 @@ strings. JSON integers beyond signed i64 are rejected instead of rounded.
 | -10 | Invalid UTF-8 |
 | -11 | Wrong node type or incompatible serialization/edit |
 
-Input and serialized output are limited to 256 KiB; tree depth 48, 8192
-nodes, 128 live handles and 8 MiB aggregate estimated tree memory. XML's
-element nesting is lower (16) to account for its projected object structure.
-Paths are limited to 4096 bytes and 48 segments. The KSON parser additionally
-limits section declarations to 48. Invalid malformed inputs do not allocate
+Documents have no quota on input or output size, node count, live handles or
+tree memory. Nesting is limited to 128 levels to protect the native stack. XML's
+element nesting is lower (42) to account for its projected object structure.
+Paths may have up to 128 segments. The KSON parser additionally
+limits nesting and section declarations to 48. Invalid malformed inputs do not allocate
 handles. This is not a sandbox; use trusted programs, guarded execution and
 Pure functions do not authorize the shared native gateway. Unknown opcodes trap.

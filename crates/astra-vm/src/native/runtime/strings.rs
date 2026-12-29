@@ -6,6 +6,8 @@ use super::{vector, Code, Cond, Label, Runtime};
 
 const CAPACITY: u32 = 1024 * 1024;
 const FS_CAPACITY: u32 = 16 * 1024 * 1024;
+// Service programs hold documents and HTTP bodies as text.
+const SERVICE_CAPACITY: u32 = 128 * 1024 * 1024;
 
 #[derive(Default)]
 pub(super) struct Strings {
@@ -59,7 +61,11 @@ impl Strings {
 
     pub fn allow_file_text(&mut self, c: &mut Code) {
         self.arena.get_or_insert_with(|| c.label());
-        self.capacity = FS_CAPACITY;
+        self.capacity = self.capacity.max(FS_CAPACITY);
+    }
+
+    pub fn allow_service_text(&mut self) {
+        self.capacity = SERVICE_CAPACITY;
     }
 
     /// Offset from the arena label of the word after its bytes.
@@ -85,7 +91,12 @@ impl Strings {
                 Self::emit_slice(c, rt, entry, data, full, capacity);
             }
             if let Some(entry) = self.from_bytes {
-                Self::emit_from_bytes(c, rt, entry, data, full, 65_536, capacity);
+                let cap = if capacity == SERVICE_CAPACITY {
+                    capacity
+                } else {
+                    65_536
+                };
+                Self::emit_from_bytes(c, rt, entry, data, full, cap, capacity);
             }
             if let Some(entry) = self.csv_from_bytes {
                 Self::emit_from_bytes(
@@ -101,6 +112,8 @@ impl Strings {
             c.bind(full);
             if self.limit() == CAPACITY {
                 Self::trap(c, rt, "astra: native UTF-8 arena exceeds 1 MiB\n");
+            } else if self.limit() == SERVICE_CAPACITY {
+                Self::trap(c, rt, "astra: native UTF-8 arena exceeds 128 MiB\n");
             } else {
                 Self::trap(c, rt, "astra: native UTF-8 arena exceeds 16 MiB\n");
             }

@@ -48,6 +48,7 @@ impl JitProgram {
         if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
             return Err("direct foreign Rust/Wasm imports are not supported by the JIT".into());
         }
+        native_cli::link_jit_buffer(&mut resolved.program);
         crate::portable_host::link(&mut resolved.program, true)?;
         let allow_collection_reads = text::prepare(&mut resolved.program)?;
         let checked = native_contract::prepare_jit(resolved.program, allow_collection_reads)?;
