@@ -27,7 +27,9 @@ const MAX_DATAGRAM: usize = 65535;
 const MAX_MS: i64 = 86_400_000;
 
 enum Socket {
-    Tcp(TcpStream),
+    // A cloned Mikasa handle owns the same stream. Keep the socket open
+    // until the last handle drops, including after a Windows read timeout.
+    Tcp(Arc<TcpStream>),
     Listener {
         inner: TcpListener,
         nonblocking: bool,
@@ -258,7 +260,7 @@ impl NetState {
                             Ok(t) => t,
                             Err(e) => return Ok(e),
                         };
-                        self.insert(tcp_connect(text, timeout).map(Socket::Tcp))
+                        self.insert(tcp_connect(text, timeout).map(Arc::new).map(Socket::Tcp))
                     }
                     101 => self.insert(TcpListener::bind(text).and_then(|inner| {
                         inner.set_nonblocking(true)?;
@@ -289,14 +291,14 @@ impl NetState {
                     ),
                     _ => return Ok(BAD_HANDLE),
                 };
-                self.insert(incoming.map(Socket::Tcp))
+                self.insert(incoming.map(Arc::new).map(Socket::Tcp))
             }
             103 | 104 | 120 => {
                 let r = range(bank, b, c)?;
                 match self.sockets.get_mut(&a) {
                     Some(Socket::Tcp(tcp)) => match op {
-                        103 => count(tcp.read(&mut bank[r])),
-                        104 => count(tcp.write(&bank[r])),
+                        103 => count(tcp.as_ref().read(&mut bank[r])),
+                        104 => count(tcp.as_ref().write(&bank[r])),
                         _ => count(tcp.peek(&mut bank[r])),
                     },
                     _ => BAD_HANDLE,
@@ -514,12 +516,7 @@ impl NetState {
                 };
                 let nonblocking = options.lock().unwrap().nonblocking;
                 let socket = match self.sockets.get(&a) {
-                    Some(Socket::Tcp(s)) => s.try_clone().and_then(|copy| {
-                        copy.set_nonblocking(nonblocking)?;
-                        copy.set_read_timeout(s.read_timeout()?)?;
-                        copy.set_write_timeout(s.write_timeout()?)?;
-                        Ok(Socket::Tcp(copy))
-                    }),
+                    Some(Socket::Tcp(s)) => Ok(Socket::Tcp(Arc::clone(s))),
                     Some(Socket::Udp(s)) => s.try_clone().and_then(|copy| {
                         copy.set_nonblocking(nonblocking)?;
                         copy.set_read_timeout(s.read_timeout()?)?;
@@ -554,9 +551,9 @@ impl NetState {
                 match self.sockets.get_mut(&a) {
                     Some(Socket::Tcp(s)) => {
                         let result = if op == 128 {
-                            s.write_all(&bank[r])
+                            s.as_ref().write_all(&bank[r])
                         } else {
-                            s.read_exact(&mut bank[r])
+                            s.as_ref().read_exact(&mut bank[r])
                         };
                         result.map(|_| size).unwrap_or_else(err)
                     }
@@ -910,6 +907,9 @@ mod tests {
         assert_eq!(h.op(122, client, 0, 0, 0), 0);
         assert_eq!(h.op(106, client, 0, 0, 0), 0);
         assert_eq!(h.op(128, copy, 500, 2, 0), 2);
+        assert_eq!(h.op(109, server, 1000, 0, 0), 0);
+        assert_eq!(h.op(129, server, 610, 2, 0), 2);
+        assert_eq!(&h.bank[610..612], &[0, 255]);
         assert_eq!(h.op(105, copy, 1, 0, 0), 0);
         assert_eq!(h.op(129, server, 600, 4, 0), DISCONNECTED);
 
