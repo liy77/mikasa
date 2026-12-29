@@ -1,0 +1,10 @@
+import { zlib_compress, zlib_decompress, zlib_buffer_limit } from @zlib
+
+func main() {
+    size = native_read(0, 4096)
+    compressed = zlib_compress(0, size, 4096, 8192)
+    decoded = zlib_decompress(4096, compressed, 12288, zlib_buffer_limit() - 12288)
+    if decoded == size {
+        native_write(12288, decoded)
+    }
+}

@@ -126,7 +126,9 @@ fn mask(text: &str) -> (String, Vec<(usize, usize)>) {
                 i = end;
             }
             b'/' if bytes.get(i + 1) == Some(&b'*') => {
-                let end = text[i + 2..].find("*/").map_or(bytes.len(), |n| i + 2 + n + 2);
+                let end = text[i + 2..]
+                    .find("*/")
+                    .map_or(bytes.len(), |n| i + 2 + n + 2);
                 blank(i, end, end.saturating_sub(1));
                 i = end;
             }

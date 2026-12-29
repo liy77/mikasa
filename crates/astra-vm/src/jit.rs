@@ -24,6 +24,7 @@ use wasmtime::{Caller, Config, Engine, Linker, Module, Store, Strategy, Trap, Ty
 pub struct JitProgram {
     store: Store<Host>,
     entry: TypedFunc<(), i64>,
+    workers: Option<wasmtime::InstancePre<Host>>,
 }
 
 struct Host {
@@ -47,6 +48,7 @@ impl JitProgram {
         if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
             return Err("direct foreign Rust/Wasm imports are not supported by the JIT".into());
         }
+        crate::portable_host::link(&mut resolved.program, true)?;
         let allow_collection_reads = text::prepare(&mut resolved.program)?;
         let checked = native_contract::prepare_jit(resolved.program, allow_collection_reads)?;
         Self::compile_checked(&checked)
@@ -136,7 +138,14 @@ impl JitProgram {
         let entry = instance
             .get_typed_func::<(), i64>(&mut store, "run")
             .map_err(|e| format!("JIT entry: {e:#}"))?;
-        Ok(Self { store, entry })
+        let workers = if checked.items.iter().any(|item| matches!(item,mikasa_syntax::program::Item::Function{name,..} if name=="__mikasa_dispatch")) {
+            Some(linker.instantiate_pre(&module).map_err(|e|e.to_string())?)
+        } else {None};
+        Ok(Self {
+            store,
+            entry,
+            workers,
+        })
     }
 
     /// Invoke the same machine-code entry with a new, finite fuel budget.
@@ -145,6 +154,38 @@ impl JitProgram {
             return Err("fuel must be positive".into());
         }
         self.store.set_fuel(fuel).map_err(|e| e.to_string())?;
+        if let Some(pre) = self.workers.clone() {
+            let strings = self.store.data().strings.clone();
+            let engine = self.store.engine().clone();
+            self.store
+                .data_mut()
+                .gateway
+                .portable
+                .register(std::sync::Arc::new(move |session| {
+                    let mut worker = Store::new(
+                        &engine,
+                        Host {
+                            strings: strings.clone(),
+                            vectors: Heap::default(),
+                            gateway: Default::default(),
+                            text: Default::default(),
+                            docs: Default::default(),
+                            csv: Default::default(),
+                            hosted_output: None,
+                        },
+                    );
+                    worker.data_mut().gateway.portable = session;
+                    worker.set_fuel(fuel).map_err(|e| e.to_string())?;
+                    let instance = pre.instantiate(&mut worker).map_err(|e| e.to_string())?;
+                    let entry = instance
+                        .get_typed_func::<(), i64>(&mut worker, "run")
+                        .map_err(|e| e.to_string())?;
+                    entry
+                        .call(&mut worker, ())
+                        .map_err(|e| format!("JIT worker: {e:#}"))?;
+                    worker.data().gateway.portable.output()
+                }));
+        }
         let output = self.entry.call(&mut self.store, ());
         // This also handles unwinding from guest traps or a depleted fuel
         // budget. Subsequent executions cannot observe a failed run's heap.
@@ -175,6 +216,24 @@ impl JitProgram {
 /// Shared CLI entry. Durations are wall time; execution includes guest output
 /// and fuel reset. No Cargo/rustc subprocess is invoked.
 pub fn run(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(), String> {
+    // The Mikasa CLI itself runs inside Tokio. Synchronous guest services
+    // such as QUIC own a runtime and cannot block the compiler's executor.
+    // Keep the entire guest (including thread-affine resources) on one thread.
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name("mikasa-jit".into())
+                .stack_size(16 * 1024 * 1024)
+                .spawn_scoped(scope, || run_session(path, repeat, fuel, timings))
+                .map_err(|e| format!("could not start JIT worker: {e}"))?
+                .join()
+                .map_err(|_| "JIT worker panicked".to_owned())?
+        });
+    }
+    run_session(path, repeat, fuel, timings)
+}
+
+fn run_session(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(), String> {
     if !(1..=10_000).contains(&repeat) || fuel == 0 {
         return Err("repeat must be 1..=10000 and fuel must be positive".into());
     }

@@ -58,11 +58,7 @@ ABI. Public operations validate incoming record fields; signed nanosecond
 storage limits duration and epoch time to i64::MAX nanoseconds (roughly
 292 years, so Unix nanoseconds stop around 2262). Seconds and milliseconds
 clock readings use their respective larger range directly.
-These concrete record helpers are direct-AOT-specific for now; do not
-assume the new exports work in VM/JIT, in Rust-transpiled code, or with
-native source locks. The existing Rust/ordinary VM scalar time helpers
-remain separate, including their longstanding mono_ms origin and negative
-sleep behavior.
+Native, Astra VM, JIT and generated Rust use the same `@time` records. See [time_parity.mika](https://github.com/liy77/mikasa/blob/main/examples/native/time_parity.mika). Compare intervals and ordering. Absolute monotonic clock readings depend on the run.
 
 ## Run the actual native example
 

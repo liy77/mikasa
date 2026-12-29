@@ -214,8 +214,10 @@ impl Document {
         }
         let seen = generation();
         let found = find();
-        self.modules
-            .insert(key.to_owned(), (std::time::Instant::now(), found.clone(), seen));
+        self.modules.insert(
+            key.to_owned(),
+            (std::time::Instant::now(), found.clone(), seen),
+        );
         found
     }
 
@@ -408,7 +410,10 @@ impl DocumentMap {
     }
 
     pub fn all(&self) -> Vec<(Url, Arc<Document>)> {
-        self.docs.iter().map(|e| (e.key().clone(), e.value().clone())).collect()
+        self.docs
+            .iter()
+            .map(|e| (e.key().clone(), e.value().clone()))
+            .collect()
     }
 
     pub fn current(&self, uri: &Url, doc: &Arc<Document>) -> bool {

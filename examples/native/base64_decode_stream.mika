@@ -1,0 +1,4 @@
+import { base64_decode_stream } from @base64
+func main() {
+    valid = base64_decode_stream()
+}

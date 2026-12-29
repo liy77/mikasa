@@ -14,6 +14,7 @@ use records::Records;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Lane {
     Int,
+    Float,
     Bool,
     IntVector,
     NativeText,
@@ -28,6 +29,7 @@ impl Lane {
         match self {
             Self::Nested(..) | Self::Record(_) => unreachable!("record type needs its layout"),
             Self::Int => Type::Int,
+            Self::Float => Type::Float,
             Self::Bool => Type::Bool,
             Self::IntVector => Type::Vec(Box::new(Type::Int)),
             Self::NativeText | Self::LiteralText => Type::Str,
@@ -113,6 +115,7 @@ fn pair(
     let mut scalar = |s: &str| match s {
         "i64" | "int" => Ok(Lane::Int),
         "bool" => Ok(Lane::Bool),
+        "float" | "f64" => Ok(Lane::Float),
         "Vec<int>" | "Vec<i64>" => Ok(Lane::IntVector),
         _ if s.starts_with("Result<") => {
             let t = Type::Named(s.to_owned(), vec![]);
@@ -278,6 +281,7 @@ fn payload(records: &Records, s: &str, pair: Pair, lane: Lane, at: Span) -> Expr
     };
     match lane {
         Lane::Bool => truth(v, at),
+        Lane::Float => invoke("native_math_from_bits64", vec![v], at),
         Lane::LiteralText => invoke(ERROR_TEXT, vec![v], at),
         Lane::NativeText => invoke(NATIVE_TEXT_UNPACK, vec![v], at),
         Lane::JsonDocument => Expr::new(

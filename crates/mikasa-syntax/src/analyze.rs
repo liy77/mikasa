@@ -1093,7 +1093,10 @@ mod builtin_typo_tests {
     fn editor_understands_closures_macros_and_types() {
         let source = "func bool check(said: &[String]) {\n    has = |list: &[&str]| said.iter().any(|w| list.contains(&w.as_str()))\n    pair = said.first()?\n    ok = matches!(pair.as_str(), \"e\" | \"and\")\n    name = str::to_string(pair)\n    label = format!(\"{value}\", value = name)\n    println!(\"{}\", label)\n    return has(&[\"a\"]) && ok\n}\n";
         assert_eq!(editor_warnings(source), Vec::<String>::new());
-        assert_eq!(editor_warnings("func void main() {\n    println!(missing)\n}\n").len(), 1);
+        assert_eq!(
+            editor_warnings("func void main() {\n    println!(missing)\n}\n").len(),
+            1
+        );
     }
 
     #[test]

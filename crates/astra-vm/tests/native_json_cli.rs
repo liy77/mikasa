@@ -101,10 +101,65 @@ func main() {
 }
 
 #[test]
-fn native_json_rejects_float_and_key_list_imports() {
-    let project = Scratch::new("import { as_float } from @json\nfunc main() { println(1) }\n");
-    let output = project.astra(&["native", "main.mika", "-o", "native.exe"]);
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("as_float"), "{stderr}");
+fn native_json_exposes_numbers_and_ordered_keys() {
+    let project = Scratch::new(include_str!(
+        "../../../tests/fixtures/jit_json_projections.mika"
+    ));
+    let gold =
+        include_str!("../../../tests/fixtures/jit_json_projections.expected").replace("\r\n", "\n");
+    assert_eq!(stdout(&project.native()), gold);
+}
+
+#[test]
+fn native_json_handles_escaped_keys_without_services() {
+    let project = Scratch::new(
+        r#"
+import { decode, object_keys } from @json
+func main() {
+    doc = decode("{\"z\":1,\"a\\\",\":2}").unwrap()
+    match object_keys(&doc) {
+        Ok(keys) => {
+            println(keys.len())
+            println(keys[0])
+            println(keys[1])
+        },
+        Err(code) => { println(code) },
+    }
+}
+"#,
+    );
+    let expected = "2\na\",\nz\n";
+    assert_eq!(stdout(&project.astra(&["run", "main.mika"])), expected);
+    assert_eq!(stdout(&project.native()), expected);
+}
+
+#[test]
+fn standalone_float_rounds_midpoints_and_extreme_exponents() {
+    use std::fmt::Write;
+    let mut source = String::from("import { decode, as_float } from @json\nfunc main() {\n");
+    let halfway = "1.00000000000000011102230246251565404236316680908203125";
+    let above = format!("{halfway}{}1", "0".repeat(820));
+    let cases = [
+        halfway,
+        &above,
+        "0.1",
+        "5e-324",
+        "1e-9000",
+        "2.2250738585072014e-308",
+        "1.7976931348623157e308",
+    ];
+    for (i, token) in cases.iter().enumerate() {
+        let bits = token.parse::<f64>().unwrap().to_bits();
+        writeln!(source, "    doc{i} = decode(\"{token}\").unwrap()").unwrap();
+        writeln!(
+            source,
+            "    println(native_math_to_bits64(as_float(&doc{i}).unwrap()) == {bits})"
+        )
+        .unwrap();
+    }
+    source.push_str("}\n");
+    assert_eq!(
+        stdout(&Scratch::new(&source).native()),
+        "true\n".repeat(cases.len())
+    );
 }

@@ -384,24 +384,89 @@ const ALIASES: &[(&str, &str)] = &[
 const EXTRA_PROPS: &[(&str, &[&str])] = &[
     (
         "Rectangle",
-        &["transition", "gradientFrom", "gradientTo", "gradientDir", "animateIn", "hoverBackground", "filterBlur"],
+        &[
+            "transition",
+            "gradientFrom",
+            "gradientTo",
+            "gradientDir",
+            "animateIn",
+            "hoverBackground",
+            "filterBlur",
+        ],
     ),
     (
         "Button",
         &[
-            "variant", "hoverBackground", "textAlign", "tint", "tintOpacity", "color", "transition",
-            "transitionEase", "animateIn", "modal", "checked", "pickFile", "pickFilter", "onEscape",
+            "variant",
+            "hoverBackground",
+            "textAlign",
+            "tint",
+            "tintOpacity",
+            "color",
+            "transition",
+            "transitionEase",
+            "animateIn",
+            "modal",
+            "checked",
+            "pickFile",
+            "pickFilter",
+            "onEscape",
         ],
     ),
-    ("Stack", &["freeLayout", "transition", "animateIn", "animateOrigin", "onEscape", "onKeyInput"]),
-    ("Text", &["rich", "linkColor", "lineHeight", "letterSpacing", "textShadow", "hoverScale", "shimmer", "transition"]),
-    ("Image", &["antialiasing", "cache", "transition", "animateIn", "spin"]),
-    ("TextField", &["material", "focusRingColor", "autofocus", "transition", "onFiles", "onEscape"]),
+    (
+        "Stack",
+        &[
+            "freeLayout",
+            "transition",
+            "animateIn",
+            "animateOrigin",
+            "onEscape",
+            "onKeyInput",
+        ],
+    ),
+    (
+        "Text",
+        &[
+            "rich",
+            "linkColor",
+            "lineHeight",
+            "letterSpacing",
+            "textShadow",
+            "hoverScale",
+            "shimmer",
+            "transition",
+        ],
+    ),
+    (
+        "Image",
+        &["antialiasing", "cache", "transition", "animateIn", "spin"],
+    ),
+    (
+        "TextField",
+        &[
+            "material",
+            "focusRingColor",
+            "autofocus",
+            "transition",
+            "onFiles",
+            "onEscape",
+        ],
+    ),
     (
         "Scroll",
         &[
-            "fadeEdges", "wheelPace", "dragScroll", "scrollbarColor", "scrollbarTrackColor", "scrollbarWidth",
-            "scrollX", "scrollY", "focusItem", "focusTick", "onReachStart", "onReachEnd",
+            "fadeEdges",
+            "wheelPace",
+            "dragScroll",
+            "scrollbarColor",
+            "scrollbarTrackColor",
+            "scrollbarWidth",
+            "scrollX",
+            "scrollY",
+            "focusItem",
+            "focusTick",
+            "onReachStart",
+            "onReachEnd",
         ],
     ),
     ("Switch", &["material"]),
@@ -652,13 +717,19 @@ pub const APP_FIELDS: &[(&str, &str)] = &[
 // ---- lookups ----
 
 pub fn widget(name: &str) -> Option<&'static Widget> {
-    let name = ALIASES.iter().find(|(a, _)| *a == name).map_or(name, |(_, w)| *w);
+    let name = ALIASES
+        .iter()
+        .find(|(a, _)| *a == name)
+        .map_or(name, |(_, w)| *w);
     WIDGETS.iter().find(|w| w.name == name)
 }
 
 /// Every prop specific to a widget.
 pub fn widget_props(w: &Widget) -> impl Iterator<Item = &'static str> {
-    let extra = EXTRA_PROPS.iter().find(|(n, _)| *n == w.name).map_or(&[][..], |(_, p)| *p);
+    let extra = EXTRA_PROPS
+        .iter()
+        .find(|(n, _)| *n == w.name)
+        .map_or(&[][..], |(_, p)| *p);
     w.props.iter().chain(extra).copied()
 }
 

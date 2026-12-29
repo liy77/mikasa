@@ -50,7 +50,12 @@ fn strip_ref(ty: &str) -> &str {
 fn deref(ty: &str) -> String {
     let t = ty.trim();
     match t.strip_prefix('&') {
-        Some(rest) => rest.trim_start().strip_prefix("mut ").unwrap_or(rest).trim().to_owned(),
+        Some(rest) => rest
+            .trim_start()
+            .strip_prefix("mut ")
+            .unwrap_or(rest)
+            .trim()
+            .to_owned(),
         None => t.to_owned(),
     }
 }
@@ -102,8 +107,22 @@ fn or_unknown(ty: Option<String>) -> String {
 fn is_number(h: &str) -> bool {
     matches!(
         h,
-        "int" | "float" | "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32"
-            | "u64" | "u128" | "usize" | "f32" | "f64"
+        "int"
+            | "float"
+            | "i8"
+            | "i16"
+            | "i32"
+            | "i64"
+            | "i128"
+            | "isize"
+            | "u8"
+            | "u16"
+            | "u32"
+            | "u64"
+            | "u128"
+            | "usize"
+            | "f32"
+            | "f64"
     )
 }
 
@@ -311,7 +330,9 @@ fn module_alias(imp: &imports::ImportRef) -> Option<&str> {
         return None;
     }
     if imp.named {
-        let (_, local, _) = imp.local_bindings().find(|(export, _, _)| *export == "self")?;
+        let (_, local, _) = imp
+            .local_bindings()
+            .find(|(export, _, _)| *export == "self")?;
         if local != "self" {
             return Some(local);
         }
@@ -338,16 +359,25 @@ fn library_named<'d>(doc: &'d Document, name: &str) -> Option<&'d str> {
 fn library_return(module: &str, symbol: &builtin_catalog::Symbol) -> Option<String> {
     let sig = symbol.signature.as_str();
     let rt = if symbol.rust {
-        sig.rsplit_once("->").map(|(_, rt)| rt.split(" where ").next().unwrap_or(rt).trim().to_owned())
+        sig.rsplit_once("->")
+            .map(|(_, rt)| rt.split(" where ").next().unwrap_or(rt).trim().to_owned())
     } else {
         let declared = sig.find("func ").and_then(|at| {
             let rest = &sig[at + 5..];
             let open = rest.find('(')?;
             let before = rest[..open].trim();
-            let before = before.strip_suffix(symbol.name.as_str()).or_else(|| before.rsplit_once(' ').map(|(t, _)| t))?.trim();
+            let before = before
+                .strip_suffix(symbol.name.as_str())
+                .or_else(|| before.rsplit_once(' ').map(|(t, _)| t))?
+                .trim();
             (!before.is_empty()).then(|| before.to_owned())
         });
-        declared.or_else(|| library_info::index(module).get(&symbol.name)?.return_type.clone())
+        declared.or_else(|| {
+            library_info::index(module)
+                .get(&symbol.name)?
+                .return_type
+                .clone()
+        })
     };
     rt
 }
@@ -356,18 +386,28 @@ fn crate_module(doc: &Document, spelling: &str) -> Option<Arc<Document>> {
     if let Some(m) = doc.local_module(spelling) {
         return Some(m);
     }
-    doc.memo_module(&format!("\0{spelling}"), || find_crate_module(doc, spelling))
+    doc.memo_module(&format!("\0{spelling}"), || {
+        find_crate_module(doc, spelling)
+    })
 }
 
 fn find_crate_module(doc: &Document, spelling: &str) -> Option<Arc<Document>> {
     let dir = doc_dir(doc)?;
     let path: Vec<&str> = spelling.strip_prefix("crate::")?.split("::").collect();
     let first = *path.first()?;
-    if !path.iter().all(|p| !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_')) {
+    if !path
+        .iter()
+        .all(|p| !p.is_empty() && p.chars().all(|c| c.is_alphanumeric() || c == '_'))
+    {
         return None;
     }
-    let root = dir.ancestors().find(|p| p.join("properties.kson").is_file())?;
-    let mut candidates = vec![dir.join(format!("{first}.mika")), dir.join(first).join("mod.mika")];
+    let root = dir
+        .ancestors()
+        .find(|p| p.join("properties.kson").is_file())?;
+    let mut candidates = vec![
+        dir.join(format!("{first}.mika")),
+        dir.join(first).join("mod.mika"),
+    ];
     if let Ok(props) = std::fs::read_to_string(root.join("properties.kson")) {
         let main = props
             .lines()
@@ -384,9 +424,14 @@ fn find_crate_module(doc: &Document, spelling: &str) -> Option<Arc<Document>> {
                         let base = main.parent()?;
                         let attr = i.checked_sub(1).and_then(|p| {
                             let l = lines[p].trim();
-                            l.starts_with("#[path").then(|| l.split('"').nth(1)).flatten()
+                            l.starts_with("#[path")
+                                .then(|| l.split('"').nth(1))
+                                .flatten()
                         });
-                        candidates.insert(0, base.join(attr.map_or(format!("{first}.mika"), str::to_owned)));
+                        candidates.insert(
+                            0,
+                            base.join(attr.map_or(format!("{first}.mika"), str::to_owned)),
+                        );
                     }
                 }
             }
@@ -399,16 +444,21 @@ fn find_crate_module(doc: &Document, spelling: &str) -> Option<Arc<Document>> {
         } else {
             found.with_extension("")
         };
-        found = [base.join(format!("{next}.mika")), base.join(next).join("mod.mika")]
-            .into_iter()
-            .find(|p| p.is_file())?;
+        found = [
+            base.join(format!("{next}.mika")),
+            base.join(next).join("mod.mika"),
+        ]
+        .into_iter()
+        .find(|p| p.is_file())?;
     }
     let canon = found.canonicalize().ok()?;
     if !canon.starts_with(root.canonicalize().ok()?) {
         return None;
     }
     let path = canon.to_string_lossy();
-    let plain = path.strip_prefix(r"\\?\").map_or(canon.clone(), std::path::PathBuf::from);
+    let plain = path
+        .strip_prefix(r"\\?\")
+        .map_or(canon.clone(), std::path::PathBuf::from);
     doc.module_file(&plain)
 }
 
@@ -454,8 +504,14 @@ fn type_home(doc: &Document, name: &str) -> Option<(String, Option<Arc<Document>
     if !name.starts_with(char::is_uppercase) {
         return None;
     }
-    let home = doc.memo_module(&format!("\0type\0{name}"), || find_type_home(doc, name).map(|(_, m)| m))?;
-    let export = if outline_of(&home).types.get(name).is_some_and(|t| t.declared) {
+    let home = doc.memo_module(&format!("\0type\0{name}"), || {
+        find_type_home(doc, name).map(|(_, m)| m)
+    })?;
+    let export = if outline_of(&home)
+        .types
+        .get(name)
+        .is_some_and(|t| t.declared)
+    {
         name.to_owned()
     } else {
         imported_module(doc, name)?.0
@@ -465,7 +521,11 @@ fn type_home(doc: &Document, name: &str) -> Option<(String, Option<Arc<Document>
 
 fn find_type_home(doc: &Document, name: &str) -> Option<(String, Arc<Document>)> {
     if let Some((export, m)) = imported_module(doc, name) {
-        if outline_of(&m).types.get(&export).is_some_and(|t| t.declared) {
+        if outline_of(&m)
+            .types
+            .get(&export)
+            .is_some_and(|t| t.declared)
+        {
             return Some((export, m));
         }
     }
@@ -504,8 +564,21 @@ fn func_signature(f: &Func, map: &[(String, String)]) -> String {
             None => p.name.clone(),
         })
         .collect();
-    let ret = f.ret.as_deref().map(|r| substitute(r, map)).unwrap_or_default();
-    format!("func {}{}({})", if ret.is_empty() { String::new() } else { ret + " " }, f.name, params.join(", "))
+    let ret = f
+        .ret
+        .as_deref()
+        .map(|r| substitute(r, map))
+        .unwrap_or_default();
+    format!(
+        "func {}{}({})",
+        if ret.is_empty() {
+            String::new()
+        } else {
+            ret + " "
+        },
+        f.name,
+        params.join(", ")
+    )
 }
 
 fn with_comment(code: &str, comment: Option<String>) -> String {
@@ -538,7 +611,10 @@ fn type_markdown(doc: &Document, t: &TypeDecl) -> String {
 }
 
 fn func_markdown(doc: &Document, f: &Func) -> String {
-    with_comment(&f.header, library_info::declaration_comment(doc.source(), f.start))
+    with_comment(
+        &f.header,
+        library_info::declaration_comment(doc.source(), f.start),
+    )
 }
 
 pub fn declaration_in(doc: &Document, name: &str) -> Option<String> {
@@ -556,9 +632,14 @@ pub fn declaration_in(doc: &Document, name: &str) -> Option<String> {
             let e = Engine::new(doc, usize::MAX);
             format!("{}: {}", g.text, or_unknown(e.eval(g.value.0, g.value.1)))
         };
-        return Some(with_comment(&text, library_info::declaration_comment(doc.source(), g.at)));
+        return Some(with_comment(
+            &text,
+            library_info::declaration_comment(doc.source(), g.at),
+        ));
     }
-    o.aliases.get(name).map(|t| with_comment(&format!("type {name} = {t}"), None))
+    o.aliases
+        .get(name)
+        .map(|t| with_comment(&format!("type {name} = {t}"), None))
 }
 
 impl<'a> Engine<'a> {
@@ -584,7 +665,11 @@ impl<'a> Engine<'a> {
     }
 
     fn index_ty(&self) -> &'static str {
-        if self.rust_numbers { "usize" } else { "int" }
+        if self.rust_numbers {
+            "usize"
+        } else {
+            "int"
+        }
     }
 
     fn alias(&self, ty: String) -> String {
@@ -606,8 +691,15 @@ impl<'a> Engine<'a> {
         if name == "_" || name.is_empty() {
             return;
         }
-        let ty = ty.map(|t| self.alias(t)).filter(|t| t != "_" && !t.is_empty() && t != "void");
-        self.scope.push(Binding { name: name.to_owned(), ty, at, kind });
+        let ty = ty
+            .map(|t| self.alias(t))
+            .filter(|t| t != "_" && !t.is_empty() && t != "void");
+        self.scope.push(Binding {
+            name: name.to_owned(),
+            ty,
+            at,
+            kind,
+        });
     }
 
     fn hint_from(&mut self, from: usize) {
@@ -617,7 +709,13 @@ impl<'a> Engine<'a> {
             if b.at < h.start || b.at > h.end || b.name.starts_with('_') {
                 continue;
             }
-            let partial = ty.contains("<_,") || ty.contains("<_>") || ty.contains(", _>") || ty.contains("(_,") || ty.contains(", _)") || ty.contains("&_") || ty.ends_with("-> _");
+            let partial = ty.contains("<_,")
+                || ty.contains("<_>")
+                || ty.contains(", _>")
+                || ty.contains("(_,")
+                || ty.contains(", _)")
+                || ty.contains("&_")
+                || ty.ends_with("-> _");
             if !partial {
                 h.found.push((b.at + b.name.len(), ty.clone()));
             }
@@ -630,13 +728,19 @@ impl<'a> Engine<'a> {
 
     fn contains(&self, a: usize, b: usize) -> bool {
         if let Some(h) = &self.hints {
-            return a < b && b <= self.v.toks.len() && self.v.toks[a].start <= h.end && h.start <= self.v.toks[b - 1].end;
+            return a < b
+                && b <= self.v.toks.len()
+                && self.v.toks[a].start <= h.end
+                && h.start <= self.v.toks[b - 1].end;
         }
         self.here(a, b)
     }
 
     fn here(&self, a: usize, b: usize) -> bool {
-        a < b && b <= self.v.toks.len() && self.v.toks[a].start <= self.cursor && self.cursor <= self.v.toks[b - 1].end
+        a < b
+            && b <= self.v.toks.len()
+            && self.v.toks[a].start <= self.cursor
+            && self.cursor <= self.v.toks[b - 1].end
     }
 
     // ---- patterns ----
@@ -674,7 +778,10 @@ impl<'a> Engine<'a> {
             let borrowed = ty.as_deref().is_some_and(|t| t.starts_with('&'));
             let tys = ty.as_deref().and_then(tuple).unwrap_or_default();
             for (i, (x, y)) in items.into_iter().enumerate() {
-                let t = tys.get(i).cloned().map(|t| if borrowed { reference(&t) } else { t });
+                let t = tys
+                    .get(i)
+                    .cloned()
+                    .map(|t| if borrowed { reference(&t) } else { t });
                 self.pattern(x, y, t, kind);
             }
             return;
@@ -709,9 +816,16 @@ impl<'a> Engine<'a> {
                 ("Some" | "Ok", Some(t)) => vec![arg(t, 0)],
                 ("Err", Some(t)) => vec![arg(t, 1)],
                 (_, Some(t)) => {
-                    let owner = if k > a { v.t(k - 2).to_owned() } else { head(t) };
+                    let owner = if k > a {
+                        v.t(k - 2).to_owned()
+                    } else {
+                        head(t)
+                    };
                     self.with_type(&owner, |_, d| {
-                        d.variants.iter().find(|x| x.name == name).map(|x| x.fields.clone())
+                        d.variants
+                            .iter()
+                            .find(|x| x.name == name)
+                            .map(|x| x.fields.clone())
                     })
                     .flatten()
                     .unwrap_or_default()
@@ -725,7 +839,11 @@ impl<'a> Engine<'a> {
         }
         if next < b && v.is(next, "{") {
             let Some(c) = v.close(next) else { return };
-            let owner = if k > a { v.t(k - 2).to_owned() } else { name.to_owned() };
+            let owner = if k > a {
+                v.t(k - 2).to_owned()
+            } else {
+                name.to_owned()
+            };
             for (x, y) in v.split(next + 1, c, false) {
                 if !v.ident(x) {
                     continue;
@@ -757,7 +875,11 @@ impl<'a> Engine<'a> {
     // ---- declarations ----
 
     fn with_type<R>(&self, name: &str, f: impl FnOnce(&Document, &TypeDecl) -> R) -> Option<R> {
-        let name = if name == "Self" { self.owner.as_deref()? } else { name };
+        let name = if name == "Self" {
+            self.owner.as_deref()?
+        } else {
+            name
+        };
         let (export, home) = type_home(self.doc, name)?;
         let home = home.as_deref().unwrap_or(self.doc);
         let decl = outline_of(home).types.get(&export)?;
@@ -787,10 +909,12 @@ impl<'a> Engine<'a> {
         let map = self.type_map(ty);
         if let Some(found) = self
             .with_type(&h, |d, t| {
-                t.fields
-                    .iter()
-                    .find(|f| f.name == field)
-                    .map(|f| (substitute(&f.ty, &map), library_info::declaration_comment(d.source(), f.at)))
+                t.fields.iter().find(|f| f.name == field).map(|f| {
+                    (
+                        substitute(&f.ty, &map),
+                        library_info::declaration_comment(d.source(), f.at),
+                    )
+                })
             })
             .flatten()
         {
@@ -799,7 +923,9 @@ impl<'a> Engine<'a> {
         if !h.starts_with(char::is_uppercase) || builtin_table(ty).is_some() {
             return None;
         }
-        let f = fields_of(self.doc, &h).into_iter().find(|f| f.name == field)?;
+        let f = fields_of(self.doc, &h)
+            .into_iter()
+            .find(|f| f.name == field)?;
         Some((f.type_name?, None))
     }
 
@@ -807,10 +933,12 @@ impl<'a> Engine<'a> {
         let h = head(ty);
         let found = self
             .with_type(&h, |d, t| {
-                t.methods
-                    .iter()
-                    .find(|m| m.name == name)
-                    .map(|m| (m.clone(), library_info::declaration_comment(d.source(), m.start)))
+                t.methods.iter().find(|m| m.name == name).map(|m| {
+                    (
+                        m.clone(),
+                        library_info::declaration_comment(d.source(), m.start),
+                    )
+                })
             })
             .flatten();
         if found.is_some() {
@@ -823,7 +951,12 @@ impl<'a> Engine<'a> {
             .methods
             .iter()
             .find(|m| m.name == name)
-            .map(|m| (m.clone(), library_info::declaration_comment(self.doc.source(), m.start)))
+            .map(|m| {
+                (
+                    m.clone(),
+                    library_info::declaration_comment(self.doc.source(), m.start),
+                )
+            })
     }
 
     fn function(&self, name: &str) -> Option<Func> {
@@ -839,8 +972,13 @@ impl<'a> Engine<'a> {
             return f.ret;
         }
         if let Some((module, symbol)) = imported_symbol(self.doc, name, doc_dir(self.doc)) {
-            let rt = locals::Types::function(&FileTypes(self.doc), name).or_else(|| library_return(module, symbol))?;
-            return Some(self.spell(if rt == "JsonValue" && !self.rust_numbers { "json".into() } else { rt }));
+            let rt = locals::Types::function(&FileTypes(self.doc), name)
+                .or_else(|| library_return(module, symbol))?;
+            return Some(self.spell(if rt == "JsonValue" && !self.rust_numbers {
+                "json".into()
+            } else {
+                rt
+            }));
         }
         None
     }
@@ -867,9 +1005,16 @@ impl<'a> Engine<'a> {
                 .funcs
                 .values()
                 .map(|f| (None, f))
-                .chain(self.o.types.values().flat_map(|t| t.methods.iter().map(move |m| (Some(t.name.clone()), m))))
+                .chain(
+                    self.o
+                        .types
+                        .values()
+                        .flat_map(|t| t.methods.iter().map(move |m| (Some(t.name.clone()), m))),
+                )
                 .find(|(_, f)| {
-                    f.params.iter().any(|p| p.at <= self.cursor && self.cursor <= p.at + p.name.len())
+                    f.params
+                        .iter()
+                        .any(|p| p.at <= self.cursor && self.cursor <= p.at + p.name.len())
                 })
                 .map(|(o, f)| (o, f.clone()));
             if let Some((owner, f)) = header {
@@ -886,18 +1031,39 @@ impl<'a> Engine<'a> {
                     }
                     k -= 1;
                 }
-                if v.is(k, "{") && k > 0 && matches!(v.t(k - 1), "requires" | "ensures" | "ghost" | "invariant") {
-                    let next = self.o.bodies.iter().filter(|b| b.0 > k).min_by_key(|b| b.0).cloned();
+                if v.is(k, "{")
+                    && k > 0
+                    && matches!(v.t(k - 1), "requires" | "ensures" | "ghost" | "invariant")
+                {
+                    let next = self
+                        .o
+                        .bodies
+                        .iter()
+                        .filter(|b| b.0 > k)
+                        .min_by_key(|b| b.0)
+                        .cloned();
                     if let Some((open, close, owner, name)) = next {
                         self.owner = owner.clone();
                         let func = match &owner {
-                            Some(o) => self.o.types.get(o).and_then(|t| t.methods.iter().find(|m| m.body == Some((open, close)))).cloned(),
+                            Some(o) => self
+                                .o
+                                .types
+                                .get(o)
+                                .and_then(|t| {
+                                    t.methods.iter().find(|m| m.body == Some((open, close)))
+                                })
+                                .cloned(),
                             None => self.o.funcs.get(&name).cloned(),
                         };
                         if let Some(f) = func {
                             self.bind_params(&f);
                             if v.is(k - 1, "ensures") {
-                                self.bind("result", f.ret.clone(), v.toks[k - 1].start, locals::LocalKind::Binding);
+                                self.bind(
+                                    "result",
+                                    f.ret.clone(),
+                                    v.toks[k - 1].start,
+                                    locals::LocalKind::Binding,
+                                );
                             }
                             self.eval_m(k + 1, v.close(k).unwrap_or(k + 1));
                             return;
@@ -910,7 +1076,12 @@ impl<'a> Engine<'a> {
         };
         self.owner = owner.clone();
         let func = match &owner {
-            Some(o) => self.o.types.get(o).and_then(|t| t.methods.iter().find(|m| m.body == Some((open, close)))).cloned(),
+            Some(o) => self
+                .o
+                .types
+                .get(o)
+                .and_then(|t| t.methods.iter().find(|m| m.body == Some((open, close))))
+                .cloned(),
             None => self.o.funcs.get(&name).cloned(),
         };
         if let Some(f) = func {
@@ -992,20 +1163,48 @@ impl<'a> Engine<'a> {
         let s = v.t(i);
         match s {
             "#" if v.is(i + 1, "[") => return (v.close(i + 1).map_or(i + 1, |c| c + 1), None),
-            "pub" | "private" | "unsafe" | "async" if matches!(v.t(i + 1), "func" | "fn" | "struct" | "enum" | "class" | "impl" | "const" | "mod" | "type" | "use" | "(") => {
-                let k = if v.is(i + 1, "(") { v.close(i + 1).map_or(i + 1, |c| c + 1) } else { i + 1 };
+            "pub" | "private" | "unsafe" | "async"
+                if matches!(
+                    v.t(i + 1),
+                    "func"
+                        | "fn"
+                        | "struct"
+                        | "enum"
+                        | "class"
+                        | "impl"
+                        | "const"
+                        | "mod"
+                        | "type"
+                        | "use"
+                        | "("
+                ) =>
+            {
+                let k = if v.is(i + 1, "(") {
+                    v.close(i + 1).map_or(i + 1, |c| c + 1)
+                } else {
+                    i + 1
+                };
                 return self.statement(k, limit);
             }
-            "func" | "fn" | "struct" | "class" | "enum" | "impl" | "trait" | "interface" | "mod" if v.ident(i + 1) || v.is(i + 1, "<") => {
+            "func" | "fn" | "struct" | "class" | "enum" | "impl" | "trait" | "interface"
+            | "mod"
+                if v.ident(i + 1) || v.is(i + 1, "<") =>
+            {
                 let mut k = i + 1;
                 while k < limit {
                     match v.t(k) {
-                        "{" if !matches!(v.t(k - 1), "requires" | "ensures" | "ghost" | "invariant") => {
+                        "{" if !matches!(
+                            v.t(k - 1),
+                            "requires" | "ensures" | "ghost" | "invariant"
+                        ) =>
+                        {
                             return (v.close(k).map_or(limit, |c| c + 1), None);
                         }
                         "(" | "[" | "{" => k = v.close(k).unwrap_or(k),
                         ";" => return (k + 1, None),
-                        _ if k > i + 1 && v.toks[k].newline && matches!(s, "mod" | "struct") => return (k, None),
+                        _ if k > i + 1 && v.toks[k].newline && matches!(s, "mod" | "struct") => {
+                            return (k, None)
+                        }
                         _ => {}
                     }
                     k += 1;
@@ -1028,9 +1227,13 @@ impl<'a> Engine<'a> {
             }
             "if" | "while" | "guard" => return self.conditional(i, limit),
             "for" => {
-                let Some(open) = self.body_open(i + 1, limit) else { return (v.stmt_end(i, limit), None) };
+                let Some(open) = self.body_open(i + 1, limit) else {
+                    return (v.stmt_end(i, limit), None);
+                };
                 let close = v.close(open).unwrap_or(limit);
-                let Some(kw) = (i + 1..open).find(|&k| v.is(k, "in")) else { return (close + 1, None) };
+                let Some(kw) = (i + 1..open).find(|&k| v.is(k, "in")) else {
+                    return (close + 1, None);
+                };
                 let iter = self.eval_m(kw + 1, open);
                 if self.contains(i, kw) || self.contains(open, close + 1) {
                     let mark = self.scope.len();
@@ -1055,7 +1258,10 @@ impl<'a> Engine<'a> {
                 return (close + 1, ty);
             }
             "return" | "yield" | "break" => {
-                let end = if i + 1 < limit && !v.toks[i + 1].newline && !matches!(v.t(i + 1), ";" | "}") {
+                let end = if i + 1 < limit
+                    && !v.toks[i + 1].newline
+                    && !matches!(v.t(i + 1), ";" | "}")
+                {
                     v.stmt_end(i + 1, limit)
                 } else {
                     i + 1
@@ -1087,11 +1293,19 @@ impl<'a> Engine<'a> {
             while v.is(j + 1, "::") && v.ident(j + 2) {
                 j += 2;
             }
-            if matches!(v.t(j + 1), "(" | "{") { v.close(j + 1).map_or(j + 1, |c| c + 1) } else { j + 1 }
+            if matches!(v.t(j + 1), "(" | "{") {
+                v.close(j + 1).map_or(j + 1, |c| c + 1)
+            } else {
+                j + 1
+            }
         } else {
             k + 1
         };
-        let end = if v.ident(k) || v.is(k, "(") { v.binding_end(i, pat_end, limit) } else { v.stmt_end(i, limit) };
+        let end = if v.ident(k) || v.is(k, "(") {
+            v.binding_end(i, pat_end, limit)
+        } else {
+            v.stmt_end(i, limit)
+        };
         let eq = {
             let mut j = pat_end;
             let mut found = None;
@@ -1113,7 +1327,11 @@ impl<'a> Engine<'a> {
             || (v.ident(k) && (v.is(pat_end, "=") || (annotated && eq.is_some())))
             || (v.is(k, "(") && v.is(pat_end, "="));
         if is_binding && (v.ident(k) || v.is(k, "(")) {
-            let annotation = if annotated { v.ty(pat_end + 1, eq.unwrap_or(end)) } else { None };
+            let annotation = if annotated {
+                v.ty(pat_end + 1, eq.unwrap_or(end))
+            } else {
+                None
+            };
             let value = match eq {
                 Some(eq) => {
                     let mut stop = end;
@@ -1134,7 +1352,9 @@ impl<'a> Engine<'a> {
                         None
                     } else if v.ident(k) && self.is_closure(eq + 1, stop) {
                         let expected = self.closure_arguments(v.t(k), stop, limit);
-                        let t = self.closure(eq + 1, stop, &expected).map(|(p, r)| fn_type(&p, &r));
+                        let t = self
+                            .closure(eq + 1, stop, &expected)
+                            .map(|(p, r)| fn_type(&p, &r));
                         if inside_value {
                             return (end, None);
                         }
@@ -1154,7 +1374,13 @@ impl<'a> Engine<'a> {
             let ty = annotation.or(value);
             if !declared && v.ident(k) {
                 let name = v.t(k);
-                if self.lookup(name).is_none() && self.o.globals.get(name).is_some_and(|g| g.at != v.toks[k].start) {
+                if self.lookup(name).is_none()
+                    && self
+                        .o
+                        .globals
+                        .get(name)
+                        .is_some_and(|g| g.at != v.toks[k].start)
+                {
                     return (end, None);
                 }
                 if let Some(existing) = self.scope.iter_mut().rev().find(|b| b.name == name) {
@@ -1178,7 +1404,11 @@ impl<'a> Engine<'a> {
             }
             return (end, None);
         }
-        let ty = if end >= limit || self.contains(i, end) { self.eval_m(i, end) } else { None };
+        let ty = if end >= limit || self.contains(i, end) {
+            self.eval_m(i, end)
+        } else {
+            None
+        };
         (end, ty)
     }
 
@@ -1193,7 +1423,9 @@ impl<'a> Engine<'a> {
         let mut c = i + 1;
         while c < open {
             if v.is(c, "let") {
-                let Some(eq) = (c + 1..open).find(|&k| v.is(k, "=")) else { break };
+                let Some(eq) = (c + 1..open).find(|&k| v.is(k, "=")) else {
+                    break;
+                };
                 let mut stop = eq + 1;
                 while stop < open && !v.is(stop, "&&") {
                     if matches!(v.t(stop), "(" | "[" | "{") {
@@ -1231,11 +1463,12 @@ impl<'a> Engine<'a> {
             }
             return (close + 1, None);
         }
-        let ty = if self.contains(i, close + 1) || (self.cursor == usize::MAX && self.hints.is_none()) {
-            self.block(open + 1, close)
-        } else {
-            None
-        };
+        let ty =
+            if self.contains(i, close + 1) || (self.cursor == usize::MAX && self.hints.is_none()) {
+                self.block(open + 1, close)
+            } else {
+                None
+            };
         if !self.here(i, close + 1) {
             self.scope.truncate(mark);
         }
@@ -1248,7 +1481,9 @@ impl<'a> Engine<'a> {
                 result = result.or(t);
             } else if v.is(next + 1, "{") {
                 let end = v.close(next + 1).unwrap_or(limit);
-                if self.contains(next + 1, end + 1) || (result.is_none() && self.cursor == usize::MAX) {
+                if self.contains(next + 1, end + 1)
+                    || (result.is_none() && self.cursor == usize::MAX)
+                {
                     let t = self.scoped(next + 2, end);
                     result = result.or(t);
                 }
@@ -1353,9 +1588,20 @@ impl<'a> Engine<'a> {
                     }
                     return None;
                 }
-                "?" if k + 1 < b && (k + 1..b).any(|j| v.is(j, ":")) && !matches!(v.t(k + 1), "." | "?." | "?" | ")" | "]" | "," | ";") => ops.push(k),
+                "?" if k + 1 < b
+                    && (k + 1..b).any(|j| v.is(j, ":"))
+                    && !matches!(v.t(k + 1), "." | "?." | "?" | ")" | "]" | "," | ";") =>
+                {
+                    ops.push(k)
+                }
                 "?" => {}
-                _ if k > a && v.kind(k) == Kind::Punct && is_binary(t) && (!is_binary(v.t(k - 1)) || v.is(k - 1, "?")) => ops.push(k),
+                _ if k > a
+                    && v.kind(k) == Kind::Punct
+                    && is_binary(t)
+                    && (!is_binary(v.t(k - 1)) || v.is(k - 1, "?")) =>
+                {
+                    ops.push(k)
+                }
                 _ => {}
             }
             k += 1;
@@ -1375,9 +1621,14 @@ impl<'a> Engine<'a> {
             let left = self.eval_m(a, first);
             rest(self);
             if let Some(&q) = ops.iter().find(|&&o| v.is(o, "?")) {
-                let colon = ops.iter().find(|&&o| o > q && v.is(o, ":")).copied().unwrap_or(b);
+                let colon = ops
+                    .iter()
+                    .find(|&&o| o > q && v.is(o, ":"))
+                    .copied()
+                    .unwrap_or(b);
                 let yes = self.eval_m(q + 1, colon);
-                let vague = |t: &str| t == "Vec" || t == "_" || t.contains("<_") || t.contains(", _>");
+                let vague =
+                    |t: &str| t == "Vec" || t == "_" || t.contains("<_") || t.contains(", _>");
                 if yes.as_deref().is_none_or(vague) && colon < b {
                     if let Some(no) = self.eval(colon + 1, b).filter(|t| !vague(t)) {
                         return Some(no);
@@ -1392,7 +1643,10 @@ impl<'a> Engine<'a> {
                 return Some(format!("Range<{}>", or_unknown(left)));
             }
             if let Some(&q) = ops.iter().find(|&&o| v.is(o, "??")) {
-                return left.map(|l| arg(&l, 0)).filter(|t| t != "_").or_else(|| self.eval_m(q + 1, b));
+                return left
+                    .map(|l| arg(&l, 0))
+                    .filter(|t| t != "_")
+                    .or_else(|| self.eval_m(q + 1, b));
             }
             return left;
         }
@@ -1423,7 +1677,9 @@ impl<'a> Engine<'a> {
         let mut k = open + 1;
         let mut result = None;
         while k < close {
-            let Some(arrow) = (k..close).find(|&j| v.is(j, "=>")) else { break };
+            let Some(arrow) = (k..close).find(|&j| v.is(j, "=>")) else {
+                break;
+            };
             let guard = (k..arrow).find(|&j| v.is(j, "if")).unwrap_or(arrow);
             let body = arrow + 1;
             let end = if v.is(body, "{") {
@@ -1455,7 +1711,12 @@ impl<'a> Engine<'a> {
         result
     }
 
-    fn closure(&mut self, a: usize, b: usize, expected: &[String]) -> Option<(Vec<String>, String)> {
+    fn closure(
+        &mut self,
+        a: usize,
+        b: usize,
+        expected: &[String],
+    ) -> Option<(Vec<String>, String)> {
         let v = self.v;
         let mut a = a;
         if v.is(a, "move") {
@@ -1473,7 +1734,11 @@ impl<'a> Engine<'a> {
                     }
                     colon += 1;
                 }
-                let ty = if colon < y { v.ty(colon + 1, y) } else { expected.get(n).cloned() };
+                let ty = if colon < y {
+                    v.ty(colon + 1, y)
+                } else {
+                    expected.get(n).cloned()
+                };
                 params.push(or_unknown(ty.clone()));
                 let before = self.scope.len();
                 self.pattern(x, colon.min(y), ty, locals::LocalKind::Parameter);
@@ -1503,11 +1768,18 @@ impl<'a> Engine<'a> {
     /// The argument types of the first call to a local closure after its binding.
     fn closure_arguments(&self, name: &str, from: usize, limit: usize) -> Vec<String> {
         let v = self.v;
-        let Some(at) = (from..limit).find(|&j| v.is(j, name) && v.is(j + 1, "(") && !matches!(v.t(j - 1), "." | "::" | "?.")) else {
+        let Some(at) = (from..limit).find(|&j| {
+            v.is(j, name) && v.is(j + 1, "(") && !matches!(v.t(j - 1), "." | "::" | "?.")
+        }) else {
             return Vec::new();
         };
-        let Some(close) = v.close(at + 1) else { return Vec::new() };
-        v.split(at + 2, close, false).into_iter().map(|(x, y)| or_unknown(self.eval(x, y))).collect()
+        let Some(close) = v.close(at + 1) else {
+            return Vec::new();
+        };
+        v.split(at + 2, close, false)
+            .into_iter()
+            .map(|(x, y)| or_unknown(self.eval(x, y)))
+            .collect()
     }
 
     fn is_closure(&self, a: usize, b: usize) -> bool {
@@ -1525,14 +1797,25 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn call_func(&mut self, f: &Func, map: &[(String, String)], open: usize, close: usize, turbofish: &[String]) -> Option<String> {
+    fn call_func(
+        &mut self,
+        f: &Func,
+        map: &[(String, String)],
+        open: usize,
+        close: usize,
+        turbofish: &[String],
+    ) -> Option<String> {
         let args = self.v.split(open + 1, close, false);
         let mut map = map.to_vec();
         let params: Vec<_> = f.params.iter().filter(|p| p.name != "self").collect();
         for (n, g) in f.generics.iter().enumerate() {
             if let Some(t) = turbofish.get(n) {
                 map.push((g.clone(), t.clone()));
-            } else if let Some((i, _)) = params.iter().enumerate().find(|(_, p)| p.ty.as_deref() == Some(g)) {
+            } else if let Some((i, _)) = params
+                .iter()
+                .enumerate()
+                .find(|(_, p)| p.ty.as_deref() == Some(g))
+            {
                 if let Some(&(x, y)) = args.get(i) {
                     if let Some(t) = self.eval(x, y) {
                         map.push((g.clone(), t));
@@ -1544,7 +1827,10 @@ impl<'a> Engine<'a> {
             if !self.contains(x, y) {
                 continue;
             }
-            let expected = params.get(n).and_then(|p| p.ty.as_deref()).and_then(fn_parts);
+            let expected = params
+                .get(n)
+                .and_then(|p| p.ty.as_deref())
+                .and_then(fn_parts);
             match expected {
                 Some((ps, _)) if self.is_closure(x, y) => {
                     let ps: Vec<String> = ps.iter().map(|p| substitute(p, &map)).collect();
@@ -1578,13 +1864,23 @@ impl<'a> Engine<'a> {
                     let mut turbofish = Vec::new();
                     if v.is(after, "::") && v.is(after + 1, "<") {
                         if let Some(c) = v.angle_end(after + 1) {
-                            turbofish = v.split(after + 2, c, true).into_iter().filter_map(|(x, y)| v.ty(x, y)).collect();
+                            turbofish = v
+                                .split(after + 2, c, true)
+                                .into_iter()
+                                .filter_map(|(x, y)| v.ty(x, y))
+                                .collect();
                             after = c + 1;
                         }
                     }
-                    let call = (v.is(after, "(") && after < b).then(|| v.close(after)).flatten();
+                    let call = (v.is(after, "(") && after < b)
+                        .then(|| v.close(after))
+                        .flatten();
                     let recv = ty.take().map(|t| self.alias(t));
-                    let recv = if optional { recv.map(|r| arg(&r, 0)) } else { recv };
+                    let recv = if optional {
+                        recv.map(|r| arg(&r, 0))
+                    } else {
+                        recv
+                    };
                     let hit = self.target == Some(name_at);
                     if hit {
                         self.receiver = recv.clone();
@@ -1611,7 +1907,11 @@ impl<'a> Engine<'a> {
                             found.map(|f| f.0)
                         }
                     };
-                    ty = if optional { out.map(|o| format!("Option<{o}>")) } else { out };
+                    ty = if optional {
+                        out.map(|o| format!("Option<{o}>"))
+                    } else {
+                        out
+                    };
                 }
                 "?" => {
                     ty = ty.map(|t| arg(&t, 0));
@@ -1626,7 +1926,11 @@ impl<'a> Engine<'a> {
                         if is_json(&t) {
                             Some("json".into())
                         } else if range {
-                            Some(if is_text(&h) { "str".into() } else { format!("[{}]", arg(&t, 0)) })
+                            Some(if is_text(&h) {
+                                "str".into()
+                            } else {
+                                format!("[{}]", arg(&t, 0))
+                            })
                         } else if is_map(&h) {
                             Some(arg(&t, 1))
                         } else if is_list(&h) {
@@ -1656,9 +1960,12 @@ impl<'a> Engine<'a> {
         let s = v.t(a);
         match v.kind(a) {
             Kind::Number => {
-                let suffix = ["usize", "isize", "u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64", "i128", "f32", "f64"]
-                    .into_iter()
-                    .find(|x| s.ends_with(x) && !s.starts_with("0x"));
+                let suffix = [
+                    "usize", "isize", "u8", "u16", "u32", "u64", "u128", "i8", "i16", "i32", "i64",
+                    "i128", "f32", "f64",
+                ]
+                .into_iter()
+                .find(|x| s.ends_with(x) && !s.starts_with("0x"));
                 let t = suffix.map(str::to_owned).unwrap_or_else(|| {
                     if s.contains('.') {
                         if self.rust_numbers { "f64" } else { "float" }.into()
@@ -1671,27 +1978,47 @@ impl<'a> Engine<'a> {
                 return (Some(t), a + 1);
             }
             Kind::Str => {
-                let t = if s.starts_with('b') { "&[u8]" } else if self.rust_numbers { "&str" } else { "String" };
+                let t = if s.starts_with('b') {
+                    "&[u8]"
+                } else if self.rust_numbers {
+                    "&str"
+                } else {
+                    "String"
+                };
                 return (Some(t.into()), a + 1);
             }
-            Kind::Char => return (Some(if s.starts_with('b') { "u8" } else { "char" }.into()), a + 1),
+            Kind::Char => {
+                return (
+                    Some(if s.starts_with('b') { "u8" } else { "char" }.into()),
+                    a + 1,
+                )
+            }
             _ => {}
         }
         match s {
             "true" | "false" => return (Some("bool".into()), a + 1),
             "(" => {
-                let Some(c) = v.close(a) else { return (None, b) };
+                let Some(c) = v.close(a) else {
+                    return (None, b);
+                };
                 let items = v.split(a + 1, c, false);
                 if items.len() == 1 && !v.is(c - 1, ",") {
                     return (self.eval_m(a + 1, c), c + 1);
                 }
-                let tys: Vec<String> = items.into_iter().map(|(x, y)| or_unknown(self.eval_m(x, y))).collect();
+                let tys: Vec<String> = items
+                    .into_iter()
+                    .map(|(x, y)| or_unknown(self.eval_m(x, y)))
+                    .collect();
                 return (Some(format!("({})", tys.join(", "))), c + 1);
             }
             "[" => {
-                let Some(c) = v.close(a) else { return (None, b) };
+                let Some(c) = v.close(a) else {
+                    return (None, b);
+                };
                 let items = v.split(a + 1, c, false);
-                let Some(&(x, y)) = items.first() else { return (Some("Vec".into()), c + 1) };
+                let Some(&(x, y)) = items.first() else {
+                    return (Some("Vec".into()), c + 1);
+                };
                 let semi = (x..y).find(|&j| v.is(j, ";"));
                 let elem = self.eval_m(x, semi.unwrap_or(y));
                 for &(p, q) in &items[1..] {
@@ -1700,14 +2027,23 @@ impl<'a> Engine<'a> {
                     }
                 }
                 let t = match elem {
-                    Some(e) if self.rust_numbers => format!("[{e}; {}]", if semi.is_some() { v.text(semi.unwrap() + 1, c) } else { items.len().to_string() }),
+                    Some(e) if self.rust_numbers => format!(
+                        "[{e}; {}]",
+                        if semi.is_some() {
+                            v.text(semi.unwrap() + 1, c)
+                        } else {
+                            items.len().to_string()
+                        }
+                    ),
                     Some(e) => format!("Vec<{e}>"),
                     None => "Vec".into(),
                 };
                 return (Some(t), c + 1);
             }
             "{" => {
-                let Some(c) = v.close(a) else { return (None, b) };
+                let Some(c) = v.close(a) else {
+                    return (None, b);
+                };
                 return (self.scoped(a + 1, c), c + 1);
             }
             _ => {}
@@ -1722,7 +2058,11 @@ impl<'a> Engine<'a> {
         while v.is(k, "::") && k < b {
             if v.is(k + 1, "<") {
                 let Some(c) = v.angle_end(k + 1) else { break };
-                turbofish = v.split(k + 2, c, true).into_iter().filter_map(|(x, y)| v.ty(x, y)).collect();
+                turbofish = v
+                    .split(k + 2, c, true)
+                    .into_iter()
+                    .filter_map(|(x, y)| v.ty(x, y))
+                    .collect();
                 k = c + 1;
             } else if v.ident(k + 1) {
                 segs.push(k + 1);
@@ -1734,7 +2074,9 @@ impl<'a> Engine<'a> {
         let last = *segs.last().unwrap();
         let name = v.t(last);
         if v.is(k, "!") && matches!(v.t(k + 1), "(" | "[" | "{") {
-            let Some(c) = v.close(k + 1) else { return (None, b) };
+            let Some(c) = v.close(k + 1) else {
+                return (None, b);
+            };
             let items = v.split(k + 2, c, false);
             for &(x, y) in &items {
                 if self.contains(x, y) {
@@ -1743,7 +2085,11 @@ impl<'a> Engine<'a> {
             }
             let t = match name {
                 "format" => Some(self.spell("String".into())),
-                "include_str" => Some(if self.rust_numbers { "&str".into() } else { self.spell("String".into()) }),
+                "include_str" => Some(if self.rust_numbers {
+                    "&str".into()
+                } else {
+                    self.spell("String".into())
+                }),
                 "matches" => Some("bool".into()),
                 "vec" => {
                     let e = items.first().and_then(|&(x, y)| {
@@ -1782,14 +2128,19 @@ impl<'a> Engine<'a> {
                         fn_parts(&local).map(|(_, r)| r)
                     } else if let Some(f) = self.function(name) {
                         self.call_func(&f, &[], k, c, &turbofish)
-                    } else if let Some((owner, f)) = self.owner.clone().and_then(|o| self.method_of(&o, name).map(|(f, _)| (o, f))) {
+                    } else if let Some((owner, f)) = self
+                        .owner
+                        .clone()
+                        .and_then(|o| self.method_of(&o, name).map(|(f, _)| (o, f)))
+                    {
                         let map = self.type_map(&owner);
                         self.call_func(&f, &map, k, c, &turbofish)
                     } else {
                         self.args(k, c);
                         self.function_return(name).or_else(|| {
                             (name.starts_with(char::is_uppercase)
-                                && (self.with_type(name, |_, _| ()).is_some() || imported_managed_class(self.doc, name).is_some()))
+                                && (self.with_type(name, |_, _| ()).is_some()
+                                    || imported_managed_class(self.doc, name).is_some()))
                             .then(|| name.to_owned())
                         })
                     }
@@ -1797,7 +2148,13 @@ impl<'a> Engine<'a> {
             };
             return (t, end);
         }
-        if name == "json" && k < b && (v.is(k, "{") || (v.is(k, "[") && self.lookup(name).is_none() && !self.o.globals.contains_key(name))) {
+        if name == "json"
+            && k < b
+            && (v.is(k, "{")
+                || (v.is(k, "[")
+                    && self.lookup(name).is_none()
+                    && !self.o.globals.contains_key(name)))
+        {
             if let Some(c) = v.close(k) {
                 self.struct_fields(k, c);
                 return (Some("json".into()), c + 1);
@@ -1830,7 +2187,9 @@ impl<'a> Engine<'a> {
         }
         if let Some((export, m)) = imported_module(self.doc, name) {
             if let Some(g) = outline_of(&m).globals.get(&export) {
-                let t = g.ty.clone().or_else(|| Engine::new(&m, usize::MAX).eval_m(g.value.0, g.value.1));
+                let t =
+                    g.ty.clone()
+                        .or_else(|| Engine::new(&m, usize::MAX).eval_m(g.value.0, g.value.1));
                 return (t, k);
             }
         }
@@ -1857,14 +2216,23 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn path(&mut self, segs: &[usize], call: Option<(usize, usize)>, turbofish: &[String]) -> Option<String> {
+    fn path(
+        &mut self,
+        segs: &[usize],
+        call: Option<(usize, usize)>,
+        turbofish: &[String],
+    ) -> Option<String> {
         let v = self.v;
         let names: Vec<&str> = segs.iter().map(|&i| v.t(i)).collect();
         let n = names.len();
         let last = names[n - 1];
         let owner_raw = names[n - 2];
         let hit = self.target == Some(segs[n - 1]);
-        let owner = if owner_raw == "Self" { self.owner.clone().unwrap_or_default() } else { owner_raw.to_owned() };
+        let owner = if owner_raw == "Self" {
+            self.owner.clone().unwrap_or_default()
+        } else {
+            owner_raw.to_owned()
+        };
         if hit {
             self.receiver = Some(owner.clone());
         }
@@ -1883,12 +2251,20 @@ impl<'a> Engine<'a> {
                 if let Some(class) = library_info::class_of(module, owner_raw) {
                     if let Some(m) = class.methods.get(last) {
                         if hit {
-                            self.member = Some(Member::Path { markdown: managed_method_markdown(module, owner_raw, m) });
+                            self.member = Some(Member::Path {
+                                markdown: managed_method_markdown(module, owner_raw, m),
+                            });
                         }
                         if let Some((x, y)) = call {
                             self.args(x, y);
                         }
-                        return m.return_type.as_ref().map(|r| if r == "Self" { owner_raw.to_owned() } else { r.clone() });
+                        return m.return_type.as_ref().map(|r| {
+                            if r == "Self" {
+                                owner_raw.to_owned()
+                            } else {
+                                r.clone()
+                            }
+                        });
                     }
                 }
             }
@@ -1906,16 +2282,26 @@ impl<'a> Engine<'a> {
             if let Some(m) = module {
                 let o = outline_of(&m);
                 if hit {
-                    self.member = declaration_in(&m, last).map(|markdown| Member::Path { markdown });
+                    self.member =
+                        declaration_in(&m, last).map(|markdown| Member::Path { markdown });
                 }
                 if let Some(f) = o.funcs.get(last).cloned() {
                     return match call {
                         Some((x, y)) => self.call_func(&f, &[], x, y, turbofish),
-                        None => Some(fn_type(&f.params.iter().map(|p| or_unknown(p.ty.clone())).collect::<Vec<_>>(), f.ret.as_deref().unwrap_or("void"))),
+                        None => Some(fn_type(
+                            &f.params
+                                .iter()
+                                .map(|p| or_unknown(p.ty.clone()))
+                                .collect::<Vec<_>>(),
+                            f.ret.as_deref().unwrap_or("void"),
+                        )),
                     };
                 }
                 if let Some(g) = o.globals.get(last) {
-                    return g.ty.clone().or_else(|| Engine::new(&m, usize::MAX).eval_m(g.value.0, g.value.1));
+                    return g
+                        .ty
+                        .clone()
+                        .or_else(|| Engine::new(&m, usize::MAX).eval_m(g.value.0, g.value.1));
                 }
                 if o.types.contains_key(last) {
                     return Some(last.to_owned());
@@ -1925,47 +2311,88 @@ impl<'a> Engine<'a> {
                 self.args(x, y);
             }
             return match full.as_str() {
-                "std::mem::take" | "mem::take" => call.and_then(|(x, y)| self.eval(x + 1, y)).map(|t| deref(&t)),
+                "std::mem::take" | "mem::take" => call
+                    .and_then(|(x, y)| self.eval(x + 1, y))
+                    .map(|t| deref(&t)),
                 "serde_json::from_str" | "serde_json::from_slice" | "serde_json::from_value" => {
-                    let t = turbofish.first().cloned().or_else(|| self.expect.as_deref().map(|e| if matches!(head(e).as_str(), "Option" | "Result") { arg(e, 0) } else { e.to_owned() }));
-                    Some(format!("Result<{}, serde_json::Error>", t.unwrap_or_else(|| "serde_json::Value".into())))
+                    let t = turbofish.first().cloned().or_else(|| {
+                        self.expect.as_deref().map(|e| {
+                            if matches!(head(e).as_str(), "Option" | "Result") {
+                                arg(e, 0)
+                            } else {
+                                e.to_owned()
+                            }
+                        })
+                    });
+                    Some(format!(
+                        "Result<{}, serde_json::Error>",
+                        t.unwrap_or_else(|| "serde_json::Value".into())
+                    ))
                 }
-                "serde_json::to_string" | "serde_json::to_string_pretty" => Some("Result<String, serde_json::Error>".into()),
-                "serde_json::to_value" => Some("Result<serde_json::Value, serde_json::Error>".into()),
-                "std::fs::read_to_string" | "fs::read_to_string" => Some("Result<String, _>".into()),
+                "serde_json::to_string" | "serde_json::to_string_pretty" => {
+                    Some("Result<String, serde_json::Error>".into())
+                }
+                "serde_json::to_value" => {
+                    Some("Result<serde_json::Value, serde_json::Error>".into())
+                }
+                "std::fs::read_to_string" | "fs::read_to_string" => {
+                    Some("Result<String, _>".into())
+                }
                 "std::fs::read" | "fs::read" => Some("Result<Vec<u8>, _>".into()),
                 _ => None,
             };
         }
 
         // Type::member
-        if let Some((module, class)) = has_managed_import(self.doc).then(|| imported_managed_class(self.doc, &owner)).flatten() {
+        if let Some((module, class)) = has_managed_import(self.doc)
+            .then(|| imported_managed_class(self.doc, &owner))
+            .flatten()
+        {
             if let Some(m) = class.methods.get(last) {
                 if hit {
                     self.member = Some(Member::Path {
-                        markdown: managed_method_markdown(module, canonical_managed_type(module, class, &owner), m),
+                        markdown: managed_method_markdown(
+                            module,
+                            canonical_managed_type(module, class, &owner),
+                            m,
+                        ),
                     });
                 }
                 if let Some((x, y)) = call {
                     self.args(x, y);
                 }
-                return m.return_type.as_ref().map(|r| if r == "Self" { owner.clone() } else { r.clone() });
+                return m.return_type.as_ref().map(|r| {
+                    if r == "Self" {
+                        owner.clone()
+                    } else {
+                        r.clone()
+                    }
+                });
             }
         }
         if let Some((f, comment)) = self.method_of(&owner, last) {
             let map = vec![("Self".to_owned(), owner.clone())];
             if hit {
-                self.member = Some(Member::Method { owner: owner.clone(), signature: func_signature(&f, &map), comment });
+                self.member = Some(Member::Method {
+                    owner: owner.clone(),
+                    signature: func_signature(&f, &map),
+                    comment,
+                });
             }
             return match call {
                 Some((x, y)) => self.call_func(&f, &map, x, y, turbofish),
                 None => None,
             };
         }
-        if let Some(Some(var)) = self.with_type(&owner, |_, d| d.variants.iter().find(|x| x.name == last).cloned()) {
+        if let Some(Some(var)) = self.with_type(&owner, |_, d| {
+            d.variants.iter().find(|x| x.name == last).cloned()
+        }) {
             if hit {
                 self.member = Some(Member::Path {
-                    markdown: format!("```mikasa\n{owner}::{}\n```\n\nVariant of `{owner}`.", var.text),
+                    markdown: format!(
+                        "```mikasa\n{owner}::{}\n```\n\nVariant of `{owner}`.",
+                        var.text
+                    ),
                 });
             }
             if let Some((x, y)) = call {
@@ -1973,28 +2400,46 @@ impl<'a> Engine<'a> {
             }
             return Some(owner);
         }
-        let args = call.map(|(x, y)| v.split(x + 1, y, false)).unwrap_or_default();
+        let args = call
+            .map(|(x, y)| v.split(x + 1, y, false))
+            .unwrap_or_default();
         let first = args.first().and_then(|&(x, y)| self.eval(x, y));
         if let Some((x, y)) = call {
             self.args(x, y);
         }
         let generic = |h: &str| {
-            if turbofish.is_empty() { h.to_owned() } else { format!("{h}<{}>", turbofish.join(", ")) }
+            if turbofish.is_empty() {
+                h.to_owned()
+            } else {
+                format!("{h}<{}>", turbofish.join(", "))
+            }
         };
         let t = match (owner.as_str(), last) {
-            ("String", "new" | "from" | "with_capacity" | "from_utf8_lossy") => Some("String".into()),
+            ("String", "new" | "from" | "with_capacity" | "from_utf8_lossy") => {
+                Some("String".into())
+            }
             ("String", "from_utf8") => Some("Result<String, _>".into()),
             ("Vec", "new" | "with_capacity") => Some(generic("Vec")),
             ("Vec", "from") => Some(first.map_or("Vec".into(), |f| format!("Vec<{}>", arg(&f, 0)))),
-            (h, "new" | "with_capacity") if is_map(h) || is_set(h) || is_list(h) => Some(generic(h)),
-            ("Box" | "Rc" | "Arc" | "Mutex" | "RwLock" | "RefCell" | "Cell", "new") => Some(format!("{owner}<{}>", or_unknown(first))),
+            (h, "new" | "with_capacity") if is_map(h) || is_set(h) || is_list(h) => {
+                Some(generic(h))
+            }
+            ("Box" | "Rc" | "Arc" | "Mutex" | "RwLock" | "RefCell" | "Cell", "new") => {
+                Some(format!("{owner}<{}>", or_unknown(first)))
+            }
             ("Option", "Some") => Some(format!("Option<{}>", or_unknown(first))),
             ("Option", "None") => Some("Option<_>".into()),
             ("PathBuf" | "Path", "new" | "from") => Some(owner.clone()),
             ("Instant" | "SystemTime", "now") => Some(owner.clone()),
             ("Duration", l) if l.starts_with("from_") => Some("Duration".into()),
-            (h, "parse" | "from_str") if is_number(h) || h == "bool" || h == "char" => Some(format!("Result<{h}, _>")),
-            (h, "from" | "default" | "MAX" | "MIN" | "EPSILON" | "INFINITY" | "NAN" | "NEG_INFINITY") if is_number(h) => Some(h.into()),
+            (h, "parse" | "from_str") if is_number(h) || h == "bool" || h == "char" => {
+                Some(format!("Result<{h}, _>"))
+            }
+            (
+                h,
+                "from" | "default" | "MAX" | "MIN" | "EPSILON" | "INFINITY" | "NAN"
+                | "NEG_INFINITY",
+            ) if is_number(h) => Some(h.into()),
             (h, "try_from") if is_number(h) => Some(format!("Result<{h}, _>")),
             ("char", "from_u32" | "from_digit") => Some("Option<char>".into()),
             (h, "new") if h.starts_with("Atomic") => Some(h.into()),
@@ -2004,24 +2449,42 @@ impl<'a> Engine<'a> {
         };
         if hit && self.member.is_none() {
             if let Some(t) = &t {
-                self.member = Some(Member::Path { markdown: format!("```mikasa\n{t} {owner}::{last}\n```") });
+                self.member = Some(Member::Path {
+                    markdown: format!("```mikasa\n{t} {owner}::{last}\n```"),
+                });
             }
         }
         t
     }
 
     /// A member of a built-in library reached through its module alias.
-    fn library_member(&mut self, module: &str, name: &str, call: Option<(usize, usize)>, hit: bool) -> Option<Option<String>> {
+    fn library_member(
+        &mut self,
+        module: &str,
+        name: &str,
+        call: Option<(usize, usize)>,
+        hit: bool,
+    ) -> Option<Option<String>> {
         let symbol = builtin_catalog::get(module)?.symbols.get(name)?;
         if hit {
-            self.member = Some(Member::Path { markdown: symbol_markdown(module, symbol) });
+            self.member = Some(Member::Path {
+                markdown: symbol_markdown(module, symbol),
+            });
         }
-        let ret = library_return(module, symbol)
-            .map(|t| self.spell(if t == "JsonValue" && !self.rust_numbers { "json".into() } else { t }));
+        let ret = library_return(module, symbol).map(|t| {
+            self.spell(if t == "JsonValue" && !self.rust_numbers {
+                "json".into()
+            } else {
+                t
+            })
+        });
         let Some((x, y)) = call else {
             return Some(match &symbol.params {
                 Some(params) => Some(fn_type(
-                    &params.iter().map(|p| or_unknown(p.type_name.clone())).collect::<Vec<_>>(),
+                    &params
+                        .iter()
+                        .map(|p| or_unknown(p.type_name.clone()))
+                        .collect::<Vec<_>>(),
                     ret.as_deref().unwrap_or("void"),
                 )),
                 None if name.starts_with(char::is_uppercase) => Some(name.to_owned()),
@@ -2029,10 +2492,21 @@ impl<'a> Engine<'a> {
             });
         };
         self.args(x, y);
-        Some(ret.or_else(|| (symbol.params.is_none() && name.starts_with(char::is_uppercase)).then(|| name.to_owned())))
+        Some(ret.or_else(|| {
+            (symbol.params.is_none() && name.starts_with(char::is_uppercase))
+                .then(|| name.to_owned())
+        }))
     }
 
-    fn method(&mut self, recv: Option<&str>, name: &str, open: usize, close: usize, turbofish: &[String], hit: bool) -> Option<String> {
+    fn method(
+        &mut self,
+        recv: Option<&str>,
+        name: &str,
+        open: usize,
+        close: usize,
+        turbofish: &[String],
+        hit: bool,
+    ) -> Option<String> {
         let Some(recv) = recv else {
             self.args(open, close);
             return None;
@@ -2047,47 +2521,85 @@ impl<'a> Engine<'a> {
         }
         if h == "Cow" && name == "into_owned" {
             let inner = parts(recv).1.last().cloned().unwrap_or_default();
-            return Some(if inner == "str" { "String".into() } else if inner.starts_with('[') { format!("Vec<{}>", arg(&inner, 0)) } else { inner });
+            return Some(if inner == "str" {
+                "String".into()
+            } else if inner.starts_with('[') {
+                format!("Vec<{}>", arg(&inner, 0))
+            } else {
+                inner
+            });
         }
-        if let Some((_, class)) = (h.starts_with(char::is_uppercase) && has_managed_import(self.doc)).then(|| related_managed_class(self.doc, &h)).flatten() {
+        if let Some((_, class)) = (h.starts_with(char::is_uppercase)
+            && has_managed_import(self.doc))
+        .then(|| related_managed_class(self.doc, &h))
+        .flatten()
+        {
             if let Some(m) = class.methods.get(name) {
                 if hit {
                     self.member = Some(Member::Managed { owner: h.clone() });
                 }
                 self.args(open, close);
-                return m.return_type.as_ref().map(|r| if r == "Self" { h.clone() } else { r.clone() });
+                return m
+                    .return_type
+                    .as_ref()
+                    .map(|r| if r == "Self" { h.clone() } else { r.clone() });
             }
         }
         if let Some((f, comment)) = self.method_of(recv, name) {
             let map = self.type_map(recv);
             if hit {
-                self.member = Some(Member::Method { owner: h.clone(), signature: func_signature(&f, &map), comment });
+                self.member = Some(Member::Method {
+                    owner: h.clone(),
+                    signature: func_signature(&f, &map),
+                    comment,
+                });
             }
             return self.call_func(&f, &map, open, close, turbofish);
         }
         let user = self.with_type(&h, |_, _| ()).is_some();
         let table = if user { None } else { self.table(recv) };
-        let native = if user { &[][..] } else { self.native_table(recv) };
+        let native = if user {
+            &[][..]
+        } else {
+            self.native_table(recv)
+        };
         let common = bm::COMMON;
         let found = native
             .iter()
             .find(|m| m.name == name)
             .or_else(|| table.and_then(|t| t.iter().find(|m| m.name == name)))
-            .or_else(|| common.iter().find(|m| m.name == name).filter(|_| table.is_some() || user));
+            .or_else(|| {
+                common
+                    .iter()
+                    .find(|m| m.name == name)
+                    .filter(|_| table.is_some() || user)
+            });
         let Some(m) = found else {
             self.args(open, close);
             if user {
                 return locals::Types::method(&FileTypes(self.doc), &h, name);
             }
-            let std = stdlib_methods::methods_for(&h).iter().find(|m| m.label == name)?;
+            let std = stdlib_methods::methods_for(&h)
+                .iter()
+                .find(|m| m.label == name)?;
             if hit {
-                self.member = Some(Member::Builtin { signature: std.signature(Some(&h)), doc: std.doc, receiver: recv.to_owned() });
+                self.member = Some(Member::Builtin {
+                    signature: std.signature(Some(&h)),
+                    doc: std.doc,
+                    receiver: recv.to_owned(),
+                });
             }
-            return std.return_type(strip_ref(recv)).filter(|r| r != "T" && r != "V");
+            return std
+                .return_type(strip_ref(recv))
+                .filter(|r| r != "T" && r != "V");
         };
         let (ret, signature) = self.apply_builtin(recv, m, open, close, turbofish);
         if hit {
-            self.member = Some(Member::Builtin { signature, doc: m.doc, receiver: recv.to_owned() });
+            self.member = Some(Member::Builtin {
+                signature,
+                doc: m.doc,
+                receiver: recv.to_owned(),
+            });
         }
         Some(ret)
     }
@@ -2115,7 +2627,14 @@ impl<'a> Engine<'a> {
         }
     }
 
-    fn apply_builtin(&mut self, recv: &str, m: &Method, open: usize, close: usize, turbofish: &[String]) -> (String, String) {
+    fn apply_builtin(
+        &mut self,
+        recv: &str,
+        m: &Method,
+        open: usize,
+        close: usize,
+        turbofish: &[String],
+    ) -> (String, String) {
         let h = head(recv);
         let elem = if h.starts_with("Atomic") {
             match &h[6..] {
@@ -2134,7 +2653,13 @@ impl<'a> Engine<'a> {
         let fill = |s: &str, f: &str, g: &str| -> String {
             let derefed = {
                 let e = strip_ref(&elem);
-                if e == "String" { "&str".to_owned() } else if head(e) == "Vec" { format!("&[{}]", arg(e, 0)) } else { format!("&{e}") }
+                if e == "String" {
+                    "&str".to_owned()
+                } else if head(e) == "Vec" {
+                    format!("&[{}]", arg(e, 0))
+                } else {
+                    format!("&{e}")
+                }
             };
             let pairs = [
                 ("$F0", f.to_owned()),
@@ -2161,7 +2686,11 @@ impl<'a> Engine<'a> {
         if folds {
             f = or_unknown(args.first().and_then(|&(x, y)| self.eval(x, y)));
         }
-        let expected = if m.closure.is_empty() { Vec::new() } else { split_top(&fill(m.closure, &f, &g)) };
+        let expected = if m.closure.is_empty() {
+            Vec::new()
+        } else {
+            split_top(&fill(m.closure, &f, &g))
+        };
         for (n, &(x, y)) in args.iter().enumerate() {
             if Some(n) == closure_at {
                 let want = m.ret.contains("$F") || m.ret.contains("$G");
@@ -2188,12 +2717,25 @@ impl<'a> Engine<'a> {
                 "flatten" => inside(&elem),
                 "concat" if is_text(&head(&elem)) => "str".into(),
                 "concat" => format!("Vec<{}>", inside(&elem)),
-                "zip" => args.first().and_then(|&(x, y)| self.eval(x, y)).map_or("_".into(), |t| inside(&t)),
-                "ok_or" | "then_some" => or_unknown(args.first().and_then(|&(x, y)| self.eval(x, y))),
+                "zip" => args
+                    .first()
+                    .and_then(|&(x, y)| self.eval(x, y))
+                    .map_or("_".into(), |t| inside(&t)),
+                "ok_or" | "then_some" => {
+                    or_unknown(args.first().and_then(|&(x, y)| self.eval(x, y)))
+                }
                 "parse" => turbofish
                     .first()
                     .cloned()
-                    .or_else(|| self.expect.as_deref().map(|e| if matches!(head(e).as_str(), "Option" | "Result") { arg(e, 0) } else { e.to_owned() }))
+                    .or_else(|| {
+                        self.expect.as_deref().map(|e| {
+                            if matches!(head(e).as_str(), "Option" | "Result") {
+                                arg(e, 0)
+                            } else {
+                                e.to_owned()
+                            }
+                        })
+                    })
                     .unwrap_or_else(|| "_".into()),
                 _ => inside(&f),
             };
@@ -2201,12 +2743,17 @@ impl<'a> Engine<'a> {
         let mut ret = self.spell(fill(m.ret, &f, &g));
         if m.name == "collect" && h == "Iter" {
             if let Some(t) = turbofish.first() {
-                ret = if t.contains('_') || !t.contains('<') && t != "String" { format!("{}<{elem}>", head(t)) } else { t.clone() };
+                ret = if t.contains('_') || !t.contains('<') && t != "String" {
+                    format!("{}<{elem}>", head(t))
+                } else {
+                    t.clone()
+                };
                 if t == "String" {
                     ret = t.clone();
                 }
             } else if let Some(e) = self.expect.as_deref() {
-                if is_list(&head(e)) || is_set(&head(e)) || is_map(&head(e)) || head(e) == "String" {
+                if is_list(&head(e)) || is_set(&head(e)) || is_map(&head(e)) || head(e) == "String"
+                {
                     ret = e.to_owned();
                 }
             } else if head(&elem) == "Result" {
@@ -2234,23 +2781,26 @@ impl<'a> Engine<'a> {
             }
         }
         let params = self.spell(fill(m.params, &f, &g));
-        let params = if expected.is_empty() || (is_text(&h) && closure_at.is_none() && !args.is_empty()) {
-            params
-        } else {
-            let out = match m.name {
-                "filter" | "any" | "all" | "find" | "position" | "rposition" | "retain" | "skip_while" | "take_while" | "partition" | "is_some_and" | "is_none_or" | "is_ok_and" => "bool".to_owned(),
-                _ if is_text(&h) => "bool".into(),
-                "for_each" | "inspect" | "and_modify" => "void".into(),
-                _ => f.clone(),
+        let params =
+            if expected.is_empty() || (is_text(&h) && closure_at.is_none() && !args.is_empty()) {
+                params
+            } else {
+                let out = match m.name {
+                    "filter" | "any" | "all" | "find" | "position" | "rposition" | "retain"
+                    | "skip_while" | "take_while" | "partition" | "is_some_and" | "is_none_or"
+                    | "is_ok_and" => "bool".to_owned(),
+                    _ if is_text(&h) => "bool".into(),
+                    "for_each" | "inspect" | "and_modify" => "void".into(),
+                    _ => f.clone(),
+                };
+                let sig = fn_type(&expected, &out);
+                let label = if is_text(&h) { "pattern" } else { "f" };
+                split_top(&params)
+                    .into_iter()
+                    .map(|p| if p == label { format!("{p}: {sig}") } else { p })
+                    .collect::<Vec<_>>()
+                    .join(", ")
             };
-            let sig = fn_type(&expected, &out);
-            let label = if is_text(&h) { "pattern" } else { "f" };
-            split_top(&params)
-                .into_iter()
-                .map(|p| if p == label { format!("{p}: {sig}") } else { p })
-                .collect::<Vec<_>>()
-                .join(", ")
-        };
         let signature = format!("{ret} {}({params})", m.name);
         (ret, signature)
     }
@@ -2259,7 +2809,26 @@ impl<'a> Engine<'a> {
 fn is_binary(t: &str) -> bool {
     matches!(
         t,
-        "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | ".." | "..=" | "??" | "?" | ":" | "|" | "&" | "^"
+        "+" | "-"
+            | "*"
+            | "/"
+            | "%"
+            | "=="
+            | "!="
+            | "<"
+            | ">"
+            | "<="
+            | ">="
+            | "&&"
+            | "||"
+            | ".."
+            | "..="
+            | "??"
+            | "?"
+            | ":"
+            | "|"
+            | "&"
+            | "^"
     )
 }
 
@@ -2314,16 +2883,30 @@ pub fn short_type(ty: &str) -> String {
 /// Inferred types of bindings between two byte offsets.
 pub fn type_hints(doc: &Document, start: usize, end: usize) -> Vec<(usize, String)> {
     let mut e = Engine::new(doc, usize::MAX);
-    e.hints = Some(Hints { start, end, found: Vec::new() });
+    e.hints = Some(Hints {
+        start,
+        end,
+        found: Vec::new(),
+    });
     let v = e.v;
     let o = e.o;
-    let mut bodies: Vec<_> = o.bodies.iter().filter(|(a, b, ..)| v.toks[*a].start <= end && start <= v.toks[*b].end).cloned().collect();
+    let mut bodies: Vec<_> = o
+        .bodies
+        .iter()
+        .filter(|(a, b, ..)| v.toks[*a].start <= end && start <= v.toks[*b].end)
+        .cloned()
+        .collect();
     bodies.sort_by_key(|b| b.0);
     for (open, close, owner, name) in bodies {
         e.scope.clear();
         e.owner = owner.clone();
         let func = match &owner {
-            Some(o) => e.o.types.get(o).and_then(|t| t.methods.iter().find(|m| m.body == Some((open, close)))).cloned(),
+            Some(o) => {
+                e.o.types
+                    .get(o)
+                    .and_then(|t| t.methods.iter().find(|m| m.body == Some((open, close))))
+                    .cloned()
+            }
             None => e.o.funcs.get(&name).cloned(),
         };
         if let Some(f) = func {
@@ -2400,7 +2983,13 @@ pub fn receiver_before(doc: &Document, byte: usize) -> Option<String> {
                 if start > 0 && v.is(start - 1, "!") {
                     start -= 1;
                 }
-                if start > 0 && v.ident(start - 1) && !matches!(v.t(start - 1), "return" | "in" | "if" | "while" | "match" | "else") {
+                if start > 0
+                    && v.ident(start - 1)
+                    && !matches!(
+                        v.t(start - 1),
+                        "return" | "in" | "if" | "while" | "match" | "else"
+                    )
+                {
                     continue;
                 }
                 if start > 0 && matches!(v.t(start - 1), ")" | "]" | "?" | "?.") {
@@ -2424,7 +3013,11 @@ pub fn receiver_before(doc: &Document, byte: usize) -> Option<String> {
     e.run();
     e.cursor = usize::MAX;
     let t = e.chain(start, dot)?;
-    Some(if v.is(dot, "?.") { arg(&t, 0) } else { e.alias(t) })
+    Some(if v.is(dot, "?.") {
+        arg(&t, 0)
+    } else {
+        e.alias(t)
+    })
 }
 
 /// The declaration of a class, struct or enum member named at `byte`.
@@ -2434,25 +3027,44 @@ pub fn member_declaration_at(doc: &Document, byte: usize) -> Option<String> {
     let at = o.toks[i].start;
     for t in o.types.values() {
         if let Some(m) = t.methods.iter().find(|m| m.name_tok == i) {
-            if let Some(Hover { contents: HoverContents::Markup(c), .. }) = class_hover(doc, &t.name, &m.name) {
+            if let Some(Hover {
+                contents: HoverContents::Markup(c),
+                ..
+            }) = class_hover(doc, &t.name, &m.name)
+            {
                 return Some(c.value);
             }
-            return member_markdown(doc, &Member::Method {
-                owner: t.name.clone(),
-                signature: m.header.clone(),
-                comment: library_info::declaration_comment(doc.source(), m.start),
-            }, &m.name);
+            return member_markdown(
+                doc,
+                &Member::Method {
+                    owner: t.name.clone(),
+                    signature: m.header.clone(),
+                    comment: library_info::declaration_comment(doc.source(), m.start),
+                },
+                &m.name,
+            );
         }
-        if let Some(f) = t.fields.iter().find(|f| f.at == at && o.view(doc.source()).is(i, &f.name)) {
-            return member_markdown(doc, &Member::Field {
-                owner: t.name.clone(),
-                name: f.name.clone(),
-                ty: f.ty.clone(),
-                comment: library_info::declaration_comment(doc.source(), f.at),
-            }, &f.name);
+        if let Some(f) = t
+            .fields
+            .iter()
+            .find(|f| f.at == at && o.view(doc.source()).is(i, &f.name))
+        {
+            return member_markdown(
+                doc,
+                &Member::Field {
+                    owner: t.name.clone(),
+                    name: f.name.clone(),
+                    ty: f.ty.clone(),
+                    comment: library_info::declaration_comment(doc.source(), f.at),
+                },
+                &f.name,
+            );
         }
         if let Some(var) = t.variants.iter().find(|x| x.at == at) {
-            return Some(format!("```mikasa\n{}::{}\n```\n\nVariant of `{}`.", t.name, var.text, t.name));
+            return Some(format!(
+                "```mikasa\n{}::{}\n```\n\nVariant of `{}`.",
+                t.name, var.text, t.name
+            ));
         }
     }
     // A field named in a struct literal.
@@ -2472,10 +3084,25 @@ pub fn member_declaration_at(doc: &Document, byte: usize) -> Option<String> {
         if !name.starts_with(char::is_uppercase) {
             return None;
         }
-        let e = if name == "Self" { analyze(doc, byte) } else { Engine::new(doc, usize::MAX) };
+        let e = if name == "Self" {
+            analyze(doc, byte)
+        } else {
+            Engine::new(doc, usize::MAX)
+        };
         let owner = e.alias(name.to_owned());
-        let (ty, comment) = e.with_type(&owner, |_, _| ()).and_then(|_| e.field_of(&owner, v.t(i)))?;
-        return member_markdown(doc, &Member::Field { owner, name: v.t(i).to_owned(), ty, comment }, v.t(i));
+        let (ty, comment) = e
+            .with_type(&owner, |_, _| ())
+            .and_then(|_| e.field_of(&owner, v.t(i)))?;
+        return member_markdown(
+            doc,
+            &Member::Field {
+                owner,
+                name: v.t(i).to_owned(),
+                ty,
+                comment,
+            },
+            v.t(i),
+        );
     }
     None
 }
@@ -2496,20 +3123,38 @@ pub fn locals_of(e: &Engine) -> Vec<locals::Local> {
 
 pub fn member_markdown(doc: &Document, member: &Member, word: &str) -> Option<String> {
     Some(match member {
-        Member::Builtin { signature, doc: note, receiver } => format!("```mikasa\n{signature}\n```\n\n{note}\n\nOn `{receiver}`."),
-        Member::Method { owner, signature, comment, .. } => {
+        Member::Builtin {
+            signature,
+            doc: note,
+            receiver,
+        } => format!("```mikasa\n{signature}\n```\n\n{note}\n\nOn `{receiver}`."),
+        Member::Method {
+            owner,
+            signature,
+            comment,
+            ..
+        } => {
             let mut s = with_comment(signature, comment.clone());
             s.push_str(&format!("\n\nMethod on `{owner}`."));
             s
         }
-        Member::Field { owner, name, ty, comment } => {
+        Member::Field {
+            owner,
+            name,
+            ty,
+            comment,
+        } => {
             let mut s = with_comment(&format!("{name}: {ty}"), comment.clone());
             s.push_str(&format!("\n\nField on `{owner}`."));
             s
         }
         Member::Managed { owner } => {
             let (module, class) = related_managed_class(doc, owner)?;
-            managed_method_markdown(module, canonical_managed_type(module, class, owner), class.methods.get(word)?)
+            managed_method_markdown(
+                module,
+                canonical_managed_type(module, class, owner),
+                class.methods.get(word)?,
+            )
         }
         Member::Path { markdown } => markdown.clone(),
     })
@@ -2522,7 +3167,11 @@ pub fn declaration_markdown_at(doc: &Document, byte: usize, word: &str) -> Optio
         let owner = e.owner.clone().or_else(|| {
             let o = outline_of(doc);
             let i = token_at(o, byte)?;
-            o.bodies.iter().filter(|(a, _, own, _)| own.is_some() && *a > i).min_by_key(|(a, ..)| *a).and_then(|b| b.2.clone())
+            o.bodies
+                .iter()
+                .filter(|(a, _, own, _)| own.is_some() && *a > i)
+                .min_by_key(|(a, ..)| *a)
+                .and_then(|b| b.2.clone())
         })?;
         return declaration_in(doc, &owner);
     }
@@ -2536,7 +3185,8 @@ pub fn declaration_markdown_at(doc: &Document, byte: usize, word: &str) -> Optio
 pub fn is_access(doc: &Document, byte: usize) -> bool {
     let o = outline_of(doc);
     let v = o.view(doc.source());
-    token_at(o, byte).is_some_and(|i| i > 0 && v.ident(i) && matches!(v.t(i - 1), "." | "?." | "::"))
+    token_at(o, byte)
+        .is_some_and(|i| i > 0 && v.ident(i) && matches!(v.t(i - 1), "." | "?." | "::"))
 }
 
 pub fn completions(doc: &Document, ty: &str) -> Option<Vec<CompletionItem>> {
@@ -2544,29 +3194,50 @@ pub fn completions(doc: &Document, ty: &str) -> Option<Vec<CompletionItem>> {
     let h = head(ty);
     if let Some((module, class)) = related_managed_class(doc, &h) {
         let export = canonical_managed_type(module, class, &h);
-        return Some(class.methods.values().filter(|m| !m.is_static).map(|m| managed_method_completion(module, export, m)).collect());
+        return Some(
+            class
+                .methods
+                .values()
+                .filter(|m| !m.is_static)
+                .map(|m| managed_method_completion(module, export, m))
+                .collect(),
+        );
     }
     if let Some(items) = e.with_type(ty_owner(&h, ty).as_str(), |d, t| {
         let map = e.type_map(ty);
-        let mut items: Vec<CompletionItem> = t.fields.iter().map(|f| CompletionItem {
-            label: f.name.clone(),
-            kind: Some(CompletionItemKind::FIELD),
-            detail: Some(substitute(&f.ty, &map)),
-            ..Default::default()
-        }).collect();
+        let mut items: Vec<CompletionItem> = t
+            .fields
+            .iter()
+            .map(|f| CompletionItem {
+                label: f.name.clone(),
+                kind: Some(CompletionItemKind::FIELD),
+                detail: Some(substitute(&f.ty, &map)),
+                ..Default::default()
+            })
+            .collect();
         for m in t.methods.iter().filter(|m| !m.is_static) {
             let sig = func_signature(m, &map);
-            let params: Vec<String> = m.params.iter().filter(|p| p.name != "self").enumerate().map(|(i, p)| format!("${{{}:{}}}", i + 1, p.name)).collect();
+            let params: Vec<String> = m
+                .params
+                .iter()
+                .filter(|p| p.name != "self")
+                .enumerate()
+                .map(|(i, p)| format!("${{{}:{}}}", i + 1, p.name))
+                .collect();
             let mut item = CompletionItem {
                 label: m.name.clone(),
                 kind: Some(CompletionItemKind::METHOD),
                 detail: Some(sig.clone()),
                 insert_text: Some(format!("{}({})", m.name, params.join(", "))),
                 insert_text_format: Some(InsertTextFormat::SNIPPET),
-                documentation: Some(Documentation::MarkupContent(MarkupContent { kind: MarkupKind::Markdown, value: func_markdown(d, m) })),
+                documentation: Some(Documentation::MarkupContent(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: func_markdown(d, m),
+                })),
                 ..Default::default()
             };
-            if let Some(note) = mikasa_syntax::deprecated::member_note(d.source(), &t.name, &m.name) {
+            if let Some(note) = mikasa_syntax::deprecated::member_note(d.source(), &t.name, &m.name)
+            {
                 mark_deprecated_completion(&mut item, &note);
             }
             items.push(item);
@@ -2589,16 +3260,27 @@ pub fn completions(doc: &Document, ty: &str) -> Option<Vec<CompletionItem>> {
     let mut e = e;
     let mut items = Vec::new();
     let native = e.native_table(ty);
-    for m in native.iter().chain(table.iter().filter(|m| !native.iter().any(|n| n.name == m.name))) {
+    for m in native.iter().chain(
+        table
+            .iter()
+            .filter(|m| !native.iter().any(|n| n.name == m.name)),
+    ) {
         let (_, sig) = e.apply_builtin(ty, m, 0, 0, &[]);
-        let params: Vec<String> = split_top(m.params).iter().enumerate().map(|(i, p)| format!("${{{}:{}}}", i + 1, p.split(':').next().unwrap_or(p).trim())).collect();
+        let params: Vec<String> = split_top(m.params)
+            .iter()
+            .enumerate()
+            .map(|(i, p)| format!("${{{}:{}}}", i + 1, p.split(':').next().unwrap_or(p).trim()))
+            .collect();
         items.push(CompletionItem {
             label: m.name.into(),
             kind: Some(CompletionItemKind::METHOD),
             detail: Some(sig.clone()),
             insert_text: Some(format!("{}({})", m.name, params.join(", "))),
             insert_text_format: Some(InsertTextFormat::SNIPPET),
-            documentation: Some(Documentation::MarkupContent(MarkupContent { kind: MarkupKind::Markdown, value: format!("```mikasa\n{sig}\n```\n\n{}", m.doc) })),
+            documentation: Some(Documentation::MarkupContent(MarkupContent {
+                kind: MarkupKind::Markdown,
+                value: format!("```mikasa\n{sig}\n```\n\n{}", m.doc),
+            })),
             ..Default::default()
         });
     }
@@ -2611,16 +3293,29 @@ pub fn completions(doc: &Document, ty: &str) -> Option<Vec<CompletionItem>> {
 }
 
 fn ty_owner(h: &str, ty: &str) -> String {
-    if matches!(h, "Box" | "Rc" | "Arc") { head(&arg(ty, 0)) } else { h.to_owned() }
+    if matches!(h, "Box" | "Rc" | "Arc") {
+        head(&arg(ty, 0))
+    } else {
+        h.to_owned()
+    }
 }
 
 pub fn module_completions(doc: &Document, byte: usize) -> Option<Vec<CompletionItem>> {
-    let before = doc.source().get(..byte)?.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+    let before = doc
+        .source()
+        .get(..byte)?
+        .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
     let owner = before.strip_suffix('.')?;
-    let start = owner.trim_end_matches(|c: char| c.is_alphanumeric() || c == '_').len();
+    let start = owner
+        .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_')
+        .len();
     let name = &owner[start..];
     let ahead = &owner[..start];
-    if !name.starts_with(char::is_lowercase) || ahead.ends_with("::") || ahead.ends_with('.') || ahead.ends_with('@') {
+    if !name.starts_with(char::is_lowercase)
+        || ahead.ends_with("::")
+        || ahead.ends_with('.')
+        || ahead.ends_with('@')
+    {
         return None;
     }
     if library_named(doc, name).is_none() && module_named(doc, name).is_none() {
@@ -2629,14 +3324,27 @@ pub fn module_completions(doc: &Document, byte: usize) -> Option<Vec<CompletionI
     use mikasa_syntax::module_access::{accesses, module_names, Word};
     let o = outline_of(doc);
     let dot = o.toks.iter().position(|t| t.start == owner.len())?;
-    let mut words: Vec<Word> = o.toks.iter().map(|t| Word {
-        text: &doc.source()[t.start..t.end],
-        newline: t.newline,
-        literal: matches!(t.kind, crate::outline::Kind::Str | crate::outline::Kind::Char | crate::outline::Kind::Number),
-    }).collect();
+    let mut words: Vec<Word> = o
+        .toks
+        .iter()
+        .map(|t| Word {
+            text: &doc.source()[t.start..t.end],
+            newline: t.newline,
+            literal: matches!(
+                t.kind,
+                crate::outline::Kind::Str
+                    | crate::outline::Kind::Char
+                    | crate::outline::Kind::Number
+            ),
+        })
+        .collect();
     let names = module_names(&words);
     // A dot still waiting for its member.
-    let placeholder = Word { text: "member", newline: false, literal: false };
+    let placeholder = Word {
+        text: "member",
+        newline: false,
+        literal: false,
+    };
     if words.get(dot + 1).is_some_and(|w| !w.newline) {
         words[dot + 1] = placeholder;
     } else {
@@ -2653,40 +3361,70 @@ pub fn call_signature(doc: &Document, end: usize, word: &str) -> Option<(String,
     let at = end.checked_sub(word.len())?;
     let e = analyze(doc, at);
     let markdown = member_markdown(doc, e.member.as_ref()?, word)?;
-    let line = markdown.lines().find(|l| l.contains(&format!("{word}(")))?.trim().to_owned();
+    let line = markdown
+        .lines()
+        .find(|l| l.contains(&format!("{word}(")))?
+        .trim()
+        .to_owned();
     let open = line.find(&format!("{word}("))? + word.len();
     let close = line.rfind(')').filter(|&c| c > open)?;
-    let params = split_top(&line[open + 1..close]).into_iter().filter(|p| !p.is_empty() && !matches!(p.as_str(), "self" | "&self" | "&mut self" | "mut self")).collect();
+    let params = split_top(&line[open + 1..close])
+        .into_iter()
+        .filter(|p| {
+            !p.is_empty() && !matches!(p.as_str(), "self" | "&self" | "&mut self" | "mut self")
+        })
+        .collect();
     Some((line, params))
 }
 
 pub fn static_completions(doc: &Document, ty: &str) -> Option<Vec<CompletionItem>> {
     if let Some(module) = library_named(doc, ty) {
         let lib = builtin_catalog::get(module)?;
-        let items: Vec<CompletionItem> = lib.symbols.values().filter(|s| !s.name.starts_with('_')).map(|s| CompletionItem {
-            label: s.name.clone(),
-            kind: Some(if s.params.is_some() { CompletionItemKind::FUNCTION } else { CompletionItemKind::STRUCT }),
-            detail: Some(s.signature.clone()),
-            documentation: Some(Documentation::MarkupContent(MarkupContent { kind: MarkupKind::Markdown, value: symbol_markdown(module, s) })),
-            ..Default::default()
-        }).collect();
+        let items: Vec<CompletionItem> = lib
+            .symbols
+            .values()
+            .filter(|s| !s.name.starts_with('_'))
+            .map(|s| CompletionItem {
+                label: s.name.clone(),
+                kind: Some(if s.params.is_some() {
+                    CompletionItemKind::FUNCTION
+                } else {
+                    CompletionItemKind::STRUCT
+                }),
+                detail: Some(s.signature.clone()),
+                documentation: Some(Documentation::MarkupContent(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: symbol_markdown(module, s),
+                })),
+                ..Default::default()
+            })
+            .collect();
         return (!items.is_empty()).then_some(items);
     }
     if ty.starts_with(char::is_lowercase) {
         let m = module_named(doc, ty)?;
         let o = outline_of(&m);
-        let mut items: Vec<CompletionItem> = o.funcs.values().map(|f| CompletionItem {
-            label: f.name.clone(),
-            kind: Some(CompletionItemKind::FUNCTION),
-            detail: Some(f.header.clone()),
-            ..Default::default()
-        }).collect();
-        items.extend(o.types.values().filter(|t| t.declared).map(|t| CompletionItem {
-            label: t.name.clone(),
-            kind: Some(CompletionItemKind::STRUCT),
-            detail: Some(format!("{} {}", t.kind, t.name)),
-            ..Default::default()
-        }));
+        let mut items: Vec<CompletionItem> = o
+            .funcs
+            .values()
+            .map(|f| CompletionItem {
+                label: f.name.clone(),
+                kind: Some(CompletionItemKind::FUNCTION),
+                detail: Some(f.header.clone()),
+                ..Default::default()
+            })
+            .collect();
+        items.extend(
+            o.types
+                .values()
+                .filter(|t| t.declared)
+                .map(|t| CompletionItem {
+                    label: t.name.clone(),
+                    kind: Some(CompletionItemKind::STRUCT),
+                    detail: Some(format!("{} {}", t.kind, t.name)),
+                    ..Default::default()
+                }),
+        );
         items.extend(o.globals.iter().map(|(n, g)| CompletionItem {
             label: n.clone(),
             kind: Some(CompletionItemKind::CONSTANT),
@@ -2698,12 +3436,16 @@ pub fn static_completions(doc: &Document, ty: &str) -> Option<Vec<CompletionItem
     }
     let e = Engine::new(doc, usize::MAX);
     let items = e.with_type(ty, |_, t| {
-        let mut items: Vec<CompletionItem> = t.variants.iter().map(|x| CompletionItem {
-            label: x.name.clone(),
-            kind: Some(CompletionItemKind::ENUM_MEMBER),
-            detail: Some(format!("{}::{}", t.name, x.text)),
-            ..Default::default()
-        }).collect();
+        let mut items: Vec<CompletionItem> = t
+            .variants
+            .iter()
+            .map(|x| CompletionItem {
+                label: x.name.clone(),
+                kind: Some(CompletionItemKind::ENUM_MEMBER),
+                detail: Some(format!("{}::{}", t.name, x.text)),
+                ..Default::default()
+            })
+            .collect();
         for m in t.methods.iter().filter(|m| m.is_static) {
             items.push(CompletionItem {
                 label: m.name.clone(),
@@ -2723,7 +3465,11 @@ pub fn definition_at(doc: &Document, uri: &Url, byte: usize, word: &str) -> Opti
         Member::Method { owner, .. } | Member::Field { owner, .. } => owner,
         Member::Managed { owner } => {
             let (module, class) = related_managed_class(doc, &owner)?;
-            return library_location(module, canonical_managed_type(module, class, &owner), Some(word));
+            return library_location(
+                module,
+                canonical_managed_type(module, class, &owner),
+                Some(word),
+            );
         }
         Member::Path { .. } => {
             let v = e.v;
@@ -2734,8 +3480,15 @@ pub fn definition_at(doc: &Document, uri: &Url, byte: usize, word: &str) -> Opti
             }
             let m = module_named(doc, prev)?;
             let o = outline_of(&m);
-            let at = o.funcs.get(word).map(|f| v_start(o, f.name_tok)).or_else(|| o.types.get(word).map(|t| t.at))?;
-            return Some(Location { uri: document_uri(&m)?, range: m.span_to_range(Span::new(at as u32, (at + word.len()) as u32)) });
+            let at = o
+                .funcs
+                .get(word)
+                .map(|f| v_start(o, f.name_tok))
+                .or_else(|| o.types.get(word).map(|t| t.at))?;
+            return Some(Location {
+                uri: document_uri(&m)?,
+                range: m.span_to_range(Span::new(at as u32, (at + word.len()) as u32)),
+            });
         }
         Member::Builtin { .. } => return None,
     };
@@ -2743,10 +3496,21 @@ pub fn definition_at(doc: &Document, uri: &Url, byte: usize, word: &str) -> Opti
     let home_doc = home.as_deref().unwrap_or(doc);
     let o = outline_of(home_doc);
     let t = o.types.get(&export)?;
-    let at = t.methods.iter().find(|m| m.name == word).map(|m| v_start(o, m.name_tok))
+    let at = t
+        .methods
+        .iter()
+        .find(|m| m.name == word)
+        .map(|m| v_start(o, m.name_tok))
         .or_else(|| t.fields.iter().find(|f| f.name == word).map(|f| f.at))?;
-    let target = if home.is_some() { document_uri(home_doc)? } else { uri.clone() };
-    Some(Location { uri: target, range: home_doc.span_to_range(Span::new(at as u32, (at + word.len()) as u32)) })
+    let target = if home.is_some() {
+        document_uri(home_doc)?
+    } else {
+        uri.clone()
+    };
+    Some(Location {
+        uri: target,
+        range: home_doc.span_to_range(Span::new(at as u32, (at + word.len()) as u32)),
+    })
 }
 
 fn v_start(o: &Outline, i: usize) -> usize {
@@ -2761,11 +3525,16 @@ mod tests {
         let doc = Document::new(src.to_owned(), 1);
         let at = src.find(needle).unwrap();
         let e = analyze(&doc, at);
-        let word: String = needle.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+        let word: String = needle
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || *c == '_')
+            .collect();
         if let Some(m) = &e.member {
             return member_markdown(&doc, m, &word).unwrap();
         }
-        e.lookup(&word).and_then(|b| b.ty.clone()).unwrap_or_default()
+        e.lookup(&word)
+            .and_then(|b| b.ty.clone())
+            .unwrap_or_default()
     }
 
     #[test]
@@ -2788,7 +3557,8 @@ mod tests {
         let doc = Document::new(src.to_owned(), 1);
         let items = static_completions(&doc, "js").unwrap();
         assert!(items.iter().any(|i| i.label == "parse"));
-        let named = "import { parse } from @json\nfunc void main() {\n    data = parse(\"[]\")\n}\n";
+        let named =
+            "import { parse } from @json\nfunc void main() {\n    data = parse(\"[]\")\n}\n";
         assert_eq!(hover(named, "data"), "json");
     }
 
@@ -2807,7 +3577,12 @@ mod tests {
         let src = "func void main(xs: Vec<int>) {\n    ys = xs.map(|x| x + 1)\n}\n";
         let doc = Document::new(src.to_owned(), 1);
         let hints = type_hints(&doc, 0, src.len());
-        assert!(hints.iter().any(|(at, t)| *at == src.find("|x|").unwrap() + 2 && t == "int"), "{hints:?}");
+        assert!(
+            hints
+                .iter()
+                .any(|(at, t)| *at == src.find("|x|").unwrap() + 2 && t == "int"),
+            "{hints:?}"
+        );
         assert!(hints.iter().any(|(_, t)| t == "Vec<int>"), "{hints:?}");
     }
 

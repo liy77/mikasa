@@ -140,7 +140,7 @@ struct Lower<'a> {
     arc_workers: &'a BTreeMap<String, NativeResource>,
 }
 
-pub(super) fn lower(program: &mut Program) -> Check<()> {
+pub(crate) fn lower(program: &mut Program) -> Check<()> {
     let mut specs = BTreeMap::new();
     let mut helpers = Vec::new();
     // Only the trusted native linker can create these private constructors.

@@ -206,9 +206,14 @@ func bool channel_send(slot: int, value: int) {
     }
     return false
 }
-func Result<int,int> channel_try_recv(slot: int) {
+func Result<int,int> channel_pop(slot: int, wait: bool) {
     base = channel_base(slot)
     lock_cell(base)
+    while wait && sync_load(base + 2) == 0 && sync_load(base + 3) == 0 {
+        unlock_cell(base)
+        yield_now()
+        lock_cell(base)
+    }
     len = sync_load(base + 2)
     if len == 0 {
         closed = sync_load(base + 3)
@@ -223,15 +228,11 @@ func Result<int,int> channel_try_recv(slot: int) {
     unlock_cell(base)
     return Ok(value)
 }
+func Result<int,int> channel_try_recv(slot: int) {
+    return channel_pop(slot, false)
+}
 func Result<int,int> channel_recv(slot: int) {
-    loop {
-        match channel_try_recv(slot) {
-            Ok(value) => { return Ok(value) },
-            Err(code) => { if code == 2 { return Err(2) } },
-        }
-        yield_now()
-    }
-    return Err(2)
+    return channel_pop(slot, true)
 }
 func channel_close(slot: int) {
     base = channel_base(slot)
@@ -428,7 +429,7 @@ func guard_mutex_wait(slot: int, cond: int) {
     lock_cell(base)
     sync_store(base + i, 0)
     unlock_cell(base)
-    mutex_guard(slot)
+    _locked = mutex_guard(slot)
 }
 func int rwlock_read_guard(slot: int) {
     rw_read_enter(rw_base(slot))

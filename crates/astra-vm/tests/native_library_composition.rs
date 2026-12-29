@@ -119,20 +119,21 @@ fn locked_native_libraries_compile_and_run_together_without_path() {
         .unwrap()
         .starts_with(b"\x7fELF"));
 
-    let failure = f.astra(&[
+    // Test library composition independently of Linux argv helpers.
+    let (library, _) = PROGRAM.split_once("func IO<void> main()").unwrap();
+    let windows = format!("{library}func IO<void> main() {{\n zlib_roundtrip()\n csv_rewrite(4096, false)\n base64_encode_stream()\n}}");
+    fs::write(f.0.join("main.mika"), windows).unwrap();
+    stdout(f.astra(&[
         "build",
         "--native",
         "--target",
         "windows-x86_64",
         "-o",
-        "unsupported.exe",
-    ]);
-    let stderr = String::from_utf8_lossy(&failure.stderr);
-    assert!(
-        !failure.status.success() && stderr.contains("csv requires native Linux x86-64"),
-        "{failure:?}"
-    );
-    assert!(!f.0.join("unsupported.exe").exists());
+        "toolbox.exe",
+    ]));
+    assert!(fs::read(f.0.join("toolbox.exe"))
+        .unwrap()
+        .starts_with(b"MZ"));
 
     // Both builds are cross-host. Only execute the emitted Linux x86-64 ELF
     // when the host can actually run it, with no compiler or source nearby.

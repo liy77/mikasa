@@ -707,20 +707,14 @@ fn merge_native_utility(
     let Some(library) = NATIVE_MODULES.iter().find(|entry| entry.name == module) else {
         return Ok(false);
     };
-    if (
-        visited.target.os,
-        visited.target.arch,
-        visited.target.backend,
-    ) != ("linux", "x86_64", "native")
-    {
-        return Err(format!("{module} requires native Linux x86-64"));
+    if visited.owned_files.is_some() {
+        return Err(format!("{module} requires ordinary source execution"));
     }
     merge_source_library(library, kind, out, visited)?;
     Ok(true)
 }
 
-// These service wrappers are deliberately Astra-only. Each operation reaches
-// the same checked byte bank on the selected backend, never Rust transpilation.
+// The buffer facade addresses the checked byte bank for this execution.
 const BUFFER_OBJECT: SourceModule = SourceModule {
     name: "buffer_object",
     label: "bundled std/buffer.mika",
@@ -1910,6 +1904,21 @@ const SERVICE_MODULES: &[SourceModule] = &[
         ],
     },
     SourceModule {
+        name: "crypto",
+        label: "bundled std/crypto.mika",
+        source: include_str!("../../../std/crypto.mika"),
+        exports: &[
+            "base64_encode",
+            "base64_decode",
+            "hex_encode",
+            "hex_decode",
+            "sha256",
+            "sha512",
+            "hmac_sha256",
+            "crc32",
+        ],
+    },
+    SourceModule {
         name: "native_data",
         label: "bundled std/native_data.mika",
         source: include_str!("../../../std/native_data.mika"),
@@ -2226,6 +2235,20 @@ fn merge_utility(
     out: &mut Vec<Item>,
     visited: &mut Visited<'_>,
 ) -> Result<bool, String> {
+    // A scalar projection does not require materializing the vector of rows.
+    if module == "awk"
+        && matches!(kind, ImportKind::Items(names) if names.as_slice() == ["awk_field"])
+    {
+        const FIELD: SourceModule = SourceModule {
+            name: "awk_field",
+            label: "bundled std/awk_field.mika",
+            source: include_str!("../../../std/awk_field.mika"),
+            exports: &["awk_field"],
+        };
+        merge_buffer_object(out, visited)?;
+        merge_source_library(&FIELD, kind, out, visited)?;
+        return Ok(true);
+    }
     let (module, src) = match module {
         "grep" => ("grep", include_str!("../../../std/grep.mika")),
         "awk" => ("awk", include_str!("../../../std/awk.mika")),
@@ -2781,6 +2804,9 @@ fn private_op(name: &str) -> bool {
 
 /// After the files are merged: an enum or a constant may come from another one.
 fn rust_forms(program: &mut Program, native: bool) -> Result<(), String> {
+    if !native {
+        crate::portable_host::link(program, false)?;
+    }
     mikasa_syntax::rust_forms::lower(program, native)
         .map_err(|e| format!("{}..{}: {}", e.span.start, e.span.end, e.message))
 }
@@ -3267,16 +3293,17 @@ fn collect(
             }
 
             if let Some(library) = SERVICE_MODULES.iter().find(|library| {
-                library.name
-                    == match module {
-                        "tcp" | "udp" => "native_net",
-                        "io" => "native_io",
-                        "mqtt" => "native_mqtt",
-                        "pubsub" => "native_pubsub",
-                        "quic" => "native_quic",
-                        "tls" => "native_tls",
-                        _ => module,
-                    }
+                (module != "crypto" || matches!(kind, ImportKind::Items(_)))
+                    && library.name
+                        == match module {
+                            "tcp" | "udp" => "native_net",
+                            "io" => "native_io",
+                            "mqtt" => "native_mqtt",
+                            "pubsub" => "native_pubsub",
+                            "quic" => "native_quic",
+                            "tls" => "native_tls",
+                            _ => module,
+                        }
             }) {
                 if visited.owned_files.is_some() || visited.source_trace.is_some() {
                     return Err(format!("{module} in an owned artifact or native source lock requires a project-local copy and an explicit file import"));
@@ -3364,6 +3391,7 @@ fn collect(
                 if matches!(
                     library.name,
                     "native_schema"
+                        | "crypto"
                         | "native_c"
                         | "native_ai"
                         | "native_browser"
@@ -3503,12 +3531,8 @@ fn collect(
             }
 
             if let Some(root) = crate::rust_only_concurrency::module_name(module) {
-                // Only the direct-native CLI will seal these named calls. JIT
-                // uses this resolver too, but leaves the import for rejection.
-                if module == "sync"
-                    && visited.target.backend == "native"
-                    && crate::native_sync::supported_import(kind)
-                {
+                // AOT seals these calls. VM and JIT bind per-execution banks.
+                if module == "sync" && crate::native_sync::supported_import(kind) {
                     out.push(item);
                     continue;
                 }
@@ -3520,7 +3544,6 @@ fn collect(
                     continue;
                 }
                 if module == "atomic"
-                    && visited.target.backend == "native"
                     && crate::rust_only_concurrency::NativeAtomicOp::supported_import(kind)
                 {
                     out.push(item);

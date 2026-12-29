@@ -2,7 +2,7 @@
 
 [English](../en/native-math.md)
 
-Importe funções por nome da biblioteca reservada `@math`. O cálculo é nativo do Astra, sem transpilação para Rust. As funções escalares f64/f32 utilizam a matemática do host no runtime comum; os núcleos em lote processam um vetor ou uma matriz inteira por chamada ao gateway. A modalidade f32 armazena palavras binary32 reais, acumula em f64 e arredonda os resultados retornados ou os elementos gravados para f32. A ABI escalar existente do JIT amplia f32 internamente; essas conversões matemáticas de fronteira arredondam explicitamente para binary32.
+Importe funções por nome da biblioteca reservada `@math`. As funções escalares f64/f32 utilizam a matemática do host no runtime comum; os núcleos em lote processam um vetor ou uma matriz inteira por chamada ao gateway. A modalidade f32 armazena palavras binary32 reais, acumula em f64 e arredonda os resultados retornados ou os elementos gravados para f32. A ABI escalar existente do JIT amplia f32 internamente; essas conversões matemáticas de fronteira arredondam explicitamente para binary32.
 
 ## Geometria standalone para aplicações 3D
 
@@ -63,8 +63,16 @@ mikasa vm build examples/native/math_geometry.mika --native --target linux-x86_6
 
 Saída esperada: 23 linhas `true`. O mesmo arquivo pode ser executado com
 `mikasa run --backend rust examples/native/math_geometry.mika`.
-VectorF64 e MatrixF64 baseados no banco continuam com kernels hosted, não
-foram portados para a rota Rust. JIT não foi verificado para as novas classes.
+
+As classes `VectorF64`, `VectorF32`, `MatrixF64` e `MatrixF32` usam os mesmos cálculos sobre `Buffer` no Native, na VM, no JIT e no Rust gerado. Para testar, salve [o exemplo de vetores e matrizes](https://github.com/liy77/mikasa/blob/main/examples/native/math_classes.mika) como `main.mika` em um projeto. Cada comando imprime 11 linhas com `true`, incluindo a verificação da transformada de Fourier e de sua inversa.
+
+```sh
+mikasa run main.mika
+astra run main.mika
+mikasa jit main.mika
+astra jit main.mika
+mikasa run --backend rust main.mika
+```
 
 ## Exemplo: vetores e matrizes sem offsets do banco
 

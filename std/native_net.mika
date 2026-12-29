@@ -123,20 +123,20 @@ func int socket_take_error(handle: int) {
     return native_service(130,handle,0,0,0)
 }
 
-func int udp_join_multicast_v4(handle: int, group: int, interface: int) {
-    return native_service(131,handle,group,interface,0)
+func int udp_join_multicast_v4(handle: int, group: int, interface_id: int) {
+    return native_service(131,handle,group,interface_id,0)
 }
 
-func int udp_leave_multicast_v4(handle: int, group: int, interface: int) {
-    return native_service(132,handle,group,interface,0)
+func int udp_leave_multicast_v4(handle: int, group: int, interface_id: int) {
+    return native_service(132,handle,group,interface_id,0)
 }
 
-func int udp_join_multicast_v6(handle: int, group: int, length: int, interface: int) {
-    return native_service(133,handle,group,length,interface)
+func int udp_join_multicast_v6(handle: int, group: int, length: int, interface_id: int) {
+    return native_service(133,handle,group,length,interface_id)
 }
 
-func int udp_leave_multicast_v6(handle: int, group: int, length: int, interface: int) {
-    return native_service(134,handle,group,length,interface)
+func int udp_leave_multicast_v6(handle: int, group: int, length: int, interface_id: int) {
+    return native_service(134,handle,group,length,interface_id)
 }
 
 func int udp_set_multicast_loop_v4(handle: int, enabled: int) {

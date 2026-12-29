@@ -28,6 +28,40 @@ func main() {
 
 O Native carrega automaticamente o suporte local para montagem, operações matemáticas, buffers, compressão, formatos e efeitos. Para um programa confiável que precise de acesso externo, use `mikasa run --services main.mika`. Use `--no-services` para exigir execução independente.
 
+## Como usar os mesmos serviços nos quatro backends
+
+Para trocar de backend, mantenha os imports e o código do programa. O gerador Rust compila as mesmas interfaces Mikasa e reutiliza o código dos serviços nativos. Os módulos compartilham `@buffer`, inclusive quando um cria os bytes e outro os consome. Nenhum desses imports precisa de `@js`.
+
+- Sistema e estado · `@cpu`, `@gpu`, `@io`, `@cell`
+- Rede e transporte · `@net`, `@quic`, `@tls`, `@http`, `@ws`, `@mqtt`
+- Dados e compressão · `@data`, `@formats`, `@zip`, `@zlib_fast`
+
+Copie o [exemplo de serviços](https://github.com/liy77/mikasa/blob/main/examples/native/services_parity.mika) para `main.mika` em um projeto Mikasa. Ele imprime 23 vezes `true`. O exemplo abre sockets locais em portas atribuídas pelo sistema e fecha os recursos. Consulta os adaptadores de GPU, testa um índice inválido e parâmetros incorretos de MQTT e cria uma requisição HTTP sem enviá-la. Use `--services` apenas com código confiável.
+
+```sh
+mikasa run --services main.mika
+astra run main.mika
+mikasa jit main.mika
+astra jit main.mika
+mikasa run --backend rust main.mika
+```
+
+Com `@json`, use `object_keys` para obter as chaves em ordem e consulte `len()` antes de acessar um índice. A lista é somente leitura. `as_float` lê números com fração ou expoente e retorna `json_type` para inteiros. O Native converte os decimais em Mikasa, com arredondamento para o valor de 64 bits mais próximo. Os dois leitores funcionam também no executável independente, sem serviços.
+
+```mika
+import { decode, as_float, object_keys } from @json
+
+func main() {
+    doc = decode("{\"z\":1,\"a\":2}").unwrap()
+    keys = object_keys(&doc).unwrap()
+    println(keys.len() == 2)
+    println(keys[0] == "a")
+    println(keys[1] == "z")
+    value = decode("-1.25").unwrap()
+    println(as_float(&value).unwrap() == -1.25)
+}
+```
+
 ## 1. Leia dados tipados e caracteres UTF-8 completos
 
 Prefira as APIs de JSON e CSV que retornam Result quando uma entrada inválida precisa ser relatada, e não confundida com um valor vazio válido. Elas não leem arquivos nem fazem requisições: passe o texto já disponível.
@@ -383,11 +417,12 @@ o PE não foi executado nesta verificação em Linux.
 | --- | --- | --- | --- | --- |
 | @asm · WAT, Component Model | assemble_wat | assemble_wat | assemble_wat | assemble_wat |
 | I/O nativo com banco de bytes, ambiente/processos e TCP/UDP IPv4 | PE Windows x86-64 e ELF Linux; banco de bytes e sockets cliente limitados [limites](astra-native-streams.md) | Nao esta API | Nao esta API | Nao esta API |
-| Tempo | Relogios reais, sleep verificado, Duration/Instant/SystemTime tipados [limites](native-time.md) | APIs escalares existentes | Novos auxiliares tipados nao portados | APIs escalares existentes |
+| Tempo · `@time` | Duration, Instant, SystemTime | Duration, Instant, SystemTime | Duration, Instant, SystemTime | Duration, Instant, SystemTime |
 | Colecoes genericas | HashMap/HashSet, VecDeque circular e iteradores escalares [limites](native-collections.md) | Tipos int/bool | Nao verificado nesta expansao | Modulo Rust complementar |
 | Auxiliares numericos e de colecoes | PE Windows e ELF Linux executados | Modulos portateis nomeados | Nao verificado nesta expansao | Sete modulos portateis |
-| Atomics e sincronizacao | Sete funções SeqCst, quatro operações nomeadas relaxed/acquire/release e 44 imports sync escalares; threads reais, 64 workers, guardas RAII e Arc tipado; [limites](concurrency.md) | Rejeitado | Rejeitado | Atomics e sync genericos do Rust; funcoes do banco nomeado |
-| JSON tipado · `json.decode`, `lookup` | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | VM comum com código-fonte e artefato comum | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` | Disponível |
+| Atômicos e sincronização | 21 operações atômicas, threads, canais e travas | 21 operações atômicas, threads, canais e travas | 21 operações atômicas, threads, canais e travas | 21 operações atômicas, threads, canais e travas |
+| Fluxos e compressão | base64_encode_stream, base64_decode_stream, csv_rewrite, zlib_compress, zlib_decompress | base64_encode_stream, base64_decode_stream, csv_rewrite, zlib_compress, zlib_decompress | base64_encode_stream, base64_decode_stream, csv_rewrite, zlib_compress, zlib_decompress | base64_encode_stream, base64_decode_stream, csv_rewrite, zlib_compress, zlib_decompress |
+| JSON tipado · `json.decode`, `lookup` | `decode`, `lookup`, `kind`, `as_int`, `as_float`, `as_bool`, `as_string`, `array_len`, `object_keys`, `encode` | VM comum com código-fonte e artefato comum | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` | Disponível |
 | CSV em memória · `csv_text` | `parse`, `stringify` e `normalize` | VM comum com código-fonte e artefato comum | Analisa e serializa tabelas somente leitura; não cria matrizes | Disponível |
 | Consulta hospedada de uma célula CSV literal · `hosted_csv` | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil | Não se aplica ao perfil | Não se aplica ao perfil |
 | CSV de tabelas com host · perfil de `csv_text` | PE e ELF: editar células/linhas e serializar | Não se aplica ao perfil | Não se aplica ao perfil | Não se aplica ao perfil |
@@ -409,3 +444,38 @@ o PE não foi executado nesta verificação em Linux.
 ## Serviços de sistema e memória
 
 Use [@system](native_services_system.md) para consultar o ambiente ou pedir uma permissão. Use `@buffer` para compartilhar bytes entre chamadas. No Native use `mikasa run --services main.mika` para acesso ao sistema. A consulta de permissões usa a mesma implementação do host na VM, no JIT e no Rust gerado.
+
+### Como conferir a paridade
+
+O teste usa o mesmo arquivo Mikasa em cada comando. Compara valores esperados de `@atomic`, `@sync` e `@time`, além dos bytes de Base64, CSV e zlib. Use os binários com JIT habilitado. Os testes de threads usam funções nomeadas.
+
+```sh
+node scripts/test-system-backends.mjs target/debug/mikasa target/debug/astra
+```
+
+### Texto e bytes com @crypto
+
+O exemplo [crypto_parity.mika](https://github.com/liy77/mikasa/blob/main/examples/native/crypto_parity.mika) usa os mesmos serviços de bytes de `@data`. Importe as funções por nome. `hex_decode` e `base64_decode` retornam texto UTF-8. A entrada inválida, um resultado que não seja UTF-8 e a entrada vazia produzem uma string vazia. Use Base64 com preenchimento. Para preservar bytes arbitrários ou distinguir erros, use `@data` com `@buffer`.
+
+O teste aceita nomes de exemplos para executar só os casos escolhidos. Abaixo, o primeiro verifica codificação, resumos e HMAC. O segundo envia um vetor a um worker e reutiliza os recursos após o último `drop`.
+
+```sh
+node scripts/test-system-backends.mjs target/debug/mikasa target/debug/astra crypto_parity arc_vectors
+```
+
+### Extrair um campo com @awk
+
+Use a importação nomeada de `awk_field` para ler apenas um campo. O índice começa em 1. O campo 0 devolve a linha inteira. Um espaço como separador agrupa espaços e tabulações. Qualquer outro separador é literal e pode ter vários caracteres. Um índice negativo, um separador vazio ou um campo ausente devolvem texto vazio nessa função. A função `awk` que devolve uma lista de linhas ainda depende do suporte a vetores de texto.
+
+```mikasa
+import { awk_field } from @awk
+
+func main() {
+    println(awk_field("um::dois::três", 2, "::") == "dois")
+    println(awk_field("  a\t b   c", 2, " ") == "b")
+    println(awk_field("um→ação", 2, "→") == "ação")
+    println(awk_field("a,,b", 2, ",") == "")
+    println(awk_field("x,y", 0, ",") == "x,y")
+    println(awk_field("x,y", 3, ",") == "")
+}
+```

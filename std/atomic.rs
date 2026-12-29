@@ -12,103 +12,67 @@ pub type AtomicInt = AtomicI64;
 /// Unsigned 64-bit atomic counter.
 pub type AtomicUInt = AtomicU64;
 
-// The direct-native x86-64 backend exposes this same bounded process-global
-// bank. Index-based access is intentional; there is no raw pointer ABI.
-static CELLS: [AtomicI64; 64] = [const { AtomicI64::new(0) }; 64];
-
-fn cell(index: i64) -> &'static AtomicI64 {
-    usize::try_from(index)
-        .ok()
-        .and_then(|index| CELLS.get(index))
-        .expect("atomic index must be 0..63")
-}
-
+static BANK: atomic_bank::Bank = atomic_bank::Bank::new();
 pub fn atomic_load(index: i64) -> i64 {
-    cell(index).load(Ordering::SeqCst)
+    BANK.atomic_load(index)
 }
-
 pub fn atomic_store(index: i64, value: i64) {
-    cell(index).store(value, Ordering::SeqCst);
+    BANK.atomic_store(index, value)
 }
-
 pub fn atomic_swap(index: i64, value: i64) -> i64 {
-    cell(index).swap(value, Ordering::SeqCst)
+    BANK.atomic_swap(index, value)
 }
-
 pub fn atomic_fetch_add(index: i64, value: i64) -> i64 {
-    cell(index).fetch_add(value, Ordering::SeqCst)
+    BANK.atomic_fetch_add(index, value)
 }
-
 pub fn atomic_fetch_sub(index: i64, value: i64) -> i64 {
-    cell(index).fetch_sub(value, Ordering::SeqCst)
+    BANK.atomic_fetch_sub(index, value)
 }
-
 pub fn atomic_compare_exchange(index: i64, expected: i64, value: i64) -> bool {
-    cell(index)
-        .compare_exchange(expected, value, Ordering::SeqCst, Ordering::SeqCst)
-        .is_ok()
+    BANK.atomic_compare_exchange(index, expected, value)
 }
-
 pub fn atomic_fence() {
-    fence(Ordering::SeqCst);
+    BANK.atomic_fence()
 }
-
-// The bank's named ordered operations accept no raw pointer or runtime
-// ordering code; invalid load/store order combinations cannot be expressed.
 pub fn atomic_load_relaxed(index: i64) -> i64 {
-    cell(index).load(Ordering::Relaxed)
+    BANK.atomic_load_relaxed(index)
 }
-
 pub fn atomic_load_acquire(index: i64) -> i64 {
-    cell(index).load(Ordering::Acquire)
+    BANK.atomic_load_acquire(index)
 }
-
 pub fn atomic_store_relaxed(index: i64, value: i64) {
-    cell(index).store(value, Ordering::Relaxed);
+    BANK.atomic_store_relaxed(index, value)
 }
-
 pub fn atomic_store_release(index: i64, value: i64) {
-    cell(index).store(value, Ordering::Release);
+    BANK.atomic_store_release(index, value)
 }
-
 pub fn atomic_fetch_and(index: i64, value: i64) -> i64 {
-    cell(index).fetch_and(value, Ordering::SeqCst)
+    BANK.atomic_fetch_and(index, value)
 }
-
 pub fn atomic_fetch_or(index: i64, value: i64) -> i64 {
-    cell(index).fetch_or(value, Ordering::SeqCst)
+    BANK.atomic_fetch_or(index, value)
 }
-
 pub fn atomic_fetch_xor(index: i64, value: i64) -> i64 {
-    cell(index).fetch_xor(value, Ordering::SeqCst)
+    BANK.atomic_fetch_xor(index, value)
 }
-
 pub fn atomic_fetch_nand(index: i64, value: i64) -> i64 {
-    cell(index).fetch_nand(value, Ordering::SeqCst)
+    BANK.atomic_fetch_nand(index, value)
 }
-
 pub fn atomic_fetch_min(index: i64, value: i64) -> i64 {
-    cell(index).fetch_min(value, Ordering::SeqCst)
+    BANK.atomic_fetch_min(index, value)
 }
-
 pub fn atomic_fetch_max(index: i64, value: i64) -> i64 {
-    cell(index).fetch_max(value, Ordering::SeqCst)
+    BANK.atomic_fetch_max(index, value)
 }
-
 pub fn atomic_compare_exchange_value(index: i64, expected: i64, value: i64) -> i64 {
-    match cell(index).compare_exchange(expected, value, Ordering::SeqCst, Ordering::SeqCst) {
-        Ok(old) | Err(old) => old,
-    }
+    BANK.atomic_compare_exchange_value(index, expected, value)
 }
-
 pub fn atomic_fence_acquire() {
-    fence(Ordering::Acquire);
+    BANK.atomic_fence_acquire()
 }
-
 pub fn atomic_fence_release() {
-    fence(Ordering::Release);
+    BANK.atomic_fence_release()
 }
-
 pub fn atomic_fence_acq_rel() {
-    fence(Ordering::AcqRel);
+    BANK.atomic_fence_acq_rel()
 }

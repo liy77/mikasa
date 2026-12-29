@@ -7,6 +7,7 @@ use mikasa_syntax::tokenizer::{
 use mikasa_syntax::{old_names, portable_data, portable_std};
 use std::collections::HashSet;
 use std::vec;
+mod shared_services;
 
 /// The Mikasa source for the embedded `cstd` standard library, baked into
 /// the compiler at build time. Updates to `std/cstd.crs` ship with the
@@ -32,10 +33,44 @@ const CHECKED_JSON: &str = include_str!("../../../../std/json_checked.rs");
 const CSV_TEXT: &str = include_str!("../../../../std/csv_text.rs");
 const PQC_NATIVE: &str = include_str!("../../../../std/pqc.rs");
 const KV_NATIVE: &str = include_str!("../../../../std/kv_store.rs");
-const ATOMIC_NATIVE: &str = include_str!("../../../../std/atomic.rs");
+const ATOMIC_NATIVE: &str = concat!(
+    include_str!("../../../../std/atomic.rs"),
+    "\nmod atomic_bank {\n",
+    include_str!("../../../../std/atomic_bank.rs"),
+    "\n}\n"
+);
+static SYNC_SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    include_str!("../../../astra-vm/src/native_sync.mika")
+        .split_once("// Typed Arc slots")
+        .unwrap()
+        .0
+        .replace("yield_now()", "sync_yield()")
+        .replace("mutex_guard(", "take_mutex_guard(")
+        .replace("rwlock_read_guard(", "take_rwlock_read_guard(")
+        .replace("rwlock_write_guard(", "take_rwlock_write_guard(")
+});
 const SYNC_NATIVE: &str = include_str!("../../../../std/sync.rs");
-const CRYPTO_SOURCE: &str = include_str!("../../../../std/crypto.mika");
-const TIME_SOURCE: &str = include_str!("../../../../std/time.mika");
+static TIME_SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let typed = include_str!("../../../../std/time_native.mika");
+    let (records, rest) = typed
+        .split_once("// Civil-from-days")
+        .expect("typed time definitions");
+    let (_, methods) = rest
+        .split_once("// Associated constructors")
+        .expect("time methods");
+    format!(
+        "{}\n{records}\n// Associated constructors{methods}",
+        include_str!("../../../../std/time.mika")
+    )
+});
+const TIME_HOST: &str = r#"
+fn __astra_time_nonnegative(value:i64)->i64 {assert!(value>=0,"negative time interval");value}
+pub fn mono_nanos()->i64 {
+    static START:std::sync::OnceLock<std::time::Instant>=std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as i64
+}
+pub fn sleep_nanos(n:i64) {std::thread::sleep(std::time::Duration::from_nanos(__astra_time_nonnegative(n) as u64));}
+"#;
 const FS_SOURCE: &str = include_str!("../../../../std/fs.mika");
 const FS_PORTABLE: &str = concat!(
     include_str!("../../../../std/fs_portable.rs"),
@@ -765,7 +800,7 @@ impl Parser {
             if !name.is_empty() {
                 self.fn_locals.insert(name.clone());
             }
-            if let Some((ty, end)) = self.generic_binding_type(self.current + 1) {
+            if let Some((ty, end)) = self.initialized_binding_type(self.current + 1) {
                 self.append(
                     &format!("let mut {name}: {ty}"),
                     AppendMode::AppendWithSpace,
@@ -1338,11 +1373,37 @@ impl Parser {
 
     /// Preserve and normalize the complete named generic annotation of a
     /// binding, including aliases such as Buffer<int> and Table<int>.
-    fn generic_binding_type(&self, name_at: usize) -> Option<(String, usize)> {
+    fn initialized_binding_type(&self, name_at: usize) -> Option<(String, usize)> {
         if (self.result.is_function && !self.result.is_inside_function)
             || self.select(name_at + 1)?.value != ":"
         {
             return None;
+        }
+        // Consume an initialized scalar just like a generic binding. In
+        // particular, leave '=' to the expression parser instead of treating
+        // it as a continuation of a struct field.
+        let scalar = self.select(name_at + 2)?.value.as_str();
+        if self.select(name_at + 3)?.value == "="
+            && matches!(
+                scalar,
+                "f32"
+                    | "f64"
+                    | "float"
+                    | "int"
+                    | "bool"
+                    | "i8"
+                    | "i16"
+                    | "i32"
+                    | "i64"
+                    | "u8"
+                    | "u16"
+                    | "u32"
+                    | "u64"
+                    | "isize"
+                    | "usize"
+            )
+        {
+            return Some((convert_type(scalar), name_at + 3));
         }
         let (ty, end) = self.generic_type_at(name_at + 2)?;
         (self.select(end)?.value == "=").then_some((ty, end))
@@ -1455,7 +1516,7 @@ impl Parser {
             {
                 return Consumed::consume(0);
             }
-            if let Some((ty, end)) = self.generic_binding_type(self.current) {
+            if let Some((ty, end)) = self.initialized_binding_type(self.current) {
                 let name = self.value();
                 self.fn_locals.insert(name.clone());
                 let prefix = match self.previous_significant().map(|t| t.value.as_str()) {
@@ -5817,6 +5878,16 @@ impl Parser {
         self.result.std_lib_crates()
     }
 
+    pub fn service_dependencies(name: &str) -> &'static [&'static str] {
+        match name {
+            "native_http" => &["native_buffer", "native_tls"],
+            "native_ws" => &["native_buffer", "native_events"],
+            "native_system" => &["native_buffer"],
+            _ if shared_services::sources(name).is_some() => &["native_buffer"],
+            _ => &[],
+        }
+    }
+
     /// External crate deps (pinned `name@version`) a std module's crate needs,
     /// for that crate's own `Cargo.toml`.
     pub fn std_module_crate_dependencies(name: &str) -> &'static [&'static str] {
@@ -5865,6 +5936,7 @@ impl Parser {
                 | "native_events"
                 | "native_browser"
         ) || portable_std::module(name).is_some()
+            || shared_services::sources(name).is_some()
     }
 
     /// (crs surface, native helpers) for a native std module name.
@@ -5880,21 +5952,47 @@ impl Parser {
             "generic_collections" => {
                 Some(("", include_str!("../../../../std/generic_collections.rs")))
             }
-            "sync" => Some(("", SYNC_NATIVE)),
+            "sync" => Some((&SYNC_SOURCE, SYNC_NATIVE)),
             "native_tasks" => Some(("", include_str!("../../../../std/native_tasks.rs"))),
             "native_buffer" => Some((
-                concat!(include_str!("../../../../std/native_buffer.mika"),"\n",include_str!("../../../../std/buffer.mika")),
-                concat!("\nmod buffer {\n",include_str!("../../../../crates/astra-vm/src/native_services/buffer.rs"),"\n}\n",
-                include_str!("../../../../std/native_buffer_host.rs")),
+                concat!(
+                    include_str!("../../../../std/native_buffer.mika"),
+                    "\n",
+                    include_str!("../../../../std/buffer.mika")
+                ),
+                concat!(
+                    "\nmod buffer {\n",
+                    include_str!("../../../../crates/astra-vm/src/native_services/buffer.rs"),
+                    "\n}\n",
+                    include_str!("../../../../std/native_buffer_host.rs")
+                ),
             )),
             "native_system" => Some((
-                concat!(include_str!("../../../../std/native_system.mika"),"\n",include_str!("../../../../std/native_easy_system.mika")),
-                concat!("\nmod system_permissions {\n",include_str!("../../../../crates/astra-vm/src/system_permissions.rs"),"\n}\n",
-"\nmod system_gallery {\n",include_str!("../../../../crates/astra-vm/src/system_gallery.rs"),"\n}\n",
-"\nmod system_platform {\n",include_str!("../../../../crates/astra-vm/src/system_platform.rs"),"\n}\n",
-"\nmod system_advanced {\n",include_str!("../../../../crates/astra-vm/src/native_services/system_advanced.rs"),"\n}\n",
-"\nmod system {\n",include_str!("../../../../crates/astra-vm/src/native_services/system.rs"),"\n}\n",
-                include_str!("../../../../std/native_system_host.rs")),
+                concat!(
+                    include_str!("../../../../std/native_system.mika"),
+                    "\n",
+                    include_str!("../../../../std/native_easy_system.mika")
+                ),
+                concat!(
+                    "\nmod system_permissions {\n",
+                    include_str!("../../../../crates/astra-vm/src/system_permissions.rs"),
+                    "\n}\n",
+                    "\nmod system_gallery {\n",
+                    include_str!("../../../../crates/astra-vm/src/system_gallery.rs"),
+                    "\n}\n",
+                    "\nmod system_platform {\n",
+                    include_str!("../../../../crates/astra-vm/src/system_platform.rs"),
+                    "\n}\n",
+                    "\nmod system_advanced {\n",
+                    include_str!(
+                        "../../../../crates/astra-vm/src/native_services/system_advanced.rs"
+                    ),
+                    "\n}\n",
+                    "\nmod system {\n",
+                    include_str!("../../../../crates/astra-vm/src/native_services/system.rs"),
+                    "\n}\n",
+                    include_str!("../../../../std/native_system_host.rs")
+                ),
             )),
             "native_schema" => Some(("", include_str!("../../../../std/native_schema.rs"))),
             "native_effect" => Some((
@@ -5914,10 +6012,6 @@ impl Parser {
                 ),
             )),
             "native_image" => Some(("", include_str!("../../../../std/native_image.rs"))),
-            "native_math" => Some((
-                include_str!("../../../../std/math_geometry.mika"),
-                "fn native_math_to_bits64(value: f64) -> i64 { value.to_bits() as i64 }\nfn native_math_from_bits64(bits: i64) -> f64 { f64::from_bits(bits as u64) }",
-            )),
             "native_ai" => Some(("", native_ai_source())),
             "native_pdf" => Some(("", include_str!("../../../../std/native_pdf.rs"))),
             "native_uikit" => Some(("", include_str!("../../../../std/native_uikit.rs"))),
@@ -6001,9 +6095,8 @@ impl Parser {
             "text_data" => Some(("", TEXT_DATA_NATIVE)),
             portable_data::NAME => Some((portable_data::SOURCE, "")),
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),
-            "crypto" => Some((CRYPTO_SOURCE, "")),
             "pqc" => Some(("", PQC_NATIVE)),
-            "time" => Some((TIME_SOURCE, "")),
+            "time" => Some((&TIME_SOURCE, TIME_HOST)),
             "fs" => Some((FS_SOURCE, FS_PORTABLE)),
             "ws" => Some((WS_SOURCE, "")),
             "reflect" => Some((REFLECT_SOURCE, "")),
@@ -6017,7 +6110,8 @@ impl Parser {
                     "fn native_math_to_bits64(value: f64) -> i64 { value.to_bits() as i64 }",
                 )
             }),
-            _ => portable_std::module(name).map(|library| (library.source, "")),
+            _ => shared_services::sources(name)
+                .or_else(|| portable_std::module(name).map(|library| (library.source, ""))),
         }
     }
 
@@ -6035,10 +6129,20 @@ impl Parser {
         // same implementation, adapt only these return type spellings.
         // The Rust compatibility parser distinguishes owned strings from
         // borrowed &str and uses usize for Vec indices and lengths.
-        let source = if mod_name == "native_system" {
+        let source = if mod_name == "csv" {
+            // Preserve the native range contract at the Rust boundary.
+            crs_source.replace("IO<IntRange<0,2>>", "int")
+                .replace("IO<int>", "int")
+                .replace("IntRange<1,2>", "int")
+                .replace("IntRange<4,786432>", "int")
+                .replace("csv_rewrite(maximum: int, report: bool) {", "csv_rewrite(maximum: int, report: bool) {\n    if maximum < 4 || maximum > 786432 { csv_invalid_limit() }")
+        } else if mod_name == "native_system" || shared_services::sources(mod_name).is_some() {
             crs_source
                 .replace("func str ", "func String ")
                 .replace("static str ", "static String ")
+                .replace("    str ", "    String ")
+                .replace("return \"\"", "return String::new()")
+                .replace("size = ids.len()", "size = __mika_count(ids.len())")
         } else if mod_name == "native_buffer" {
             crs_source
                 .replace("str to_string(", "String to_string(")
@@ -6063,6 +6167,11 @@ impl Parser {
         let raw = sub.parse();
 
         let body = raw.replace("fn main() {}", "").trim_end().to_string();
+        let body = if mod_name == "csv" {
+            body.replace("eprintln(", "eprintln!(\"{}\", ")
+        } else {
+            body
+        };
 
         // Promote module functions to `pub fn` so `mod::{X}` resolves — but
         // ONLY where `pub` is legal. A `fn` inside a `trait` body or a trait
@@ -6079,6 +6188,9 @@ impl Parser {
         const NO_PROMOTE: u8 = 1;
         const STRUCT: u8 = 2;
         let expose_fn = |line: &str| {
+            if line.starts_with("fn __mika_kind(") {
+                return false;
+            }
             let exports = if mod_name == portable_data::NAME {
                 Some(portable_data::EXPORTS)
             } else {
@@ -6175,7 +6287,6 @@ impl Parser {
             "native_system" => &["sysinfo@!=0.37.2+system+disk+network+apple-app-store","serde_json@1","libc@0.2","windows-sys@0.61.2+Win32_Foundation+Win32_System_Threading+Win32_System_SystemInformation+Win32_System_Performance"],
             "http" => &["ureq@2", "serde_json@1"],
             "json" => &["serde_json@1"],
-            "crypto" => &["sha2@0.10", "hmac@0.12"],
             "pqc" => &[
                 "aws-lc-rs@!=1.17.0+non-fips+prebuilt-nasm",
                 "zeroize@=1.9.0",
@@ -6197,7 +6308,8 @@ impl Parser {
                 "quick-xml@0.40.1",
             ],
             // Those of crates/mikasa-http and crates/mikasa-ai.
-            "native_ai" => &[
+            "native_ai" | "native_tls" => &[
+                "httparse@1.10",
                 "reqwest@!0.13.4+rustls-no-provider+http2+gzip+system-proxy",
                 "rustls@!0.23+ring+std+tls12",
                 "rustls-native-certs@0.8",
@@ -6227,7 +6339,7 @@ impl Parser {
                 "crossterm@!=0.29.0+events+windows",
                 "unicode-width@=0.2.2",
             ],
-            _ => &[],
+            _ => shared_services::deps(name),
         }
     }
 
@@ -6258,18 +6370,32 @@ impl Parser {
                 targets.push(("native_tasks".to_string(), crs, native));
             }
         }
-        if targets.iter().any(|(name, _, _)| name == "native_system")
-            && !targets.iter().any(|(name, _, _)| name == "native_buffer")
-        {
-            if let Some((crs, native)) = Self::std_module_sources("native_buffer") {
-                targets.push(("native_buffer".to_string(), crs, native));
+        let mut dependencies = Vec::new();
+        for (name, _, _) in &targets {
+            dependencies.extend(Self::service_dependencies(name));
+        }
+        for name in dependencies {
+            if !targets.iter().any(|(existing, _, _)| existing == name) {
+                let (source, native) =
+                    Self::std_module_sources(name).expect("bundled service dependency");
+                targets.push((name.to_string(), source, native));
             }
         }
         let mut aliases = String::new();
+        if let Some((stream, _, _)) = targets.iter().find(|(name, _, _)| {
+            matches!(name.as_str(), "native_base64" | "csv" | "zlib") && direct.contains(name)
+        }) {
+            aliases.push_str(&format!(
+                "use mikasa_{stream}::{{native_read,native_write}};\n"
+            ));
+        }
         for (name, crs, native) in &targets {
+            if name == "sync" && direct.contains(name) {
+                aliases.push_str("use mikasa_sync::{ArcValue as _, ArcElements as _};\n");
+            }
             let lib = Self::transpile_std_module_lib(name, crs, native);
             self.result.add_std_lib_crate(name, &lib);
-            if name != "native_buffer" || direct.contains(name) {
+            if matches!(name.as_str(), "mika" | "native_tasks") || direct.contains(name) {
                 aliases.push_str(&format!("use mikasa_{name} as {name};\n"));
             }
         }
@@ -6996,30 +7122,35 @@ fn is_chain_breaker(kind: TokenKind, value: &str) -> bool {
 }
 
 /// The engine of `@ai` as one file for a generated project: its crates become modules of it.
+fn http_source() -> String {
+    let mut http = include_str!("../../../../crates/mikasa-http/src/lib.rs").to_owned();
+    for (name, source) in [
+        (
+            "direct",
+            include_str!("../../../../crates/mikasa-http/src/direct.rs"),
+        ),
+        (
+            "quic_client",
+            include_str!("../../../../crates/mikasa-http/src/quic_client.rs"),
+        ),
+        (
+            "secure",
+            include_str!("../../../../crates/mikasa-http/src/secure.rs"),
+        ),
+    ] {
+        let (declared, inline) = (
+            format!("mod {name};"),
+            format!("mod {name} {{\n{source}\n}}"),
+        );
+        assert!(http.contains(&declared), "@http has no module {name}");
+        http = http.replacen(&declared, &inline, 1);
+    }
+    http.replace("#[cfg(test)]\nmod tests;", "")
+}
+
 fn native_ai_source() -> &'static str {
     static WHOLE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let mut http = include_str!("../../../../crates/mikasa-http/src/lib.rs").to_owned();
-        for (name, source) in [
-            (
-                "direct",
-                include_str!("../../../../crates/mikasa-http/src/direct.rs"),
-            ),
-            (
-                "quic_client",
-                include_str!("../../../../crates/mikasa-http/src/quic_client.rs"),
-            ),
-            (
-                "secure",
-                include_str!("../../../../crates/mikasa-http/src/secure.rs"),
-            ),
-        ] {
-            let (declared, inline) = (
-                format!("mod {name};"),
-                format!("mod {name} {{\n{source}\n}}"),
-            );
-            assert!(http.contains(&declared), "@http has no module {name}");
-            http = http.replacen(&declared, &inline, 1);
-        }
+        let http = http_source();
         let mut all = String::from(
             "mod engine {\n#![allow(dead_code, unused_imports, non_snake_case, deprecated)]\n",
         );

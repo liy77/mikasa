@@ -209,25 +209,32 @@ fn atomic_indices_trap_before_access() {
 }
 
 #[test]
-fn native_atomic_is_not_a_pure_or_general_vm_library() {
+fn sync_aliases_replay_in_checked_packages() {
+    let f = Fixture::new();
+    f.source(include_str!("../examples/native/thread_channel.mika"));
+    ok(f.mikasa(&["vm", "build", "--owned", "main.mika", "-o", "checked.ast"]));
+    fs::remove_file(f.0.join("main.mika")).unwrap();
+    assert_eq!(
+        ok(f.mikasa(&["vm", "run", "--owned", "checked.ast"])),
+        "42\n22\n"
+    );
+}
+
+#[test]
+fn named_atomic_bank_runs_in_vm_artifacts_but_remains_effectful() {
     let f = Fixture::new();
     f.source("import { atomic_load } from @atomic\nfunc main() { println(atomic_load(0)) }\n");
-    let unsupported = [
-        vec!["vm", "run", "main.mika"],
-        vec!["vm", "build", "main.mika"],
-        vec!["vm", "check", "main.mika", "--owned"],
-        #[cfg(feature = "jit")]
-        vec!["jit", "main.mika"],
-    ];
-    for args in unsupported {
-        let output = f.mikasa(&args);
-        assert!(!output.status.success(), "{args:?} unexpectedly succeeded");
-        assert!(
-            log(&output).contains("requires the Mikasa Rust backend"),
-            "{}",
-            log(&output)
-        );
-    }
+    assert_eq!(ok(f.mikasa(&["vm", "run", "main.mika"])), "0\n");
+    ok(f.mikasa(&["vm", "build", "main.mika"]));
+    assert_eq!(ok(f.mikasa(&["vm", "run", "main.ast"])), "0\n");
+    ok(f.mikasa(&["vm", "check", "main.mika", "--owned"]));
+    ok(f.mikasa(&["vm", "build", "main.mika", "--owned", "-o", "checked.ast"]));
+    assert_eq!(
+        ok(f.mikasa(&["vm", "run", "--owned", "checked.ast"])),
+        "0\n"
+    );
+    #[cfg(feature = "jit")]
+    assert_eq!(ok(f.mikasa(&["jit", "main.mika"])), "0\n");
     for source in [
         "import { atomic_load } from @atomic\nfunc Pure<int> read() { return atomic_load(0) }\nfunc main() { println(read()) }\n",
         "import { atomic_load } from @atomic\n#[needs()]\nfunc int read() { return atomic_load(0) }\nfunc main() { println(read()) }\n",

@@ -2,7 +2,7 @@
 
 Mikasa exposes real Rust standard-library concurrency primitives in its
 **Rust-transpiled backend**, and hardware atomics plus OS synchronization in the
-**Astra direct-native backend** on Linux and Windows x86-64. No VM counter
+**Mikasa Native backend** on Linux and Windows x86-64. No VM counter
 or ordinary integer is substituted for an atomic. The generated Rust
 library crates use only Rust's standard library (no third-party packages).
 
@@ -60,10 +60,10 @@ flags, locks, one-time initialization and channel communication.
 | Backend | Support |
 | --- | --- |
 | Rust transpilation | Real Rust atomics, sharing, threads and synchronization on supported host targets |
-| Astra VM / bytecode | Explicitly rejected |
+| Astra VM (source) | Named bank and synchronization operations |
 | Astra direct native on Linux/Windows x86-64 | Named atomic bank and native scalar sync APIs below; real OS threads |
-| Astra JIT | Explicitly rejected |
-| Checked ownership / source package | Explicitly rejected |
+| JIT | Named operations with a separate instance per worker |
+| Astra VM with checked ownership | Named bank and synchronization operations, including checked source packages |
 
 Ordinary Rust ownership and `Send`/`Sync` checking applies to this host-backed
 surface; it is not a checked Astra heap or a static proof of deadlock freedom.
@@ -127,7 +127,7 @@ execute these operations.
 
 The named bank operations do not expose Rust AtomicInt objects or arbitrary shared
 pointers. They work in native OS threads through the sync API below.
-VM, JIT, checked ownership packages and native source locks do not support
+Native source locks do not support
 this AOT bank. Atomic reads, writes and fences remain effectful.
 
 
@@ -180,7 +180,7 @@ metadata has its own inaccessible RW/NX bank and uses SeqCst hardware atomics.
   heap pointers, borrowed references, arbitrary Rust guards, shared file/stream
   state and arbitrary Send/Sync objects are not transferable. There is no
   Rust panic/poisoning model or automatic generic RAII. Native synchronization
-  is effectful and is not supported in JIT, VM, checked ownership or source locks.
+  is effectful and is not supported in native source locks.
   The scalar waits yield to the scheduler; fairness/deadlock freedom is not
   guaranteed.
 
@@ -224,3 +224,16 @@ typed Weak<T>, generic mutable Mutex<T> payloads, generic trait dispatch, and
 panic unwinding/poisoning are not yet supported.
 
 [Runnable scoped-owner example](../examples/native/sync-owners.mika).
+
+## One program for four backends
+
+Use named functions from `@atomic` and `@sync`. Each run has a fresh bank. Workers in the same run share cells. Call `join` on each worker before reading the final value. Generic Rust library types have a separate API.
+
+[atomic_extended.mika](https://github.com/liy77/mikasa/blob/main/examples/native/atomic_extended.mika) · [sync-owners.mika](https://github.com/liy77/mikasa/blob/main/examples/native/sync-owners.mika)
+
+To distribute the example with checked ownership, build a source package with `--owned`. Astra checks the package again at run time. Expect `42` followed by `22`.
+
+```sh
+astra build --owned examples/native/thread_channel.mika -o channel.ast
+astra run --owned channel.ast
+```

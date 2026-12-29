@@ -523,10 +523,13 @@ fn rewrite_call_sites(tokens: Vec<Token>, specs: &HashMap<String, FuncSpec>) -> 
 
         if tokens[i].kind == TokenKind::Identifier {
             if let Some(spec) = specs.get(&tokens[i].value) {
-                // Ensure not a method call `.foo(` and not a macro `foo!(`.
-                let is_method = prev_sig(&tokens, i)
-                    .map(|p| tokens[p].value == ".")
-                    .unwrap_or(false);
+                // Static declarations have no func keyword. Their typed
+                // parameters must not be parsed as named arguments to a
+                // free function which happens to share the same name.
+                let is_method = prev_sig(&tokens, i).is_some_and(|p| {
+                    matches!(tokens[p].value.as_str(), "." | "::")
+                        || prev_sig(&tokens, p).is_some_and(|k| tokens[k].value == "static")
+                });
                 if !is_method {
                     if let Some(open) = next_sig(&tokens, i + 1) {
                         if matches!(

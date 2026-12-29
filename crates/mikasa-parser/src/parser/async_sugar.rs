@@ -135,14 +135,81 @@ fn is_fn_definition(tokens: &[Token], name_i: usize, open: usize, close: usize) 
 pub(super) fn rewrite_async_builtins(mut tokens: Vec<Token>) -> Vec<Token> {
     // Prefix await first; implicit-await builtins recognize the resulting
     // postfix await and consume it rather than awaiting the result twice.
+    // A single call inside a loop or an if without else is a statement.
+    // Rust would otherwise use its result as the value of the whole block.
+    for i in (0..tokens.len()).rev() {
+        if tokens[i].kind != TokenKind::BraceStart {
+            continue;
+        }
+        let Some(callee) = next_sig(&tokens, i + 1) else {
+            continue;
+        };
+        if tokens[callee].kind != TokenKind::Identifier {
+            continue;
+        }
+        let Some(open) = next_sig(&tokens, callee + 1).filter(|&j| tokens[j].value == "(") else {
+            continue;
+        };
+        let Some(close) = find_matching_paren(&tokens, open) else {
+            continue;
+        };
+        let Some(end) =
+            next_sig(&tokens, close + 1).filter(|&j| tokens[j].kind == TokenKind::BraceEnd)
+        else {
+            continue;
+        };
+        if next_sig(&tokens, end + 1).is_some_and(|j| tokens[j].value == "else") {
+            continue;
+        }
+        let control = tokens[..i]
+            .iter()
+            .rev()
+            .take_while(|t| {
+                !matches!(
+                    t.kind,
+                    TokenKind::BraceStart
+                        | TokenKind::BraceEnd
+                        | TokenKind::Semicolon
+                        | TokenKind::Newline
+                )
+            })
+            .any(|t| matches!(t.value.as_str(), "while" | "for" | "if"));
+        if control {
+            tokens.insert(close + 1, synth(TokenKind::Semicolon, ";"));
+        }
+    }
     rewrite_prefix_await(&mut tokens);
     rewrite_portable_task_delegates(&mut tokens);
+    // A named synchronization import takes precedence over async shorthand.
+    let sync_calls: std::collections::HashSet<_> = tokens
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| {
+            t.kind == TokenKind::ModulePath
+                && matches!(t.value.as_str(), "sync" | "@sync" | "@thread" | "@mpsc")
+        })
+        .flat_map(|(i, _)| {
+            tokens[..i]
+                .iter()
+                .rev()
+                .take_while(|t| t.value != "import")
+                .filter(|t| matches!(t.value.as_str(), "spawn" | "yield_now" | "spawn_arc"))
+                .map(|t| t.value.clone())
+        })
+        .collect();
     for i in (0..tokens.len()).rev() {
         let name = tokens[i].value.clone();
+        if name == "spawn_arc" && sync_calls.contains(&name) && is_free_call(&tokens, i) {
+            if let Some(open) = next_sig(&tokens, i + 1).filter(|&j| tokens[j].value == "(") {
+                tokens.insert(open + 1, synth(TokenKind::Operator, "&"));
+            }
+            continue;
+        }
         if !matches!(
             tokens[i].kind,
             TokenKind::Identifier | TokenKind::Keyword | TokenKind::ModuleVar | TokenKind::Param
         ) || !matches!(name.as_str(), "sleep" | "spawn" | "timeout" | "yield_now")
+            || sync_calls.contains(&name)
             || !is_free_call(&tokens, i)
         {
             continue;

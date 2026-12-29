@@ -127,7 +127,9 @@ impl LanguageServer for Backend {
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
-        let DidOpenTextDocumentParams { text_document: item } = params;
+        let DidOpenTextDocumentParams {
+            text_document: item,
+        } = params;
         let shared = item.language_id == "mikasa" || crate::docs::is_mikasa_path(&item.uri);
         self.docs.open(item.uri.clone(), item.text, shared);
         self.refresh_diagnostics(&item.uri).await;
@@ -245,7 +247,8 @@ impl LanguageServer for Backend {
                 w.doc
             );
             if !w.props.is_empty() {
-                let props: Vec<String> = catalog::widget_props(w).map(|p| format!("`{p}`")).collect();
+                let props: Vec<String> =
+                    catalog::widget_props(w).map(|p| format!("`{p}`")).collect();
                 value.push_str(&format!("\n\n**Props:** {}", props.join(", ")));
             }
             return Ok(Some(md_hover(value)));
@@ -302,14 +305,12 @@ impl LanguageServer for Backend {
         }
         // 3) Keyword. The Mikasa server describes its own keywords in `.mika`.
         if !doc.shared {
-            if let Some((_, detail, doc_)) =
-                catalog::MUI_KEYWORDS.iter().find(|(k, ..)| *k == word)
+            if let Some((_, detail, doc_)) = catalog::MUI_KEYWORDS.iter().find(|(k, ..)| *k == word)
             {
                 return Ok(Some(md_hover(format!("```mui\n{detail}\n```\n\n{doc_}"))));
             }
         } else if matches!(word.as_str(), "view" | "signal" | "computed" | "effect") {
-            if let Some((_, detail, doc_)) =
-                catalog::MUI_KEYWORDS.iter().find(|(k, ..)| *k == word)
+            if let Some((_, detail, doc_)) = catalog::MUI_KEYWORDS.iter().find(|(k, ..)| *k == word)
             {
                 return Ok(Some(md_hover(format!("```mui\n{detail}\n```\n\n{doc_}"))));
             }
@@ -382,7 +383,13 @@ impl LanguageServer for Backend {
             if let Some(widget_name) = ids.get(&ident) {
                 let items = prop_names(widget_name)
                     .into_iter()
-                    .map(|p| simple_item(p, CompletionItemKind::PROPERTY, catalog::prop_doc(p).unwrap_or("")))
+                    .map(|p| {
+                        simple_item(
+                            p,
+                            CompletionItemKind::PROPERTY,
+                            catalog::prop_doc(p).unwrap_or(""),
+                        )
+                    })
                     .collect();
                 return Ok(Some(CompletionResponse::Array(items)));
             }
@@ -660,7 +667,11 @@ fn view_signature(view: &mui_syntax::ast::View) -> String {
 }
 
 /// The span of the first whole-word `name` inside `within`.
-fn name_span(doc: &Document, within: mikasa_syntax::ast::Span, name: &str) -> mikasa_syntax::ast::Span {
+fn name_span(
+    doc: &Document,
+    within: mikasa_syntax::ast::Span,
+    name: &str,
+) -> mikasa_syntax::ast::Span {
     let text = doc.full_text();
     let Some(slice) = text.get(within.start as usize..within.end as usize) else {
         return within;
@@ -762,7 +773,10 @@ fn collect_lets(doc: &Document, text: &str, nodes: &[Node], at: usize, out: &mut
 }
 
 fn find_binding(doc: &Document, name: &str, at: usize) -> Option<Binding> {
-    bindings_at(doc, at).into_iter().rev().find(|b| b.name == name)
+    bindings_at(doc, at)
+        .into_iter()
+        .rev()
+        .find(|b| b.name == name)
 }
 
 fn binding_items(doc: &Document, at: usize) -> Vec<CompletionItem> {
@@ -774,7 +788,9 @@ fn binding_items(doc: &Document, at: usize) -> Vec<CompletionItem> {
 
 fn prop_names(widget: &str) -> Vec<&'static str> {
     let mut out: Vec<&'static str> = Vec::new();
-    let own: Vec<&str> = catalog::widget(widget).map(|w| catalog::widget_props(w).collect()).unwrap_or_default();
+    let own: Vec<&str> = catalog::widget(widget)
+        .map(|w| catalog::widget_props(w).collect())
+        .unwrap_or_default();
     for p in own.iter().chain(catalog::COMMON_PROPS) {
         if !out.contains(p) {
             out.push(p);
@@ -904,7 +920,11 @@ fn snippet_item(snippet: &str, detail: &str) -> CompletionItem {
 fn symbol(name: String, detail: Option<String>, kind: SymbolKind, range: Range) -> DocumentSymbol {
     #[allow(deprecated)]
     DocumentSymbol {
-        name: if name.trim().is_empty() { "?".into() } else { name },
+        name: if name.trim().is_empty() {
+            "?".into()
+        } else {
+            name
+        },
         detail,
         kind,
         tags: None,

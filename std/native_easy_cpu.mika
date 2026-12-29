@@ -9,7 +9,7 @@ func int __mika_cpu_output(op: int, index: int, data: Buffer) {
     } else {
         n = native_service(op,at,capacity,0,0)
     }
-    if n >= 0 { _truncated = native_service(754,data.handle,n,0,0) }
+    if n >= 0 { _truncated = native_service(754,data.handle,n,0,0); }
     return n
 }
 

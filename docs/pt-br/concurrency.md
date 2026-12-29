@@ -43,7 +43,7 @@ atomics ou guardas de locks. Mutex e RwLock mantêm as regras de envenenamento
 e soltura RAII. Canais e threads têm resultados reais para desconexão e panic.
 
 Os tipos e threads do Rust acima são rejeitados na VM Astra, AOT direto,
-JIT e ownership verificado; o AOT direto oferece o banco atomico e a API sync escalar a seguir. Não há promessa de ausência de deadlocks nem de suporte
+JIT e ownership verificado; Native, VM e JIT oferecem o banco atômico e a API sync escalar a seguir. Não há promessa de ausência de deadlocks nem de suporte
 do verificador de capacidades para efeitos opacos. Um arquivo local pode ser
 importado por caminho explícito; os nomes simples atomic e sync são reservados.
 
@@ -93,7 +93,7 @@ func main() {
 Use mikasa vm build --native main.mika, com alvo windows-x86_64 ou linux-x86_64.
 O banco e compartilhado entre funcoes e threads do mesmo processo, nao entre
 processos. Nao expoe ponteiros. As variantes genericas do Rust continuam
-restritas a rota Rust. VM, JIT, ownership verificado e locks de fonte nao
+restritas a rota Rust. Locks de fonte nativos nao
 aceitam esse banco. As operacoes sao efeitos, nao funcoes puras.
 
 [Exemplo nativo](../../examples/native/atomic_bank.mika).
@@ -144,8 +144,7 @@ um banco RW/NX separado e inacessivel ao usuario, com atomics SeqCst.
 - Vetores e textos locais usam reservas atomicas de memoria. Referencias
   emprestadas, ponteiros arbitrarios, guardas Rust genericos e o estado
   compartilhado de arquivos/streams ainda nao podem cruzar workers.
-  Nao ha RAII generico nem modelo Rust de panic/poisoning. VM, JIT, ownership
-  verificado e locks de fonte nao aceitam sync; todos esses imports sao
+  Nao ha RAII generico nem modelo Rust de panic/poisoning. Locks de fonte nativos nao aceitam sync; todos esses imports sao
   efeitos. As esperas cedem tempo ao escalonador, mas nao garantem
   equidade ou ausencia de deadlocks.
 
@@ -186,3 +185,16 @@ Weak<T> tipado, transferencias de closures, traits genericos nem
 poisoning/desenrolamento por panic.
 
 [Exemplo nativo de guardas e donos](../../examples/native/sync-owners.mika).
+
+## Um programa para os quatro backends
+
+Use funções nomeadas de `@atomic` e `@sync`. Cada execução cria um banco próprio. Os workers da mesma execução compartilham as células. Aguarde cada worker com `join` antes de ler o resultado final. Os tipos genéricos da biblioteca Rust têm uma API separada.
+
+[atomic_extended.mika](https://github.com/liy77/mikasa/blob/main/examples/native/atomic_extended.mika) · [sync-owners.mika](https://github.com/liy77/mikasa/blob/main/examples/native/sync-owners.mika)
+
+Para distribuir o exemplo com verificação de ownership, compile o pacote de fontes com `--owned`. A Astra verifica o pacote novamente ao executar. A saída esperada é `42` e depois `22`.
+
+```sh
+astra build --owned examples/native/thread_channel.mika -o channel.ast
+astra run --owned channel.ast
+```

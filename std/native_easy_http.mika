@@ -382,7 +382,7 @@ class HttpResponse {
 func Buffer __mika_http_server_buffer(text: &str) {
     n = text.byte_len()
     out = Buffer::alloc(n)
-    if out.valid() { out.write(text,0) }
+    if out.valid() { _written = out.write(text,0); }
     return out
 }
 func Buffer __mika_http_server_descriptor(a:int,b:int,c:int,d:int) {

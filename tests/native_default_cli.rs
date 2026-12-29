@@ -205,7 +205,8 @@ func main() {
 }
 "#,
     );
-    let refused = f.run(&["run"]);
+    assert_eq!(ok(f.run(&["run"])), b"64\n98\n");
+    let refused = f.run(&["run", "--no-services"]);
     assert!(!refused.status.success(), "{refused:?}");
     assert!(
         String::from_utf8_lossy(&refused.stderr).contains("--services"),

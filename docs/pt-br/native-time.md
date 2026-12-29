@@ -56,10 +56,7 @@ São registros concretos verificados, não a ABI de std::time do Rust.
 As operações públicas validam os campos recebidos. O limite de i64
 nanossegundos equivale a aproximadamente 292 anos (Unix em nanossegundos
 até cerca de 2262); as leituras em segundos e milissegundos usam sua faixa
-maior diretamente. Os novos helpers tipados são específicos do AOT direto:
-não estão disponíveis na VM, JIT, no transpiler Rust ou nos locks de fonte
-nativos. Os helpers escalares existentes de Rust/VM continuam separados,
-inclusive o comportamento original de mono_ms e sleep negativo.
+maior diretamente. Native, Astra VM, JIT e Rust gerado usam os mesmos registros de `@time`. Veja [time_parity.mika](https://github.com/liy77/mikasa/blob/main/examples/native/time_parity.mika). Compare durações e ordenação. O valor absoluto de um relógio monotônico depende da execução.
 
 ## Execute o exemplo nativo real
 

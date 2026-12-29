@@ -614,6 +614,23 @@ impl Interpreter {
     pub fn run_program(&mut self, prog: &Program) -> Result<Value, RuntimeError> {
         self.gateway = crate::native_ir::service::Gateway::default();
         self.statics.clear();
+        if prog
+            .items
+            .iter()
+            .any(|item| matches!(item,Item::Function{name,..} if name=="__mikasa_dispatch"))
+        {
+            let program = prog.clone();
+            self.gateway
+                .portable
+                .register(std::sync::Arc::new(move |session| {
+                    let mut worker = Interpreter::new();
+                    worker.gateway.portable = session;
+                    worker
+                        .run_program_inner(&program)
+                        .map_err(|e| format!("{e:?}"))?;
+                    worker.gateway.portable.output()
+                }));
+        }
         let result = self.run_program_inner(prog);
         self.gateway = crate::native_ir::service::Gateway::default();
         result

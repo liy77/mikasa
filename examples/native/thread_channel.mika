@@ -1,0 +1,16 @@
+import { spawn_with, join } from @thread
+import { channel_send, channel_recv } from @mpsc
+
+func int worker(value: int) {
+    channel_send(0, value * 2)
+    return value + 1
+}
+
+func main() {
+    h = spawn_with(21, worker)
+    match channel_recv(0) {
+        Ok(value) => { println(value) },
+        Err(code) => { println(code) },
+    }
+    println(join(h))
+}

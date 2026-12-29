@@ -1,0 +1,116 @@
+// Input is a validated, non-empty JSON number. Keep decimal digits until
+// the final ties-to-even rounding. Binary64 rounding boundaries have at
+// most 768 significant decimal digits (a 54-bit numerator times 5^1075).
+// One sticky digit after 800 places preserves the side of every midpoint.
+func int json_float_magnitude(text: str) {
+    mut digits: Vec<int> = []
+    // Space for carries when normalizing a subnormal and reading 54 bits.
+    for pad in 0..340 { digits.push(0) }
+    mut first = 340
+    mut point = 0
+    mut fraction = false
+    mut sticky = false
+    mut cursor = 0
+    if text.byte_at(0) == 45 { cursor = 1 }
+    while cursor < text.byte_len() {
+        byte = text.byte_at(cursor)
+        cursor += 1
+        if byte == 101 || byte == 69 { break }
+        if byte == 46 {
+            fraction = true
+        } else {
+            if !fraction { point += 1 }
+            if byte == 48 && digits.len() == first {
+                point -= 1
+            } else if digits.len() < 1140 {
+                digits.push(byte - 48)
+            } else if byte != 48 {
+                sticky = true
+            }
+        }
+    }
+    if digits.len() == first { return 0 }
+    if sticky { digits.push(1) }
+    mut power = 0
+    mut negative = false
+    while cursor < text.byte_len() {
+        byte = text.byte_at(cursor)
+        if byte == 45 { negative = true }
+        if byte >= 48 && power < 1000000 {
+            power = power * 10 + byte - 48
+        }
+        cursor += 1
+    }
+    if negative { point -= power } else { point += power }
+    if point > 309 { return -1 }
+    if point < -323 { return 0 }
+
+    mut exponent = 0
+    while point > 1 || (point == 1 && digits[first] >= 2) {
+        mut carry = 0
+        for j in first..digits.len() {
+            part = carry * 10 + digits[j]
+            digits[j] = part / 2
+            carry = part % 2
+        }
+        if carry != 0 { digits.push(5) }
+        if digits[first] == 0 {
+            first += 1
+            point -= 1
+        }
+        exponent += 1
+        if exponent > 1023 { return -1 }
+    }
+
+    // Normalize towards one, then extract the significand and guard bit.
+    mut bits = 0
+    mut count = 0
+    while count < 54 {
+        if count > 0 || point == 1 || exponent == -1022 {
+            mut bit = 0
+            if first < digits.len() && point == 1 {
+                bit = 1
+                digits[first] = 0
+                while first < digits.len() && digits[first] == 0 {
+                    first += 1
+                    point -= 1
+                }
+            }
+            if count == 53 {
+                if bit == 1 && (first < digits.len() || bits % 2 == 1) { bits += 1 }
+                break
+            }
+            bits = bits * 2 + bit
+            count += 1
+        } else {
+            exponent -= 1
+        }
+        mut carry = 0
+        mut j = digits.len()
+        while j > first {
+            j -= 1
+            part = digits[j] * 2 + carry
+            digits[j] = part % 10
+            carry = part / 10
+        }
+        if carry != 0 {
+            first -= 1
+            digits[first] = carry
+            point += 1
+        }
+    }
+    // The leading bit adds one to the biased exponent for normal numbers.
+    raw = (exponent + 1022) * 4503599627370496 + bits
+    if raw >= 9218868437227405312 { return -1 }
+    return raw
+}
+
+func Result<float,str> as_float(doc: JsonDocument) {
+    if kind(doc) != "float" { return Err("json_type") }
+    text = doc.text
+    magnitude = json_float_magnitude(text)
+    if magnitude < 0 { return Err("json_invalid") }
+    value = native_math_from_bits64(magnitude)
+    if text.byte_at(0) == 45 { return Ok(-value) }
+    return Ok(value)
+}

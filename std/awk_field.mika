@@ -1,0 +1,48 @@
+// Scan byte offsets. A literal UTF-8 separator only matches on a code point
+// boundary. A single ASCII space selects whitespace mode.
+func str __awk_part(record: &str, start: int, end: int) {
+    if end <= start { return "" }
+    buf = Buffer::alloc(end - start)
+    for i in start..end { buf.set(i - start, record.byte_at(i)) }
+    result = buf.to_string()
+    buf.free()
+    return result
+}
+
+
+func str awk_field(record: &str, field: int, separator: &str) {
+    count = record.byte_len()
+    width = separator.byte_len()
+    if field < 0 || width == 0 { return "" }
+    wanted = field
+    if wanted == 0 { return __awk_part(record,0,count) }
+    whitespace = separator == " "
+    mut current = 1
+    mut first = 0
+    mut at = 0
+    while at < count {
+        mut boundary = false
+        if whitespace {
+            c = record.byte_at(at)
+            boundary = c == 32 || c == 9
+        } else if at + width <= count {
+            mut j = 0
+            while j < width && record.byte_at(at+j) == separator.byte_at(j) {
+                j += 1
+            }
+            boundary = j == width
+        }
+        if boundary {
+            if !whitespace || at > first {
+                if current == wanted { return __awk_part(record,first,at) }
+                current += 1
+            }
+            at += width
+            first = at
+        } else {
+            at += 1
+        }
+    }
+    if current == wanted { return __awk_part(record,first,count) }
+    return ""
+}

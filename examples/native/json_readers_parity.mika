@@ -1,0 +1,11 @@
+import { decode, as_float, object_keys } from @json
+
+func main() {
+    doc = decode("{\"z\":1,\"a\":2}").unwrap()
+    keys = object_keys(&doc).unwrap()
+    println(keys.len() == 2)
+    println(keys[0] == "a")
+    println(keys[1] == "z")
+    value = decode("-1.25").unwrap()
+    println(as_float(&value).unwrap() == -1.25)
+}

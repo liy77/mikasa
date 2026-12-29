@@ -282,15 +282,17 @@ func Result<str,str> as_string(doc: JsonDocument) {
 func Result<int,str> array_len(doc: JsonDocument) {
     text = doc.text
     if text.byte_len() == 0 || text.byte_at(0) != 91 { return Err("json_type") }
-    if text == "[]" { return Ok(0) }
+    if text.byte_at(pj_doc_skip(text, 1)) == 93 { return Ok(0) }
     mut depth = 0
     mut count = 1
     mut quoted = false
+    mut escaped = false
     for i in 0..text.byte_len() {
         byte = text.byte_at(i)
         if quoted {
-            if byte == 92 { continue }
-            if byte == 34 { quoted = false }
+            if escaped { escaped = false }
+            else if byte == 92 { escaped = true }
+            else if byte == 34 { quoted = false }
         } else if byte == 34 {
             quoted = true
         } else if byte == 91 || byte == 123 {
@@ -355,6 +357,12 @@ func str json_encode_array(span: str) {
 }
 
 func str json_encode_object(span: str) {
+    return json_sorted_object(span, false)
+}
+
+// Preserve the original quoted spans for escaped keys. Values are never
+// serialized when only names are requested.
+func str json_sorted_object(span: str, names_only: bool) {
     mut keys: Vec<int> = []
     mut ends: Vec<int> = []
     mut values: Vec<int> = []
@@ -395,16 +403,22 @@ func str json_encode_object(span: str) {
         }
     }
     mut out = "{"
+    if names_only { out = "[" }
     mut previous = ""
     mut started = false
     for n in 0..count {
         key = json_key_text(span, keys[n], ends[n])
         if started && key == previous { continue }
         if started { out = out + "," }
-        out = out + "\"" + key + "\":" + json_encode_span(span, values[n], value_ends[n])
+        if names_only {
+            out = out + json_native_slice(span, keys[n], ends[n]).unwrap()
+        } else {
+            out = out + "\"" + key + "\":" + json_encode_span(span, values[n], value_ends[n])
+        }
         previous = key
         started = true
     }
+    if names_only { return out + "]" }
     return out + "}"
 }
 
@@ -436,4 +450,21 @@ func str json_key_text(span: &str, start: int, end: int) {
 func str encode(doc: JsonDocument) {
     text = doc.text
     return json_encode_span(text, 0, text.byte_len())
+}
+
+func Result<JsonDocument,str> object_keys(doc: JsonDocument) {
+    if kind(doc) != "object" { return Err("json_type") }
+    names = json_sorted_object(doc.text, true)
+    return Ok(JsonDocument { text: names })
+}
+
+func int json_native_key_count(keys: JsonDocument) {
+    return array_len(keys).unwrap()
+}
+
+func str json_native_key_at(keys: JsonDocument, index: int) {
+    if index < 0 { return json_lookup_text(keys, "/-1").unwrap() }
+    token = json_lookup_text(keys, "/" + json_decimal(index)).unwrap()
+    item = JsonDocument { text: token }
+    return as_string(item).unwrap()
 }

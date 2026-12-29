@@ -825,14 +825,12 @@ mod tests {
     fn handshake_timeout_and_invalid_buffers() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap().to_string();
-        let worker = thread::spawn(move || {
-            let (_sock, _) = listener.accept().unwrap();
-            thread::sleep(Duration::from_millis(150));
-        });
+        // A listening socket completes TCP in the backlog but never sends
+        // a TLS response. No accept thread can outlive an early timeout.
         let mut h = Harness::new();
         let config = h.client(false, true);
         assert_eq!(h.connect(config, &address, "localhost", 30), TIMEOUT);
-        worker.join().unwrap();
+        drop(listener);
         assert!(h.state.invoke(607, [1, 0, -1, 0], &mut h.bank).is_err());
         assert!(h.state.invoke(604, [1, 0, 1, 16380], &mut h.bank).is_err());
         assert_eq!(h.op(600, 2, 0, 0, 0), INVALID);

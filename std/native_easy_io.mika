@@ -369,7 +369,7 @@ func int __mika_fs_pair(op: int, source: &str, target: &str) {
     source_name = Buffer::from(source)
     if !source_name.valid() { return -9 }
     dest = Buffer::from(target)
-    if !dest.valid() { source_name.free() return -9 }
+    if !dest.valid() { source_name.free(); return -9 }
     a = source_name.length()
     b = dest.length()
     status = native_service(op,__mika_buffer_base(source_name,a),a,__mika_buffer_base(dest,b),b)
@@ -384,7 +384,7 @@ func int __mika_fs_write_text(path: &str, text: &str, flags: int) {
     data = Buffer::from(text)
     if !data.valid() { return -9 }
     file = File::open(path,flags)
-    if !file.valid() { data.free() return file.status() }
+    if !file.valid() { data.free(); return file.status() }
     written = file.write_from(data)
     data.free()
     closed = file.close()
@@ -399,11 +399,11 @@ class Fs {
         name = Buffer::from(path)
         if !name.valid() { return FileInfo { code:-9, kind:0, size:0, modified_ns:0 } }
         output = Buffer::alloc(24)
-        if !output.valid() { name.free() return FileInfo { code:-9, kind:0, size:0, modified_ns:0 } }
+        if !output.valid() { name.free(); return FileInfo { code:-9, kind:0, size:0, modified_ns:0 } }
         n = name.length()
         status = native_service(206,__mika_buffer_base(name,n),n,__mika_buffer_base(output,24),24)
         name.free()
-        if status < 0 { output.free() return FileInfo { code:status, kind:0, size:0, modified_ns:0 } }
+        if status < 0 { output.free(); return FileInfo { code:status, kind:0, size:0, modified_ns:0 } }
         info = FileInfo { code:0, kind:output.read_int64_le(0), size:output.read_int64_le(8), modified_ns:output.read_int64_le(16) }
         output.free()
         return info
@@ -445,12 +445,12 @@ class Fs {
         file = File::open_read(path)
         if !file.valid() { return Buffer { handle:file.status() } }
         result = Buffer::alloc(limit)
-        if !result.valid() { _c = file.close() return result }
+        if !result.valid() { _c = file.close(); return result }
         mut total = 0
         mut status = 0
         while total < limit {
             n = file.read_into_at(result,total,limit-total)
-            if n < 0 { status = n break }
+            if n < 0 { status = n; break }
             if n == 0 { break }
             total += n
         }
@@ -464,7 +464,7 @@ class Fs {
         }
         closed = file.close()
         if status == 0 && closed < 0 { status = closed }
-        if status < 0 { result.free() return Buffer { handle:status } }
+        if status < 0 { result.free(); return Buffer { handle:status } }
         result.truncate(total)
         return result
     }

@@ -1,0 +1,43 @@
+import { Arc, spawn_arc, join, barrier_wait } from @sync
+func int worker(a: Arc<Vec<int>>) {
+    barrier_wait(0,2)
+    return a[0] + a.get(1) + a.len()
+}
+func int flags(a: Arc<Vec<bool>>) {
+    if a.get(0) && !a[1] { return a.len() }
+    return -1
+}
+func main() {
+    mut ints: Vec<int> = Vec::new()
+    ints.push(30)
+    ints.push(10)
+    a: Arc<Vec<int>> = Arc::new(ints)
+    b = a.clone()
+    handle = spawn_arc(a, worker)
+    drop(a)
+    println(b[0])
+    drop(b)
+    barrier_wait(0,2)
+    println(join(handle))
+    ints = [77]
+    println(ints[0])
+    mut values: Vec<bool> = Vec::new()
+    values.push(true)
+    values.push(false)
+    booleans: Arc<Vec<bool>> = Arc::new(values)
+    h = spawn_arc(booleans, flags)
+    drop(booleans)
+    println(join(h))
+    empty: Arc<Vec<int>> = Arc::new(Vec::new())
+    println(empty.len())
+    // Reuse more slots than the live Arc capacity.
+    for i in 0..256 {
+        mut data: Vec<int> = Vec::new()
+        data.push(i)
+        item: Arc<Vec<int>> = Arc::new(data)
+        copy = item.clone()
+        drop(item)
+        if copy.get(0) != i { println("bad") }
+    }
+    println(true)
+}

@@ -1,0 +1,59 @@
+import { Buffer } from @buffer
+import { Cpu } from @cpu
+import { GpuAdapter } from @gpu
+import { Fs } from @io
+import { Crypto } from @data
+import { TcpServer } from @net
+import { QuicEndpoint } from @quic
+import { TlsConfig } from @tls
+import { HttpRequest } from @http
+import { WebSocketServer } from @ws
+import { MqttClient } from @mqtt
+import { Document } from @formats
+import { ZipArchive } from @zip
+import { Zlib } from @zlib_fast
+import { CellInt } from @cell
+
+func main() {
+    println(Cpu::logical_count() > 0)
+    adapter = GpuAdapter::at(-1)
+    count = GpuAdapter::count()
+    first = GpuAdapter::at(0)
+    println(!adapter.valid() && (count <= 0 || first.valid()))
+    println(Fs::exists("."))
+    source = Buffer::from("abc")
+    digest = Crypto::sha256(source)
+    println(digest.length() == 32)
+    digest.free()
+    source.free()
+    listener = TcpServer::listen("127.0.0.1:0")
+    println(listener.valid())
+    println(listener.close() == 0)
+    endpoint = QuicEndpoint::client("127.0.0.1:0", "demo")
+    println(endpoint.valid())
+    println(endpoint.close() == 0)
+    config = TlsConfig::client()
+    println(config.valid())
+    println(config.close() == 0)
+    request = HttpRequest::get("https://example.invalid/")
+    println(request.valid())
+    println(request.close() == 0)
+    ws = WebSocketServer::listen("127.0.0.1:0")
+    println(ws.valid())
+    println(ws.close() == 0)
+    client = MqttClient::connect("", -1, "test", false, 10)
+    println(!client.valid())
+    doc = Document::parse_json("[1,2]")
+    println(doc.valid())
+    println(doc.close() == 0)
+    archive = ZipArchive::create_text("a.txt", "abc", 1024, 1)
+    println(archive.valid())
+    println(archive.free() == 0)
+    codec = Zlib::fast()
+    println(codec.level() == 1)
+    cell = CellInt::new(41)
+    println(cell.set(42) == 0)
+    state = cell.read()
+    println(state.value == 42)
+    println(cell.close() == 0)
+}

@@ -37,9 +37,7 @@ func void sleep_secs(s: i64) {
 }
 
 func i64 mono_ms() {
-  static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new()
-  mut start = START.get_or_init(std::time::Instant::now)
-  return start.elapsed().as_millis() as i64
+  return mono_nanos() / 1000000
 }
 
 // Format a Unix-seconds timestamp as UTC "YYYY-MM-DDTHH:MM:SSZ".

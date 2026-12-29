@@ -73,7 +73,7 @@ func int __mika_tls_output(handle: int, kind: int, op: int, data: Buffer, trim: 
     capacity = __mika_buffer_size(data)
     at = __mika_buffer_base(data,capacity)
     count = native_service(op,handle,at,capacity,0)
-    if count >= 0 && trim { _truncated = native_service(754,data.handle,count,0,0) }
+    if count >= 0 && trim { _truncated = native_service(754,data.handle,count,0,0); }
     return count
 }
 

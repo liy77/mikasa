@@ -22,7 +22,7 @@ mod named_adt;
 pub(crate) mod owned_heap;
 mod reference_calls;
 mod reserved_libraries;
-mod resource_drop;
+pub(crate) mod resource_drop;
 mod result;
 pub(crate) mod source_forms;
 pub(crate) use source_forms::link_sync;
@@ -1276,6 +1276,9 @@ impl<'a> Checker<'a> {
                         self.expr(arg)?;
                     }
                     return Ok(match op {
+                        crate::native_ir::service::Op::Read => {
+                            Bounds(0, i64::from(StreamOp::CAPACITY))
+                        }
                         crate::native_ir::service::Op::Get => Bounds(0, 255),
                         _ => Bounds::ANY,
                     });

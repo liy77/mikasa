@@ -1,5 +1,7 @@
 //! Checked gateway shared by the tree-walker and Cranelift host.
 //! All offsets are validated before slicing or copying.
+#[path = "../../../../std/stream_host.rs"]
+mod stream;
 use super::Scalar;
 use mikasa_syntax::capabilities::Capability;
 use std::ops::Range;
@@ -15,10 +17,18 @@ pub(crate) enum Op {
     Move,
     Fill,
     DecodeUtf8,
+    Read,
+    Write,
+    Pairs,
+    Unpairs,
 }
 impl Op {
     pub(crate) fn named(name: &str) -> Option<Self> {
         Some(match name {
+            "native_read" => Self::Read,
+            "native_write" => Self::Write,
+            "native_base64_pairs" => Self::Pairs,
+            "native_base64_unpairs" => Self::Unpairs,
             "native_service" => Self::Service,
             "native_byte_get" => Self::Get,
             "native_byte_set" => Self::Set,
@@ -38,6 +48,10 @@ impl Op {
             3 => Self::Move,
             4 => Self::Fill,
             5 => Self::DecodeUtf8,
+            6 => Self::Read,
+            7 => Self::Write,
+            8 => Self::Pairs,
+            9 => Self::Unpairs,
             _ => return None,
         })
     }
@@ -45,6 +59,8 @@ impl Op {
     pub(crate) fn arity(self) -> usize {
         match self {
             Self::Service => 5,
+            Self::Pairs | Self::Unpairs => 4,
+            Self::Read | Self::Write => 2,
             Self::Get => 1,
             Self::Set | Self::DecodeUtf8 => 2,
             Self::Move | Self::Fill => 3,
@@ -53,7 +69,7 @@ impl Op {
 
     pub(crate) fn result(self) -> Scalar {
         match self {
-            Self::Service | Self::Get => Scalar::Int,
+            Self::Read | Self::Unpairs | Self::Service | Self::Get => Scalar::Int,
             Self::DecodeUtf8 => Scalar::Str,
             _ => Scalar::Unit,
         }
@@ -71,12 +87,17 @@ impl Op {
     fn byte_cost(self, args: &[i64; 5], live: usize) -> usize {
         match self {
             Self::Service => match args[0] {
+                crate::portable_host::FIRST..=crate::portable_host::LAST => 0,
                 // Keep the old 1 MiB conservative base charge for metadata
                 // calls; allocation/free and real scans still charge bytes.
                 230 | 751 | 752 | 755 => crate::native_services::BANK_FLOOR,
                 750 => live.max(usize::try_from(args[1]).unwrap_or(CAPACITY).min(CAPACITY)),
                 _ => live,
             },
+            Self::Read | Self::Write => usize::try_from(args[1]).unwrap_or(CAPACITY).min(CAPACITY),
+            Self::Pairs | Self::Unpairs => {
+                usize::try_from(args[2]).unwrap_or(CAPACITY).min(CAPACITY)
+            }
             Self::DecodeUtf8 => usize::try_from(args[1]).unwrap_or(CAPACITY).min(CAPACITY),
             Self::Move => usize::try_from(args[2]).unwrap_or(CAPACITY).min(CAPACITY),
             Self::Fill => usize::try_from(args[1]).unwrap_or(CAPACITY).min(CAPACITY),
@@ -87,6 +108,7 @@ impl Op {
 
 #[derive(Default)]
 pub(crate) struct Gateway {
+    pub(crate) portable: crate::portable_host::Session,
     bank: Option<Vec<u8>>,
     services: Option<crate::native_services::ServiceState>,
 }
@@ -134,6 +156,13 @@ impl Gateway {
                 op.arity()
             ));
         }
+        if let (
+            Op::Service,
+            [op @ crate::portable_host::FIRST..=crate::portable_host::LAST, a, b, c, d],
+        ) = (op, args)
+        {
+            return self.portable.call(*op, [*a, *b, *c, *d]);
+        }
         let bank = self.bank.get_or_insert_with(|| vec![0; CAPACITY]);
         let [a, b, c, d, e] = std::array::from_fn(|i| args.get(i).copied().unwrap_or(0));
         match op {
@@ -142,6 +171,9 @@ impl Gateway {
                     .get_or_insert_with(Default::default)
                     .invoke(a, [b, c, d, e], bank)
             }
+            Op::Read => stream::read(bank, a, b),
+            Op::Write => stream::write(bank, a, b).map(|()| 0),
+            Op::Pairs | Op::Unpairs => stream::pairs(bank, a, b, c, d, matches!(op, Op::Unpairs)),
             Op::DecodeUtf8 => Err("Buffer: string operation requires text result lane".into()),
             Op::Get => Ok(i64::from(bank[range(a, 1)?.start])),
             Op::Set => {

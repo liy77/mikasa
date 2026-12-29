@@ -8,7 +8,9 @@ use std::collections::HashSet;
 
 const PORTABLE: &str = include_str!("../../../../std/portable_json_document.mika");
 const WRAPPER: &str = include_str!("../../../../std/json_native.mika");
-const EXPORTS: [&str; 8] = [
+const EXPORTS: [&str; 10] = [
+    "as_float",
+    "object_keys",
     "decode",
     "lookup",
     "kind",
@@ -18,7 +20,9 @@ const EXPORTS: [&str; 8] = [
     "array_len",
     "encode",
 ];
-const READERS: [&str; 6] = [
+const READERS: [&str; 8] = [
+    "as_float",
+    "object_keys",
     "kind",
     "as_int",
     "as_bool",
@@ -50,11 +54,6 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
             return Err("json host library requires named imports in direct native".into());
         };
         for name in names {
-            if name == "as_float" || name == "object_keys" {
-                return Err(format!(
-                    "json host library: direct native does not support `{name}`"
-                ));
-            }
             if !EXPORTS.contains(&name.as_str()) {
                 return Err(format!(
                     "json host library: direct native does not support `{name}`"
@@ -71,7 +70,16 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
         "if text.byte_len() > 262144 { return Err(-4) }",
     );
     let mut portable = parse_program(&portable_source);
-    let mut wrapper = parse_program(WRAPPER);
+    let source = if selected.contains("as_float") {
+        concat!(
+            include_str!("../../../../std/json_native.mika"),
+            "\n",
+            include_str!("../../../../std/json_native_float.mika")
+        )
+    } else {
+        WRAPPER
+    };
+    let mut wrapper = parse_program(source);
     if !portable.errors.is_empty() || !wrapper.errors.is_empty() {
         return Err("invalid bundled native JSON source".into());
     }
@@ -162,8 +170,51 @@ fn seal(
     Ok(())
 }
 
+#[derive(Default)]
+struct Rewrites {
+    next: usize,
+    keys: HashSet<String>,
+}
+
+impl Rewrites {
+    fn is_keys(&self, expr: &Expr) -> bool {
+        matches!(&expr.kind, ExprKind::Ident(name) if self.keys.contains(name))
+            || unwrap_base(expr).is_some_and(|inner| is_call(inner, "object_keys"))
+    }
+
+    fn lower_read(&self, expr: &mut Expr) {
+        let at = expr.span;
+        let call = |name: &str, args| ExprKind::Call {
+            callee: Box::new(Expr::new(ExprKind::Ident(name.into()), at)),
+            args,
+            turbofish: None,
+        };
+        match &expr.kind {
+            ExprKind::Index { base, index } if self.is_keys(base) => {
+                expr.kind = call(
+                    "json_native_key_at",
+                    vec![(**base).clone(), (**index).clone()],
+                );
+            }
+            ExprKind::Call { callee, args, .. } if args.is_empty() => {
+                if let ExprKind::Member {
+                    base,
+                    field,
+                    optional: false,
+                } = &callee.kind
+                {
+                    if field == "len" && self.is_keys(base) {
+                        expr.kind = call("json_native_key_count", vec![(**base).clone()]);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
 fn rewrite_program(program: &mut Program) -> Result<(), String> {
-    let mut next = 0usize;
+    let mut next = Rewrites::default();
     for item in &mut program.items {
         if let Item::Function { body, .. } = item {
             rewrite_block(body, &mut next)?;
@@ -229,7 +280,17 @@ fn expr_has_lookup(expr: &Expr) -> bool {
         ExprKind::Member { base, .. }
         | ExprKind::Unary { expr: base, .. }
         | ExprKind::Try { expr: base } => expr_has_lookup(base),
-        ExprKind::Binary { lhs, rhs, .. } => expr_has_lookup(lhs) || expr_has_lookup(rhs),
+        ExprKind::Binary { lhs, rhs, .. }
+        | ExprKind::Range {
+            start: lhs,
+            end: rhs,
+            ..
+        }
+        | ExprKind::Assign {
+            target: lhs,
+            value: rhs,
+            ..
+        } => expr_has_lookup(lhs) || expr_has_lookup(rhs),
         ExprKind::If { cond, then, els } => {
             expr_has_lookup(cond)
                 || expr_has_lookup(then)
@@ -246,10 +307,21 @@ fn expr_has_lookup(expr: &Expr) -> bool {
     }
 }
 
-fn rewrite_block(block: &mut mikasa_syntax::expr::Block, next: &mut usize) -> Result<(), String> {
+fn rewrite_block(
+    block: &mut mikasa_syntax::expr::Block,
+    next: &mut Rewrites,
+) -> Result<(), String> {
+    let outer = next.keys.clone();
     let mut stmts = Vec::new();
     for mut stmt in std::mem::take(&mut block.stmts) {
         rewrite_stmt(&mut stmt, next, &mut stmts)?;
+        if let Stmt::Let { name, value, .. } = &stmt {
+            if value.as_ref().is_some_and(|v| next.is_keys(v)) {
+                next.keys.insert(name.clone());
+            } else {
+                next.keys.remove(name);
+            }
+        }
         stmts.push(stmt);
     }
     block.stmts = stmts;
@@ -260,10 +332,15 @@ fn rewrite_block(block: &mut mikasa_syntax::expr::Block, next: &mut usize) -> Re
             block.stmts.extend(prefix);
         }
     }
+    next.keys = outer;
     Ok(())
 }
 
-fn rewrite_stmt(stmt: &mut Stmt, next: &mut usize, prefix: &mut Vec<Stmt>) -> Result<(), String> {
+fn rewrite_stmt(
+    stmt: &mut Stmt,
+    next: &mut Rewrites,
+    prefix: &mut Vec<Stmt>,
+) -> Result<(), String> {
     match stmt {
         Stmt::Let {
             value: Some(value), ..
@@ -297,7 +374,11 @@ fn rewrite_stmt(stmt: &mut Stmt, next: &mut usize, prefix: &mut Vec<Stmt>) -> Re
     Ok(())
 }
 
-fn rewrite_expr(expr: &mut Expr, next: &mut usize, prefix: &mut Vec<Stmt>) -> Result<(), String> {
+fn rewrite_expr(
+    expr: &mut Expr,
+    next: &mut Rewrites,
+    prefix: &mut Vec<Stmt>,
+) -> Result<(), String> {
     match &mut expr.kind {
         ExprKind::Call { callee, args, .. } => {
             rewrite_expr(callee, next, prefix)?;
@@ -313,8 +394,19 @@ fn rewrite_expr(expr: &mut Expr, next: &mut usize, prefix: &mut Vec<Stmt>) -> Re
                 *expr = rewritten;
                 return Ok(());
             }
+            let keys = is_call(scrutinee, "object_keys");
             for arm in arms {
+                let outer = next.keys.clone();
+                if let Pattern::TupleStruct { name, elems } = &arm.pattern {
+                    if let [Pattern::Ident(id)] = elems.as_slice() {
+                        next.keys.remove(id);
+                        if keys && name == "Ok" {
+                            next.keys.insert(id.clone());
+                        }
+                    }
+                }
                 rewrite_expr(&mut arm.body, next, prefix)?;
+                next.keys = outer;
             }
         }
         ExprKind::Member { base, .. }
@@ -322,7 +414,17 @@ fn rewrite_expr(expr: &mut Expr, next: &mut usize, prefix: &mut Vec<Stmt>) -> Re
         | ExprKind::Try { expr: base } => {
             rewrite_expr(base, next, prefix)?;
         }
-        ExprKind::Binary { lhs, rhs, .. } => {
+        ExprKind::Binary { lhs, rhs, .. }
+        | ExprKind::Range {
+            start: lhs,
+            end: rhs,
+            ..
+        }
+        | ExprKind::Assign {
+            target: lhs,
+            value: rhs,
+            ..
+        } => {
             rewrite_expr(lhs, next, prefix)?;
             rewrite_expr(rhs, next, prefix)?;
         }
@@ -352,6 +454,7 @@ fn rewrite_expr(expr: &mut Expr, next: &mut usize, prefix: &mut Vec<Stmt>) -> Re
         }
         _ => {}
     }
+    next.lower_read(expr);
     if let Some(document) = rewrite_lookup_unwrap(expr, next, prefix)? {
         *expr = document;
     }
@@ -432,7 +535,7 @@ fn unwrap_base(expr: &Expr) -> Option<&Expr> {
 
 fn rewrite_lookup_unwrap(
     expr: &Expr,
-    next: &mut usize,
+    next: &mut Rewrites,
     prefix: &mut Vec<Stmt>,
 ) -> Result<Option<Expr>, String> {
     let Some(inner) = unwrap_base(expr) else {
@@ -444,8 +547,8 @@ fn rewrite_lookup_unwrap(
     let Some((doc, pointer)) = lookup_args(result) else {
         return Ok(None);
     };
-    *next += 1;
-    let slot = format!("__json_lookup_{}", *next);
+    next.next += 1;
+    let slot = format!("__json_lookup_{}", next.next);
     let at = expr.span;
     let ident = |name: &str| Expr::new(ExprKind::Ident(name.into()), at);
     let call = Expr::new(
@@ -537,7 +640,7 @@ fn rewrite_lookup_unwrap(
 fn rewrite_lookup_match(
     scrutinee: &Expr,
     arms: &[mikasa_syntax::expr::MatchArm],
-    next: &mut usize,
+    next: &mut Rewrites,
 ) -> Result<Option<Expr>, String> {
     let Some((doc, pointer)) = lookup_args(scrutinee) else {
         return Ok(None);
@@ -579,8 +682,8 @@ fn rewrite_lookup_match(
     else {
         return Err("native json lookup match needs Ok(Some), Ok(None), and Err".into());
     };
-    *next += 1;
-    let slot = format!("__json_lookup_{}", *next);
+    next.next += 1;
+    let slot = format!("__json_lookup_{}", next.next);
     let at = scrutinee.span;
     let ident = |name: &str| Expr::new(ExprKind::Ident(name.into()), at);
     let empty = Expr::new(

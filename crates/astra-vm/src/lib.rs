@@ -41,6 +41,7 @@ mod native_sync;
 mod native_time;
 mod owned_artifact;
 pub mod packaged;
+mod portable_host;
 #[cfg(feature = "jit")]
 pub mod pqc_jit;
 mod pqc_profile;

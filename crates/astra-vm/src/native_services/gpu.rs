@@ -382,11 +382,11 @@ impl GpuState {
         }
     }
     fn adapter(&mut self, index: i64) -> Result<&wgpu::Adapter, i64> {
+        let i = usize::try_from(index).map_err(|_| NOT_FOUND)?;
         let n = self.count();
         if n < 0 {
             return Err(n);
         }
-        let i = usize::try_from(index).map_err(|_| NOT_FOUND)?;
         self.adapters
             .as_ref()
             .and_then(|s| s.adapters.get(i))

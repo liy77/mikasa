@@ -1257,98 +1257,97 @@ impl LanguageServer for Backend {
                 }
             },
         );
-        let info: Option<(String, Vec<ParamLabel>)> = if let Some((at, _)) =
-            callee_position(&doc, pos)
-        {
-            let inferred = || {
-                let end = position_to_byte(&doc.text, at)?;
-                let (label, params) = infer::call_signature(&doc, end, &call_name)?;
-                Some((
-                    label,
-                    params.into_iter().map(|text| ParamLabel { text }).collect(),
-                ))
-            };
-            member.or_else(inferred)
-        } else {
-            imported_symbol(&doc, &call_name, dir.as_deref())
-                .and_then(|(_, symbol)| {
+        let info: Option<(String, Vec<ParamLabel>)> =
+            if let Some((at, _)) = callee_position(&doc, pos) {
+                let inferred = || {
+                    let end = position_to_byte(&doc.text, at)?;
+                    let (label, params) = infer::call_signature(&doc, end, &call_name)?;
                     Some((
-                        symbol.signature.clone(),
-                        symbol
-                            .params
-                            .as_ref()?
-                            .iter()
-                            .map(ParamLabel::from_param)
-                            .collect(),
+                        label,
+                        params.into_iter().map(|text| ParamLabel { text }).collect(),
                     ))
-                })
-                .or_else(|| {
-                    let (_, export, module) = local_import(&doc, &call_name)?;
-                    match declaration(&module.parsed().nodes, &export)? {
-                        node @ AstNode::Function { params, .. } => Some((
-                            function_header(&module, node),
-                            params.iter().map(ParamLabel::from_param).collect(),
-                        )),
-                        _ => None,
-                    }
-                })
-                .or_else(|| {
-                    CSTD_FNS.iter().find(|f| f.name == call_name).map(|f| {
-                        (
-                            f.signature.clone(),
-                            f.params.iter().map(ParamLabel::from_param).collect(),
-                        )
+                };
+                member.or_else(inferred)
+            } else {
+                imported_symbol(&doc, &call_name, dir.as_deref())
+                    .and_then(|(_, symbol)| {
+                        Some((
+                            symbol.signature.clone(),
+                            symbol
+                                .params
+                                .as_ref()?
+                                .iter()
+                                .map(ParamLabel::from_param)
+                                .collect(),
+                        ))
                     })
-                })
-                .or_else(|| {
-                    doc.parsed()
-                        .nodes
-                        .iter()
-                        .find_map(|n| match n {
-                            AstNode::Function {
-                                name,
-                                params,
-                                return_type,
-                                ..
-                            } if name == &call_name => Some((
-                                format_signature(name, params, return_type.as_deref()),
+                    .or_else(|| {
+                        let (_, export, module) = local_import(&doc, &call_name)?;
+                        match declaration(&module.parsed().nodes, &export)? {
+                            node @ AstNode::Function { params, .. } => Some((
+                                function_header(&module, node),
                                 params.iter().map(ParamLabel::from_param).collect(),
                             )),
                             _ => None,
+                        }
+                    })
+                    .or_else(|| {
+                        CSTD_FNS.iter().find(|f| f.name == call_name).map(|f| {
+                            (
+                                f.signature.clone(),
+                                f.params.iter().map(ParamLabel::from_param).collect(),
+                            )
                         })
-                        .or_else(|| {
-                            doc.parsed().nodes.iter().find_map(|n| match n {
-                                AstNode::Class { name, members, .. } if *name == call_name => {
-                                    members.iter().find_map(|m| match m {
-                                        ClassMember::Constructor { params, .. } => Some((
-                                            format_method_signature(name, params, None),
-                                            params.iter().map(ParamLabel::from_param).collect(),
-                                        )),
-                                        _ => None,
-                                    })
-                                }
+                    })
+                    .or_else(|| {
+                        doc.parsed()
+                            .nodes
+                            .iter()
+                            .find_map(|n| match n {
+                                AstNode::Function {
+                                    name,
+                                    params,
+                                    return_type,
+                                    ..
+                                } if name == &call_name => Some((
+                                    format_signature(name, params, return_type.as_deref()),
+                                    params.iter().map(ParamLabel::from_param).collect(),
+                                )),
                                 _ => None,
                             })
-                        })
-                })
-                .or_else(|| {
-                    // Rust prelude — try both `name` and `name!` so it matches
-                    // both `Some(` and `println(` (the `!` isn't part of the
-                    // word `call_context_at` extracts).
-                    let item = rust_prelude::lookup(&call_name)
-                        .or_else(|| rust_prelude::lookup(&format!("{}!", call_name)))?;
-                    let params = item.params?;
-                    Some((
-                        item.detail.to_string(),
-                        params
-                            .iter()
-                            .map(|s| ParamLabel {
-                                text: s.to_string(),
+                            .or_else(|| {
+                                doc.parsed().nodes.iter().find_map(|n| match n {
+                                    AstNode::Class { name, members, .. } if *name == call_name => {
+                                        members.iter().find_map(|m| match m {
+                                            ClassMember::Constructor { params, .. } => Some((
+                                                format_method_signature(name, params, None),
+                                                params.iter().map(ParamLabel::from_param).collect(),
+                                            )),
+                                            _ => None,
+                                        })
+                                    }
+                                    _ => None,
+                                })
                             })
-                            .collect(),
-                    ))
-                })
-        };
+                    })
+                    .or_else(|| {
+                        // Rust prelude — try both `name` and `name!` so it matches
+                        // both `Some(` and `println(` (the `!` isn't part of the
+                        // word `call_context_at` extracts).
+                        let item = rust_prelude::lookup(&call_name)
+                            .or_else(|| rust_prelude::lookup(&format!("{}!", call_name)))?;
+                        let params = item.params?;
+                        Some((
+                            item.detail.to_string(),
+                            params
+                                .iter()
+                                .map(|s| ParamLabel {
+                                    text: s.to_string(),
+                                })
+                                .collect(),
+                        ))
+                    })
+            };
 
         let Some((label, params)) = info else {
             return Ok(None);
@@ -1592,6 +1591,11 @@ fn completion_items(
             return Ok(Some(items));
         }
     }
+    if let Some(items) =
+        position_to_byte(&doc.text, pos).and_then(|b| infer::module_completions(doc, b))
+    {
+        return Ok(Some(items));
+    }
     // Static member access: `ClassName::<cursor>`.
     if let Some(class_name) = receiver_before_colons(&doc.text, pos) {
         if let Some(items) = static_members_of(doc, &class_name, target) {
@@ -1721,7 +1725,7 @@ fn completion_items(
                     if !exported(export) {
                         continue;
                     }
-                    if let Some(item) = declaration(&module.parsed().nodes, &export)
+                    if let Some(item) = declaration(&module.parsed().nodes, export)
                         .and_then(|node| declaration_completion(&module, node, local))
                     {
                         push(&mut items, item, 2);
@@ -5092,7 +5096,10 @@ test "guard" {
     fn colon_module_access_is_reported_and_fixed() {
         let source = "import js from @json\nfunc void main() {\n    data = js::parse(\"{}\")\n}\n";
         let ds = diagnostics(source);
-        assert!(ds.iter().any(|d| d.message.contains("write `js.parse`")), "{ds:?}");
+        assert!(
+            ds.iter().any(|d| d.message.contains("write `js.parse`")),
+            "{ds:?}"
+        );
         let docs = DocumentMap::default();
         let uri = Url::parse("file:///a.mika").unwrap();
         docs.open(uri.clone(), source.to_string(), 1);
@@ -5104,7 +5111,10 @@ test "guard" {
         };
         let edits = &action.edit.as_ref().unwrap().changes.as_ref().unwrap()[&uri];
         assert_eq!(edits[0].new_text, ".");
-        assert_eq!(edits[0].range, Range::new(Position::new(2, 13), Position::new(2, 15)));
+        assert_eq!(
+            edits[0].range,
+            Range::new(Position::new(2, 13), Position::new(2, 15))
+        );
     }
 
     #[test]

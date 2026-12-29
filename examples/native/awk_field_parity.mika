@@ -1,0 +1,10 @@
+import { awk_field } from @awk
+
+func main() {
+    println(awk_field("um::dois::três", 2, "::") == "dois")
+    println(awk_field("  a\t b   c", 2, " ") == "b")
+    println(awk_field("um→ação", 2, "→") == "ação")
+    println(awk_field("a,,b", 2, ",") == "")
+    println(awk_field("x,y", 0, ",") == "x,y")
+    println(awk_field("x,y", 3, ",") == "")
+}
