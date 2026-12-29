@@ -5,7 +5,7 @@
 `--backend managed` compila um programa Mikasa para código de máquina x86-64 com um runtime com coletor de lixo. Ele aceita classes, closures, coleções, `json`, threads e os módulos da biblioteca padrão. Por enquanto funciona no Windows x64.
 
 ```sh
-mikasa run --backend managed app.mika -- primeiro segundo
+mikasa run --backend managed app.mika -- first second
 mikasa build --backend managed app.mika -o app.exe
 mikasa build --backend managed --gui app.mika -o app.exe
 mikasa test --backend managed app.mika

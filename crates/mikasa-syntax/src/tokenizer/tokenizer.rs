@@ -2323,11 +2323,15 @@ impl Tokenizer {
     }
 
     fn peek(&mut self) -> char {
-        // `chunk_column` is a byte offset.
-        self.chunk
-            .get(self.chunk_column..)
-            .and_then(|rest| rest.chars().nth(1))
-            .unwrap_or_default()
+        // The cursor can point to a continuation byte within a UTF-8 scalar.
+        let mut next = self.chunk_column.saturating_add(1);
+        if next >= self.chunk.len() {
+            return '\0';
+        }
+        while !self.chunk.is_char_boundary(next) {
+            next += 1;
+        }
+        self.chunk[next..].chars().next().unwrap_or_default()
     }
 }
 

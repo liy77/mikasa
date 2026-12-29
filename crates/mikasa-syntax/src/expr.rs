@@ -687,7 +687,10 @@ impl<'a> Parser<'a> {
             if self.editor && matches!(op, "(" | "[" | "*" | "-") && self.starts_line(self.pos) {
                 break;
             }
-            if matches!(op, "(" | "[") && line_statements() && self.starts_line(self.pos) {
+            if matches!(op, "(" | "[")
+                && (self.line_starts.get(self.pos) == Some(&true)
+                    || (line_statements() && self.starts_line(self.pos)))
+            {
                 break;
             }
             // Postfix: call, index, member, path/turbofish.
