@@ -950,7 +950,9 @@ impl ItemParser {
                     message: format!("unknown managed library: {path}"),
                 });
             }
-        } else if path.starts_with('@') && crate::builtin_imports::cargo_adapter_alias(&path).is_none() {
+        } else if path.starts_with('@')
+            && crate::builtin_imports::cargo_adapter_alias(&path).is_none()
+        {
             if let Some(module) = crate::builtin_imports::resolve(&path) {
                 // Explicit built-in utilities must bypass the legacy sibling
                 // fallback. The loader clears this marker when merging them;

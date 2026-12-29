@@ -61,9 +61,9 @@ flags, locks, one-time initialization and channel communication.
 | Backend | Support |
 | --- | --- |
 | Rust transpilation | Real Rust atomics, sharing, threads and synchronization on supported host targets |
-| Astra VM / bytecode | Explicitly rejected |
+| Astra VM (source) | Named bank and synchronization operations |
 | Mikasa Native on Linux/Windows x86-64 | Named atomic bank and native scalar sync APIs below; real OS threads |
-| JIT | Explicitly rejected |
+| JIT | Named operations with a separate instance per worker |
 | Checked ownership / source package | Explicitly rejected |
 
 Ordinary Rust ownership and `Send`/`Sync` checking applies to this host-backed
@@ -128,7 +128,7 @@ execute these operations.
 
 The named bank operations do not expose Rust AtomicInt objects or arbitrary shared
 pointers. They work in native OS threads through the sync API below.
-VM, JIT, checked ownership packages and native source locks do not support
+Checked ownership packages and native source locks do not support
 this AOT bank. Atomic reads, writes and fences remain effectful.
 
 
@@ -181,7 +181,7 @@ metadata has its own inaccessible RW/NX bank and uses SeqCst hardware atomics.
   heap pointers, borrowed references, arbitrary Rust guards, shared file/stream
   state and arbitrary Send/Sync objects are not transferable. There is no
   Rust panic/poisoning model or automatic generic RAII. Native synchronization
-  is effectful and is not supported in JIT, VM, checked ownership or source locks.
+  is effectful and is not supported in checked ownership or source locks.
   The scalar waits yield to the scheduler; fairness/deadlock freedom is not
   guaranteed.
 
@@ -225,3 +225,9 @@ typed Weak<T>, generic mutable Mutex<T> payloads, generic trait dispatch, and
 panic unwinding/poisoning are not yet supported.
 
 [Runnable scoped-owner example](../../examples/native/sync-owners.mika).
+
+## One program for four backends
+
+Use named functions from `@atomic` and `@sync`. Each run has a fresh bank. Workers in the same run share cells. Call `join` on each worker before reading the final value. Generic Rust library types have a separate API.
+
+[atomic_extended.mika](https://github.com/liy77/mikasa/blob/main/examples/native/atomic_extended.mika) · [sync-owners.mika](https://github.com/liy77/mikasa/blob/main/examples/native/sync-owners.mika)

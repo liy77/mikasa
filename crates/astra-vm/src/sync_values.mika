@@ -1,0 +1,40 @@
+// Each worker has its own byte bank. Send immutable values, never handles.
+func void __mikasa_sync_text_store(slot:int, value:str) {
+    n = value.byte_len()
+    _size = native_service(1650,slot,n,0,0)
+    for i in 0..n {
+        _word = native_service(1651,slot,i,value.byte_at(i),0)
+    }
+}
+func str __mikasa_sync_text_load(slot:int) {
+    n = native_service(1652,slot,0,0,0)
+    if n == 0 { return "" }
+    id = native_service(750,n,0,0,0)
+    at = native_service(752,id,0,n,0)
+    for i in 0..n {
+        native_byte_set(at+i,native_service(1653,slot,i,0,0))
+    }
+    value = native_buffer_utf8(at,n)
+    _free = native_service(753,id,0,0,0)
+    return value
+}
+func void __mikasa_sync_vec_int_store(slot:int, value:Vec<int>) {
+    n = value.len()
+    _size = native_service(1650,slot,n,0,0)
+    for i in 0..n {
+        _word = native_service(1651,slot,i,value[i],0)
+    }
+}
+func void __mikasa_sync_vec_bool_store(slot:int, value:Vec<bool>) {
+    n = value.len()
+    _size = native_service(1650,slot,n,0,0)
+    for i in 0..n {
+        if value[i] {
+            _word = native_service(1651,slot,i,1,0)
+        }
+    }
+}
+func int __mikasa_sync_vec_len(slot:int) { return native_service(1652,slot,0,0,0) }
+func int __mikasa_sync_vec_int_get(slot:int, index:int) { return native_service(1653,slot,index,0,0) }
+func bool __mikasa_sync_vec_bool_get(slot:int, index:int) { return native_service(1653,slot,index,0,0) != 0 }
+func void __mikasa_sync_vec_drop(slot:int) { _free = native_service(1654,slot,0,0,0) }

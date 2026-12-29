@@ -1,0 +1,24 @@
+import { Duration, Instant, SystemTime, duration_add, duration_sub, instant_add, instant_duration_since, system_time_duration_since, sleep_duration, now_nanos, now_ms, mono_nanos, mono_ms, now_secs, iso8601, now_iso } from @time
+
+func main() {
+    a = Duration::from_secs(2)
+    b = Duration::from_millis(125)
+    c = Duration::from_nanos(9000)
+    println(duration_add(a,b).as_millis() == 2125)
+    println(duration_sub(a,b).as_millis() == 1875)
+    println(c.as_nanos() == 9000)
+    println(a.as_secs() == 2)
+    start = Instant::now()
+    sleep_duration(c)
+    println(start.elapsed().as_nanos() >= 0)
+    later = instant_add(start,a)
+    println(instant_duration_since(later,start).as_secs() == 2)
+    println(later.duration_since(start).as_secs() == 2)
+    t = SystemTime::now()
+    println(t.since_epoch().as_secs() > 0)
+    println(system_time_duration_since(t,t).as_nanos() == 0)
+    println(mono_ms() >= 0 && mono_nanos() >= 0)
+    println(now_nanos() > 0 && now_ms() > 0 && now_secs() > 0)
+    println(iso8601(0) == "1970-01-01T00:00:00Z")
+    println(now_iso() != "")
+}

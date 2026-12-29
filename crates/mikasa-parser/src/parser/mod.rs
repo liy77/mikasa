@@ -33,10 +33,44 @@ const CHECKED_JSON: &str = include_str!("../../../../std/json_checked.rs");
 const CSV_TEXT: &str = include_str!("../../../../std/csv_text.rs");
 const PQC_NATIVE: &str = include_str!("../../../../std/pqc.rs");
 const KV_NATIVE: &str = include_str!("../../../../std/kv_store.rs");
-const ATOMIC_NATIVE: &str = include_str!("../../../../std/atomic.rs");
+const ATOMIC_NATIVE: &str = concat!(
+    include_str!("../../../../std/atomic.rs"),
+    "\nmod atomic_bank {\n",
+    include_str!("../../../../std/atomic_bank.rs"),
+    "\n}\n"
+);
+static SYNC_SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    include_str!("../../../astra-vm/src/native_sync.mika")
+        .split_once("// Typed Arc slots")
+        .unwrap()
+        .0
+        .replace("yield_now()", "sync_yield()")
+        .replace("mutex_guard(", "take_mutex_guard(")
+        .replace("rwlock_read_guard(", "take_rwlock_read_guard(")
+        .replace("rwlock_write_guard(", "take_rwlock_write_guard(")
+});
 const SYNC_NATIVE: &str = include_str!("../../../../std/sync.rs");
-const CRYPTO_SOURCE: &str = include_str!("../../../../std/crypto.mika");
-const TIME_SOURCE: &str = include_str!("../../../../std/time.mika");
+static TIME_SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    let typed = include_str!("../../../../std/time_native.mika");
+    let (records, rest) = typed
+        .split_once("// Civil-from-days")
+        .expect("typed time definitions");
+    let (_, methods) = rest
+        .split_once("// Associated constructors")
+        .expect("time methods");
+    format!(
+        "{}\n{records}\n// Associated constructors{methods}",
+        include_str!("../../../../std/time.mika")
+    )
+});
+const TIME_HOST: &str = r#"
+fn __astra_time_nonnegative(value:i64)->i64 {assert!(value>=0,"negative time interval");value}
+pub fn mono_nanos()->i64 {
+    static START:std::sync::OnceLock<std::time::Instant>=std::sync::OnceLock::new();
+    START.get_or_init(std::time::Instant::now).elapsed().as_nanos() as i64
+}
+pub fn sleep_nanos(n:i64) {std::thread::sleep(std::time::Duration::from_nanos(__astra_time_nonnegative(n) as u64));}
+"#;
 const FS_SOURCE: &str = include_str!("../../../../std/fs.mika");
 const FS_PORTABLE: &str = concat!(
     include_str!("../../../../std/fs_portable.rs"),
@@ -5910,7 +5944,7 @@ impl Parser {
             "generic_collections" => {
                 Some(("", include_str!("../../../../std/generic_collections.rs")))
             }
-            "sync" => Some(("", SYNC_NATIVE)),
+            "sync" => Some((&SYNC_SOURCE, SYNC_NATIVE)),
             "native_tasks" => Some(("", include_str!("../../../../std/native_tasks.rs"))),
             "native_buffer" => Some((
                 concat!(
@@ -6053,9 +6087,8 @@ impl Parser {
             "text_data" => Some(("", TEXT_DATA_NATIVE)),
             portable_data::NAME => Some((portable_data::SOURCE, "")),
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),
-            "crypto" => Some((CRYPTO_SOURCE, "")),
             "pqc" => Some(("", PQC_NATIVE)),
-            "time" => Some((TIME_SOURCE, "")),
+            "time" => Some((&TIME_SOURCE, TIME_HOST)),
             "fs" => Some((FS_SOURCE, FS_PORTABLE)),
             "ws" => Some((WS_SOURCE, "")),
             "reflect" => Some((REFLECT_SOURCE, "")),
@@ -6088,8 +6121,14 @@ impl Parser {
         // same implementation, adapt only these return type spellings.
         // The Rust compatibility parser distinguishes owned strings from
         // borrowed &str and uses usize for Vec indices and lengths.
-        let source = if mod_name == "native_system" || shared_services::sources(mod_name).is_some()
-        {
+        let source = if mod_name == "csv" {
+            // Preserve the native range contract at the Rust boundary.
+            crs_source.replace("IO<IntRange<0,2>>", "int")
+                .replace("IO<int>", "int")
+                .replace("IntRange<1,2>", "int")
+                .replace("IntRange<4,786432>", "int")
+                .replace("csv_rewrite(maximum: int, report: bool) {", "csv_rewrite(maximum: int, report: bool) {\n    if maximum < 4 || maximum > 786432 { csv_invalid_limit() }")
+        } else if mod_name == "native_system" || shared_services::sources(mod_name).is_some() {
             crs_source
                 .replace("func str ", "func String ")
                 .replace("static str ", "static String ")
@@ -6120,6 +6159,11 @@ impl Parser {
         let raw = sub.parse();
 
         let body = raw.replace("fn main() {}", "").trim_end().to_string();
+        let body = if mod_name == "csv" {
+            body.replace("eprintln(", "eprintln!(\"{}\", ")
+        } else {
+            body
+        };
 
         // Promote module functions to `pub fn` so `mod::{X}` resolves — but
         // ONLY where `pub` is legal. A `fn` inside a `trait` body or a trait
@@ -6136,6 +6180,9 @@ impl Parser {
         const NO_PROMOTE: u8 = 1;
         const STRUCT: u8 = 2;
         let expose_fn = |line: &str| {
+            if line.starts_with("fn __mika_kind(") {
+                return false;
+            }
             let exports = if mod_name == portable_data::NAME {
                 Some(portable_data::EXPORTS)
             } else {
@@ -6232,7 +6279,6 @@ impl Parser {
             "native_system" => &["sysinfo@!=0.37.2+system+disk+network+apple-app-store","serde_json@1","libc@0.2","windows-sys@0.61.2+Win32_Foundation+Win32_System_Threading+Win32_System_SystemInformation+Win32_System_Performance"],
             "http" => &["ureq@2", "serde_json@1"],
             "json" => &["serde_json@1"],
-            "crypto" => &["sha2@0.10", "hmac@0.12"],
             "pqc" => &[
                 "aws-lc-rs@!=1.17.0+non-fips+prebuilt-nasm",
                 "zeroize@=1.9.0",
@@ -6328,7 +6374,17 @@ impl Parser {
             }
         }
         let mut aliases = String::new();
+        if let Some((stream, _, _)) = targets.iter().find(|(name, _, _)| {
+            matches!(name.as_str(), "native_base64" | "csv" | "zlib") && direct.contains(name)
+        }) {
+            aliases.push_str(&format!(
+                "use mikasa_{stream}::{{native_read,native_write}};\n"
+            ));
+        }
         for (name, crs, native) in &targets {
+            if name == "sync" && direct.contains(name) {
+                aliases.push_str("use mikasa_sync::{ArcValue as _, ArcElements as _};\n");
+            }
             let lib = Self::transpile_std_module_lib(name, crs, native);
             self.result.add_std_lib_crate(name, &lib);
             if matches!(name.as_str(), "mika" | "native_tasks") || direct.contains(name) {

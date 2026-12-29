@@ -75,10 +75,13 @@ fn ok(output: Output) -> Vec<u8> {
 fn bundled_module_is_target_checked_and_enforces_typed_limits_and_effects() {
     let work = Work::new();
     work.example();
-    let error = work.astra(&["native", "--target", "windows-x86_64", "-o", "not.exe"]);
-    assert!(!error.status.success());
-    assert!(String::from_utf8_lossy(&error.stderr).contains("csv requires native Linux x86-64"));
-    assert!(!work.0.join("not.exe").exists());
+    // The CLI argument helpers in csv_filter are Linux-specific.
+    work.file(
+        "main.mika",
+        include_str!("../../../examples/native/csv_rewrite.mika"),
+    );
+    ok(work.astra(&["native", "--target", "windows-x86_64", "-o", "csv.exe"]));
+    assert!(fs::read(work.0.join("csv.exe")).unwrap().starts_with(b"MZ"));
 
     for (body, expected) in [
         ("func main() { csv_rewrite(786433, false); }", "argument"),

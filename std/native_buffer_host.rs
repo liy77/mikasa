@@ -32,6 +32,11 @@ pub fn native_move(dest: i64, src: i64, len: i64) {
     with_bank(|b| b.copy_within(range(src, len), dest as usize))
 }
 fn __mika_buffer_decode(at: i64, len: i64) -> String {
+    // The handle was checked by Buffer::to_string. Truncating to zero and
+    // releasing adjacent allocations can move the bank frontier below at.
+    if len == 0 {
+        return String::new();
+    }
     with_bank(|b| {
         std::str::from_utf8(&b[range(at, len)])
             .expect("invalid UTF-8")

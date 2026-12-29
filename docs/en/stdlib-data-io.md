@@ -417,10 +417,11 @@ not executed in this Linux verification.
 | --- | --- | --- | --- | --- |
 | @asm · WAT, Component Model | assemble_wat | assemble_wat | assemble_wat | assemble_wat |
 | Native OS byte-bank I/O, env/process, IPv4 TCP/UDP | Windows x86-64 PE and Linux ELF; bounded byte bank and client sockets [limits](astra-native-streams.md) | Not this API | Not this API | Not this API |
-| Time | Real wall/monotonic clocks, checked sleep, typed Duration/Instant/SystemTime [limits](native-time.md) | Legacy scalar time APIs | New typed helpers not ported | Legacy scalar time APIs |
+| Time · `@time` | Duration, Instant, SystemTime | Duration, Instant, SystemTime | Duration, Instant, SystemTime | Duration, Instant, SystemTime |
 | Generic collections | Open-addressed HashMap/HashSet, circular VecDeque and scalar iterators [limits](native-collections.md) | int/bool scalar lanes | Not verified for this expansion | Rust companion module |
 | Native numeric and collection helpers | Windows PE and Linux ELF executed | Named portable modules | Not verified for this expansion | Seven portable modules |
-| Atomic and synchronization | Seven SeqCst bank functions plus four named relaxed/acquire/release operations and 44 named scalar sync imports; real OS threads, 64 workers, scoped guards and typed Arc; [limits](concurrency.md) | Rejected | Rejected | Rust atomic and generic sync types; named bank functions |
+| Atomics and synchronization | 21 atomic operations, threads, channels and locks | 21 atomic operations, threads, channels and locks | 21 atomic operations, threads, channels and locks | 21 atomic operations, threads, channels and locks |
+| Streams and compression | base64_encode_stream, base64_decode_stream, csv_rewrite, zlib_compress, zlib_decompress | base64_encode_stream, base64_decode_stream, csv_rewrite, zlib_compress, zlib_decompress | base64_encode_stream, base64_decode_stream, csv_rewrite, zlib_compress, zlib_decompress | base64_encode_stream, base64_decode_stream, csv_rewrite, zlib_compress, zlib_decompress |
 | Typed JSON · `json.decode`, `lookup` | `decode`, `lookup`, `kind`, `as_int`, `as_float`, `as_bool`, `as_string`, `array_len`, `object_keys`, `encode` | Ordinary source VM and ordinary VM artifact | Named read operations, including `as_float` and `object_keys` | Supported |
 | CSV in memory · `csv_text` | `parse`, `stringify`, and `normalize` | Ordinary source VM and ordinary VM artifact | Parses and stringifies read-only tables; no matrix construction | Supported |
 | Hosted lookup of one literal CSV cell · `hosted_csv` | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile | Not this profile | Not this profile |
@@ -443,3 +444,21 @@ not executed in this Linux verification.
 ## System services and memory
 
 Use [@system](native_services_system.md) to query the environment or request a permission. Use `@buffer` to share bytes between calls. Use `mikasa run --services main.mika` for Native host access. Permission queries share the host implementation with VM, JIT and generated Rust.
+
+### Checking parity
+
+The test runs the same Mikasa file with each command. It compares expected `@atomic`, `@sync` and `@time` values as well as Base64, CSV and zlib bytes. Use JIT-enabled binaries. Thread tests use named functions.
+
+```sh
+node scripts/test-system-backends.mjs target/debug/mikasa target/debug/astra
+```
+
+### Text and bytes with @crypto
+
+The [crypto_parity.mika](https://github.com/liy77/mikasa/blob/main/examples/native/crypto_parity.mika) example uses the byte services from `@data`. Import the functions by name. `hex_decode` and `base64_decode` return UTF-8 text. Invalid input, non-UTF-8 output and empty input all produce an empty string. Use padded Base64. For arbitrary bytes or distinct errors use `@data` with `@buffer`.
+
+The test accepts example names to run a subset. The first case below checks encodings, digests and HMAC. The second sends a vector to a worker and reuses resources after the last `drop`.
+
+```sh
+node scripts/test-system-backends.mjs target/debug/mikasa target/debug/astra crypto_parity arc_vectors
+```

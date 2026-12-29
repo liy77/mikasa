@@ -131,6 +131,16 @@ fn add_deps(name: &str, selected: &mut HashSet<String>) {
 }
 
 pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> {
+    link_for(program, locked, false)
+}
+
+pub(crate) fn link_host(program: &mut Program, jit: bool) -> Result<bool, String> {
+    // Keep virtual clocks, fixtures and guarded VM time dispatch intact.
+    if !jit && !program.items.iter().filter(|item|is_time(item)).any(|item|
+        matches!(item, Item::Import {kind:ImportKind::Items(names),..} if names.iter().any(|name|!matches!(name.as_str(),"now_ms"|"now_nanos"|"now_secs"|"mono_ms"|"sleep_ms"|"sleep_secs"|"iso8601"|"now_iso")))) {return Ok(false)}
+    link_for(program, false, true)
+}
+fn link_for(program: &mut Program, locked: bool, host: bool) -> Result<bool, String> {
     let imports: Vec<_> = program.items.iter().filter(|item| is_time(item)).collect();
     if imports.is_empty() {
         return Ok(false);
@@ -182,7 +192,7 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
         }
     }
     program.items.retain(|item| !is_time(item));
-    for op in TimeOp::ALL {
+    for (index, op) in TimeOp::ALL.into_iter().enumerate() {
         if !selected.contains(op.export()) {
             continue;
         }
@@ -197,6 +207,24 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
         } else {
             "int"
         };
+        if host {
+            let arg = if parameters.is_empty() { "0" } else { "value" };
+            let prefix = if result == "void" {
+                "_used = "
+            } else {
+                "return "
+            };
+            let mut wrapper = parse_program(&format!(
+                "func {result} {}({parameter_text}) {{ {prefix}native_service({},{arg},0,0,0) }}",
+                op.export(),
+                1640 + index
+            ));
+            if !wrapper.errors.is_empty() {
+                return Err(format!("invalid hosted time operation {}", op.export()));
+            }
+            program.items.append(&mut wrapper.items);
+            continue;
+        }
         let mut wrapper = parse_program(&format!(
             "func {result} {}({parameter_text}) {{}}",
             op.export()

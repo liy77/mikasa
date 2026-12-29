@@ -24,6 +24,7 @@ use wasmtime::{Caller, Config, Engine, Linker, Module, Store, Strategy, Trap, Ty
 pub struct JitProgram {
     store: Store<Host>,
     entry: TypedFunc<(), i64>,
+    workers: Option<wasmtime::InstancePre<Host>>,
 }
 
 struct Host {
@@ -47,6 +48,7 @@ impl JitProgram {
         if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
             return Err("direct foreign Rust/Wasm imports are not supported by the JIT".into());
         }
+        crate::portable_host::link(&mut resolved.program, true)?;
         let allow_collection_reads = text::prepare(&mut resolved.program)?;
         let checked = native_contract::prepare_jit(resolved.program, allow_collection_reads)?;
         Self::compile_checked(&checked)
@@ -136,7 +138,14 @@ impl JitProgram {
         let entry = instance
             .get_typed_func::<(), i64>(&mut store, "run")
             .map_err(|e| format!("JIT entry: {e:#}"))?;
-        Ok(Self { store, entry })
+        let workers = if checked.items.iter().any(|item| matches!(item,mikasa_syntax::program::Item::Function{name,..} if name=="__mikasa_dispatch")) {
+            Some(linker.instantiate_pre(&module).map_err(|e|e.to_string())?)
+        } else {None};
+        Ok(Self {
+            store,
+            entry,
+            workers,
+        })
     }
 
     /// Invoke the same machine-code entry with a new, finite fuel budget.
@@ -145,6 +154,38 @@ impl JitProgram {
             return Err("fuel must be positive".into());
         }
         self.store.set_fuel(fuel).map_err(|e| e.to_string())?;
+        if let Some(pre) = self.workers.clone() {
+            let strings = self.store.data().strings.clone();
+            let engine = self.store.engine().clone();
+            self.store
+                .data_mut()
+                .gateway
+                .portable
+                .register(std::sync::Arc::new(move |session| {
+                    let mut worker = Store::new(
+                        &engine,
+                        Host {
+                            strings: strings.clone(),
+                            vectors: Heap::default(),
+                            gateway: Default::default(),
+                            text: Default::default(),
+                            docs: Default::default(),
+                            csv: Default::default(),
+                            hosted_output: None,
+                        },
+                    );
+                    worker.data_mut().gateway.portable = session;
+                    worker.set_fuel(fuel).map_err(|e| e.to_string())?;
+                    let instance = pre.instantiate(&mut worker).map_err(|e| e.to_string())?;
+                    let entry = instance
+                        .get_typed_func::<(), i64>(&mut worker, "run")
+                        .map_err(|e| e.to_string())?;
+                    entry
+                        .call(&mut worker, ())
+                        .map_err(|e| format!("JIT worker: {e:#}"))?;
+                    worker.data().gateway.portable.output()
+                }));
+        }
         let output = self.entry.call(&mut self.store, ());
         // This also handles unwinding from guest traps or a depleted fuel
         // budget. Subsequent executions cannot observe a failed run's heap.

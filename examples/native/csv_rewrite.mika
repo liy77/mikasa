@@ -1,0 +1,4 @@
+import { csv_rewrite } from @csv
+func main() {
+    code = csv_rewrite(4096, false)
+}

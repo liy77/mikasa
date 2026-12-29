@@ -1,0 +1,28 @@
+import { mutex_lock, mutex_get, mutex_set, mutex_unlock, rwlock_read, rwlock_write, rwlock_add, once_set, once_get, channel_try_send, channel_recv, channel_close, channel_is_closed, arc_new, arc_clone, arc_drop, arc_get, current_thread_id, yield_now } from @sync
+
+func main() {
+    mutex_lock(0)
+    mutex_set(0,42)
+    println(mutex_get(0) == 42)
+    mutex_unlock(0)
+    rwlock_write(1,4)
+    rwlock_add(1,5)
+    println(rwlock_read(1) == 9)
+    println(once_set(0,7))
+    println(!once_set(0,8))
+    println(once_get(0) == 7)
+    println(channel_try_send(0,11))
+    match channel_recv(0) {
+        Ok(v) => { println(v == 11) },
+        Err(_) => { println(false) },
+    }
+    channel_close(0)
+    println(channel_is_closed(0))
+    value = arc_new(42)
+    copy = arc_clone(value)
+    arc_drop(value)
+    println(arc_get(copy) == 42)
+    arc_drop(copy)
+    yield_now()
+    println(current_thread_id() > 0)
+}

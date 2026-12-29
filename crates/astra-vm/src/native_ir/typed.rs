@@ -154,6 +154,7 @@ pub(crate) enum TextOp {
     TakeFsList,
     FsListLen,
     FsListGet,
+    Concat,
 }
 
 impl TextOp {
@@ -201,10 +202,12 @@ impl TextOp {
         Self::TakeFsList,
         Self::FsListLen,
         Self::FsListGet,
+        Self::Concat,
     ];
 
     pub(crate) fn symbol(self) -> &'static str {
         match self {
+            Self::Concat => "<jit text concat>",
             Self::Count => "<jit text count>",
             Self::Slice => "<jit text slice>",
             Self::Encode => "<jit UTF-8 encode>",
@@ -681,6 +684,14 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
             ),
             ExprKind::Binary { op, lhs, rhs } => {
                 let lhs = self.expr(lhs)?;
+                if self.layout.is_jit() && lhs.ty == T::Str && *op == BinOp::Add {
+                    let rhs = self.expect(rhs, T::Str, "text concatenation")?;
+                    self.has_text_data = true;
+                    return Ok(Expr {
+                        ty: T::Str,
+                        kind: N::TextData(TextOp::Concat, vec![lhs, rhs]),
+                    });
+                }
                 if self.native_text && lhs.ty == T::Str && *op == BinOp::Add {
                     let rhs = self.expect(rhs, T::Str, "native text concatenation")?;
                     return Ok(Expr {

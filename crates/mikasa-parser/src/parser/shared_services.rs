@@ -59,8 +59,24 @@ macro_rules! codec {
     };
 }
 
+const STREAM:&str=concat!(
+    "use mikasa_native_buffer::{native_move,native_buffer_fill,native_byte_get,native_byte_set,with_bank};\nmod stream {\n",
+    include_str!("../../../../std/stream_host.rs"),
+    r#"
+}
+fn csv_invalid_limit()->!{panic!("csv_rewrite expects a record limit in 4..=786432")}
+pub fn native_read(at:i64,len:i64)->i64{with_bank(|bank|stream::read(bank,at,len).unwrap())}
+pub fn native_write(at:i64,len:i64){with_bank(|bank|stream::write(bank,at,len).unwrap())}
+fn native_base64_pairs(src:i64,dst:i64,n:i64,table:i64){with_bank(|bank|stream::pairs(bank,src,dst,n,table,false).unwrap());}
+fn native_base64_unpairs(src:i64,dst:i64,n:i64,table:i64)->i64{with_bank(|bank|stream::pairs(bank,src,dst,n,table,true).unwrap())}
+"#
+);
+
 pub(super) fn sources(name: &str) -> Option<Sources> {
     match name {
+        "native_base64"=>Some((include_str!("../../../../std/native/base64.mika"),STREAM)),
+        "csv"=>Some((include_str!("../../../../std/native/csv.mika"),STREAM)),
+        "zlib"=>Some((include_str!("../../../../std/native/zlib.mika"),STREAM)),
         "native_math" => Some((
             concat!(include_str!("../../../../std/math_geometry.mika"),"\n",facade!("math")),
             binding!(concat!(host!("math"),
@@ -90,6 +106,7 @@ pub(super) fn sources(name: &str) -> Option<Sources> {
         "native_cpu" => Some((facade!("cpu"),binding!(concat!(
             "mod cpu_platform {\n",include_str!("../../../astra-vm/src/cpu_platform.rs"),"\n}\n",host!("cpu")),
             "cpu::CpuState","if op==705 && args==[50,0,0,0] { std::thread::sleep(std::time::Duration::from_millis(50)); 0 } else { state.invoke(op,args,bank).unwrap() }"))),
+        "crypto" => Some((include_str!("../../../../std/crypto.mika"),sources("native_data")?.1)),
         "native_data" => Some((facade!("data"),binding!(concat!(codec!(),host!("data")),"()","data::invoke(op,args,bank).unwrap()"))),
         "native_zip" => Some((facade!("zip"),binding!(concat!(codec!(),host!("compression"),host!("zip")),"()","zip::invoke(op,args,bank).unwrap()"))),
         "native_zlib_fast" => Some((facade!("zlib_fast"),binding!(concat!(codec!(),host!("compression")),"()","compression::invoke(op,args,bank).unwrap()"))),
@@ -139,7 +156,7 @@ pub(super) fn deps(name: &str) -> &'static [&'static str] {
         "native_gpu" => &["wgpu@!=0.19.4+wgsl+dx12+metal","pollster@=0.3.0"],
         "native_formats" => &["quick-xml@0.40.1","toml@!1.1.2+std+serde+parse+display","serde_json@1"],
         "native_io" => &["libc@0.2"],
-        "native_data" => &["sha2@0.10","hmac@0.12","aws-lc-rs@!=1.17.0+non-fips+prebuilt-nasm","curve25519-dalek@!4+digest+zeroize","miniz_oxide@=0.8.9","zlib-rs@=0.6.10"],
+        "native_data" | "crypto" => &["sha2@0.10","hmac@0.12","aws-lc-rs@!=1.17.0+non-fips+prebuilt-nasm","curve25519-dalek@!4+digest+zeroize","miniz_oxide@=0.8.9","zlib-rs@=0.6.10"],
         "native_zip" | "native_zlib_fast" => &["miniz_oxide@=0.8.9","zlib-rs@=0.6.10","libdeflater@=1.27.1"],
         "native_mqtt" => &["rumqttc@!=0.25.1+use-rustls-no-provider","rustls@!0.23+ring+std+tls12","webpki-roots@1"],
         "native_ws" => &["tungstenite@!=0.30.0+handshake","rustls@!0.23+ring+std+tls12","webpki-roots@1","url@2"],

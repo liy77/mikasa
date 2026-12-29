@@ -146,6 +146,16 @@ pub(super) fn host_call(
             fs_call(&mut caller, op, first, second, third)
         }
         TextOp::FsListLen => Ok(caller.data().docs.get_keys(first)?.len() as i64),
+        TextOp::Concat => {
+            let size = get(caller.data(), first)?
+                .len()
+                .saturating_add(get(caller.data(), second)?.len());
+            charge(&mut caller, size)?;
+            let mut value = String::with_capacity(size);
+            value.push_str(get(caller.data(), first)?);
+            value.push_str(get(caller.data(), second)?);
+            caller.data_mut().text.own(value)
+        }
         TextOp::FsListGet => {
             let size = caller.data().docs.key(first, second)?.len();
             charge(&mut caller, size)?;
@@ -465,6 +475,7 @@ fn declaration(op: TextOp) -> Item {
         TextOp::FsRead | TextOp::FsList => vec![Type::Str, Type::Int],
         TextOp::FsWrite => vec![Type::Str, Type::Str],
         TextOp::FsListLen => vec![names()],
+        TextOp::Concat => vec![Type::Str, Type::Str],
         TextOp::FsListGet => vec![names(), Type::Int],
         TextOp::Decode | TextOp::StableUnique => vec![Type::Vec(Box::new(Type::Int))],
         _ => vec![Type::Int],
@@ -499,7 +510,7 @@ fn declaration(op: TextOp) -> Item {
                 span,
             ))),
         ),
-        TextOp::FsListGet => (
+        TextOp::Concat | TextOp::FsListGet => (
             Type::Str,
             literal(Literal::Str(StrTemplate {
                 parts: vec![StrPart::Lit(String::new())],

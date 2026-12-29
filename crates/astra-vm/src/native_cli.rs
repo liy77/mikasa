@@ -6,7 +6,7 @@ mod csv_text;
 mod fs;
 mod json;
 mod text_data;
-mod time;
+pub(crate) mod time;
 
 use crate::native::{self, NativeArtifact, Target};
 use crate::native_arm64 as object;

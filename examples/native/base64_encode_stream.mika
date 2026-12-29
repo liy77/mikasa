@@ -1,0 +1,4 @@
+import { base64_encode_stream } from @base64
+func main() {
+    base64_encode_stream()
+}

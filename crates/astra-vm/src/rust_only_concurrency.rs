@@ -1,5 +1,5 @@
 //! Reserved concurrency modules: generic Rust types versus sealed native
-//! scalar APIs. Other Astra execution modes reject these imports.
+//! scalar APIs. Named imports are linked before interpretation or JIT compilation.
 use mikasa_syntax::{
     ast::Span,
     program::{ImportKind, Item},
@@ -13,9 +13,9 @@ pub(crate) fn module_name(path: &str) -> Option<&str> {
 
 pub(crate) fn diagnostic(module: &str) -> String {
     if module == "atomic" {
-        "this `atomic` import requires the Mikasa Rust backend; direct native only accepts named atomic bank functions, and VM, JIT and checked ownership do not support atomic imports".into()
+        "this `atomic` import requires the Mikasa Rust backend; Native, VM and JIT accept named atomic bank functions outside checked ownership".into()
     } else {
-        format!("generic `{module}` imports require the Mikasa Rust backend; direct AOT supports named native scalar sync functions; VM, JIT and checked ownership reject concurrency imports")
+        format!("generic `{module}` imports require the Mikasa Rust backend; Native, VM and JIT support named synchronization functions outside checked ownership")
     }
 }
 
@@ -32,7 +32,7 @@ pub(crate) fn find_import(items: &[Item]) -> Option<(&str, Span)> {
 }
 
 /// Checked standalone x86-64 subset. These operations are sealed by the
-/// native CLI: ordinary VM, bytecode, JIT and owned programs never link them.
+/// native CLI: VM and JIT link the public names through portable_host.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NativeAtomicOp {
     Load,

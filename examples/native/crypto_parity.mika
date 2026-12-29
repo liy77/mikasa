@@ -1,0 +1,14 @@
+import { base64_encode, base64_decode, hex_encode, hex_decode, sha256, sha512, hmac_sha256, crc32 } from @crypto
+
+func main() {
+    println(base64_encode("abc") == "YWJj")
+    println(base64_decode("YQ==") == "a")
+    println(hex_encode("abc") == "616263")
+    println(hex_decode("616263") == "abc")
+    println(sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+    println(sha512("abc").byte_len() == 128)
+    println(hmac_sha256("key","The quick brown fox jumps over the lazy dog") == "f7bc83f430538424b13298e6aa6fb143ef4d59a14946175997479dbc2d1a3cd8")
+    println(crc32("123456789") == 3421780262)
+    println(hex_decode("xy") == "")
+    println(base64_decode(base64_encode("ação")) == "ação")
+}

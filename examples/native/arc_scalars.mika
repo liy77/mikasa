@@ -1,0 +1,39 @@
+import { Arc, spawn_arc, join, barrier_wait } from @sync
+func int number(a:Arc<int>) {
+    barrier_wait(0,2)
+    return a.get()+1
+}
+func int flag(a:Arc<bool>) {
+    if a.get() { return 9 }
+    return 0
+}
+func int words(a:Arc<string>) {
+    barrier_wait(1,2)
+    if a.get()=="hello worker" { return 99 }
+    return 0
+}
+func main() {
+    a: Arc<int> = Arc::new(40)
+    b = a.clone()
+    worker=spawn_arc(a,number)
+    drop(a)
+    println(b.get())
+    drop(b)
+    barrier_wait(0,2)
+    println(join(worker))
+    c: Arc<bool> = Arc::new(true)
+    other=spawn_arc(c,flag)
+    drop(c)
+    println(join(other))
+    text: Arc<string> = Arc::new("hello " + "worker")
+    task=spawn_arc(text,words)
+    drop(text)
+    barrier_wait(1,2)
+    println(join(task))
+    for n in 0..50 {
+        x: Arc<int> = Arc::new(n)
+        y = x.clone()
+        if y.get()!=n { println("bad") }
+    }
+    println(true)
+}
