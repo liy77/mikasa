@@ -119,7 +119,7 @@ func int __mika_quic_output(handle: int, kind: int, op: int, data: Buffer, timeo
     if op == 415 && capacity == 0 { return -3 }
     at = __mika_buffer_base(data,capacity)
     count = native_service(op,handle,at,capacity,timeout_ms)
-    if count >= 0 && trim { _truncated = native_service(754,data.handle,count,0,0) }
+    if count >= 0 && trim { _truncated = native_service(754,data.handle,count,0,0); }
     return count
 }
 

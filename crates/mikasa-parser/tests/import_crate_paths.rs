@@ -102,14 +102,17 @@ fn reserved_imports_emit_canonical_rust_modules() {
     assert!(!rust.contains("@std"), "{rust}");
 }
 #[test]
-fn reserved_unknown_and_astra_service_do_not_become_external_crates() {
-    for (module, message) in [
-        ("@quic", "requires Astra"),
-        ("@unregistered", "unknown Mikasa built-in library"),
-    ] {
-        let rust = transpile(&format!("import {{ quic_client }} from {module}\n"));
-        assert!(rust.contains(message), "{rust}");
-    }
+fn reserved_unknown_does_not_become_external_crate() {
+    let rust = transpile("import { quic_client } from @unregistered\n");
+    assert!(rust.contains("unknown Mikasa built-in library"), "{rust}");
+}
+#[test]
+fn quic_uses_the_bundled_backend() {
+    let rust = transpile("import { quic_client } from @quic\n");
+    assert!(
+        rust.contains("mikasa_native_quic") && !rust.contains("compile_error!"),
+        "{rust}"
+    );
 }
 #[test]
 fn named_import_aliases_are_not_casts_and_preserve_original_exports() {

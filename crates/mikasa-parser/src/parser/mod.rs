@@ -7,6 +7,7 @@ use mikasa_syntax::tokenizer::{
 use mikasa_syntax::{old_names, portable_data, portable_std};
 use std::collections::HashSet;
 use std::vec;
+mod shared_services;
 
 /// The Mikasa source for the embedded `cstd` standard library, baked into
 /// the compiler at build time. Updates to `std/cstd.crs` ship with the
@@ -5809,6 +5810,16 @@ impl Parser {
         self.result.std_lib_crates()
     }
 
+    pub fn service_dependencies(name: &str) -> &'static [&'static str] {
+        match name {
+            "native_http" => &["native_buffer", "native_tls"],
+            "native_ws" => &["native_buffer", "native_events"],
+            "native_system" => &["native_buffer"],
+            _ if shared_services::sources(name).is_some() => &["native_buffer"],
+            _ => &[],
+        }
+    }
+
     /// External crate deps (pinned `name@version`) a std module's crate needs,
     /// for that crate's own `Cargo.toml`.
     pub fn std_module_crate_dependencies(name: &str) -> &'static [&'static str] {
@@ -5857,6 +5868,7 @@ impl Parser {
                 | "native_events"
                 | "native_browser"
         ) || portable_std::module(name).is_some()
+            || shared_services::sources(name).is_some()
     }
 
     /// (crs surface, native helpers) for a native std module name.
@@ -6009,7 +6021,7 @@ impl Parser {
                     "fn native_math_to_bits64(value: f64) -> i64 { value.to_bits() as i64 }",
                 )
             }),
-            _ => portable_std::module(name).map(|library| (library.source, "")),
+            _ => shared_services::sources(name).or_else(||portable_std::module(name).map(|library| (library.source, ""))),
         }
     }
 
@@ -6027,10 +6039,14 @@ impl Parser {
         // same implementation, adapt only these return type spellings.
         // The Rust compatibility parser distinguishes owned strings from
         // borrowed &str and uses usize for Vec indices and lengths.
-        let source = if mod_name == "native_system" {
+        let source = if mod_name == "native_system" || shared_services::sources(mod_name).is_some()
+        {
             crs_source
                 .replace("func str ", "func String ")
                 .replace("static str ", "static String ")
+                .replace("    str ", "    String ")
+                .replace("return \"\"", "return String::new()")
+                .replace("size = ids.len()", "size = __mika_count(ids.len())")
         } else if mod_name == "native_buffer" {
             crs_source
                 .replace("str to_string(", "String to_string(")
@@ -6189,7 +6205,8 @@ impl Parser {
                 "quick-xml@0.40.1",
             ],
             // Those of crates/mikasa-http and crates/mikasa-ai.
-            "native_ai" => &[
+            "native_ai" | "native_tls" => &[
+                "httparse@1.10",
                 "reqwest@!0.13.4+rustls-no-provider+http2+gzip+system-proxy",
                 "rustls@!0.23+ring+std+tls12",
                 "rustls-native-certs@0.8",
@@ -6219,7 +6236,7 @@ impl Parser {
                 "crossterm@!=0.29.0+events+windows",
                 "unicode-width@=0.2.2",
             ],
-            _ => &[],
+            _ => shared_services::deps(name),
         }
     }
 
@@ -6250,18 +6267,22 @@ impl Parser {
                 targets.push(("native_tasks".to_string(), crs, native));
             }
         }
-        if targets.iter().any(|(name, _, _)| name == "native_system")
-            && !targets.iter().any(|(name, _, _)| name == "native_buffer")
-        {
-            if let Some((crs, native)) = Self::std_module_sources("native_buffer") {
-                targets.push(("native_buffer".to_string(), crs, native));
+        let mut dependencies = Vec::new();
+        for (name, _, _) in &targets {
+            dependencies.extend(Self::service_dependencies(name));
+        }
+        for name in dependencies {
+            if !targets.iter().any(|(existing, _, _)| existing == name) {
+                let (source, native) =
+                    Self::std_module_sources(name).expect("bundled service dependency");
+                targets.push((name.to_string(), source, native));
             }
         }
         let mut aliases = String::new();
         for (name, crs, native) in &targets {
             let lib = Self::transpile_std_module_lib(name, crs, native);
             self.result.add_std_lib_crate(name, &lib);
-            if name != "native_buffer" || direct.contains(name) {
+            if matches!(name.as_str(), "mika" | "native_tasks") || direct.contains(name) {
                 aliases.push_str(&format!("use mikasa_{name} as {name};\n"));
             }
         }
@@ -6988,30 +7009,35 @@ fn is_chain_breaker(kind: TokenKind, value: &str) -> bool {
 }
 
 /// The engine of `@ai` as one file for a generated project: its crates become modules of it.
+fn http_source() -> String {
+    let mut http = include_str!("../../../../crates/mikasa-http/src/lib.rs").to_owned();
+    for (name, source) in [
+        (
+            "direct",
+            include_str!("../../../../crates/mikasa-http/src/direct.rs"),
+        ),
+        (
+            "quic_client",
+            include_str!("../../../../crates/mikasa-http/src/quic_client.rs"),
+        ),
+        (
+            "secure",
+            include_str!("../../../../crates/mikasa-http/src/secure.rs"),
+        ),
+    ] {
+        let (declared, inline) = (
+            format!("mod {name};"),
+            format!("mod {name} {{\n{source}\n}}"),
+        );
+        assert!(http.contains(&declared), "@http has no module {name}");
+        http = http.replacen(&declared, &inline, 1);
+    }
+    http.replace("#[cfg(test)]\nmod tests;", "")
+}
+
 fn native_ai_source() -> &'static str {
     static WHOLE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let mut http = include_str!("../../../../crates/mikasa-http/src/lib.rs").to_owned();
-        for (name, source) in [
-            (
-                "direct",
-                include_str!("../../../../crates/mikasa-http/src/direct.rs"),
-            ),
-            (
-                "quic_client",
-                include_str!("../../../../crates/mikasa-http/src/quic_client.rs"),
-            ),
-            (
-                "secure",
-                include_str!("../../../../crates/mikasa-http/src/secure.rs"),
-            ),
-        ] {
-            let (declared, inline) = (
-                format!("mod {name};"),
-                format!("mod {name} {{\n{source}\n}}"),
-            );
-            assert!(http.contains(&declared), "@http has no module {name}");
-            http = http.replacen(&declared, &inline, 1);
-        }
+        let http = http_source();
         let mut all = String::from(
             "mod engine {\n#![allow(dead_code, unused_imports, non_snake_case, deprecated)]\n",
         );

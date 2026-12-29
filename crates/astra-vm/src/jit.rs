@@ -175,6 +175,24 @@ impl JitProgram {
 /// Shared CLI entry. Durations are wall time; execution includes guest output
 /// and fuel reset. No Cargo/rustc subprocess is invoked.
 pub fn run(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(), String> {
+    // The Mikasa CLI itself runs inside Tokio. Synchronous guest services
+    // such as QUIC own a runtime and cannot block the compiler's executor.
+    // Keep the entire guest (including thread-affine resources) on one thread.
+    if tokio::runtime::Handle::try_current().is_ok() {
+        return std::thread::scope(|scope| {
+            std::thread::Builder::new()
+                .name("mikasa-jit".into())
+                .stack_size(16 * 1024 * 1024)
+                .spawn_scoped(scope, || run_session(path,repeat,fuel,timings))
+                .map_err(|e| format!("could not start JIT worker: {e}"))?
+                .join()
+                .map_err(|_| "JIT worker panicked".to_owned())?
+        });
+    }
+    run_session(path, repeat, fuel, timings)
+}
+
+fn run_session(path: &Path, repeat:u32, fuel:u64, timings:bool) -> Result<(),String> {
     if !(1..=10_000).contains(&repeat) || fuel == 0 {
         return Err("repeat must be 1..=10000 and fuel must be positive".into());
     }

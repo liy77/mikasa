@@ -19,16 +19,16 @@ fn range(start: i64, len: i64) -> std::ops::Range<usize> {
             .checked_add(usize::try_from(len).expect("negative byte count"))
             .expect("invalid byte extent")
 }
-fn native_byte_get(at: i64) -> i64 {
+pub fn native_byte_get(at: i64) -> i64 {
     with_bank(|b| b[at as usize] as i64)
 }
-fn native_byte_set(at: i64, value: i64) {
+pub fn native_byte_set(at: i64, value: i64) {
     with_bank(|b| b[at as usize] = u8::try_from(value).expect("invalid byte"))
 }
-fn native_buffer_fill(at: i64, len: i64, value: i64) {
+pub fn native_buffer_fill(at: i64, len: i64, value: i64) {
     with_bank(|b| b[range(at, len)].fill(u8::try_from(value).expect("invalid byte")))
 }
-fn native_move(dest: i64, src: i64, len: i64) {
+pub fn native_move(dest: i64, src: i64, len: i64) {
     with_bank(|b| b.copy_within(range(src, len), dest as usize))
 }
 fn __mika_buffer_decode(at: i64, len: i64) -> String {
@@ -39,7 +39,7 @@ fn __mika_buffer_decode(at: i64, len: i64) -> String {
     })
 }
 
-fn __mika_count(n: usize) -> i64 {
+pub fn __mika_count(n: usize) -> i64 {
     i64::try_from(n).expect("byte count out of range")
 }
 fn __mika_index(i: i64) -> usize {

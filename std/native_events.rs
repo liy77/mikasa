@@ -123,7 +123,7 @@ impl EventBinary {
 }
 #[derive(Clone, Copy, Debug)]
 pub struct EventEmitter {
-    handle: i64,
+    pub handle: i64,
 }
 #[allow(non_snake_case)]
 impl EventEmitter {
@@ -347,5 +347,24 @@ impl EventSubscription {
         let text = event.text();
         event.close();
         text
+    }
+}
+
+// Shared with @ws. A subscription must see events from the same broker.
+#[derive(Clone, Copy, Debug)]
+pub struct Event {
+    pub status: i64,
+    pub source: i64,
+    pub code: i64,
+    pub name_length: i64,
+}
+#[doc(hidden)]
+pub fn __attach_ws(handle: i64) -> i64 {
+    EVENTS.lock().map(|mut e| e.attach_ws(handle)).unwrap_or(-3)
+}
+#[doc(hidden)]
+pub fn __ws_result(op: i64, args: [i64; 4], result: i64, bank: &[u8]) {
+    if let Ok(mut events) = EVENTS.lock() {
+        events.ws_result(op, args, result, bank);
     }
 }

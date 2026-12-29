@@ -1,5 +1,7 @@
 //! Transpile standalone files and wire their generated Rust modules.
 
+#[path = "files_lson.rs"]
+mod files_lson;
 use colored::Colorize;
 use std::{fs, path};
 
@@ -178,8 +180,12 @@ pub fn compile(
             // with `+feature` segments and `!` before the version to select
             // only explicit features.
             let mut deps_section = String::new();
-            if name == "native_system" {
-                deps_section.push_str("mikasa_native_buffer = { path = \"../native_buffer\" }\n");
+            for dep in parser::Parser::service_dependencies(name) {
+                deps_section.push_str(&format!("mikasa_{dep} = {{ path = \"../{dep}\" }}\n"));
+            }
+            if name == "native_formats" {
+                files_lson::emit(&rust_root);
+                deps_section.push_str("lson = { path = \"../lson\" }\n");
             }
             if name == "native_effect" {
                 deps_section.push_str("mikasa_native_tasks = { path = \"../native_tasks\" }\n");
