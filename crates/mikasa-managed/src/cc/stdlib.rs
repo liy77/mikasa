@@ -72,7 +72,7 @@ pub fn sources(module: &str) -> Vec<Source> {
 /// Sources a library needs internally.
 pub fn deps(module: &str) -> Vec<Source> {
     let mut out = Vec::new();
-    if module.starts_with("native_") || matches!(module, "fs" | "kv" | "json") {
+    if module.starts_with("native_") || matches!(module, "fs" | "kv" | "json" | "crypto") {
         out.extend(
             builtin_catalog::service_sources("native_buffer")
                 .into_iter()
