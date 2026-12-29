@@ -60,6 +60,11 @@ pub fn keywords() -> &'static [Entry] {
     &LEXICON.keywords
 }
 
+/// Primitive Mikasa types, for completion.
+pub fn types() -> &'static [Entry] {
+    &LEXICON.types
+}
+
 /// Build the hover markdown for a keyword or primitive type, identical in
 /// shape to what the MUI extension renders: a ```mikasa signature block plus
 /// the description. Returns `None` for words not in the lexicon.

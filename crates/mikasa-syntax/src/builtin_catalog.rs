@@ -63,6 +63,83 @@ pub fn get(name: &str) -> Option<&'static Library> {
     LIBRARIES.get(builtin_imports::bundled_module(name).unwrap_or(name))
 }
 
+/// Every embedded library source of `module`, primary declarations first.
+/// Lets the editor show members and open declarations that the summary
+/// catalogue does not track.
+pub fn sources(module: &str) -> Vec<String> {
+    let module = builtin_imports::bundled_module(module).unwrap_or(module);
+    let label_file = |contract: &SourceModule| {
+        contract
+            .label
+            .strip_prefix("bundled std/")
+            .filter(|file| source(file).is_some())
+            .map(str::to_owned)
+    };
+    let mut files: Vec<String> = Vec::new();
+    let mut push = |file: String| {
+        if !files.contains(&file) && source(&file).is_some() {
+            files.push(file);
+        }
+    };
+    match module {
+        "native_buffer" => label_file(&BUFFER_OBJECT).into_iter().for_each(&mut push),
+        "native_math" => label_file(&GEOMETRY_MATH).into_iter().for_each(&mut push),
+        _ => {}
+    }
+    for (owner, easy) in EASY_SERVICES {
+        if *owner == module || (module == "native_ws" && *owner == "native_events") {
+            label_file(easy).into_iter().for_each(&mut push);
+        }
+    }
+    for contract in SERVICE_MODULES.iter().chain(NATIVE_MODULES) {
+        if contract.name == module || (module == "json" && contract.name == "native_formats") {
+            label_file(contract).into_iter().for_each(&mut push);
+        }
+    }
+    let extras: &[&str] = match module {
+        "url" => &["url_checked.mika"],
+        "fs" => &["native_easy_io.mika", "fs_native.mika", "fs_portable.rs"],
+        "time" => &["time_native.mika"],
+        "json" => &[
+            "native_easy_formats.mika",
+            "json_native.mika",
+            "json_checked.rs",
+        ],
+        "kv" => &["native_kv.mika"],
+        "sync" => &["astra_native_sync.mika"],
+        _ => &[],
+    };
+    for extra in extras {
+        push((*extra).to_owned());
+    }
+    let primary = match module {
+        "mika" => "cstd",
+        "kv" => "kv_store",
+        "native_base64" => "native/base64",
+        "zlib" => "native/zlib",
+        "csv" => "native/csv",
+        other => other,
+    };
+    push(format!("{primary}.mika"));
+    push(format!("{primary}.rs"));
+    if let Some(portable) = portable_std::module(module) {
+        if let Some(file) = portable.label.strip_prefix("bundled std/") {
+            push(file.to_owned());
+        }
+    }
+    files
+}
+
+/// Embedded contents of a file named by [`sources`].
+pub fn source_text(file: &str) -> Option<&'static str> {
+    source(file)
+}
+
+/// Class methods parsed from an embedded source.
+pub fn class_methods(code: &str, class: Span, name: &str) -> BTreeMap<String, ManagedMethod> {
+    managed_class_methods(code, class, name)
+}
+
 pub fn documentation(name: &str) -> String {
     let canonical = builtin_imports::bundled_module(name).unwrap_or(name);
     let backend = if canonical == "native_gpu" {

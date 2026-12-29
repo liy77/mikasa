@@ -2,6 +2,10 @@
 
 [English](../en/whats-new.md)
 
+## Ajuda mais completa no editor
+
+O `mikasa-lsp` mostra os membros das classes de bibliotecas no hover, completa variáveis locais e importações de outros módulos e leva até as definições dessas importações. Veja [suporte no editor](project-cli.md).
+
 ## Serviços nativos compartilhados
 
 TCP/UDP IPv4/IPv6 e DNS, I/O, MQTT 3.1.1, QUIC, TLS, HTTP(S), criptografia, codecs e sistema compartilham o mesmo runtime nas rotas VM, JIT e AOT hospedada. A rota AOT emite código de máquina e usa o runtime acompanhante. [Guia e limites](native-services.md).

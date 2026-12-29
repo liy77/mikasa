@@ -31,6 +31,8 @@ use tower_lsp::{Client, LanguageServer};
 
 use crate::docs::{position_to_char, Document, DocumentMap};
 use crate::imports;
+use crate::library_info;
+use crate::locals;
 use crate::rust_prelude;
 use crate::stdlib_methods;
 
@@ -204,7 +206,13 @@ fn source_diagnostics_with_importer(
     let comptime_expansion = macro_selected
         .as_ref()
         .and_then(|selected| mikasa_syntax::comptime::lower_source_mapped(selected).ok());
-    let prog = mikasa_syntax::program::parse_diagnostics_for_target(&without_needs, target);
+    let owned_prog;
+    let prog = if has_identity_source && target == ConfigTarget::host("rust") {
+        doc.program()
+    } else {
+        owned_prog = mikasa_syntax::program::parse_diagnostics_for_target(&without_needs, target);
+        &owned_prog
+    };
     let member_error = mikasa_syntax::visibility::MEMBER_VISIBILITY_ERROR;
     let member_span = mikasa_syntax::visibility::unsupported_member_visibility(&without_needs);
     let precise = (member_span.is_some() || prog.errors.iter().any(|e| e.message == member_error))
@@ -262,7 +270,9 @@ fn source_diagnostics_with_importer(
             }
         }
     }
-    for warning in mikasa_syntax::deprecated::analyze(doc.source(), importer, target) {
+    let deprecations = mikasa_syntax::deprecated::analyze(doc.source(), importer, target);
+    let _ = doc.deprecations.set(deprecations.clone());
+    for warning in deprecations {
         diagnostics.push(Diagnostic {
             range: doc.span_to_range(warning.span),
             severity: Some(DiagnosticSeverity::WARNING),
@@ -272,7 +282,7 @@ fn source_diagnostics_with_importer(
             ..Default::default()
         });
     }
-    for d in mikasa_syntax::analyze::analyze_program_for_target(&prog, target) {
+    for d in mikasa_syntax::analyze::analyze_program_for_target(prog, target) {
         let severity = match d.severity {
             mikasa_syntax::analyze::Severity::Warning => DiagnosticSeverity::WARNING,
             mikasa_syntax::analyze::Severity::Hint => DiagnosticSeverity::HINT,
@@ -680,13 +690,18 @@ impl LanguageServer for Backend {
         }
         if let Some(byte) = position_to_byte(&doc.text, pos) {
             let target = *self.target.read().unwrap();
-            if let Some(w) = mikasa_syntax::deprecated::analyze(
-                doc.source(),
-                uri.to_file_path().ok().as_deref(),
-                target,
-            )
-            .into_iter()
-            .find(|w| w.span.contains(byte as u32))
+            if let Some(w) = doc
+                .deprecations
+                .get_or_init(|| {
+                    mikasa_syntax::deprecated::analyze(
+                        doc.source(),
+                        uri.to_file_path().ok().as_deref(),
+                        target,
+                    )
+                })
+                .iter()
+                .find(|w| w.span.contains(byte as u32))
+                .cloned()
             {
                 return Ok(Some(markdown_hover(
                     w.message,
@@ -743,6 +758,31 @@ impl LanguageServer for Backend {
         ) && position_to_byte(&doc.text, pos)
             .is_some_and(|byte| contract_token_at(doc.lexemes(), byte, &word));
 
+        // A local or a member access takes precedence over a same-named import.
+        let member_access = is_member_access(&doc.text, pos);
+        if member_access && member_receiver_type(&doc, pos, &word).is_some() {
+            if let Some(hover) = member_hover(&doc, pos, &word) {
+                return Ok(Some(hover));
+            }
+        }
+        if !repeat_loop && !contract_word && !member_access && builtin_info(&word).is_none() {
+            let byte = position_to_byte(&doc.text, pos).unwrap_or(usize::MAX) as u32;
+            let in_import = doc.imports().iter().any(|imp| {
+                imp.module_span.contains(byte) || imp.list_span.is_some_and(|l| l.contains(byte))
+            });
+            if !in_import {
+                if let Some(local) = locals_at(&doc, pos)
+                    .into_iter()
+                    .find(|l| l.name == word && word != "self")
+                {
+                    return Ok(Some(local_hover(&doc, pos, &local)));
+                }
+                if let Some(node) = declaration(&doc.parsed().nodes, &word) {
+                    return Ok(Some(markdown_hover(declaration_markdown(&doc, node), None)));
+                }
+            }
+        }
+
         // 0. Import targets: hovering the module of an `import … from <mod>`
         //    describes where it resolves (stdlib / cstd / local file / crate /
         //    not found); hovering an imported name says where it came from.
@@ -752,11 +792,7 @@ impl LanguageServer for Backend {
             for imp in doc.imports() {
                 if imp.module_span.contains(byte) && imp.module.starts_with('@') {
                     let value = if builtin_imports::resolve(&imp.module).is_some() {
-                        format!(
-                            "**`{}`**\n\n{}",
-                            imp.module,
-                            builtin_catalog::documentation(&imp.module)
-                        )
+                        module_markdown(&imp.module)
                     } else {
                         builtin_imports::unknown_message(&imp.module)
                     };
@@ -764,6 +800,13 @@ impl LanguageServer for Backend {
                         value,
                         Some(doc.span_to_range(imp.module_span)),
                     )));
+                }
+            }
+            if let Some((module, export, source)) = local_import(&doc, &word) {
+                if let Some(node) = declaration(&source.parsed().nodes, &export) {
+                    let mut value = declaration_markdown(&source, node);
+                    value.push_str(&format!("\n\nFrom `{}`.", module.module));
+                    return Ok(Some(markdown_hover(value, None)));
                 }
             }
             if let Some((module, symbol)) = imported_symbol(&doc, &word, dir.as_deref()) {
@@ -835,6 +878,19 @@ impl LanguageServer for Backend {
             }));
         }
 
+        if !member_access {
+            if let Some(node) = declaration(&doc.parsed().nodes, &word) {
+                return Ok(Some(markdown_hover(declaration_markdown(&doc, node), None)));
+            }
+            if word == "println" {
+                return Ok(Some(markdown_hover(
+                    "```mikasa\nprintln(values...)\n```\n\nPrints values followed by a newline."
+                        .into(),
+                    None,
+                )));
+            }
+        }
+
         // 2. Rust prelude (Some/None/Ok/Err, Option, Result, String, Vec,
         //    HashMap, println!, format!, vec!, primitive types, …).
         //    Hover lookup tries both `name` and `name!` so the user can
@@ -862,82 +918,19 @@ impl LanguageServer for Backend {
             }));
         }
 
-        // 4. User-defined function in this file?
-        if let Some(AstNode::Function {
-            name,
-            params,
-            return_type,
-            span,
-            ..
-        }) = doc
-            .parsed()
-            .nodes
-            .iter()
-            .find(|n| matches!(n, AstNode::Function { name, .. } if name == &word))
-        {
-            let mut value = format!(
-                "```mikasa\n{}\n```",
-                format_signature(name, params, return_type.as_deref())
-            );
-            // Append the `///` doc comment above the definition, like Rust.
-            if let Some(d) = doc.preceding_doc_comment(*span) {
-                value.push_str("\n\n");
-                value.push_str(&d);
+        // 4. Enums, traits and aliases declared in this file.
+        if !member_access {
+            if let Some(value) = program_declaration_markdown(&doc, &word) {
+                return Ok(Some(markdown_hover(value, None)));
             }
-            return Ok(Some(Hover {
-                contents: HoverContents::Markup(MarkupContent {
-                    kind: MarkupKind::Markdown,
-                    value,
-                }),
-                range: None,
-            }));
         }
 
         // 5. Member access: `Type::word`, `Type::new(...).word`, or
         //    `instance.word`. The receiver may resolve to a class defined
         //    in the file OR to a stdlib type (`String`, `Vec`, …) — try
         //    both tables.
-        if let Some(receiver_type) = member_receiver_type(&doc, pos, &word) {
-            // 5a) Class in this file.
-            if let Some(members) = doc.class_members(&receiver_type) {
-                // Constructor lookup: `ClassName::new` → the synthesised
-                // `new` from the Mikasa-syntax constructor.
-                if word == "new" {
-                    if let Some(ClassMember::Constructor { params, .. }) = members
-                        .iter()
-                        .find(|m| matches!(m, ClassMember::Constructor { .. }))
-                    {
-                        let sig = format_method_signature("new", params, Some("Self"));
-                        return Ok(Some(Hover {
-                            contents: HoverContents::Markup(MarkupContent {
-                                kind: MarkupKind::Markdown,
-                                value: format!(
-                                    "```mikasa\n{}\n```\n\nConstructor for `{}` (Mikasa class syntax → Rust `pub fn new`).",
-                                    sig, receiver_type
-                                ),
-                            }),
-                            range: None,
-                        }));
-                    }
-                }
-                if let Some(hover) = hover_for_member(&receiver_type, members, &word) {
-                    return Ok(Some(hover));
-                }
-            }
-            // 5b) Stdlib type (String/Vec/Option/Result/HashMap/...).
-            let methods = stdlib_methods::methods_for(&receiver_type);
-            if let Some(m) = methods.iter().find(|m| m.label == word) {
-                return Ok(Some(Hover {
-                    contents: HoverContents::Markup(MarkupContent {
-                        kind: MarkupKind::Markdown,
-                        value: format!(
-                            "```rust\n{}\n```\n\n{}\n\nOn `{}`.",
-                            m.detail, m.doc, receiver_type
-                        ),
-                    }),
-                    range: None,
-                }));
-            }
+        if let Some(hover) = member_hover(&doc, pos, &word) {
+            return Ok(Some(hover));
         }
 
         // 6. Best-effort fallback: a method name unique across all classes
@@ -969,217 +962,15 @@ impl LanguageServer for Backend {
     async fn completion(&self, params: CompletionParams) -> Result<Option<CompletionResponse>> {
         let uri = params.text_document_position.text_document.uri;
         let pos = params.text_document_position.position;
+        let trigger = params
+            .context
+            .and_then(|c| c.trigger_character)
+            .unwrap_or_default();
         let Some(doc) = self.docs.get(&uri) else {
             return Ok(None);
         };
-
-        let target = *self.target.read().unwrap();
-        if let Some(items) =
-            import_completions(&doc, pos, target, uri.to_file_path().ok().as_deref())
-        {
-            return Ok(Some(CompletionResponse::Array(items)));
-        }
-
-        if let Some(items) = wrapper_completions(&doc, pos) {
-            return Ok(Some(CompletionResponse::Array(items)));
-        }
-
-        // ---- Member-access completion ----
-        // If the trigger context is `<receiver>.<cursor>`, return only the
-        // members of `<receiver>`'s inferred class — bypass the keyword /
-        // global symbol noise.
-        if let Some(receiver) = receiver_before_dot(&doc.text, pos) {
-            if let Some(items) = members_of(&doc, &receiver, pos) {
-                return Ok(Some(CompletionResponse::Array(items)));
-            }
-        }
-        // Also: receiver_before_dot may match where members_of returns
-        // None (unknown type with no fallback). The outer flow then
-        // produces all keywords, which is wrong for `obj.|`. Make sure
-        // we always return SOMETHING after a dot, even if it's the
-        // stdlib union.
-        // (`members_of` already returns the union for unknown types, so
-        // we land in the early return above. Defensive note left here.)
-
-        // ---- Static member access: `ClassName::<cursor>` ----
-        // Mikasa's class-syntax constructor `ClassName(args) { ... }`
-        // lowers to `pub fn new(args) -> Self` in Rust, so `ClassName::`
-        // should offer `new(...)` plus any user-defined static methods
-        // (methods whose first param isn't `self`).
-        if let Some(class_name) = receiver_before_colons(&doc.text, pos) {
-            if let Some(items) = static_members_of(&doc, &class_name, target) {
-                return Ok(Some(CompletionResponse::Array(items)));
-            }
-        }
-
-        // Keyword completions come from the shared lexicon
-        // (editors/mikasa-lexicon.json), the same source the hover cheatsheet
-        // and the MUI/CRM extension use — so they can never drift.
-        let mut items: Vec<CompletionItem> = crate::lexicon::keywords()
-            .iter()
-            .map(|e| CompletionItem {
-                label: e.name.clone(),
-                kind: Some(CompletionItemKind::KEYWORD),
-                detail: Some(e.doc.clone()),
-                tags: mikasa_syntax::ext::stdlib_deprecation(&e.name)
-                    .map(|_| vec![CompletionItemTag::DEPRECATED]),
-                ..Default::default()
-            })
-            .collect();
-
-        // User-defined symbols from this file (with signature for funcs).
-        for n in &doc.parsed().nodes {
-            match n {
-                AstNode::Function {
-                    name,
-                    params,
-                    return_type,
-                    ..
-                } => {
-                    let sig = format_signature(name, params, return_type.as_deref());
-                    items.push(CompletionItem {
-                        label: name.clone(),
-                        kind: Some(CompletionItemKind::FUNCTION),
-                        detail: Some(sig.clone()),
-                        insert_text: Some(snippet_for_call(name, params)),
-                        insert_text_format: Some(InsertTextFormat::SNIPPET),
-                        documentation: Some(Documentation::MarkupContent(MarkupContent {
-                            kind: MarkupKind::Markdown,
-                            value: format!("```mikasa\n{}\n```", sig),
-                        })),
-                        ..Default::default()
-                    });
-                }
-                AstNode::Struct { name, .. } => items.push(CompletionItem {
-                    label: name.clone(),
-                    kind: Some(CompletionItemKind::STRUCT),
-                    ..Default::default()
-                }),
-                AstNode::Class {
-                    name, is_interface, ..
-                } => items.push(CompletionItem {
-                    label: name.clone(),
-                    kind: Some(if *is_interface {
-                        CompletionItemKind::INTERFACE
-                    } else {
-                        CompletionItemKind::CLASS
-                    }),
-                    ..Default::default()
-                }),
-                AstNode::Let { name, .. } => items.push(CompletionItem {
-                    label: name.clone(),
-                    kind: Some(CompletionItemKind::VARIABLE),
-                    ..Default::default()
-                }),
-                _ => {}
-            }
-        }
-
-        // cstd helpers — full signature in detail, snippet for tab-stops.
-        let dir = imports::dir_of_uri(&uri);
-        for imp in doc.imports() {
-            if !known_library_import(imp, dir.as_deref()) {
-                if imp.named && imports::resolve(&imp.module, dir.as_deref()).is_found() {
-                    for (export, local, _) in imp
-                        .local_bindings()
-                        .filter(|(export, local, _)| export != local)
-                    {
-                        if !items.iter().any(|item| item.label == local) {
-                            items.push(CompletionItem {
-                                label: local.to_owned(),
-                                kind: Some(CompletionItemKind::REFERENCE),
-                                detail: Some(format!("alias of {export} from {}", imp.module)),
-                                ..Default::default()
-                            });
-                        }
-                    }
-                }
-                continue;
-            }
-            if !imp.named && !imp.glob {
-                continue;
-            }
-            if let Some(lib) = builtin_catalog::get(&imp.module) {
-                let bindings: Vec<(&str, &str)> = if imp.glob {
-                    lib.symbols
-                        .keys()
-                        .map(|name| (name.as_str(), name.as_str()))
-                        .collect()
-                } else {
-                    imp.local_bindings()
-                        .map(|(export, local, _)| (export, local))
-                        .collect()
-                };
-                for (export, local) in bindings {
-                    if let Some(symbol) = lib.symbols.get(export) {
-                        if !items.iter().any(|item| item.label == local) {
-                            let mut item = aliased_symbol_completion(&imp.module, symbol, local);
-                            describe_target_completion(&mut item, &imp.module, export, target);
-                            items.push(item);
-                        }
-                    }
-                }
-            }
-        }
-
-        for f in CSTD_FNS.iter() {
-            if items.iter().any(|item| item.label == f.name) {
-                continue;
-            }
-            items.push(CompletionItem {
-                label: f.name.clone(),
-                kind: Some(CompletionItemKind::FUNCTION),
-                detail: Some(f.signature.clone()),
-                insert_text: Some(snippet_for_call(&f.name, &f.params)),
-                insert_text_format: Some(InsertTextFormat::SNIPPET),
-                documentation: Some(Documentation::MarkupContent(MarkupContent {
-                    kind: MarkupKind::Markdown,
-                    value: format!("From `cstd`.\n\n```mikasa\n{}\n```", f.signature),
-                })),
-                ..Default::default()
-            });
-        }
-
-        // Rust prelude (Some/None/Ok/Err, Option/Result/Vec/HashMap, the
-        // print/format/vec macros, primitive types, …).
-        for item in rust_prelude::all() {
-            items.push(CompletionItem {
-                label: item.label.to_string(),
-                kind: Some(item.kind),
-                detail: Some(item.detail.to_string()),
-                insert_text: Some(item.insert.to_string()),
-                insert_text_format: Some(InsertTextFormat::SNIPPET),
-                documentation: Some(Documentation::MarkupContent(MarkupContent {
-                    kind: MarkupKind::Markdown,
-                    value: item.doc.to_string(),
-                })),
-                ..Default::default()
-            });
-        }
-
-        let notes = mikasa_syntax::deprecated::visible_notes(
-            doc.source(),
-            uri.to_file_path().ok().as_deref(),
-            target,
-        );
-        for (name, note) in notes {
-            if let Some(item) = items.iter_mut().find(|item| item.label == name) {
-                mark_deprecated_completion(item, &note);
-            } else {
-                items.push(CompletionItem {
-                    label: name,
-                    kind: Some(CompletionItemKind::REFERENCE),
-                    tags: Some(vec![CompletionItemTag::DEPRECATED]),
-                    detail: Some(format!(
-                        "Deprecated{}{}",
-                        if note.is_empty() { "" } else { ": " },
-                        note
-                    )),
-                    ..Default::default()
-                });
-            }
-        }
-        Ok(Some(CompletionResponse::Array(items)))
+        completion_items(&doc, &uri, pos, *self.target.read().unwrap(), &trigger)
+            .map(|items| items.map(CompletionResponse::Array))
     }
 
     async fn signature_help(&self, params: SignatureHelpParams) -> Result<Option<SignatureHelp>> {
@@ -1203,7 +994,80 @@ impl LanguageServer for Backend {
         // so we synthesise `Param`s with empty spans/types just to drive
         // the signature_help renderer.
         let dir = imports::dir_of_uri(&uri);
-        let info: Option<(String, Vec<ParamLabel>)> =
+        let member = callee_position(&doc, pos).and_then(
+            |(at, on_colon)| -> Option<(String, Vec<ParamLabel>)> {
+                let labels = |params: &[Param]| params.iter().map(ParamLabel::from_param).collect();
+                if on_colon {
+                    let ty = receiver_before_colons(&doc.text, at)?;
+                    if let Some((_, class)) = imported_managed_class(&doc, &ty) {
+                        let method = class.methods.get(&call_name)?;
+                        return Some((method.signature.clone(), labels(&method.params)));
+                    }
+                    let module = owner_module(&doc, &ty);
+                    let members = module.as_deref().unwrap_or(&doc).class_members(&ty)?;
+                    members.iter().find_map(|m| match m {
+                        ClassMember::Constructor { params, .. } if call_name == "new" => Some((
+                            format_method_signature("new", params, Some(&ty)),
+                            labels(params),
+                        )),
+                        ClassMember::Method {
+                            name,
+                            params,
+                            return_type,
+                            ..
+                        } if *name == call_name => Some((
+                            format_method_signature(name, params, return_type.as_deref()),
+                            labels(params),
+                        )),
+                        _ => None,
+                    })
+                } else {
+                    let receiver = receiver_before_dot(&doc.text, at)?;
+                    if let Some(ty) = managed_receiver_type(&doc, &receiver, at) {
+                        let (_, class) = related_managed_class(&doc, &ty)?;
+                        let method = class.methods.get(&call_name)?;
+                        return Some((method.signature.clone(), labels(&method.params)));
+                    }
+                    let ty = member_receiver_type(&doc, at, &call_name)?;
+                    let owner = locals::bare(&ty);
+                    let module = owner_module(&doc, owner);
+                    if let Some(members) = module.as_deref().unwrap_or(&doc).class_members(owner) {
+                        if let Some(found) = members.iter().find_map(|m| match m {
+                            ClassMember::Method {
+                                name,
+                                params,
+                                return_type,
+                                ..
+                            } if *name == call_name => Some((
+                                format_method_signature(name, params, return_type.as_deref()),
+                                params
+                                    .iter()
+                                    .filter(|p| p.name != "self")
+                                    .map(ParamLabel::from_param)
+                                    .collect(),
+                            )),
+                            _ => None,
+                        }) {
+                            return Some(found);
+                        }
+                    }
+                    let method = std_methods(&ty)
+                        .into_iter()
+                        .find(|m| m.label == call_name)?;
+                    Some((
+                        method.signature(Some(owner)),
+                        method
+                            .params()
+                            .into_iter()
+                            .map(|text| ParamLabel { text })
+                            .collect(),
+                    ))
+                }
+            },
+        );
+        let info: Option<(String, Vec<ParamLabel>)> = if callee_position(&doc, pos).is_some() {
+            member
+        } else {
             imported_symbol(&doc, &call_name, dir.as_deref())
                 .and_then(|(_, symbol)| {
                     Some((
@@ -1217,6 +1081,16 @@ impl LanguageServer for Backend {
                     ))
                 })
                 .or_else(|| {
+                    let (_, export, module) = local_import(&doc, &call_name)?;
+                    match declaration(&module.parsed().nodes, &export)? {
+                        node @ AstNode::Function { params, .. } => Some((
+                            function_header(&module, node),
+                            params.iter().map(ParamLabel::from_param).collect(),
+                        )),
+                        _ => None,
+                    }
+                })
+                .or_else(|| {
                     CSTD_FNS.iter().find(|f| f.name == call_name).map(|f| {
                         (
                             f.signature.clone(),
@@ -1225,18 +1099,35 @@ impl LanguageServer for Backend {
                     })
                 })
                 .or_else(|| {
-                    doc.parsed().nodes.iter().find_map(|n| match n {
-                        AstNode::Function {
-                            name,
-                            params,
-                            return_type,
-                            ..
-                        } if name == &call_name => Some((
-                            format_signature(name, params, return_type.as_deref()),
-                            params.iter().map(ParamLabel::from_param).collect(),
-                        )),
-                        _ => None,
-                    })
+                    doc.parsed()
+                        .nodes
+                        .iter()
+                        .find_map(|n| match n {
+                            AstNode::Function {
+                                name,
+                                params,
+                                return_type,
+                                ..
+                            } if name == &call_name => Some((
+                                format_signature(name, params, return_type.as_deref()),
+                                params.iter().map(ParamLabel::from_param).collect(),
+                            )),
+                            _ => None,
+                        })
+                        .or_else(|| {
+                            doc.parsed().nodes.iter().find_map(|n| match n {
+                                AstNode::Class { name, members, .. } if *name == call_name => {
+                                    members.iter().find_map(|m| match m {
+                                        ClassMember::Constructor { params, .. } => Some((
+                                            format_method_signature(name, params, None),
+                                            params.iter().map(ParamLabel::from_param).collect(),
+                                        )),
+                                        _ => None,
+                                    })
+                                }
+                                _ => None,
+                            })
+                        })
                 })
                 .or_else(|| {
                     // Rust prelude — try both `name` and `name!` so it matches
@@ -1254,7 +1145,8 @@ impl LanguageServer for Backend {
                             })
                             .collect(),
                     ))
-                });
+                })
+        };
 
         let Some((label, params)) = info else {
             return Ok(None);
@@ -1293,26 +1185,388 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
 
-        // Walk parsed nodes looking for a definition matching the hovered word.
-        // Functions > Classes > Structs > Let bindings, first match wins.
-        for node in &doc.parsed().nodes {
-            let matches = match node {
-                AstNode::Function { name, .. } => name == &word,
-                AstNode::Class { name, .. } => name == &word,
-                AstNode::Struct { name, .. } => name == &word,
-                AstNode::Let { name, .. } => name == &word,
-                _ => false,
-            };
-            if matches {
-                let range = doc.span_to_range(node.span());
-                return Ok(Some(GotoDefinitionResponse::Scalar(Location {
-                    uri: uri.clone(),
-                    range,
-                })));
+        Ok(definition(&doc, &uri, pos, &word).map(GotoDefinitionResponse::Scalar))
+    }
+}
+
+/// Hover for a member access on a file class, imported type or stdlib type.
+fn member_hover(doc: &Document, pos: Position, word: &str) -> Option<Hover> {
+    let receiver_type = member_receiver_type(doc, pos, word)?;
+    let owner = locals::bare(&receiver_type).to_owned();
+    let module = owner_module(doc, &owner);
+    let owner_doc = module.as_deref().unwrap_or(doc);
+    if let Some(members) = owner_doc.class_members(&owner) {
+        // Constructor lookup: `ClassName::new` → the synthesised
+        // `new` from the Mikasa-syntax constructor.
+        if word == "new" {
+            if let Some(ClassMember::Constructor { params, .. }) = members
+                .iter()
+                .find(|m| matches!(m, ClassMember::Constructor { .. }))
+            {
+                let sig = format_method_signature("new", params, Some(&owner));
+                return Some(markdown_hover(
+                    format!("```mikasa\n{sig}\n```\n\nConstructor for `{owner}`."),
+                    None,
+                ));
             }
         }
-        Ok(None)
+        if let Some(mut hover) = hover_for_member(&owner, members, word) {
+            let span = members.iter().find_map(|m| match m {
+                ClassMember::Field { name, span, .. } | ClassMember::Method { name, span, .. }
+                    if name == word =>
+                {
+                    Some(*span)
+                }
+                _ => None,
+            });
+            if let (Some(span), HoverContents::Markup(content)) = (span, &mut hover.contents) {
+                if let Some(comment) = owner_doc.preceding_doc_comment(span) {
+                    content.value.push_str(&format!("\n\n{comment}"));
+                }
+            }
+            return Some(hover);
+        }
     }
+    if let Some(field) = fields_of(doc, &owner).into_iter().find(|f| f.name == word) {
+        return Some(markdown_hover(
+            format!(
+                "```mikasa\n{}\n```\n\nField on `{owner}`.",
+                format_param(&field)
+            ),
+            None,
+        ));
+    }
+    let method = std_methods(&receiver_type)
+        .into_iter()
+        .find(|m| m.label == word)?;
+    Some(markdown_hover(
+        format!(
+            "```mikasa\n{}\n```\n\n{}\n\nOn `{receiver_type}`.",
+            method.signature(Some(&owner)),
+            method.doc
+        ),
+        None,
+    ))
+}
+
+fn completion_items(
+    doc: &Document,
+    uri: &Url,
+    pos: Position,
+    target: ConfigTarget<'_>,
+    trigger: &str,
+) -> Result<Option<Vec<CompletionItem>>> {
+    let importer = uri.to_file_path().ok();
+    if let Some(items) = import_completions(doc, pos, target, importer.as_deref()) {
+        return Ok(Some(items));
+    }
+    if let Some(items) = wrapper_completions(doc, pos) {
+        return Ok(Some(items));
+    }
+    if in_comment_or_string(doc, pos) {
+        return Ok(None);
+    }
+    // Member access: offer only the receiver's members.
+    if let Some(receiver) = receiver_before_dot(&doc.text, pos) {
+        if let Some(items) = members_of(doc, &receiver, pos) {
+            return Ok(Some(items));
+        }
+    }
+    // Static member access: `ClassName::<cursor>`.
+    if let Some(class_name) = receiver_before_colons(&doc.text, pos) {
+        if let Some(items) = static_members_of(doc, &class_name, target) {
+            return Ok(Some(items));
+        }
+        return Ok(None);
+    }
+    // `:` is only a trigger for static member access.
+    if trigger == ":" {
+        return Ok(None);
+    }
+
+    let mut items: Vec<CompletionItem> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push = |items: &mut Vec<CompletionItem>, mut item: CompletionItem, rank: u8| {
+        if !seen.insert(item.label.clone()) {
+            return;
+        }
+        if item.sort_text.is_none() {
+            item.sort_text = Some(format!("{rank}{}", item.label));
+        }
+        items.push(item);
+    };
+
+    let here = position_to_byte(&doc.text, pos).unwrap_or(usize::MAX) as u32;
+    for local in locals_at(doc, pos) {
+        // Do not suggest the binding currently being declared.
+        if local.kind != locals::LocalKind::Parameter
+            && local.span.start <= here
+            && here <= local.span.end
+            && !doc
+                .source()
+                .get(local.span.start as usize..here as usize)
+                .is_some_and(|text| text.contains('='))
+        {
+            continue;
+        }
+        let detail = local
+            .ty
+            .clone()
+            .map(|ty| format!("{}: {ty}", local.name))
+            .unwrap_or_else(|| local.name.clone());
+        push(
+            &mut items,
+            CompletionItem {
+                label: local.name.clone(),
+                kind: Some(CompletionItemKind::VARIABLE),
+                detail: Some(detail),
+                ..Default::default()
+            },
+            0,
+        );
+    }
+    if let Some(class) = enclosing_class(doc, pos) {
+        for member in doc.class_members(&class).unwrap_or_default() {
+            if matches!(member, ClassMember::Field { .. }) {
+                if let Some(item) = member_to_completion(member) {
+                    push(&mut items, item, 0);
+                }
+            }
+        }
+    }
+
+    for n in &doc.parsed().nodes {
+        if let Some(item) = declaration_completion(doc, n, n.label()) {
+            push(&mut items, item, 1);
+        }
+    }
+    let declares_types = ["enum ", "trait ", "type "]
+        .iter()
+        .any(|word| doc.source().contains(word));
+    let program_items = if declares_types {
+        doc.program().items.as_slice()
+    } else {
+        &[]
+    };
+    for item in program_items {
+        use mikasa_syntax::program::Item;
+        if let Item::Enum { name, .. } | Item::Trait { name, .. } | Item::TypeAlias { name, .. } =
+            item
+        {
+            push(
+                &mut items,
+                CompletionItem {
+                    label: name.clone(),
+                    kind: Some(CompletionItemKind::STRUCT),
+                    ..Default::default()
+                },
+                1,
+            );
+        }
+    }
+
+    let dir = imports::dir_of_uri(uri);
+    let mut resolver = imports::Resolver::new(dir.as_deref());
+    for imp in doc.imports() {
+        let resolution = resolver.lookup(&imp.module).clone();
+        if !matches!(
+            resolution,
+            imports::Resolution::Stdlib | imports::Resolution::Cstd
+        ) {
+            if let Some(module) = doc.local_module(&imp.module) {
+                let visibility = importer
+                    .as_deref()
+                    .and_then(|path| imports::local_module_visibility(&imp.module, path, target));
+                let exported = |name: &str| {
+                    visibility
+                        .as_ref()
+                        .is_none_or(|(v, same)| v.is_exported(name, *same))
+                };
+                let bindings: Vec<(&str, &str)> = if imp.glob {
+                    module
+                        .parsed()
+                        .nodes
+                        .iter()
+                        .filter(|n| declaration(std::slice::from_ref(n), n.label()).is_some())
+                        .map(|n| (n.label(), n.label()))
+                        .collect()
+                } else if imp.named {
+                    imp.local_bindings()
+                        .map(|(export, local, _)| (export, local))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                for (export, local) in bindings {
+                    if !exported(export) {
+                        continue;
+                    }
+                    if let Some(item) = declaration(&module.parsed().nodes, &export)
+                        .and_then(|node| declaration_completion(&module, node, local))
+                    {
+                        push(&mut items, item, 2);
+                    }
+                }
+            } else if imp.named && resolution.is_found() {
+                for (export, local, _) in imp.local_bindings() {
+                    push(
+                        &mut items,
+                        CompletionItem {
+                            label: local.to_owned(),
+                            kind: Some(CompletionItemKind::REFERENCE),
+                            detail: Some(if export == local {
+                                format!("from {}", imp.module)
+                            } else {
+                                format!("alias of {export} from {}", imp.module)
+                            }),
+                            ..Default::default()
+                        },
+                        2,
+                    );
+                }
+            }
+            continue;
+        }
+        if !imp.named && !imp.glob {
+            continue;
+        }
+        if let Some(lib) = builtin_catalog::get(&imp.module) {
+            let bindings: Vec<(&str, &str)> = if imp.glob {
+                lib.symbols
+                    .keys()
+                    .map(|name| (name.as_str(), name.as_str()))
+                    .collect()
+            } else {
+                imp.local_bindings()
+                    .map(|(export, local, _)| (export, local))
+                    .collect()
+            };
+            for (export, local) in bindings {
+                if let Some(symbol) = lib.symbols.get(export) {
+                    let mut item = aliased_symbol_completion(&imp.module, symbol, local);
+                    describe_target_completion(&mut item, &imp.module, export, target);
+                    push(&mut items, item, 2);
+                }
+            }
+        }
+    }
+    for f in CSTD_FNS.iter() {
+        push(
+            &mut items,
+            CompletionItem {
+                label: f.name.clone(),
+                kind: Some(CompletionItemKind::FUNCTION),
+                detail: Some(f.signature.clone()),
+                insert_text: Some(snippet_for_call(&f.name, &f.params)),
+                insert_text_format: Some(InsertTextFormat::SNIPPET),
+                documentation: Some(Documentation::MarkupContent(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: format!("From `cstd`.\n\n```mikasa\n{}\n```", f.signature),
+                })),
+                ..Default::default()
+            },
+            4,
+        );
+    }
+
+    // Keyword completions come from the shared lexicon
+    // (editors/mikasa-lexicon.json), the same source the hover cheatsheet
+    // and the MUI/CRM extension use — so they can never drift.
+    push(
+        &mut items,
+        CompletionItem {
+            label: "println".into(),
+            kind: Some(CompletionItemKind::FUNCTION),
+            detail: Some("println(values...)".into()),
+            insert_text: Some("println(${1:value})".into()),
+            insert_text_format: Some(InsertTextFormat::SNIPPET),
+            documentation: Some(Documentation::MarkupContent(MarkupContent {
+                kind: MarkupKind::Markdown,
+                value: "```mikasa\nprintln(values...)\n```\n\nPrints values followed by a newline."
+                    .into(),
+            })),
+            ..Default::default()
+        },
+        3,
+    );
+    // Contextual keywords may share a spelling with a user function.
+    for e in crate::lexicon::keywords() {
+        items.push(CompletionItem {
+            label: e.name.clone(),
+            kind: Some(CompletionItemKind::KEYWORD),
+            detail: Some(e.doc.clone()),
+            sort_text: Some(format!("3{}", e.name)),
+            tags: mikasa_syntax::ext::stdlib_deprecation(&e.name)
+                .map(|_| vec![CompletionItemTag::DEPRECATED]),
+            ..Default::default()
+        });
+    }
+
+    for e in crate::lexicon::types() {
+        push(
+            &mut items,
+            CompletionItem {
+                label: e.name.clone(),
+                kind: Some(CompletionItemKind::TYPE_PARAMETER),
+                detail: Some(e.doc.clone()),
+                ..Default::default()
+            },
+            3,
+        );
+    }
+    for ty in ["void", "str"] {
+        push(
+            &mut items,
+            CompletionItem {
+                label: ty.into(),
+                kind: Some(CompletionItemKind::TYPE_PARAMETER),
+                detail: Some(format!("{ty} type")),
+                ..Default::default()
+            },
+            3,
+        );
+    }
+
+    for item in rust_prelude::all() {
+        push(
+            &mut items,
+            CompletionItem {
+                label: item.label.to_string(),
+                kind: Some(item.kind),
+                detail: Some(item.detail.to_string()),
+                insert_text: Some(item.insert.to_string()),
+                insert_text_format: Some(InsertTextFormat::SNIPPET),
+                documentation: Some(Documentation::MarkupContent(MarkupContent {
+                    kind: MarkupKind::Markdown,
+                    value: item.doc.to_string(),
+                })),
+                ..Default::default()
+            },
+            5,
+        );
+    }
+
+    let notes = doc.deprecated_notes.get_or_init(|| {
+        mikasa_syntax::deprecated::visible_notes(doc.source(), importer.as_deref(), target)
+    });
+    for (name, note) in notes {
+        if let Some(item) = items.iter_mut().find(|item| item.label == *name) {
+            mark_deprecated_completion(item, note);
+        } else {
+            items.push(CompletionItem {
+                label: name.clone(),
+                kind: Some(CompletionItemKind::REFERENCE),
+                tags: Some(vec![CompletionItemTag::DEPRECATED]),
+                detail: Some(format!(
+                    "Deprecated{}{}",
+                    if note.is_empty() { "" } else { ": " },
+                    note
+                )),
+                ..Default::default()
+            });
+        }
+    }
+    Ok(Some(items))
 }
 
 fn markdown_hover(value: String, range: Option<Range>) -> Hover {
@@ -1326,6 +1580,9 @@ fn markdown_hover(value: String, range: Option<Range>) -> Hover {
 }
 
 fn known_library_import(imp: &imports::ImportRef, dir: Option<&Path>) -> bool {
+    if builtin_catalog::get(&imp.module).is_none() {
+        return false;
+    }
     matches!(
         imports::resolve(&imp.module, dir),
         imports::Resolution::Stdlib | imports::Resolution::Cstd
@@ -1338,9 +1595,6 @@ fn imported_symbol<'a>(
     dir: Option<&Path>,
 ) -> Option<(&'a str, &'static builtin_catalog::Symbol)> {
     for imp in doc.imports() {
-        if !known_library_import(imp, dir) {
-            continue;
-        }
         let Some(export) = (if imp.glob {
             Some(name)
         } else if imp.named {
@@ -1353,6 +1607,15 @@ fn imported_symbol<'a>(
         if let Some(symbol) =
             builtin_catalog::get(&imp.module).and_then(|lib| lib.symbols.get(export))
         {
+            if dir.is_some()
+                && !matches!(
+                    doc.resolution(&imp.module),
+                    imports::Resolution::Stdlib | imports::Resolution::Cstd
+                )
+                || dir.is_none() && !known_library_import(imp, dir)
+            {
+                continue;
+            }
             return Some((&imp.module, symbol));
         }
     }
@@ -1440,17 +1703,69 @@ fn describe_target_presence(item: &mut CompletionItem, targets: &[&str], target:
 }
 
 fn symbol_markdown(module: &str, symbol: &builtin_catalog::Symbol) -> String {
+    static CACHE: Lazy<dashmap::DashMap<(String, String), String>> =
+        Lazy::new(dashmap::DashMap::new);
+    let key = (module.to_owned(), symbol.name.clone());
+    if let Some(found) = CACHE.get(&key) {
+        return found.clone();
+    }
+    let value = build_symbol_markdown(module, symbol);
+    CACHE.insert(key, value.clone());
+    value
+}
+
+fn build_symbol_markdown(module: &str, symbol: &builtin_catalog::Symbol) -> String {
     let lang = if symbol.rust { "rust" } else { "mikasa" };
     let targets_note = system_targets(module, &symbol.name).map_or(String::new(), |targets| format!(
         "\n\nSupported host OS: {}. Unsupported (-11) on others. Hosted native service; not an arbitrary platform syscall.",
         targets.join(", ")
     ));
-    format!(
-        "```{lang}\n{}\n```\n\nFrom `{module}`. {}{targets_note}\n\n{}",
-        symbol.signature,
-        symbol.description,
-        builtin_catalog::documentation(module)
-    )
+    let declarations = library_info::index(module);
+    let declaration = declarations.get(&symbol.name);
+    let outline = library_info::type_outline(module, &symbol.name);
+    let signature = outline.as_deref().unwrap_or(&symbol.signature);
+    let mut out = format!("```{lang}\n{signature}\n```\n\n");
+    let comment = declaration.and_then(|d| d.comment.as_deref());
+    if let Some(note) = library_info::note(module, &symbol.name) {
+        out.push_str(&note);
+        out.push_str("\n\n");
+    } else if let Some(comment) = comment {
+        out.push_str(comment);
+        out.push_str("\n\n");
+    }
+    let category = symbol
+        .description
+        .split_once(".\n\n")
+        .filter(|(_, rest)| comment == Some(*rest))
+        .map_or(symbol.description.as_str(), |(head, _)| head);
+    out.push_str(&format!(
+        "From `{module}`. {category}{targets_note}\n\n{}",
+        library_info::reference(module)
+    ));
+    out
+}
+
+fn module_markdown(module: &str) -> String {
+    let mut out = format!("**`{module}`**\n\n");
+    if let Some(summary) = library_info::module_summary(module) {
+        out.push_str(&summary);
+        out.push_str("\n\n");
+    }
+    if let Some(lib) = builtin_catalog::get(module) {
+        let mut names: Vec<&str> = lib.symbols.keys().map(String::as_str).collect();
+        names.sort_by_key(|n| (!n.starts_with(char::is_uppercase), *n));
+        if !names.is_empty() {
+            let total = names.len();
+            let listed: Vec<_> = names.iter().take(12).map(|n| format!("`{n}`")).collect();
+            out.push_str(&format!("Exports: {}", listed.join(", ")));
+            if total > 12 {
+                out.push_str(&format!(" and {} more", total - 12));
+            }
+            out.push_str("\n\n");
+        }
+    }
+    out.push_str(&library_info::reference(module));
+    out
 }
 
 fn symbol_completion(module: &str, symbol: &builtin_catalog::Symbol, call: bool) -> CompletionItem {
@@ -1464,17 +1779,25 @@ fn symbol_completion(module: &str, symbol: &builtin_catalog::Symbol, call: bool)
     };
     CompletionItem {
         label: symbol.name.clone(),
-        kind: Some(
-            if builtin_catalog::get(module)
-                .is_some_and(|lib| lib.classes.contains_key(&symbol.name))
-            {
+        kind: Some(if library_info::class_of(module, &symbol.name).is_some() {
+            if symbol.signature.starts_with("class ") {
                 CompletionItemKind::CLASS
-            } else if symbol.params.is_some() || symbol.signature.starts_with("pub fn ") {
-                CompletionItemKind::FUNCTION
             } else {
-                CompletionItemKind::REFERENCE
-            },
-        ),
+                CompletionItemKind::STRUCT
+            }
+        } else if !symbol.rust
+            && symbol.params.is_none()
+            && symbol.name.starts_with(char::is_uppercase)
+            && library_info::index(module)
+                .get(&symbol.name)
+                .is_some_and(|d| matches!(d.kind, "struct" | "class"))
+        {
+            CompletionItemKind::STRUCT
+        } else if symbol.params.is_some() || symbol.signature.starts_with("pub fn ") {
+            CompletionItemKind::FUNCTION
+        } else {
+            CompletionItemKind::REFERENCE
+        }),
         detail: Some(system_targets(module, &symbol.name).map_or_else(
             || symbol.signature.clone(),
             |targets| format!("{} — {}", symbol.signature, targets.join(", ")),
@@ -1597,27 +1920,41 @@ fn import_completions(
                     })
                     .and_then(|path| imports::local_module_visibility(&imp.module, path, target))
                 {
+                    let source = doc.local_module(&imp.module);
                     return Some(
                         module
                             .declarations
                             .iter()
                             .filter(|(name, _)| module.is_exported(name, same))
-                            .map(|(name, decl)| CompletionItem {
-                                label: name.clone(),
-                                kind: Some(CompletionItemKind::REFERENCE),
-                                detail: Some(
-                                    match decl.visibility {
-                                        mikasa_syntax::visibility::Visibility::Public => {
-                                            "pub declaration"
-                                        }
-                                        mikasa_syntax::visibility::Visibility::Crate => {
-                                            "pub(crate) declaration"
-                                        }
-                                        _ => "module declaration",
+                            .map(|(name, decl)| {
+                                if let Some(source) = source.as_deref() {
+                                    if let Some(mut item) =
+                                        declaration(&source.parsed().nodes, name).and_then(|node| {
+                                            declaration_completion(source, node, name)
+                                        })
+                                    {
+                                        item.insert_text = None;
+                                        item.insert_text_format = None;
+                                        return item;
                                     }
-                                    .into(),
-                                ),
-                                ..Default::default()
+                                }
+                                CompletionItem {
+                                    label: name.clone(),
+                                    kind: Some(CompletionItemKind::REFERENCE),
+                                    detail: Some(
+                                        match decl.visibility {
+                                            mikasa_syntax::visibility::Visibility::Public => {
+                                                "pub declaration"
+                                            }
+                                            mikasa_syntax::visibility::Visibility::Crate => {
+                                                "pub(crate) declaration"
+                                            }
+                                            _ => "module declaration",
+                                        }
+                                        .into(),
+                                    ),
+                                    ..Default::default()
+                                }
                             })
                             .collect(),
                     );
@@ -1675,25 +2012,58 @@ fn import_completions(
             .sum::<usize>();
     let range = doc.span_to_range(Span::new(token_start as u32, token_end as u32));
     let prefix = partial.trim_start_matches('@');
-    Some(
-        builtin_imports::reserved_names()
-            .filter(|name| name.trim_start_matches('@').starts_with(prefix))
-            .map(|name| CompletionItem {
-                label: name.clone(),
-                kind: Some(CompletionItemKind::MODULE),
-                detail: Some("Mikasa built-in library".into()),
-                documentation: Some(Documentation::MarkupContent(MarkupContent {
-                    kind: MarkupKind::Markdown,
-                    value: builtin_catalog::documentation(&name),
-                })),
-                text_edit: Some(CompletionTextEdit::Edit(TextEdit {
-                    range,
-                    new_text: name,
-                })),
-                ..Default::default()
-            })
-            .collect(),
-    )
+    let mut items: Vec<CompletionItem> = builtin_imports::reserved_names()
+        .filter(|name| name.trim_start_matches('@').starts_with(prefix))
+        .map(|name| CompletionItem {
+            label: name.clone(),
+            kind: Some(CompletionItemKind::MODULE),
+            detail: Some("Mikasa built-in library".into()),
+            documentation: Some(Documentation::MarkupContent(MarkupContent {
+                kind: MarkupKind::Markdown,
+                value: library_info::module_summary(&name)
+                    .unwrap_or_else(|| builtin_catalog::documentation(&name)),
+            })),
+            text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                range,
+                new_text: name,
+            })),
+            ..Default::default()
+        })
+        .collect();
+    if !partial.starts_with('@') {
+        if let Some(path) = importer {
+            let siblings = path.parent().and_then(|d| std::fs::read_dir(d).ok());
+            for entry in siblings.into_iter().flatten().flatten() {
+                let file = entry.path();
+                if file == path
+                    || !file
+                        .extension()
+                        .and_then(|e| e.to_str())
+                        .is_some_and(|e| mikasa_syntax::ext::SOURCE_EXTS.contains(&e))
+                {
+                    continue;
+                }
+                let Some(stem) = file.file_stem().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                if stem.starts_with(prefix) && stem.chars().all(|c| c.is_alphanumeric() || c == '_')
+                {
+                    items.push(CompletionItem {
+                        label: stem.into(),
+                        kind: Some(CompletionItemKind::FILE),
+                        detail: Some("Local module".into()),
+                        sort_text: Some(format!("0{stem}")),
+                        text_edit: Some(CompletionTextEdit::Edit(TextEdit {
+                            range,
+                            new_text: stem.into(),
+                        })),
+                        ..Default::default()
+                    });
+                }
+            }
+        }
+    }
+    Some(items)
 }
 
 fn word_at(rope: &ropey::Rope, pos: Position) -> Option<String> {
@@ -1983,7 +2353,7 @@ fn imported_managed_class<'a>(
         return None;
     }
     for imp in doc.imports() {
-        if !imp.module.starts_with('@') {
+        if !managed_import(doc, imp) {
             continue;
         }
         let Some(export) = (if imp.glob {
@@ -1995,9 +2365,7 @@ fn imported_managed_class<'a>(
         }) else {
             continue;
         };
-        if let Some(class) =
-            builtin_catalog::get(&imp.module).and_then(|lib| lib.classes.get(export))
-        {
+        if let Some(class) = library_info::class_of(&imp.module, export) {
             return Some((&imp.module, class));
         }
     }
@@ -2024,13 +2392,13 @@ fn related_managed_class<'a>(
         return None;
     }
     for imp in doc.imports() {
-        if !imp.module.starts_with('@') || !imp.named {
+        if !imp.named || !managed_import(doc, imp) {
             continue;
         }
         let Some(lib) = builtin_catalog::get(&imp.module) else {
             continue;
         };
-        let Some(target) = lib.classes.get(ty) else {
+        let Some(target) = library_info::class_of(&imp.module, ty) else {
             continue;
         };
         let mut pending = imp
@@ -2045,13 +2413,16 @@ fn related_managed_class<'a>(
             if name == ty {
                 return Some((&imp.module, target));
             }
-            if let Some(class) = lib.classes.get(name) {
+            if let Some(class) = library_info::class_of(&imp.module, name) {
                 pending.extend(
                     class
                         .methods
                         .values()
                         .filter_map(|method| method.return_type.as_deref())
-                        .filter(|rt| lib.classes.contains_key(*rt)),
+                        .filter(|rt| {
+                            lib.classes.contains_key(*rt)
+                                || library_info::class_of(&imp.module, rt).is_some()
+                        }),
                 );
             }
         }
@@ -2072,9 +2443,15 @@ fn canonical_managed_type<'a>(
 ) -> &'a str {
     builtin_catalog::get(module)
         .and_then(|lib| {
-            lib.classes.iter().find_map(|(name, candidate)| {
-                std::ptr::eq(candidate, class).then_some(name.as_str())
-            })
+            lib.classes
+                .iter()
+                .find_map(|(name, candidate)| {
+                    std::ptr::eq(candidate, class).then_some(name.as_str())
+                })
+                .or_else(|| {
+                    let name = library_info::class_name(module, class)?;
+                    lib.symbols.get_key_value(&name).map(|(k, _)| k.as_str())
+                })
         })
         .unwrap_or(fallback)
 }
@@ -2096,10 +2473,13 @@ fn managed_method_markdown(
             availability = format!("\n\nAvailability predicate: true when the actual host ABI id is {id}. This method is callable on other supported hosts.");
         }
     }
+    let note = library_info::method_note(module, ty, &method.name)
+        .map(|n| format!("{n}\n\n"))
+        .unwrap_or_default();
     format!(
-        "```mikasa\n{}\n```\n\nOn `{ty}` from `{module}`.{availability}\n\n{}",
+        "```mikasa\n{}\n```\n\n{note}On `{ty}` from `{module}`.{availability}\n\n{}",
         method.signature,
-        builtin_catalog::documentation(module)
+        library_info::reference(module)
     )
 }
 fn managed_method_completion(
@@ -2194,18 +2574,14 @@ fn managed_variable_type(doc: &Document, name: &str, pos: Position) -> Option<St
         expr::{ExprKind, Stmt},
         program::Item,
     };
-    if !doc.imports().iter().any(|imp| {
-        imp.module.starts_with('@')
-            && builtin_catalog::get(&imp.module).is_some_and(|lib| {
-                lib.classes
-                    .keys()
-                    .any(|name| imported_managed_class(doc, name).is_some())
-            })
-    }) {
+    if !has_managed_import(doc) {
         return None;
     }
     let byte = position_to_byte(&doc.text, pos)? as u32;
-    let program = mikasa_syntax::program::parse_diagnostics(doc.source());
+    if doc.cached_program().is_none() && doc.source().len() > 16 * 1024 {
+        return None;
+    }
+    let program = doc.program();
     let bind = |stmt: &Stmt, bindings: &mut std::collections::BTreeMap<String, String>| {
         let binding = match stmt {
             Stmt::Let {
@@ -2298,7 +2674,17 @@ fn managed_variable_type(doc: &Document, name: &str, pos: Position) -> Option<St
 }
 fn managed_receiver_type(doc: &Document, receiver: &Receiver, pos: Position) -> Option<String> {
     match receiver {
-        Receiver::Plain(name) => managed_variable_type(doc, name, pos),
+        Receiver::Plain(name) => managed_variable_type(doc, name, pos).or_else(|| {
+            if !has_managed_import(doc) {
+                return None;
+            }
+            let ty = locals_at(doc, pos)
+                .into_iter()
+                .find(|l| l.name == *name)?
+                .ty?;
+            let ty = locals::bare(&ty);
+            related_managed_class(doc, ty).map(|_| ty.to_owned())
+        }),
         Receiver::StaticCall { ty, method } => managed_return_type(doc, ty, method),
     }
 }
@@ -2352,7 +2738,11 @@ fn static_members_of(
                 .collect(),
         );
     }
-    let members = doc.class_members(class_name)?;
+    let module = owner_module(doc, class_name);
+    let Some(members) = module.as_deref().unwrap_or(doc).class_members(class_name) else {
+        return plain_static_members(doc, class_name);
+    };
+    let doc = module.as_deref().unwrap_or(doc);
 
     let mut items = Vec::new();
 
@@ -2375,10 +2765,7 @@ fn static_members_of(
                     insert_text_format: Some(InsertTextFormat::SNIPPET),
                     documentation: Some(Documentation::MarkupContent(MarkupContent {
                         kind: MarkupKind::Markdown,
-                        value: format!(
-                            "Constructor for `{}` (Mikasa class syntax → Rust `pub fn new`).",
-                            class_name
-                        ),
+                        value: format!("Constructor for `{class_name}`."),
                     })),
                     ..Default::default()
                 });
@@ -2457,18 +2844,21 @@ fn mark_deprecated_completion(item: &mut CompletionItem, note: &str) {
 fn members_of(doc: &Document, receiver: &Receiver, pos: Position) -> Option<Vec<CompletionItem>> {
     if let Some(ty) = managed_receiver_type(doc, receiver, pos) {
         let (module, class) = related_managed_class(doc, &ty)?;
-        return Some(
-            class
-                .methods
-                .values()
-                .filter(|method| !method.is_static)
-                .map(|method| managed_method_completion(module, &ty, method))
-                .collect(),
-        );
+        let export = canonical_managed_type(module, class, &ty);
+        let mut items: Vec<_> = class
+            .methods
+            .values()
+            .filter(|method| !method.is_static)
+            .map(|method| managed_method_completion(module, export, method))
+            .collect();
+        if builtin_imports::bundled_module(module) == Some("time") {
+            items.extend(field_completions(doc, &ty));
+        }
+        return Some(items);
     }
     let resolved_type = match receiver {
         Receiver::Plain(name) if name == "self" => enclosing_class(doc, pos),
-        Receiver::Plain(name) => infer_variable_type(doc, name, pos),
+        Receiver::Plain(name) => receiver_type(doc, name, pos),
         Receiver::StaticCall { ty, method } => {
             // `Class::new(...).|` → an instance of `Class`.
             if method == "new" {
@@ -2506,17 +2896,22 @@ fn members_of(doc: &Document, receiver: &Receiver, pos: Position) -> Option<Vec<
         }
     };
 
-    // 1) Class defined in this file → its fields + methods.
+    // 1) Class defined in this file or an imported module → its members.
     if let Some(ref tn) = resolved_type {
-        if let Some(class_members) = doc.class_members(tn) {
+        let owner = locals::bare(tn);
+        let module = owner_module(doc, owner);
+        let owner_doc = module.as_deref().unwrap_or(doc);
+        if let Some(class_members) = owner_doc.class_members(owner) {
             return Some(
                 class_members
                     .iter()
                     .filter_map(member_to_completion)
                     .map(|mut item| {
-                        if let Some(note) =
-                            mikasa_syntax::deprecated::member_note(doc.source(), tn, &item.label)
-                        {
+                        if let Some(note) = mikasa_syntax::deprecated::member_note(
+                            owner_doc.source(),
+                            owner,
+                            &item.label,
+                        ) {
                             mark_deprecated_completion(&mut item, &note);
                         }
                         item
@@ -2524,13 +2919,19 @@ fn members_of(doc: &Document, receiver: &Receiver, pos: Position) -> Option<Vec<
                     .collect(),
             );
         }
-    }
-
-    // 2) Known stdlib type → curated method table.
-    if let Some(ref tn) = resolved_type {
-        let methods = stdlib_methods::methods_for(tn);
+        // 2) Known stdlib type → curated method table.
+        let methods = std_methods(tn);
         if !methods.is_empty() {
-            return Some(methods.iter().map(std_method_to_completion).collect());
+            return Some(
+                methods
+                    .into_iter()
+                    .map(|m| std_method_to_completion(m, Some(owner)))
+                    .collect(),
+            );
+        }
+        let fields = field_completions(doc, owner);
+        if !fields.is_empty() {
+            return Some(fields);
         }
     }
 
@@ -2540,20 +2941,29 @@ fn members_of(doc: &Document, receiver: &Receiver, pos: Position) -> Option<Vec<
     if union.is_empty() {
         None
     } else {
-        Some(union.iter().map(|m| std_method_to_completion(m)).collect())
+        Some(
+            union
+                .iter()
+                .map(|m| std_method_to_completion(m, None))
+                .collect(),
+        )
     }
 }
 
-fn std_method_to_completion(m: &stdlib_methods::StdMethod) -> CompletionItem {
+fn std_method_to_completion(
+    m: &stdlib_methods::StdMethod,
+    receiver: Option<&str>,
+) -> CompletionItem {
+    let signature = m.signature(receiver);
     CompletionItem {
         label: m.label.to_string(),
         kind: Some(stdlib_methods::to_completion_kind()),
-        detail: Some(m.detail.to_string()),
+        detail: Some(signature.clone()),
         insert_text: Some(m.insert.to_string()),
         insert_text_format: Some(InsertTextFormat::SNIPPET),
         documentation: Some(Documentation::MarkupContent(MarkupContent {
             kind: MarkupKind::Markdown,
-            value: format!("```rust\n{}\n```\n\n{}", m.detail, m.doc),
+            value: format!("```mikasa\n{signature}\n```\n\n{}", m.doc),
         })),
         ..Default::default()
     }
@@ -2681,8 +3091,10 @@ fn member_receiver_type(doc: &Document, pos: Position, _word: &str) -> Option<St
     if let Some(rx) = receiver_before_dot(&doc.text, probe) {
         return match rx {
             Receiver::Plain(name) if name == "self" => enclosing_class(doc, pos),
-            Receiver::Plain(name) => infer_variable_type(doc, &name, pos),
-            Receiver::StaticCall { ty, .. } => Some(ty),
+            Receiver::Plain(name) => receiver_type(doc, &name, probe),
+            Receiver::StaticCall { ty, method } => managed_return_type(doc, &ty, &method)
+                .or_else(|| locals::Types::method(&FileTypes(doc), &ty, &method))
+                .or(Some(ty)),
         };
     }
     None
@@ -2769,6 +3181,15 @@ fn enclosing_class(doc: &Document, pos: Position) -> Option<String> {
 ///      `self.` path; this covers shorthand cases too).
 ///   3. The latest `let`/`mut` binding's annotation or RHS literal.
 fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<String> {
+    if let Some(local) = locals_at(doc, pos).into_iter().find(|l| l.name == name) {
+        if local.ty.is_some() {
+            return local.ty;
+        }
+    }
+    legacy_variable_type(doc, name, pos)
+}
+
+fn legacy_variable_type(doc: &Document, name: &str, pos: Position) -> Option<String> {
     if let Some(ty) = infer_local_class_binding(doc, name, pos) {
         return Some(ty);
     }
@@ -2883,7 +3304,7 @@ fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<Stri
     if rhs.starts_with("true") || rhs.starts_with("false") {
         return Some("bool".to_string());
     }
-    if rhs.starts_with("vec!") {
+    if rhs.starts_with("vec!") || rhs.starts_with('[') {
         return Some("Vec".to_string());
     }
     if rhs.starts_with("Some(") || rhs.starts_with("None") {
@@ -2894,7 +3315,18 @@ fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<Stri
     }
     let first_byte = rhs.as_bytes()[0];
     if first_byte.is_ascii_digit() {
-        return Some(if rhs.contains('.') { "f64" } else { "i64" }.to_string());
+        let literal = rhs
+            .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '_'))
+            .next()
+            .unwrap_or("");
+        return Some(
+            if literal.contains('.') {
+                "float"
+            } else {
+                "int"
+            }
+            .to_string(),
+        );
     }
 
     // Identifier start: could be `ClassName(...)`, `ClassName::new(...)`,
@@ -2946,7 +3378,7 @@ fn infer_variable_type(doc: &Document, name: &str, pos: Position) -> Option<Stri
         .unwrap_or(false)
         && ident != name
     {
-        if let Some(propagated) = infer_variable_type(doc, ident, pos) {
+        if let Some(propagated) = legacy_variable_type(doc, ident, pos) {
             return Some(propagated);
         }
     }
@@ -3074,6 +3506,784 @@ fn infer_local_class_binding(doc: &Document, name: &str, pos: Position) -> Optio
         }
     }
     bindings.remove(name)
+}
+
+/// Return types known to this document for local type inference.
+struct FileTypes<'a>(&'a Document);
+
+fn doc_dir(doc: &Document) -> Option<&Path> {
+    doc.path.as_deref().and_then(Path::parent)
+}
+
+fn managed_import(doc: &Document, imp: &imports::ImportRef) -> bool {
+    imp.module.starts_with('@')
+        || (matches!(imp.module.as_str(), "fs" | "time" | "io" | "json")
+            && matches!(
+                doc.resolution(&imp.module),
+                imports::Resolution::Stdlib | imports::Resolution::Cstd
+            ))
+}
+
+fn has_managed_import(doc: &Document) -> bool {
+    doc.imports().iter().any(|imp| {
+        managed_import(doc, imp)
+            && builtin_catalog::get(&imp.module).is_some_and(|lib| {
+                let managed = |name: &str| {
+                    name.starts_with(char::is_uppercase)
+                        && library_info::class_of(&imp.module, name).is_some()
+                };
+                if imp.glob {
+                    lib.symbols.keys().any(|name| managed(name))
+                } else {
+                    imp.named && imp.local_bindings().any(|(e, _, _)| managed(e))
+                }
+            })
+    })
+}
+
+impl locals::Types for FileTypes<'_> {
+    fn function(&self, name: &str) -> Option<String> {
+        let doc = self.0;
+        if let Some(ty) = locals::declaration_type(&doc.parsed().nodes, name) {
+            return Some(ty);
+        }
+        if let Some((module, symbol)) = imported_symbol(doc, name, doc_dir(doc)) {
+            if symbol.rust {
+                return symbol
+                    .signature
+                    .rsplit_once("->")
+                    .map(|(_, rt)| rt.split(" where ").next().unwrap_or(rt).trim().to_owned());
+            }
+            let rt = library_info::index(module)
+                .get(&symbol.name)?
+                .return_type
+                .clone()?;
+            // Preserve the local alias of a returned library class.
+            if rt == symbol.name {
+                return Some(name.to_owned());
+            }
+            return doc
+                .imports()
+                .iter()
+                .filter(|imp| imp.module == module)
+                .flat_map(|imp| imp.local_bindings())
+                .find(|(export, _, _)| *export == rt)
+                .map(|(_, local, _)| local.to_owned())
+                .or(Some(rt));
+        }
+        let (_, export, module) = local_import(doc, name)?;
+        locals::declaration_type(&module.parsed().nodes, &export)
+    }
+
+    fn method(&self, owner: &str, method: &str) -> Option<String> {
+        let doc = self.0;
+        let resolve = |rt: &str| {
+            if rt == "Self" {
+                owner.to_owned()
+            } else {
+                rt.to_owned()
+            }
+        };
+        if let Some((_, class)) = related_managed_class(doc, owner) {
+            return class
+                .methods
+                .get(method)?
+                .return_type
+                .as_deref()
+                .map(resolve);
+        }
+        let module = owner_module(doc, owner);
+        if let Some(members) = module.as_deref().unwrap_or(doc).class_members(owner) {
+            return members.iter().find_map(|m| match m {
+                ClassMember::Method {
+                    name, return_type, ..
+                } if name == method => return_type.as_deref().map(resolve),
+                _ => None,
+            });
+        }
+        stdlib_methods::methods_for(owner)
+            .iter()
+            .find(|m| m.label == method)?
+            .return_type(owner)
+            .filter(|rt| rt != "T" && rt != "V")
+    }
+
+    fn field(&self, owner: &str, field: &str) -> Option<String> {
+        fields_of(self.0, owner)
+            .into_iter()
+            .find(|f| f.name == field)?
+            .type_name
+    }
+
+    fn is_type(&self, name: &str) -> bool {
+        self.0.class_members(name).is_some()
+    }
+}
+
+fn locals_at(doc: &Document, pos: Position) -> Vec<locals::Local> {
+    let Some(byte) = position_to_byte(&doc.text, pos) else {
+        return Vec::new();
+    };
+    // Hovering a parameter in the function header.
+    let header = doc.parsed().nodes.iter().find_map(|n| match n {
+        AstNode::Function {
+            span,
+            body: Some(body),
+            params,
+            ..
+        } if span.start <= byte as u32 && (byte as u32) < body.start => Some(params),
+        _ => None,
+    });
+    if let Some(params) = header {
+        let on_name = params.iter().any(|p| {
+            doc.source()
+                .get(p.span.start as usize..p.span.end as usize)
+                .and_then(|t| t.find(&p.name))
+                .is_some_and(|i| {
+                    let start = p.span.start + i as u32;
+                    start <= byte as u32 && byte as u32 <= start + p.name.len() as u32
+                })
+        });
+        if on_name {
+            return params
+                .iter()
+                .map(|p| locals::Local {
+                    name: p.name.clone(),
+                    ty: p.type_name.clone(),
+                    span: p.span,
+                    kind: locals::LocalKind::Parameter,
+                })
+                .collect();
+        }
+    }
+    let types = FileTypes(doc);
+    if doc.cached_program().is_none() && doc.source().len() > 16 * 1024 {
+        if let Some((offset, program)) = doc.scoped_program(byte) {
+            return locals::visible_in(&program, &types, offset, byte as u32);
+        }
+    }
+    locals::visible(doc.program(), &types, byte as u32)
+}
+
+fn receiver_type(doc: &Document, name: &str, pos: Position) -> Option<String> {
+    let byte = position_to_byte(&doc.text, pos)?;
+    let before = doc.source()[..byte].trim_end_matches(|c: char| c.is_alphanumeric() || c == '_');
+    if let Some(receiver) = before.strip_suffix('.') {
+        if receiver.ends_with(')') {
+            return locals::Types::function(&FileTypes(doc), name);
+        }
+        // `a.b.` — follow the field chain from its root.
+        let chain: Vec<&str> = receiver
+            .rsplit(|c: char| !(c.is_alphanumeric() || c == '_' || c == '.'))
+            .next()
+            .unwrap_or(receiver)
+            .split('.')
+            .collect();
+        if chain.len() > 1 && chain.iter().all(|c| !c.is_empty()) {
+            let mut ty = if chain[0] == "self" {
+                enclosing_class(doc, pos)?
+            } else {
+                infer_variable_type(doc, chain[0], pos)?
+            };
+            for field in &chain[1..] {
+                ty = locals::Types::field(&FileTypes(doc), locals::bare(&ty), field)?;
+            }
+            return Some(ty);
+        }
+    }
+    infer_variable_type(doc, name, pos)
+}
+
+fn local_hover(doc: &Document, pos: Position, local: &locals::Local) -> Hover {
+    let ty = local
+        .ty
+        .clone()
+        .or_else(|| legacy_variable_type(doc, &local.name, pos))
+        .unwrap_or_else(|| "?".into());
+    let header = match local.kind {
+        locals::LocalKind::Parameter => format!("(parameter) {}", local.name),
+        locals::LocalKind::Mutable => format!("mut {}", local.name),
+        locals::LocalKind::Binding => local.name.clone(),
+    };
+    let mut value = format!("```mikasa\n{header}: {ty}\n```");
+    let owner = locals::bare(&ty);
+    if let Some((module, symbol)) = imported_symbol(doc, owner, doc_dir(doc)) {
+        if let Some(note) = library_info::note(module, &symbol.name) {
+            value.push_str(&format!("\n\n**{}** — {note}", symbol.name));
+        }
+    }
+    markdown_hover(value, None)
+}
+
+fn declaration<'a>(nodes: &'a [AstNode], word: &str) -> Option<&'a AstNode> {
+    nodes.iter().find(|n| match n {
+        AstNode::Function { name, .. }
+        | AstNode::Class { name, .. }
+        | AstNode::Struct { name, .. } => name == word,
+        _ => false,
+    })
+}
+
+fn local_import<'a>(
+    doc: &'a Document,
+    word: &str,
+) -> Option<(&'a imports::ImportRef, String, Arc<Document>)> {
+    for imp in doc.imports() {
+        if imp.module.starts_with('@') {
+            continue;
+        }
+        if imp.named {
+            if let Some((export, _, _)) = imp.local_bindings().find(|(_, l, _)| *l == word) {
+                if let Some(module) = doc.local_module(&imp.module) {
+                    return Some((imp, export.to_owned(), module));
+                }
+            }
+        } else if imp.glob {
+            if let Some(module) = doc.local_module(&imp.module) {
+                if declaration(&module.parsed().nodes, word).is_some() {
+                    return Some((imp, word.to_owned(), module));
+                }
+            }
+        }
+    }
+    None
+}
+
+/// The imported local module that declares type `name`, if it is not
+/// declared in this document.
+fn owner_module(doc: &Document, name: &str) -> Option<Arc<Document>> {
+    if declaration(&doc.parsed().nodes, name).is_some() || !name.starts_with(char::is_uppercase) {
+        return None;
+    }
+    if let Some((_, export, module)) = local_import(doc, name) {
+        if export == name {
+            return Some(module);
+        }
+    }
+    doc.imports().iter().find_map(|imp| {
+        let module = doc.local_module(&imp.module)?;
+        declaration(&module.parsed().nodes, name)
+            .is_some()
+            .then_some(module)
+    })
+}
+
+fn function_header(doc: &Document, node: &AstNode) -> String {
+    let AstNode::Function {
+        name,
+        params,
+        return_type,
+        body,
+        span,
+    } = node
+    else {
+        return node.label().to_owned();
+    };
+    let end = body.map_or(span.end, |b| b.start) as usize;
+    let source = doc.source();
+    let start = span.start as usize;
+    let line = source[..start.min(source.len())]
+        .rfind('\n')
+        .map_or(0, |i| i + 1);
+    let prefix = source.get(line..start).unwrap_or("").trim();
+    let start = if matches!(prefix, "pub" | "pub(crate)" | "private") {
+        line
+    } else {
+        start
+    };
+    source
+        .get(start..end)
+        .map(|s| s.trim().trim_end_matches('{').trim())
+        .filter(|s| {
+            s.contains(name.as_str()) && s.contains('(') && s.ends_with(')') && s.len() < 400
+        })
+        .map(str::to_owned)
+        .unwrap_or_else(|| format_signature(name, params, return_type.as_deref()))
+}
+
+fn declaration_outline(doc: &Document, node: &AstNode) -> String {
+    match node {
+        AstNode::Function { .. } => function_header(doc, node),
+        AstNode::Struct { name, fields, .. } => {
+            let mut out = format!("struct {name} {{\n");
+            for field in fields {
+                out.push_str(&format!("    {}\n", format_param(field)));
+            }
+            out.push('}');
+            out
+        }
+        AstNode::Class {
+            name,
+            is_interface,
+            members,
+            ..
+        } => {
+            let kind = if *is_interface { "interface" } else { "class" };
+            let members = doc.class_members(name).unwrap_or(members);
+            let mut out = format!("{kind} {name} {{\n");
+            for member in members.iter().take(40) {
+                let line = match member {
+                    ClassMember::Field {
+                        name, type_name, ..
+                    } => format!("{name}: {}", type_name.as_deref().unwrap_or("?")),
+                    ClassMember::Method {
+                        name,
+                        params,
+                        return_type,
+                        ..
+                    } => format_method_signature(name, params, return_type.as_deref()),
+                    ClassMember::Constructor { params, .. } => {
+                        format_method_signature(node.label(), params, None)
+                    }
+                };
+                out.push_str(&format!("    {line}\n"));
+            }
+            out.push('}');
+            out
+        }
+        other => other.label().to_owned(),
+    }
+}
+
+fn declaration_markdown(doc: &Document, node: &AstNode) -> String {
+    let mut value = format!("```mikasa\n{}\n```", declaration_outline(doc, node));
+    if let Some(comment) = doc.preceding_doc_comment(node.span()) {
+        value.push_str("\n\n");
+        value.push_str(&comment);
+    }
+    value
+}
+
+fn program_declaration(doc: &Document, word: &str) -> Option<Span> {
+    use mikasa_syntax::program::Item;
+    let source = doc.source();
+    if doc.cached_program().is_none()
+        && !["enum ", "trait ", "type "]
+            .iter()
+            .any(|kind| source.contains(&format!("{kind}{word}")))
+    {
+        return None;
+    }
+    doc.program().items.iter().find_map(|item| match item {
+        Item::Enum { name, span, .. }
+        | Item::Trait { name, span, .. }
+        | Item::TypeAlias { name, span, .. }
+            if name == word =>
+        {
+            Some(*span)
+        }
+        _ => None,
+    })
+}
+
+fn program_declaration_markdown(doc: &Document, word: &str) -> Option<String> {
+    let span = program_declaration(doc, word)?;
+    let text = doc.source().get(span.start as usize..span.end as usize)?;
+    let shown: String = text.chars().take(800).collect();
+    let mut value = format!("```mikasa\n{shown}\n```");
+    if let Some(comment) = doc.preceding_doc_comment(span) {
+        value.push_str("\n\n");
+        value.push_str(&comment);
+    }
+    Some(value)
+}
+
+fn declaration_completion(doc: &Document, node: &AstNode, label: &str) -> Option<CompletionItem> {
+    let documentation = || {
+        Some(Documentation::MarkupContent(MarkupContent {
+            kind: MarkupKind::Markdown,
+            value: declaration_markdown(doc, node),
+        }))
+    };
+    Some(match node {
+        AstNode::Function {
+            name,
+            params,
+            return_type,
+            ..
+        } => CompletionItem {
+            label: label.to_owned(),
+            kind: Some(CompletionItemKind::FUNCTION),
+            detail: Some(format_signature(name, params, return_type.as_deref())),
+            insert_text: Some(snippet_for_call(label, params)),
+            insert_text_format: Some(InsertTextFormat::SNIPPET),
+            documentation: documentation(),
+            ..Default::default()
+        },
+        AstNode::Struct { name, .. } => CompletionItem {
+            label: label.to_owned(),
+            kind: Some(CompletionItemKind::STRUCT),
+            detail: Some(format!("struct {name}")),
+            documentation: documentation(),
+            ..Default::default()
+        },
+        AstNode::Class {
+            name, is_interface, ..
+        } => CompletionItem {
+            label: label.to_owned(),
+            kind: Some(if *is_interface {
+                CompletionItemKind::INTERFACE
+            } else {
+                CompletionItemKind::CLASS
+            }),
+            detail: Some(format!(
+                "{} {name}",
+                if *is_interface { "interface" } else { "class" }
+            )),
+            documentation: documentation(),
+            ..Default::default()
+        },
+        _ => return None,
+    })
+}
+
+fn fields_of(doc: &Document, owner: &str) -> Vec<Param> {
+    let module = owner_module(doc, owner);
+    let owner_doc = module.as_deref().unwrap_or(doc);
+    if let Some(members) = owner_doc.class_members(owner) {
+        return members
+            .iter()
+            .filter_map(|m| match m {
+                ClassMember::Field {
+                    name,
+                    type_name,
+                    span,
+                } => Some(Param {
+                    name: name.clone(),
+                    type_name: type_name.clone(),
+                    span: *span,
+                }),
+                _ => None,
+            })
+            .collect();
+    }
+    if let Some(AstNode::Struct { fields, .. }) = declaration(&owner_doc.parsed().nodes, owner) {
+        return fields.clone();
+    }
+    let library = imported_symbol(doc, owner, doc_dir(doc))
+        .map(|(module, symbol)| (module, symbol.name.as_str()))
+        .or_else(|| {
+            let (module, class) = related_managed_class(doc, owner)?;
+            Some((module, canonical_managed_type(module, class, owner)))
+        });
+    library
+        .and_then(|(module, name)| {
+            library_info::index(module).get(name).map(|d| {
+                library_info::public_fields(module, d)
+                    .into_iter()
+                    .cloned()
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
+}
+
+fn field_completions(doc: &Document, owner: &str) -> Vec<CompletionItem> {
+    fields_of(doc, owner)
+        .into_iter()
+        .map(|f| CompletionItem {
+            detail: f.type_name,
+            label: f.name,
+            kind: Some(CompletionItemKind::FIELD),
+            ..Default::default()
+        })
+        .collect()
+}
+
+fn std_methods(ty: &str) -> Vec<&'static stdlib_methods::StdMethod> {
+    let mut methods: Vec<_> = stdlib_methods::methods_for(ty).iter().collect();
+    // A `Map<K,V>` alias of `Vec<(K,V)>` also carries the map helpers.
+    if locals::bare(ty) == "Vec" && ty.contains("<(") {
+        for m in stdlib_methods::methods_for("Map") {
+            if !methods.iter().any(|x| x.label == m.label) {
+                methods.push(m);
+            }
+        }
+    }
+    methods
+}
+
+/// Associative members of enums and common built-in types.
+fn plain_static_members(doc: &Document, ty: &str) -> Option<Vec<CompletionItem>> {
+    use mikasa_syntax::program::Item;
+    let modules = doc
+        .imports()
+        .iter()
+        .filter_map(|imp| doc.local_module(&imp.module))
+        .collect::<Vec<_>>();
+    for source in std::iter::once(doc).chain(modules.iter().map(|m| m.as_ref())) {
+        let found = source.program().items.iter().find_map(|item| match item {
+            Item::Enum { name, variants, .. } if name == ty => Some(variants.clone()),
+            _ => None,
+        });
+        if let Some(variants) = found {
+            return Some(
+                variants
+                    .iter()
+                    .map(|variant| {
+                        let variant = variant.trim();
+                        let label = variant
+                            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                            .next()
+                            .unwrap_or(variant);
+                        CompletionItem {
+                            label: label.into(),
+                            kind: Some(CompletionItemKind::ENUM_MEMBER),
+                            detail: Some(format!("{ty}::{variant}")),
+                            ..Default::default()
+                        }
+                    })
+                    .collect(),
+            );
+        }
+    }
+    let members: &[(&str, &str, &str)] = match ty {
+        "Vec" => &[
+            ("new", "new()", "Vec new()"),
+            (
+                "with_capacity",
+                "with_capacity(${1:capacity})",
+                "Vec with_capacity(capacity: int)",
+            ),
+        ],
+        "String" => &[
+            ("new", "new()", "String new()"),
+            ("from", "from(${1:text})", "String from(text: &str)"),
+        ],
+        "Option" => &[
+            ("Some", "Some(${1:value})", "Option<T> Some(value: T)"),
+            ("None", "None", "Option<T> None"),
+        ],
+        "Result" => &[
+            ("Ok", "Ok(${1:value})", "Result<T, E> Ok(value: T)"),
+            ("Err", "Err(${1:error})", "Result<T, E> Err(error: E)"),
+        ],
+        "HashMap" => &[("new", "new()", "HashMap new()")],
+        "HashSet" => &[("new", "new()", "HashSet new()")],
+        _ => return None,
+    };
+    Some(
+        members
+            .iter()
+            .map(|(label, insert, detail)| CompletionItem {
+                label: (*label).into(),
+                kind: Some(CompletionItemKind::FUNCTION),
+                detail: Some((*detail).into()),
+                insert_text: Some((*insert).into()),
+                insert_text_format: Some(InsertTextFormat::SNIPPET),
+                ..Default::default()
+            })
+            .collect(),
+    )
+}
+
+fn is_member_access(rope: &ropey::Rope, pos: Position) -> bool {
+    receiver_before_dot(rope, pos).is_some() || receiver_before_colons(rope, pos).is_some()
+}
+
+fn in_comment_or_string(doc: &Document, pos: Position) -> bool {
+    use mikasa_syntax::tokenizer::kind::TokenKind as K;
+    let Some(byte) = position_to_byte(&doc.text, pos) else {
+        return false;
+    };
+    let tokens = doc.lexemes();
+    let index = tokens.partition_point(|(_, span)| span.start < byte);
+    tokens[..index]
+        .last()
+        .is_some_and(|(token, span)| match token.kind {
+            K::Comment | K::DocComment => byte <= span.end,
+            K::String => byte < span.end,
+            _ => false,
+        })
+}
+
+/// Position of the callee of the call around `pos` and whether it is a
+/// static (`::`) access. `None` for plain calls.
+fn callee_position(doc: &Document, pos: Position) -> Option<(Position, bool)> {
+    let source = doc.source();
+    let mut at = position_to_byte(&doc.text, pos)?;
+    let mut depth = 0i32;
+    loop {
+        let c = source[..at].chars().next_back()?;
+        at -= c.len_utf8();
+        match c {
+            ')' | ']' | '}' => depth += 1,
+            '(' if depth == 0 => break,
+            '(' | '[' | '{' => {
+                if depth == 0 {
+                    return None;
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    let head = source[..at].trim_end().trim_end_matches('!');
+    let end = head.len();
+    let start = head
+        .trim_end_matches(|c: char| c.is_alphanumeric() || c == '_')
+        .len();
+    if start == end {
+        return None;
+    }
+    let prefix = &source[..start];
+    let position = doc.byte_to_position_pub(end);
+    if prefix.ends_with("::") {
+        Some((position, true))
+    } else if prefix.ends_with('.') {
+        Some((position, false))
+    } else {
+        None
+    }
+}
+
+fn location(doc: &Document, uri: &Url, span: Span, name: &str) -> Location {
+    // Narrow wide declaration spans to the declared name on its first line.
+    let span = doc
+        .source()
+        .get(span.start as usize..span.end as usize)
+        .and_then(|text| {
+            let line = text.lines().next()?;
+            let at = line.match_indices(name).find_map(|(i, _)| {
+                let ident = |c: char| c.is_alphanumeric() || c == '_';
+                let before = line[..i].chars().next_back().is_some_and(ident);
+                let after = line[i + name.len()..].chars().next().is_some_and(ident);
+                (!before && !after).then_some(i)
+            })?;
+            let start = span.start + at as u32;
+            Some(Span::new(start, start + name.len() as u32))
+        })
+        .unwrap_or(span);
+    Location {
+        uri: uri.clone(),
+        range: doc.span_to_range(span),
+    }
+}
+
+fn document_uri(doc: &Document) -> Option<Url> {
+    Url::from_file_path(doc.path.as_deref()?).ok()
+}
+
+fn library_location(module: &str, name: &str, member: Option<&str>) -> Option<Location> {
+    let declarations = library_info::index(module);
+    let decl = declarations.get(name)?;
+    let path = library_info::cached_source(&decl.file)?;
+    let uri = Url::from_file_path(path).ok()?;
+    let source = Document::new(decl.code.to_owned(), 0);
+    if let Some(member) = member {
+        let body = decl
+            .code
+            .get(decl.span.start as usize..decl.span.end as usize)?;
+        if let Some(at) = body.find(&format!("{member}(")) {
+            let start = decl.span.start + at as u32;
+            return Some(location(
+                &source,
+                &uri,
+                Span::new(start, start + member.len() as u32),
+                member,
+            ));
+        }
+    }
+    Some(location(&source, &uri, decl.span, name))
+}
+
+fn member_location(doc: &Document, uri: &Url, owner: &str, word: &str) -> Option<Location> {
+    if let Some(members) = doc.class_members(owner) {
+        let span = members.iter().find_map(|m| match m {
+            ClassMember::Constructor { span, .. } if word == "new" => Some(*span),
+            ClassMember::Field { name, span, .. } | ClassMember::Method { name, span, .. }
+                if name == word =>
+            {
+                Some(*span)
+            }
+            _ => None,
+        })?;
+        return Some(location(doc, uri, span, word));
+    }
+    if let Some(AstNode::Struct { fields, .. }) = declaration(&doc.parsed().nodes, owner) {
+        let field = fields.iter().find(|f| f.name == word)?;
+        return Some(location(doc, uri, field.span, word));
+    }
+    None
+}
+
+fn definition(doc: &Document, uri: &Url, pos: Position, word: &str) -> Option<Location> {
+    let byte = position_to_byte(&doc.text, pos)? as u32;
+    for imp in doc.imports() {
+        if !imp.module_span.contains(byte) {
+            continue;
+        }
+        if let Some(module) = doc.local_module(&imp.module) {
+            return Some(Location {
+                uri: document_uri(&module)?,
+                range: Range::default(),
+            });
+        }
+        let file = builtin_catalog::sources(&imp.module).into_iter().next()?;
+        return Some(Location {
+            uri: Url::from_file_path(library_info::cached_source(&file)?).ok()?,
+            range: Range::default(),
+        });
+    }
+    if is_member_access(&doc.text, pos) {
+        let owner = if let Some(ty) = receiver_before_colons(&doc.text, pos) {
+            ty
+        } else {
+            let receiver = receiver_before_dot(&doc.text, pos)?;
+            managed_receiver_type(doc, &receiver, pos)
+                .or_else(|| member_receiver_type(doc, pos, word))?
+        };
+        let owner = locals::bare(&owner);
+        if let Some(found) = member_location(doc, uri, owner, word) {
+            return Some(found);
+        }
+        if let Some(module) = owner_module(doc, owner) {
+            return member_location(&module, &document_uri(&module)?, owner, word);
+        }
+        let (module, class) =
+            imported_managed_class(doc, owner).or_else(|| related_managed_class(doc, owner))?;
+        return library_location(
+            module,
+            canonical_managed_type(module, class, owner),
+            Some(word),
+        );
+    }
+    let in_import = doc
+        .imports()
+        .iter()
+        .any(|imp| imp.list_span.is_some_and(|l| l.contains(byte)));
+    if !in_import {
+        if let Some(local) = locals_at(doc, pos).into_iter().find(|l| l.name == word) {
+            if word == "self" {
+                let class = local.ty?;
+                let node = declaration(&doc.parsed().nodes, &class)?;
+                return Some(location(doc, uri, node.span(), &class));
+            }
+            return Some(location(doc, uri, local.span, word));
+        }
+        if let Some(node) = declaration(&doc.parsed().nodes, word) {
+            return Some(location(doc, uri, node.span(), word));
+        }
+        if let Some(span) = program_declaration(doc, word) {
+            return Some(location(doc, uri, span, word));
+        }
+    }
+    if let Some((_, export, module)) = local_import(doc, word) {
+        let node = declaration(&module.parsed().nodes, &export)?;
+        return Some(location(
+            &module,
+            &document_uri(&module)?,
+            node.span(),
+            &export,
+        ));
+    }
+    if let Some((module, symbol)) = imported_symbol(doc, word, doc_dir(doc)) {
+        return library_location(module, &symbol.name, None);
+    }
+    doc.parsed().nodes.iter().find_map(|node| match node {
+        AstNode::Let { name, span, .. } if name == word => Some(location(doc, uri, *span, word)),
+        _ => None,
+    })
 }
 
 fn position_to_byte(rope: &ropey::Rope, pos: Position) -> Option<usize> {
@@ -3910,5 +5120,48 @@ func main() {
             .unwrap()
             .tags
             .is_none());
+    }
+}
+
+#[cfg(test)]
+mod editor_help_tests {
+    use super::*;
+
+    fn open(text: &str) -> (Url, Arc<Document>) {
+        let uri = Url::parse("file:///C:/help/editor.mika").unwrap();
+        let doc = DocumentMap::default().open(uri.clone(), text.into(), 1);
+        (uri, doc)
+    }
+
+    #[test]
+    fn locals_members_and_comments_are_understood() {
+        let source = "import { Buffer } from @buffer\nimport { SystemTime } from @time\n\n// The bytes of `s`.\npub func Vec<int> text_bytes(s: &str) {\n    mut out = []\n    mut i = 0\n    while i < s.byte_len() {\n        out.push(s.byte_at(i))\n        i = i + 1\n    }\n    count = out.len()\n    data = Buffer::alloc(count)\n    if count > 0 {\n        data.free()\n    }\n    now = SystemTime::now()\n    since = now.since_epoch()\n    return out\n}\n";
+        let (uri, doc) = open(source);
+        let at = |line, character| Position::new(line, character);
+        let items = completion_items(&doc, &uri, at(8, 30), ConfigTarget::host("rust"), "")
+            .unwrap()
+            .unwrap();
+        for label in ["s", "out", "i", "text_bytes", "Buffer", "int"] {
+            assert!(items.iter().any(|i| i.label == label), "{label}");
+        }
+        assert_eq!(
+            infer_variable_type(&doc, "out", at(8, 10)).as_deref(),
+            Some("Vec")
+        );
+        assert_eq!(
+            infer_variable_type(&doc, "count", at(12, 20)).as_deref(),
+            Some("int")
+        );
+        assert!(member_hover(&doc, at(7, 18), "byte_len").is_some());
+        let members = members_of(&doc, &Receiver::Plain("data".into()), at(14, 13)).unwrap();
+        assert!(members.iter().any(|i| i.label == "length"));
+        let now = members_of(&doc, &Receiver::Plain("now".into()), at(17, 17)).unwrap();
+        assert!(now.iter().any(|i| i.label == "since_epoch"));
+        let statics = static_members_of(&doc, "SystemTime", ConfigTarget::host("rust")).unwrap();
+        assert!(statics.iter().any(|i| i.label == "now"));
+        let node = declaration(&doc.parsed().nodes, "text_bytes").unwrap();
+        assert!(declaration_markdown(&doc, node).contains("The bytes of `s`."));
+        let found = definition(&doc, &uri, at(7, 10), "i").unwrap();
+        assert_eq!(found.range.start.line, 6);
     }
 }

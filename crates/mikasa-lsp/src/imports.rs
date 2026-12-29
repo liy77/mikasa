@@ -324,7 +324,7 @@ fn ordinary_namespace(
 /// Find an actual local Mikasa source using the Astra loader's sibling
 /// precedence. Unlike the hover resolver this never invents a missing path
 /// or guesses a Rust module. Bound the subsequent editor read.
-fn local_mikasa_source(module: &str, dir: Option<&Path>) -> Option<(PathBuf, String)> {
+pub fn local_mikasa_source(module: &str, dir: Option<&Path>) -> Option<(PathBuf, String)> {
     let dir = dir?;
     let spelling = module.trim().trim_matches('"');
     if spelling.starts_with("crate::") && !precise_project(Some(dir)) {

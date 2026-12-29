@@ -454,10 +454,19 @@ fn walk_stmt(
 ) {
     match stmt {
         Stmt::Let {
-            name, value, span, ..
+            name,
+            value,
+            span,
+            mutable,
+            ty,
         } => {
             if let Some(v) = value {
                 walk_expr(v, scope, globals, out);
+            }
+            // A bare `name = value` for an existing binding reassigns it.
+            if !*mutable && ty.is_none() && value.is_some() && scope.is_bound(name) {
+                scope.mark_used(name);
+                return;
             }
             if name != "_" {
                 scope.bind(name.clone(), *span, name.starts_with('_'));
@@ -746,6 +755,17 @@ mod tests {
             diags
                 .iter()
                 .any(|d| d.message.contains("unused variable `x`")),
+            "got: {diags:?}"
+        );
+    }
+
+    #[test]
+    fn reassignment_in_a_loop_is_not_a_new_unused_binding() {
+        let prog =
+            parse_program("func main() {\n  mut i = 0\n  while i < 3 {\n    i = i + 1\n  }\n}\n");
+        let diags = analyze_program(&prog);
+        assert!(
+            !diags.iter().any(|d| d.message.contains("`i`")),
             "got: {diags:?}"
         );
     }

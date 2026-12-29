@@ -141,3 +141,12 @@ The mika module also provides four pure functions on the transpiler and VM:
 | `strip_suffix(text, suffix)` | Text with a literal suffix removed, or None. |
 
 These calls are not supported in the direct AOT subset.
+
+## Editor support (mikasa-lsp)
+
+`mikasa-lsp` provides completion, hover, signature help and go-to-definition for `.mika` files. The editor extension in `editors/vscode` finds the server through `mikasa.serverPath`; the default searches the workspace build, `$MIKASA_PATH/bin`, `~/.mikasa/bin` and `PATH`. Changing that setting restarts the server.
+
+- **Hover** on a library class such as `Buffer` or `Fs` lists its methods. Hover also shows library notes, the inferred type of locals and the `//` or `///` comment above a declaration.
+- **Completion** offers parameters and locals in scope, declarations of the current file, imports from local Mikasa modules and library classes, including `SystemTime::now()`. Import lists and module paths complete as you type.
+- **Members** are inferred for `Vec`, text and library values, also inside branches and loops. Text includes `byte_len` and `byte_at`.
+- **Go to definition** follows locals and imports into local modules or into a copy of the bundled library source.

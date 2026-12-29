@@ -3,6 +3,8 @@ use tower_lsp::{LspService, Server};
 mod docs;
 mod imports;
 mod lexicon;
+mod library_info;
+mod locals;
 mod rust_prelude;
 mod server;
 mod stdlib_methods;

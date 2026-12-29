@@ -2,6 +2,10 @@
 
 [Português (Brasil)](../pt-br/whats-new.md)
 
+## Richer editor help
+
+`mikasa-lsp` shows the members of library classes on hover, completes locals and imports from other modules, and follows those imports to their definitions. See [editor support](project-cli.md).
+
 ## Shared native services
 
 TCP/UDP IPv4/IPv6 and DNS, I/O, MQTT 3.1.1, QUIC, TLS, HTTP(S), cryptography, codecs and system services share one implementation across VM, JIT and brokered AOT. AOT executes machine code with the companion runtime. [Guide and bounds](native-services.md).

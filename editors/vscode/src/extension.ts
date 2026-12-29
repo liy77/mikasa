@@ -10,30 +10,86 @@ import {
 } from 'vscode-languageclient/node';
 
 let client: LanguageClient | undefined;
+let output: vscode.OutputChannel | undefined;
+let status: vscode.StatusBarItem | undefined;
+let pending: Promise<void> = Promise.resolve();
 
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
+  output = vscode.window.createOutputChannel('Mikasa Language Server');
+  status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 90);
+  status.command = 'mikasa.restartLanguageServer';
+  context.subscriptions.push(output, status);
+
+  registerDebugger(context);
+
+  const restart = () => {
+    pending = pending.then(async () => {
+      await deactivate();
+      await startServer(context);
+    });
+    return pending;
+  };
+  context.subscriptions.push(
+    vscode.commands.registerCommand('mikasa.restartLanguageServer', restart),
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (
+        event.affectsConfiguration('mikasa.serverPath') ||
+        event.affectsConfiguration('mikasa.diagnosticTarget')
+      ) {
+        void restart();
+      }
+    })
+  );
+  // Open completion as soon as an import list or module path is started.
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeTextDocument((event) => {
+      const editor = vscode.window.activeTextEditor;
+      if (
+        event.document.languageId !== 'mikasa' ||
+        editor?.document !== event.document ||
+        event.contentChanges.length !== 1
+      ) {
+        return;
+      }
+      const change = event.contentChanges[0];
+      if (change.rangeLength !== 0 || !['{', ' ', ',', '"'].includes(change.text)) return;
+      const line = event.document.lineAt(change.range.start.line).text;
+      const before = line.slice(0, change.range.start.character + 1);
+      if (/^\s*import\s*(?:\{(?:[^}]*,)?\s*|.*\bfrom\s+"?)$/.test(before)) {
+        setTimeout(() => vscode.commands.executeCommand('editor.action.triggerSuggest'), 50);
+      }
+    })
+  );
+  await restart();
+}
+
+async function reportFailure(message: string): Promise<void> {
+  if (status) {
+    status.text = '$(error) Mikasa';
+    status.tooltip = `${message}\nClick to retry.`;
+    status.show();
+  }
+  const choice = await vscode.window.showErrorMessage(message, 'Open Settings', 'Retry');
+  if (choice === 'Open Settings') {
+    await vscode.commands.executeCommand('workbench.action.openSettings', 'mikasa.serverPath');
+  } else if (choice === 'Retry') {
+    await vscode.commands.executeCommand('mikasa.restartLanguageServer');
+  }
+}
+
+async function startServer(context: vscode.ExtensionContext): Promise<void> {
   const config = vscode.workspace.getConfiguration('mikasa');
-  const rawPath = config.get<string>('serverPath', 'mikasa-lsp');
+  const rawPath = config.get<string>('serverPath', 'mikasa-lsp').trim() || 'mikasa-lsp';
   let serverPath = resolvePath(rawPath);
 
-  // When the user left the default (bare `mikasa-lsp`), try to locate a built
-  // binary under a `target/{release,debug}` near the workspace or extension —
-  // so diagnostics work in the dev tree without putting mikasa-lsp on PATH.
+  // The bare default searches the dev tree and the Mikasa install location.
   if (rawPath === 'mikasa-lsp') {
-    const discovered = locateServer(context);
-    if (discovered) {
-      serverPath = discovered;
-    }
+    serverPath = locateServer(context) ?? serverPath;
   }
-
-  // Surface the resolved path so users can debug "couldn't create connection
-  // to server" errors. Goes to the extension host log.
-  console.log(`[mikasa] LSP serverPath (raw)=${rawPath} resolved=${serverPath}`);
+  output?.appendLine(`[mikasa] serverPath (raw)=${rawPath} resolved=${serverPath}`);
 
   if (path.isAbsolute(serverPath) && !fs.existsSync(serverPath)) {
-    vscode.window.showErrorMessage(
-      `mikasa-lsp not found at "${serverPath}". Set "mikasa.serverPath" or build the binary (\`cargo build --release -p mikasa-lsp\`).`
-    );
+    void reportFailure(`mikasa-lsp not found at "${serverPath}".`);
     return;
   }
 
@@ -41,51 +97,19 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     run: { command: serverPath, transport: TransportKind.stdio },
     debug: { command: serverPath, transport: TransportKind.stdio },
   };
-
   const clientOptions: LanguageClientOptions = {
     documentSelector: [{ scheme: 'file', language: 'mikasa' }],
     initializationOptions: { mikasaTarget: config.get('diagnosticTarget', {}) },
-    synchronize: {
-      fileEvents: vscode.workspace.createFileSystemWatcher('**/*.{mika,crs}'),
-    },
+    outputChannel: output,
   };
-
-  client = new LanguageClient(
-    'mikasa',
-    'Mikasa Language Server',
-    serverOptions,
-    clientOptions
-  );
-
+  const next = new LanguageClient('mikasa', 'Mikasa Language Server', serverOptions, clientOptions);
+  status?.hide();
   try {
-    await client.start();
+    await next.start();
+    client = next;
   } catch (err) {
-    vscode.window.showErrorMessage(
-      `Could not start mikasa-lsp at "${serverPath}". Set "mikasa.serverPath" or install the binary on PATH. (${err})`
-    );
+    void reportFailure(`Could not start mikasa-lsp at "${serverPath}". (${err})`);
   }
-
-  registerDebugger(context);
-
-  context.subscriptions.push(
-    vscode.commands.registerCommand('mikasa.restartLanguageServer', async () => {
-      if (!client) {
-        vscode.window.showWarningMessage('Mikasa: no language server is running.');
-        return;
-      }
-      await vscode.window.withProgress(
-        {
-          location: vscode.ProgressLocation.Notification,
-          title: 'Restarting Mikasa Language Server…',
-          cancellable: false,
-        },
-        async () => {
-          await client!.stop();
-          await client!.start();
-        }
-      );
-    })
-  );
 }
 
 /**
@@ -145,12 +169,21 @@ function locateServer(context: vscode.ExtensionContext): string | undefined {
       dir = parent;
     }
   }
+  const home = require('os').homedir();
+  const installs = [process.env.MIKASA_PATH, path.join(home, '.mikasa')];
+  for (const root of installs) {
+    const cand = root && path.join(root, 'bin', exe);
+    if (cand && fs.existsSync(cand)) {
+      return cand;
+    }
+  }
   return undefined;
 }
 
 export async function deactivate(): Promise<void> {
-  if (client) {
-    await client.stop();
-    client = undefined;
+  const current = client;
+  client = undefined;
+  if (current) {
+    await current.stop();
   }
 }

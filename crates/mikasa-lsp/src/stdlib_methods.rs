@@ -24,6 +24,8 @@ pub fn methods_for(receiver_type: &str) -> &'static [StdMethod] {
     match normalized.as_str() {
         "str" | "&str" | "String" | "string" => STRING_METHODS,
         "Vec" => VEC_METHODS,
+        "Slice" => SLICE_METHODS,
+        "Map" => BOUNDED_MAP_METHODS,
         "Option" => OPTION_METHODS,
         "Result" => RESULT_METHODS,
         "HashMap" | "BTreeMap" => MAP_METHODS,
@@ -47,6 +49,9 @@ fn normalize(t: &str) -> String {
     }
     if let Some(stripped) = s.strip_prefix("const ") {
         s = stripped.trim().to_string();
+    }
+    if s.starts_with('[') {
+        return "Slice".into();
     }
     // Strip generic args: `Vec<i32>` → `Vec`, `Option<String>` → `Option`.
     if let Some(idx) = s.find('<') {
@@ -75,8 +80,146 @@ pub fn to_completion_kind() -> CompletionItemKind {
     CompletionItemKind::METHOD
 }
 
+fn mikasa_type(ty: &str) -> String {
+    ty.replace("usize", "int")
+        .replace("i64", "int")
+        .replace("f64", "float")
+        .replace("Option<Self>", "Option<this>")
+        .replace("Self", "this")
+}
+
+fn split_top(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut depth = 0;
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        match c {
+            '<' | '(' | '[' => depth += 1,
+            '>' | ')' | ']' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(text[start..i].trim());
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if !text[start..].trim().is_empty() {
+        out.push(text[start..].trim());
+    }
+    out
+}
+
+impl StdMethod {
+    fn parts(&self) -> Option<(Vec<String>, Option<String>)> {
+        let open = self.detail.find('(')?;
+        let mut depth = 0;
+        let mut close = None;
+        for (i, c) in self.detail[open..].char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = Some(open + i);
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let close = close?;
+        let args = split_top(&self.detail[open + 1..close])
+            .into_iter()
+            .filter(|arg| !arg.ends_with("self"))
+            .map(mikasa_type)
+            .collect();
+        let tail = self.detail[close + 1..].split(" where ").next()?;
+        let ret = tail
+            .trim()
+            .strip_prefix("->")
+            .map(|t| mikasa_type(t.trim()));
+        Some((args, ret))
+    }
+
+    pub fn params(&self) -> Vec<String> {
+        self.parts().map(|(args, _)| args).unwrap_or_default()
+    }
+
+    pub fn return_type(&self, receiver: &str) -> Option<String> {
+        let ret = self.parts()?.1?;
+        if ret.starts_with("impl ") {
+            return None;
+        }
+        Some(ret.replace("this", receiver))
+    }
+
+    /// The signature in Mikasa's `ReturnType name(args)` order.
+    pub fn signature(&self, receiver: Option<&str>) -> String {
+        let Some((args, ret)) = self.parts() else {
+            return self.detail.to_owned();
+        };
+        let ret = ret.unwrap_or_else(|| "void".into());
+        let ret = ret.replace("this", receiver.unwrap_or("Self"));
+        format!("{ret} {}({})", self.label, args.join(", "))
+    }
+}
+
+const SLICE_METHODS: &[StdMethod] = &[
+    StdMethod {
+        label: "len",
+        insert: "len()",
+        detail: "fn len(&self) -> usize",
+        doc: "Number of elements in the slice.",
+    },
+    StdMethod {
+        label: "is_empty",
+        insert: "is_empty()",
+        detail: "fn is_empty(&self) -> bool",
+        doc: "`true` if the slice has no elements.",
+    },
+];
+
+const BOUNDED_MAP_METHODS: &[StdMethod] = &[
+    StdMethod {
+        label: "map_put",
+        insert: "map_put(${1:key}, ${2:value})",
+        detail: "fn map_put(&mut self, key: K, value: V) -> bool",
+        doc: "Insert or replace. Returns false only when a new key would exceed 4096 entries.",
+    },
+    StdMethod {
+        label: "map_has",
+        insert: "map_has(${1:key})",
+        detail: "fn map_has(&self, key: K) -> bool",
+        doc: "Whether `key` is present.",
+    },
+    StdMethod {
+        label: "map_get_or",
+        insert: "map_get_or(${1:key}, ${2:fallback})",
+        detail: "fn map_get_or(&self, key: K, fallback: V) -> V",
+        doc: "Read `key` without inserting.",
+    },
+    StdMethod {
+        label: "len",
+        insert: "len()",
+        detail: "fn len(&self) -> usize",
+        doc: "Number of rows.",
+    },
+];
+
 // ---- String / &str ----
 const STRING_METHODS: &[StdMethod] = &[
+    StdMethod {
+        label: "byte_len",
+        insert: "byte_len()",
+        detail: "fn byte_len(&self) -> int",
+        doc: "Number of UTF-8 bytes in the text.",
+    },
+    StdMethod {
+        label: "byte_at",
+        insert: "byte_at(${1:index})",
+        detail: "fn byte_at(&self, index: int) -> int",
+        doc: "The UTF-8 byte at `index` (0–255), or -1 when `index` is out of range.",
+    },
     StdMethod {
         label: "len",
         insert: "len()",
@@ -225,6 +368,18 @@ const STRING_METHODS: &[StdMethod] = &[
 
 // ---- Vec<T> ----
 const VEC_METHODS: &[StdMethod] = &[
+    StdMethod {
+        label: "truncate",
+        insert: "truncate(${1:n})",
+        detail: "fn truncate(&mut self, n: int)",
+        doc: "Keep the first `n` elements.",
+    },
+    StdMethod {
+        label: "swap_remove",
+        insert: "swap_remove(${1:index})",
+        detail: "fn swap_remove(&mut self, index: int) -> T",
+        doc: "Remove and return the element at `index`, replacing it with the last element.",
+    },
     StdMethod {
         label: "len",
         insert: "len()",

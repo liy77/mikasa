@@ -10,7 +10,6 @@ use mikasa_syntax::{
 };
 use ropey::Rope;
 use std::{
-    borrow::Cow,
     collections::BTreeMap,
     ops::Range as ByteRange,
     sync::{Arc, Mutex, OnceLock},
@@ -29,6 +28,13 @@ pub struct DocumentMap {
 pub struct Document {
     pub text: Rope,
     pub version: i32,
+    pub path: Option<std::path::PathBuf>,
+    program: OnceLock<mikasa_syntax::program::Program>,
+    pub deprecations: OnceLock<Vec<mikasa_syntax::deprecated::Warning>>,
+    pub deprecated_notes: OnceLock<BTreeMap<String, String>>,
+    scopes: DashMap<u32, Arc<mikasa_syntax::program::Program>>,
+    resolutions: OnceLock<BTreeMap<String, imports::Resolution>>,
+    modules: DashMap<String, (std::time::Instant, Option<Arc<Document>>)>,
     source: OnceLock<String>,
     parsed: OnceLock<ParsedFile>,
     inherited_members: OnceLock<BTreeMap<String, Vec<ClassMember>>>,
@@ -44,6 +50,13 @@ impl Document {
         Self {
             text,
             version,
+            path: None,
+            program: OnceLock::new(),
+            deprecations: OnceLock::new(),
+            deprecated_notes: OnceLock::new(),
+            scopes: DashMap::new(),
+            resolutions: OnceLock::new(),
+            modules: DashMap::new(),
             source: OnceLock::new(),
             parsed: OnceLock::new(),
             inherited_members: OnceLock::new(),
@@ -55,7 +68,7 @@ impl Document {
         }
     }
 
-    fn new(text: String, version: i32) -> Self {
+    pub fn new(text: String, version: i32) -> Self {
         let mut doc = Self::from_rope(Rope::from_str(&text), version, Arc::new(Mutex::new(false)));
         doc.source = OnceLock::from(text);
         doc
@@ -96,31 +109,110 @@ impl Document {
             .get_or_init(|| mikasa_syntax::ast::parse_tokenized(self.source(), tokens.to_vec()))
     }
 
-    /// Use the matched declaration span and walk only contiguous doc lines.
-    /// This avoids allocating a line table on every hover and cannot attach
-    /// a comment to a different function with a similar spelling.
+    pub fn cached_program(&self) -> Option<&mikasa_syntax::program::Program> {
+        self.program.get()
+    }
+
+    /// One top-level declaration parsed on its own, so completion does not
+    /// wait for the whole file after each keystroke.
+    pub fn scoped_program(&self, at: usize) -> Option<(u32, Arc<mikasa_syntax::program::Program>)> {
+        let source = self.source();
+        let span = self.parsed().nodes.iter().find_map(|node| {
+            let span = node.span();
+            (matches!(node, AstNode::Function { .. } | AstNode::Class { .. })
+                && span.contains(at as u32))
+            .then_some(span)
+        })?;
+        let start = source[..span.start as usize]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
+        let slice = source.get(start..span.end as usize)?;
+        let program = self
+            .scopes
+            .entry(start as u32)
+            .or_insert_with(|| Arc::new(mikasa_syntax::program::parse_diagnostics(slice)))
+            .clone();
+        (!program.items.is_empty()).then_some((start as u32, program))
+    }
+
+    pub fn program(&self) -> &mikasa_syntax::program::Program {
+        self.program
+            .get_or_init(|| mikasa_syntax::program::parse_diagnostics(self.source()))
+    }
+
+    fn resolutions(&self) -> &BTreeMap<String, imports::Resolution> {
+        self.resolutions.get_or_init(|| {
+            let dir = self.path.as_deref().and_then(std::path::Path::parent);
+            let mut resolver = imports::Resolver::new(dir);
+            self.imports()
+                .iter()
+                .map(|imp| (imp.module.clone(), resolver.lookup(&imp.module).clone()))
+                .collect()
+        })
+    }
+
+    /// Import resolution for this revision's interactive editor requests.
+    pub fn resolution(&self, spelling: &str) -> imports::Resolution {
+        self.resolutions()
+            .get(spelling)
+            .cloned()
+            .unwrap_or_else(|| {
+                imports::resolve(
+                    spelling,
+                    self.path.as_deref().and_then(std::path::Path::parent),
+                )
+            })
+    }
+
+    /// A local Mikasa module imported by this document.
+    pub fn local_module(&self, spelling: &str) -> Option<Arc<Document>> {
+        if spelling.starts_with('@') {
+            return None;
+        }
+        if let Some(found) = self.modules.get(spelling) {
+            if found.0.elapsed() < std::time::Duration::from_secs(2) {
+                return found.1.clone();
+            }
+        }
+        let found = self.read_module(spelling);
+        self.modules.insert(
+            spelling.to_owned(),
+            (std::time::Instant::now(), found.clone()),
+        );
+        found
+    }
+
+    fn read_module(&self, spelling: &str) -> Option<Arc<Document>> {
+        let dir = self.path.as_deref().and_then(std::path::Path::parent)?;
+        if !matches!(self.resolution(spelling), imports::Resolution::Local(_)) {
+            return None;
+        }
+        let (path, source) = imports::local_mikasa_source(spelling, Some(dir))?;
+        static MODULES: once_cell::sync::Lazy<DashMap<std::path::PathBuf, Arc<Document>>> =
+            once_cell::sync::Lazy::new(DashMap::new);
+        if let Some(found) = MODULES.get(&path) {
+            if found.source() == source {
+                return Some(found.clone());
+            }
+        }
+        let mut module = Document::new(source, 0);
+        module.path = Some(clean_path(path.clone()));
+        let module = Arc::new(module);
+        if MODULES.len() > 256 {
+            MODULES.clear();
+        }
+        MODULES.insert(path, module.clone());
+        Some(module)
+    }
+
+    /// Use the matched declaration span and walk only contiguous comment
+    /// lines. This cannot attach a comment to a different function with a
+    /// similar spelling.
     pub fn preceding_doc_comment(&self, declaration: Span) -> Option<String> {
-        let line = self
-            .text
+        self.text
             .try_byte_to_line(declaration.start as usize)
             .ok()?;
-        let mut lines = self.text.lines_at(line);
-        let mut comments = Vec::new();
-        while let Some(previous) = lines.prev() {
-            let text = previous
-                .as_str()
-                .map_or_else(|| Cow::Owned(previous.to_string()), Cow::Borrowed);
-            let Some(comment) = text.trim_start().strip_prefix("///") else {
-                break;
-            };
-            comments.push(comment.trim().to_owned());
-        }
-        if comments.is_empty() {
-            None
-        } else {
-            comments.reverse();
-            Some(comments.join("\n"))
-        }
+        crate::library_info::declaration_comment(self.source(), declaration.start as usize)
     }
 
     pub fn imports(&self) -> &[ImportRef] {
@@ -153,7 +245,18 @@ impl Document {
         for change in changes {
             apply_change(&mut rope, change);
         }
-        Self::from_rope(rope, version, self.diagnostic_worker.clone())
+        let mut doc = Self::from_rope(rope, version, self.diagnostic_worker.clone());
+        doc.path = self.path.clone();
+        doc
+    }
+}
+
+/// Drop the verbatim Windows prefix that `canonicalize` adds.
+fn clean_path(path: std::path::PathBuf) -> std::path::PathBuf {
+    let text = path.to_string_lossy();
+    match text.strip_prefix(r"\\?\") {
+        Some(rest) if !rest.starts_with("UNC\\") => rest.into(),
+        _ => path,
     }
 }
 
@@ -194,7 +297,9 @@ fn apply_change(rope: &mut Rope, change: TextDocumentContentChangeEvent) {
 
 impl DocumentMap {
     pub fn open(&self, uri: Url, text: String, version: i32) -> Arc<Document> {
-        let doc = Arc::new(Document::new(text, version));
+        let mut doc = Document::new(text, version);
+        doc.path = uri.to_file_path().ok();
+        let doc = Arc::new(doc);
         self.docs.insert(uri, doc.clone());
         doc
     }

@@ -174,3 +174,12 @@ O módulo `mika` também oferece quatro funções puras no transpilador e na VM:
 | `strip_suffix(text, suffix)` | Texto após remover um sufixo literal, ou `None`. |
 
 Não são chamadas aceitas no subconjunto AOT direto.
+
+## Suporte no editor (mikasa-lsp)
+
+O `mikasa-lsp` oferece autocompletar, hover, ajuda de assinatura e ir para definição em arquivos `.mika`. A extensão do editor em `editors/vscode` localiza o servidor por `mikasa.serverPath`; o padrão procura no build do projeto, em `$MIKASA_PATH/bin`, em `~/.mikasa/bin` e no `PATH`. Alterar essa configuração reinicia o servidor.
+
+- **Hover** sobre uma classe de biblioteca como `Buffer` ou `Fs` lista os métodos dela. O hover também mostra notas da biblioteca, o tipo inferido de variáveis locais e o comentário `//` ou `///` acima de uma declaração.
+- **Autocompletar** sugere parâmetros e variáveis locais no escopo, declarações do arquivo atual, importações de módulos Mikasa locais e classes de bibliotecas, incluindo `SystemTime::now()`. Listas de importação e caminhos de módulo são completados enquanto você digita.
+- **Membros** são inferidos para `Vec`, texto e valores de bibliotecas, inclusive dentro de condicionais e laços. Texto inclui `byte_len` e `byte_at`.
+- **Ir para definição** acompanha variáveis locais e importações até módulos locais ou até uma cópia do código da biblioteca embutida.

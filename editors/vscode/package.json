@@ -2,7 +2,7 @@
   "name": "mikasa-lsp",
   "displayName": "Mikasa",
   "description": "Language support for Mikasa (.mika, .crs) — syntax highlighting, diagnostics, completion, symbols, and hover.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "mikasa",
   "repository": {
     "type": "git",
@@ -41,6 +41,12 @@
         }
       }
     ],
+    "configurationDefaults": {
+      "[mikasa]": {
+        "editor.quickSuggestions": { "other": true, "comments": false, "strings": false },
+        "editor.suggestOnTriggerCharacters": true
+      }
+    },
     "commands": [
       {
         "command": "mikasa.restartLanguageServer",
@@ -135,7 +141,7 @@
         "mikasa.serverPath": {
           "type": "string",
           "default": "mikasa-lsp",
-          "description": "Path to the mikasa-lsp executable. Defaults to PATH lookup."
+          "description": "Path to the mikasa-lsp executable. The default looks in the workspace build, $MIKASA_PATH/bin, ~/.mikasa/bin and then PATH."
         },
         "mikasa.diagnosticTarget": {
           "type": "object",
@@ -155,7 +161,7 @@
               "enum": ["rust", "vm", "native", "jit"]
             }
           },
-          "description": "Preview compile-time target diagnostics. Omitted fields use the host and Rust backend. This does not alter builds or execution. Reload the VS Code window after changes."
+          "description": "Preview compile-time target diagnostics. Omitted fields use the host and Rust backend. This does not alter builds or execution. The language server restarts after changes."
         },
         "mikasa.trace.server": {
           "type": "string",

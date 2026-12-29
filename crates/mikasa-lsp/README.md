@@ -11,9 +11,11 @@ the interpreter uses — so the editor never drifts from the compiler.
 
 - **Diagnostics** — reports versioned parse, local analysis and import
   diagnostics. Intermediate edits are coalesced without a fixed debounce.
-- **Completion** — keywords, types, imported symbols, stdlib methods.
-- **Hover** — docs for builtins and stdlib.
-- **Go-to-definition** for imports.
+- **Completion** — locals in scope, keywords, types, symbols from library and
+  local-module imports, stdlib methods.
+- **Hover** — docs for builtins, stdlib classes and their members, declarations
+  and locals.
+- **Go-to-definition** for locals, declarations and imports.
 - **Semantic highlighting and folding** — cached per immutable document
   revision; all editor positions use UTF-16 as required by the LSP.
 
@@ -25,6 +27,8 @@ src/
 ├── server.rs            the Backend (request handlers)
 ├── docs.rs              revisioned Rope snapshots and lazy feature caches
 ├── imports.rs           import resolution
+├── library_info.rs      library class members, notes and sources
+├── locals.rs            scoped bindings and type inference
 ├── lexicon.rs           keyword/type catalog for completion
 ├── rust_prelude.rs      Rust prelude symbols surfaced to Mikasa
 └── stdlib_methods.rs    builtin method catalog
