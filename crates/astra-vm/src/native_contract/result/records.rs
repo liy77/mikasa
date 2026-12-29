@@ -130,7 +130,7 @@ impl Records {
                     self.pack(*child, next, at, out)
                 }
             }
-            Lane::Float => out.push(invoke("native_math_to_bits64",vec![value],at)),
+            Lane::Float => out.push(invoke("native_math_to_bits64", vec![value], at)),
             Lane::Bool => out.push(Expr::new(
                 E::If {
                     cond: Box::new(value),
@@ -176,7 +176,7 @@ impl Records {
         *offset += 1;
         match lane {
             Lane::Bool => truth(raw, at),
-            Lane::Float => invoke("native_math_from_bits64",vec![raw],at),
+            Lane::Float => invoke("native_math_from_bits64", vec![raw], at),
             Lane::NativeText => invoke(NATIVE_TEXT_UNPACK, vec![raw], at),
             _ => raw,
         }

@@ -28,6 +28,40 @@ func main() {
 
 O Native carrega automaticamente o suporte local para montagem, operações matemáticas, buffers, compressão, formatos e efeitos. Para um programa confiável que precise de acesso externo, use `mikasa run --services main.mika`. Use `--no-services` para exigir execução independente.
 
+## Como usar os mesmos serviços nos quatro backends
+
+Para trocar de backend, mantenha os imports e o código do programa. O gerador Rust compila as mesmas interfaces Mikasa e reutiliza o código dos serviços nativos. Os módulos compartilham `@buffer`, inclusive quando um cria os bytes e outro os consome. Nenhum desses imports precisa de `@js`.
+
+- Sistema e estado · `@cpu`, `@gpu`, `@io`, `@cell`
+- Rede e transporte · `@net`, `@quic`, `@tls`, `@http`, `@ws`, `@mqtt`
+- Dados e compressão · `@data`, `@formats`, `@zip`, `@zlib_fast`
+
+Copie o [exemplo de serviços](https://github.com/liy77/mikasa/blob/main/examples/native/services_parity.mika) para `main.mika` em um projeto Mikasa. Ele imprime 23 vezes `true`. O exemplo abre sockets locais em portas atribuídas pelo sistema e fecha os recursos. Valida parâmetros inválidos para GPU e MQTT e cria uma requisição HTTP sem enviá-la. Use `--services` apenas com código confiável.
+
+```sh
+mikasa run --services main.mika
+astra run main.mika
+mikasa jit main.mika
+astra jit main.mika
+mikasa run --backend rust main.mika
+```
+
+Com `@json`, use `object_keys` para obter as chaves em ordem e consulte `len()` antes de acessar um índice. A lista é somente leitura. `as_float` lê números com fração ou expoente e retorna `json_type` para inteiros. O Native converte os decimais em Mikasa, com arredondamento para o valor de 64 bits mais próximo. Os dois leitores funcionam também no executável independente, sem serviços.
+
+```mika
+import { decode, as_float, object_keys } from @json
+
+func main() {
+    doc = decode("{\"z\":1,\"a\":2}").unwrap()
+    keys = object_keys(&doc).unwrap()
+    println(keys.len() == 2)
+    println(keys[0] == "a")
+    println(keys[1] == "z")
+    value = decode("-1.25").unwrap()
+    println(as_float(&value).unwrap() == -1.25)
+}
+```
+
 ## 1. Leia dados tipados e caracteres UTF-8 completos
 
 Prefira as APIs de JSON e CSV que retornam Result quando uma entrada inválida precisa ser relatada, e não confundida com um valor vazio válido. Elas não leem arquivos nem fazem requisições: passe o texto já disponível.
@@ -387,7 +421,7 @@ o PE não foi executado nesta verificação em Linux.
 | Colecoes genericas | HashMap/HashSet, VecDeque circular e iteradores escalares [limites](native-collections.md) | Tipos int/bool | Nao verificado nesta expansao | Modulo Rust complementar |
 | Auxiliares numericos e de colecoes | PE Windows e ELF Linux executados | Modulos portateis nomeados | Nao verificado nesta expansao | Sete modulos portateis |
 | Atomics e sincronizacao | Sete funções SeqCst, quatro operações nomeadas relaxed/acquire/release e 44 imports sync escalares; threads reais, 64 workers, guardas RAII e Arc tipado; [limites](concurrency.md) | Rejeitado | Rejeitado | Atomics e sync genericos do Rust; funcoes do banco nomeado |
-| JSON tipado · `json.decode`, `lookup` | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | VM comum com código-fonte e artefato comum | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` | Disponível |
+| JSON tipado · `json.decode`, `lookup` | `decode`, `lookup`, `kind`, `as_int`, `as_float`, `as_bool`, `as_string`, `array_len`, `object_keys`, `encode` | VM comum com código-fonte e artefato comum | Operações de leitura nomeadas, incluindo `as_float` e `object_keys` | Disponível |
 | CSV em memória · `csv_text` | `parse`, `stringify` e `normalize` | VM comum com código-fonte e artefato comum | Analisa e serializa tabelas somente leitura; não cria matrizes | Disponível |
 | Consulta hospedada de uma célula CSV literal · `hosted_csv` | PE no Windows x86-64 e ELF no Linux x86-64, em perfil hospedado | Não se aplica ao perfil | Não se aplica ao perfil | Não se aplica ao perfil |
 | CSV de tabelas com host · perfil de `csv_text` | PE e ELF: editar células/linhas e serializar | Não se aplica ao perfil | Não se aplica ao perfil | Não se aplica ao perfil |

@@ -28,6 +28,40 @@ func main() {
 
 Native automatically loads local support for assembly, math, buffers, compression, formats and effects. Use `mikasa run --services main.mika` for trusted programs that need external access. Use `--no-services` to require standalone execution.
 
+## Using the same services on all four backends
+
+Keep your imports and program code when switching backends. The Rust generator compiles the same Mikasa interfaces and reuses the native service code. Modules share `@buffer`, so one can create the bytes another reads. These imports work without `@js`.
+
+- System and state · `@cpu`, `@gpu`, `@io`, `@cell`
+- Networking and transport · `@net`, `@quic`, `@tls`, `@http`, `@ws`, `@mqtt`
+- Data and compression · `@data`, `@formats`, `@zip`, `@zlib_fast`
+
+Copy the [services example](https://github.com/liy77/mikasa/blob/main/examples/native/services_parity.mika) into `main.mika` in a Mikasa project. It prints `true` 23 times. The example opens loopback sockets on system-assigned ports and closes the resources. It checks invalid GPU and MQTT arguments and creates an HTTP request without sending it. Use `--services` only with trusted code.
+
+```sh
+mikasa run --services main.mika
+astra run main.mika
+mikasa jit main.mika
+astra jit main.mika
+mikasa run --backend rust main.mika
+```
+
+With `@json`, use `object_keys` to get sorted keys and check `len()` before indexing. The list is read-only. `as_float` reads numbers with a fraction or exponent and returns `json_type` for integers. Native converts decimals in Mikasa, rounding to the nearest 64-bit floating-point value. Both readers also run in standalone executables without services.
+
+```mika
+import { decode, as_float, object_keys } from @json
+
+func main() {
+    doc = decode("{\"z\":1,\"a\":2}").unwrap()
+    keys = object_keys(&doc).unwrap()
+    println(keys.len() == 2)
+    println(keys[0] == "a")
+    println(keys[1] == "z")
+    value = decode("-1.25").unwrap()
+    println(as_float(&value).unwrap() == -1.25)
+}
+```
+
 ## 1. Read typed data and complete UTF-8 characters
 
 Choose the Result-returning JSON and CSV APIs when an invalid input must be reported rather than mistaken for a valid empty answer. These functions do not read files or make requests; pass them text you already have.
@@ -387,7 +421,7 @@ not executed in this Linux verification.
 | Generic collections | Open-addressed HashMap/HashSet, circular VecDeque and scalar iterators [limits](native-collections.md) | int/bool scalar lanes | Not verified for this expansion | Rust companion module |
 | Native numeric and collection helpers | Windows PE and Linux ELF executed | Named portable modules | Not verified for this expansion | Seven portable modules |
 | Atomic and synchronization | Seven SeqCst bank functions plus four named relaxed/acquire/release operations and 44 named scalar sync imports; real OS threads, 64 workers, scoped guards and typed Arc; [limits](concurrency.md) | Rejected | Rejected | Rust atomic and generic sync types; named bank functions |
-| Typed JSON · `json.decode`, `lookup` | `decode`, `lookup`, `kind`, `as_int`, `as_bool`, `as_string`, `array_len`, `encode` | Ordinary source VM and ordinary VM artifact | Named read operations, including `as_float` and `object_keys` | Supported |
+| Typed JSON · `json.decode`, `lookup` | `decode`, `lookup`, `kind`, `as_int`, `as_float`, `as_bool`, `as_string`, `array_len`, `object_keys`, `encode` | Ordinary source VM and ordinary VM artifact | Named read operations, including `as_float` and `object_keys` | Supported |
 | CSV in memory · `csv_text` | `parse`, `stringify`, and `normalize` | Ordinary source VM and ordinary VM artifact | Parses and stringifies read-only tables; no matrix construction | Supported |
 | Hosted lookup of one literal CSV cell · `hosted_csv` | Hosted Windows x86-64 PE and Linux x86-64 ELF | Not this profile | Not this profile | Not this profile |
 | Hosted CSV tables · `csv_text` profile | PE and ELF: edit cells/rows and stringify | Not this profile | Not this profile | Not this profile |

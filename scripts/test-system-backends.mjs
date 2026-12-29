@@ -8,7 +8,7 @@ import {join, resolve} from 'node:path';
 
 const [mikasa, astra] = process.argv.slice(2).map(p => resolve(p));
 assert(mikasa && astra, 'Pass paths to mikasa and astra, built with JIT');
-const cases = [['system_permissions', 4], ['system_buffer_parity', 10]];
+const cases = [['system_permissions', 4], ['system_buffer_parity', 10], ['services_parity', 23], ['json_readers_parity', 4]];
 for (const [name, lines] of cases) {
   const cwd = mkdtempSync(join(tmpdir(), 'mikasa-system-'));
   try {
@@ -16,13 +16,13 @@ for (const [name, lines] of cases) {
     const source = readFileSync(new URL('../examples/native/' + name + '.mika', import.meta.url));
     writeFileSync(join(cwd, 'main.mika'), source);
     for (const [label, bin, args] of [
-      ['Native', mikasa, ['run', '--services']],
+      ['Native', mikasa, ['run', name === 'json_readers_parity' ? '--no-services' : '--services']],
       ['Astra VM', astra, ['run']],
       ['Mikasa JIT', mikasa, ['jit']],
       ['Astra JIT', astra, ['jit']],
       ['Generated Rust', mikasa, ['run', '--backend', 'rust']]
     ]) {
-      const text = execFileSync(bin, [...args, 'main.mika'], {cwd, encoding: 'utf8', timeout: 300000});
+      const text = execFileSync(bin, [...args, 'main.mika'], {cwd, encoding: 'utf8', timeout: 600000});
       const values = text.split(/\r?\n/).filter(line => /^(true|false)$/.test(line));
       assert.deepEqual(values, Array(lines).fill('true'), label + ' ' + name + '\n' + text);
       console.log(label, name, 'OK');

@@ -106,7 +106,7 @@ fn float_and_object_keys_are_typed_on_real_jit_and_vm() {
     let jit = project.run("jit", &["--repeat", "2", "--timings"]);
     assert_eq!(stdout(&jit), gold.repeat(2));
     assert!(String::from_utf8_lossy(&jit.stderr).contains("astra jit: compile_us="));
-    assert!(!project.run("native", &[]).status.success());
+    assert!(project.run("native", &[]).status.success());
 }
 
 #[test]

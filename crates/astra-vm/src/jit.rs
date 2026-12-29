@@ -183,7 +183,7 @@ pub fn run(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(), Str
             std::thread::Builder::new()
                 .name("mikasa-jit".into())
                 .stack_size(16 * 1024 * 1024)
-                .spawn_scoped(scope, || run_session(path,repeat,fuel,timings))
+                .spawn_scoped(scope, || run_session(path, repeat, fuel, timings))
                 .map_err(|e| format!("could not start JIT worker: {e}"))?
                 .join()
                 .map_err(|_| "JIT worker panicked".to_owned())?
@@ -192,7 +192,7 @@ pub fn run(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(), Str
     run_session(path, repeat, fuel, timings)
 }
 
-fn run_session(path: &Path, repeat:u32, fuel:u64, timings:bool) -> Result<(),String> {
+fn run_session(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(), String> {
     if !(1..=10_000).contains(&repeat) || fuel == 0 {
         return Err("repeat must be 1..=10000 and fuel must be positive".into());
     }
