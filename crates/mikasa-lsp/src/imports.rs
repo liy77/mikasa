@@ -362,11 +362,60 @@ pub fn local_mikasa_source(module: &str, dir: Option<&Path>) -> Option<(PathBuf,
     read_local_mikasa(path)
 }
 
+/// Unsaved text of the documents open in the editor.
+static OPEN: once_cell::sync::Lazy<dashmap::DashMap<String, ropey::Rope>> =
+    once_cell::sync::Lazy::new(dashmap::DashMap::new);
+
+/// A comparable spelling of a file path.
+pub fn path_key(path: &Path) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    for c in path.components() {
+        match c {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                parts.pop();
+            }
+            std::path::Component::RootDir => {}
+            other => {
+                let s = other.as_os_str().to_string_lossy();
+                parts.push(s.strip_prefix(r"\\?\").unwrap_or(&s).to_owned());
+            }
+        }
+    }
+    let key = parts.join("/");
+    if cfg!(windows) {
+        key.to_lowercase()
+    } else {
+        key
+    }
+}
+
+pub fn set_open_source(path: &Path, text: Option<ropey::Rope>) {
+    match text {
+        Some(text) => {
+            OPEN.insert(path_key(path), text);
+        }
+        None => {
+            OPEN.remove(&path_key(path));
+        }
+    }
+}
+
+pub fn open_source(path: &Path) -> Option<String> {
+    if OPEN.is_empty() {
+        return None;
+    }
+    OPEN.get(&path_key(path)).map(|t| t.to_string())
+}
+
 fn read_local_mikasa(path: PathBuf) -> Option<(PathBuf, String)> {
     // No unbounded allocation from diagnostics/interactive completion.
     // Oversized or unreadable sources remain compiler responsibility.
     use std::io::Read;
     const MAX_SOURCE: u64 = 2 * 1024 * 1024;
+    if let Some(text) = open_source(&path) {
+        return (text.len() as u64 <= MAX_SOURCE).then_some((path, text));
+    }
     let file = std::fs::File::open(&path).ok()?;
     let mut bytes = Vec::new();
     file.take(MAX_SOURCE + 1).read_to_end(&mut bytes).ok()?;

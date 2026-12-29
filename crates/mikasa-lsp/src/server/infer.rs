@@ -1081,6 +1081,9 @@ impl<'a> Engine<'a> {
             let ty = annotation.or(value);
             if !declared && v.ident(k) {
                 let name = v.t(k);
+                if self.lookup(name).is_none() && self.o.globals.get(name).is_some_and(|g| g.at != v.toks[k].start) {
+                    return (end, None);
+                }
                 if let Some(existing) = self.scope.iter_mut().rev().find(|b| b.name == name) {
                     if existing.ty.is_none() {
                         existing.ty = ty;
@@ -1919,8 +1922,11 @@ impl<'a> Engine<'a> {
         }
         let user = self.with_type(&h, |_, _| ()).is_some();
         let table = if user { None } else { builtin_table(recv) };
-        let found = table
-            .and_then(|t| t.iter().find(|m| m.name == name))
+        let native = if user { &[][..] } else { self.native_table(recv) };
+        let found = native
+            .iter()
+            .find(|m| m.name == name)
+            .or_else(|| table.and_then(|t| t.iter().find(|m| m.name == name)))
             .or_else(|| bm::COMMON.iter().find(|m| m.name == name).filter(|_| table.is_some() || user));
         let Some(m) = found else {
             self.args(open, close);
@@ -1938,6 +1944,22 @@ impl<'a> Engine<'a> {
             self.member = Some(Member::Builtin { signature, doc: m.doc, receiver: recv.to_owned() });
         }
         Some(ret)
+    }
+
+    fn native_table(&self, recv: &str) -> &'static [Method] {
+        if self.rust_numbers {
+            return &[];
+        }
+        let h = head(recv);
+        if is_text(&h) {
+            bm::NATIVE_TEXT
+        } else if is_list(&h) {
+            bm::NATIVE_VEC
+        } else if h == "int" {
+            bm::NATIVE_NUMBER
+        } else {
+            &[]
+        }
     }
 
     fn apply_builtin(&mut self, recv: &str, m: &Method, open: usize, close: usize, turbofish: &[String]) -> (String, String) {
@@ -1982,7 +2004,8 @@ impl<'a> Engine<'a> {
             out
         };
         let closure_at = args.iter().rposition(|&(x, y)| self.is_closure(x, y));
-        if m.name == "fold" {
+        let folds = m.closure.starts_with("$F0");
+        if folds {
             f = or_unknown(args.first().and_then(|&(x, y)| self.eval(x, y)));
         }
         let expected = if m.closure.is_empty() { Vec::new() } else { split_top(&fill(m.closure, &f, &g)) };
@@ -1991,7 +2014,7 @@ impl<'a> Engine<'a> {
                 let want = m.ret.contains("$F") || m.ret.contains("$G");
                 if want || self.contains(x, y) {
                     if let Some((_, r)) = self.closure(x, y, &expected) {
-                        if m.name != "fold" {
+                        if !folds {
                             f = r;
                         }
                     }
@@ -2000,7 +2023,7 @@ impl<'a> Engine<'a> {
                 self.eval_m(x, y);
             }
         }
-        if closure_at.is_none() && (m.ret.contains("$F") || m.ret.contains("$G")) && m.name != "fold" {
+        if closure_at.is_none() && (m.ret.contains("$F") || m.ret.contains("$G")) && !folds {
             if let Some(&(x, y)) = args.last() {
                 if let Some((_, r)) = self.eval(x, y).as_deref().and_then(fn_parts) {
                     f = r;
@@ -2407,7 +2430,8 @@ pub fn completions(doc: &Document, ty: &str) -> Option<Vec<CompletionItem>> {
     let table = builtin_table(ty)?;
     let mut e = e;
     let mut items = Vec::new();
-    for m in table {
+    let native = e.native_table(ty);
+    for m in native.iter().chain(table.iter().filter(|m| !native.iter().any(|n| n.name == m.name))) {
         let (_, sig) = e.apply_builtin(ty, m, 0, 0, &[]);
         let params: Vec<String> = split_top(m.params).iter().enumerate().map(|(i, p)| format!("${{{}:{}}}", i + 1, p.split(':').next().unwrap_or(p).trim())).collect();
         items.push(CompletionItem {
@@ -2520,4 +2544,39 @@ pub fn definition_at(doc: &Document, uri: &Url, byte: usize, word: &str) -> Opti
 
 fn v_start(o: &Outline, i: usize) -> usize {
     o.toks[i].start
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hover(src: &str, needle: &str) -> String {
+        let doc = Document::new(src.to_owned(), 1);
+        let at = src.find(needle).unwrap();
+        let e = analyze(&doc, at);
+        let word: String = needle.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+        if let Some(m) = &e.member {
+            return member_markdown(&doc, m, &word).unwrap();
+        }
+        e.lookup(&word).and_then(|b| b.ty.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn follows_chains_and_closures() {
+        let src = "struct User {\n    name: String,\n    id: usize,\n}\nimpl User {\n    func User me(&self) { return self.clone() }\n}\nfunc void main(users: Vec<User>) {\n    names = users.iter().filter(|u| u.name.len() > 0).map(|u| u.name.clone()).collect()\n    first = users[0].me().name\n}\n";
+        assert_eq!(hover(src, "u| u.name.len"), "&&User");
+        assert_eq!(hover(src, "names"), "Vec<String>");
+        assert_eq!(hover(src, "first"), "String");
+        assert!(hover(src, "me().name").contains("Method on `User`"));
+        assert!(hover(src, "filter").contains("fn(&&User) -> bool"));
+    }
+
+    #[test]
+    fn hints_closure_parameters() {
+        let src = "func void main(xs: Vec<int>) {\n    ys = xs.map(|x| x + 1)\n}\n";
+        let doc = Document::new(src.to_owned(), 1);
+        let hints = type_hints(&doc, 0, src.len());
+        assert!(hints.iter().any(|(at, t)| *at == src.find("|x|").unwrap() + 2 && t == "int"), "{hints:?}");
+        assert!(hints.iter().any(|(_, t)| t == "Vec<int>"), "{hints:?}");
+    }
 }

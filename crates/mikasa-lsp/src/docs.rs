@@ -38,7 +38,7 @@ pub struct Document {
     pub deprecated_notes: OnceLock<BTreeMap<String, String>>,
     scopes: DashMap<u32, Arc<mikasa_syntax::program::Program>>,
     resolutions: OnceLock<BTreeMap<String, imports::Resolution>>,
-    modules: DashMap<String, (std::time::Instant, Option<Arc<Document>>)>,
+    modules: DashMap<String, (std::time::Instant, Option<Arc<Document>>, u64)>,
     source: OnceLock<String>,
     parsed: OnceLock<ParsedFile>,
     inherited_members: OnceLock<BTreeMap<String, Vec<ClassMember>>>,
@@ -47,8 +47,9 @@ pub struct Document {
     pub semantic: OnceLock<Vec<SemanticToken>>,
     pub folding: OnceLock<Vec<FoldingRange>>,
     pub diagnostic_worker: Arc<Mutex<bool>>,
+    pub diagnostic_again: Arc<std::sync::atomic::AtomicBool>,
     pub outline: OnceLock<crate::outline::Outline>,
-    files: DashMap<std::path::PathBuf, (std::time::Instant, Option<Arc<Document>>)>,
+    files: DashMap<std::path::PathBuf, (std::time::Instant, Option<Arc<Document>>, u64)>,
 }
 
 impl Document {
@@ -71,6 +72,7 @@ impl Document {
             semantic: OnceLock::new(),
             folding: OnceLock::new(),
             diagnostic_worker,
+            diagnostic_again: Arc::default(),
             outline: OnceLock::new(),
             files: DashMap::new(),
         }
@@ -177,14 +179,15 @@ impl Document {
             return None;
         }
         if let Some(found) = self.modules.get(spelling) {
-            if found.0.elapsed() < std::time::Duration::from_secs(2) {
+            if found.2 == generation() && found.0.elapsed() < std::time::Duration::from_secs(2) {
                 return found.1.clone();
             }
         }
+        let seen = generation();
         let found = self.read_module(spelling);
         self.modules.insert(
             spelling.to_owned(),
-            (std::time::Instant::now(), found.clone()),
+            (std::time::Instant::now(), found.clone(), seen),
         );
         found
     }
@@ -205,31 +208,33 @@ impl Document {
         find: impl FnOnce() -> Option<Arc<Document>>,
     ) -> Option<Arc<Document>> {
         if let Some(found) = self.modules.get(key) {
-            if found.0.elapsed() < std::time::Duration::from_secs(2) {
+            if found.2 == generation() && found.0.elapsed() < std::time::Duration::from_secs(2) {
                 return found.1.clone();
             }
         }
+        let seen = generation();
         let found = find();
         self.modules
-            .insert(key.to_owned(), (std::time::Instant::now(), found.clone()));
+            .insert(key.to_owned(), (std::time::Instant::now(), found.clone(), seen));
         found
     }
 
     /// A Mikasa module read from `path`.
     pub fn module_file(&self, path: &std::path::Path) -> Option<Arc<Document>> {
         if let Some(found) = self.files.get(path) {
-            if found.0.elapsed() < std::time::Duration::from_secs(2) {
+            if found.2 == generation() && found.0.elapsed() < std::time::Duration::from_secs(2) {
                 return found.1.clone();
             }
         }
+        let seen = generation();
         let found = std::fs::metadata(path)
             .ok()
             .filter(|m| m.len() <= 2 * 1024 * 1024)
-            .and_then(|_| std::fs::read_to_string(path).ok())
+            .and_then(|_| imports::open_source(path).or_else(|| std::fs::read_to_string(path).ok()))
             .map(|source| Self::shared_module(path.to_path_buf(), source));
         self.files.insert(
             path.to_path_buf(),
-            (std::time::Instant::now(), found.clone()),
+            (std::time::Instant::now(), found.clone(), seen),
         );
         found
     }
@@ -294,6 +299,7 @@ impl Document {
         }
         let mut doc = Self::from_rope(rope, version, self.diagnostic_worker.clone());
         doc.path = self.path.clone();
+        doc.diagnostic_again = self.diagnostic_again.clone();
         doc
     }
 }
@@ -342,11 +348,30 @@ fn apply_change(rope: &mut Rope, change: TextDocumentContentChangeEvent) {
     }
 }
 
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Changes whenever the text of any module may have changed.
+pub fn generation() -> u64 {
+    GENERATION.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+pub fn bump_generation() {
+    GENERATION.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn overlay(doc: &Document) {
+    if let Some(path) = &doc.path {
+        imports::set_open_source(path, Some(doc.text.clone()));
+        bump_generation();
+    }
+}
+
 impl DocumentMap {
     pub fn open(&self, uri: Url, text: String, version: i32) -> Arc<Document> {
         let mut doc = Document::new(text, version);
         doc.path = uri.to_file_path().ok();
         let doc = Arc::new(doc);
+        overlay(&doc);
         self.docs.insert(uri, doc.clone());
         doc
     }
@@ -364,16 +389,26 @@ impl DocumentMap {
             return None;
         }
         let doc = Arc::new(entry.get().updated(version, changes));
+        overlay(&doc);
         entry.insert(doc.clone());
         Some(doc)
     }
 
     pub fn close(&self, uri: &Url) -> Option<Arc<Document>> {
-        self.docs.remove(uri).map(|(_, doc)| doc)
+        let (_, doc) = self.docs.remove(uri)?;
+        if let Some(path) = &doc.path {
+            imports::set_open_source(path, None);
+            bump_generation();
+        }
+        Some(doc)
     }
 
     pub fn get(&self, uri: &Url) -> Option<Arc<Document>> {
         self.docs.get(uri).map(|doc| doc.clone())
+    }
+
+    pub fn all(&self) -> Vec<(Url, Arc<Document>)> {
+        self.docs.iter().map(|e| (e.key().clone(), e.value().clone())).collect()
     }
 
     pub fn current(&self, uri: &Url, doc: &Arc<Document>) -> bool {

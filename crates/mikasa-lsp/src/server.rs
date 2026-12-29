@@ -44,6 +44,8 @@ pub struct Backend {
     analysis_slots: Arc<Semaphore>,
     document_events: Arc<AsyncMutex<()>>,
     target: std::sync::RwLock<ConfigTarget<'static>>,
+    refresh: Arc<std::sync::atomic::AtomicU64>,
+    watch_files: std::sync::atomic::AtomicBool,
 }
 
 impl Backend {
@@ -58,22 +60,74 @@ impl Backend {
             )),
             document_events: Arc::new(AsyncMutex::new(())),
             target: std::sync::RwLock::new(ConfigTarget::host("rust")),
+            refresh: Arc::default(),
+            watch_files: Default::default(),
+        }
+    }
+
+    fn scheduler(&self) -> Scheduler {
+        Scheduler {
+            client: self.client.clone(),
+            docs: self.docs.clone(),
+            analysis_slots: self.analysis_slots.clone(),
+            document_events: self.document_events.clone(),
+            target: *self.target.read().unwrap(),
         }
     }
 
     fn schedule_diagnostics(&self, uri: Url, doc: &Arc<Document>, editing: bool) {
+        self.scheduler().schedule(uri, doc, editing);
+    }
+
+    /// Re-analyze the other open documents once edits settle, since their
+    /// imports may point at the document that just changed.
+    fn refresh_dependents(&self, changed: Option<Url>) {
+        use std::sync::atomic::Ordering;
+        let ticket = self.refresh.fetch_add(1, Ordering::SeqCst) + 1;
+        let refresh = self.refresh.clone();
+        let scheduler = self.scheduler();
+        tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+            if refresh.load(Ordering::SeqCst) != ticket {
+                return;
+            }
+            let _serial = scheduler.document_events.lock().await;
+            for (uri, doc) in scheduler.docs.all() {
+                if Some(&uri) == changed.as_ref() {
+                    continue;
+                }
+                if doc.imports().iter().any(|imp| !imp.module.starts_with('@')) {
+                    scheduler.schedule(uri, &doc, false);
+                }
+            }
+        });
+    }
+}
+
+struct Scheduler {
+    client: Client,
+    docs: DocumentMap,
+    analysis_slots: Arc<Semaphore>,
+    document_events: Arc<AsyncMutex<()>>,
+    target: ConfigTarget<'static>,
+}
+
+impl Scheduler {
+    fn schedule(&self, uri: Url, doc: &Arc<Document>, editing: bool) {
         let mut running = doc.diagnostic_worker.lock().unwrap();
         if *running {
+            doc.diagnostic_again.store(true, std::sync::atomic::Ordering::SeqCst);
             return;
         }
         *running = true;
         drop(running);
         let worker = doc.diagnostic_worker.clone();
+        let again = doc.diagnostic_again.clone();
         let docs = self.docs.clone();
         let client = self.client.clone();
         let slots = self.analysis_slots.clone();
         let document_events = self.document_events.clone();
-        let target = *self.target.read().unwrap();
+        let target = self.target;
         tokio::spawn(async move {
             // Let already-ready edits update the Rope before starting. No
             // timer is added to a single edit: superseded work is discarded
@@ -93,6 +147,7 @@ impl Backend {
                 else {
                     break;
                 };
+                again.store(false, std::sync::atomic::Ordering::SeqCst);
                 let work = snapshot.clone();
                 let dir = dir.clone();
                 let importer = importer.clone();
@@ -119,6 +174,9 @@ impl Backend {
                 // Update and release are serialized with scheduling: a change
                 // racing this handoff either keeps us running or starts anew.
                 let mut running = worker.lock().unwrap();
+                if again.load(std::sync::atomic::Ordering::SeqCst) && docs.current(&uri, &snapshot) {
+                    continue;
+                }
                 if docs.current(&uri, &snapshot)
                     || !docs
                         .get(&uri)
@@ -453,6 +511,14 @@ impl LanguageServer for Backend {
         let target = editor_target(params.initialization_options.as_ref())
             .map_err(tower_lsp::jsonrpc::Error::invalid_params)?;
         *self.target.write().unwrap() = target;
+        let watch = params
+            .capabilities
+            .workspace
+            .as_ref()
+            .and_then(|w| w.did_change_watched_files.as_ref())
+            .and_then(|w| w.dynamic_registration)
+            .unwrap_or(false);
+        self.watch_files.store(watch, std::sync::atomic::Ordering::SeqCst);
         Ok(InitializeResult {
             server_info: Some(ServerInfo {
                 name: "mikasa-lsp".to_string(),
@@ -460,8 +526,13 @@ impl LanguageServer for Backend {
             }),
             capabilities: ServerCapabilities {
                 position_encoding: Some(PositionEncodingKind::UTF16),
-                text_document_sync: Some(TextDocumentSyncCapability::Kind(
-                    TextDocumentSyncKind::INCREMENTAL,
+                text_document_sync: Some(TextDocumentSyncCapability::Options(
+                    TextDocumentSyncOptions {
+                        open_close: Some(true),
+                        change: Some(TextDocumentSyncKind::INCREMENTAL),
+                        save: Some(TextDocumentSyncSaveOptions::Supported(true)),
+                        ..Default::default()
+                    },
                 )),
                 document_symbol_provider: Some(OneOf::Left(true)),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
@@ -515,6 +586,26 @@ impl LanguageServer for Backend {
     }
 
     async fn initialized(&self, _: InitializedParams) {
+        if self.watch_files.load(std::sync::atomic::Ordering::SeqCst) {
+            let client = self.client.clone();
+            tokio::spawn(async move {
+                let watchers = ["**/*.mika", "**/*.crs", "**/properties.kson"]
+                    .into_iter()
+                    .map(|glob| FileSystemWatcher {
+                        glob_pattern: GlobPattern::String(glob.into()),
+                        kind: None,
+                    })
+                    .collect();
+                let options = DidChangeWatchedFilesRegistrationOptions { watchers };
+                let _ = client
+                    .register_capability(vec![Registration {
+                        id: "mikasa-watch".into(),
+                        method: "workspace/didChangeWatchedFiles".into(),
+                        register_options: serde_json::to_value(options).ok(),
+                    }])
+                    .await;
+            });
+        }
         self.client
             .log_message(
                 MessageType::INFO,
@@ -538,7 +629,18 @@ impl LanguageServer for Backend {
             params.text_document.text,
             params.text_document.version,
         );
-        self.schedule_diagnostics(uri, &doc, false);
+        self.schedule_diagnostics(uri.clone(), &doc, false);
+        self.refresh_dependents(Some(uri));
+    }
+
+    async fn did_save(&self, _: DidSaveTextDocumentParams) {
+        crate::docs::bump_generation();
+        self.refresh_dependents(None);
+    }
+
+    async fn did_change_watched_files(&self, _: DidChangeWatchedFilesParams) {
+        crate::docs::bump_generation();
+        self.refresh_dependents(None);
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -548,7 +650,8 @@ impl LanguageServer for Backend {
             self.docs
                 .change(&uri, params.text_document.version, params.content_changes)
         {
-            self.schedule_diagnostics(uri, &doc, true);
+            self.schedule_diagnostics(uri.clone(), &doc, true);
+            self.refresh_dependents(Some(uri));
         }
     }
 
@@ -556,6 +659,7 @@ impl LanguageServer for Backend {
         let _serial = self.document_events.lock().await;
         let uri = params.text_document.uri;
         if let Some(closed) = self.docs.close(&uri) {
+            self.refresh_dependents(None);
             // Close of an old session must not clear a reopened document.
             if self.docs.get(&uri).is_none() {
                 self.client
@@ -693,7 +797,8 @@ impl LanguageServer for Backend {
         };
         let start = position_to_byte(&doc.text, params.range.start).unwrap_or(0);
         let end = position_to_byte(&doc.text, params.range.end).unwrap_or(doc.source().len());
-        let hints = infer::type_hints(&doc, start, end)
+        let found = blocking_cache(doc.clone(), move |d| infer::type_hints(d, start, end)).await?;
+        let hints = found
             .into_iter()
             .take(2000)
             .map(|(at, ty)| InlayHint {

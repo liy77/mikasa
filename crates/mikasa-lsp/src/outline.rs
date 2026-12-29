@@ -657,6 +657,27 @@ impl Outline {
                         continue;
                     }
                 }
+                _ if v.ident(i) && (i == 0 || v.toks[i].newline || matches!(v.t(i - 1), "pub" | "private" | ";")) => {
+                    let mut k = i;
+                    while matches!(v.t(k), "let" | "var" | "mut") && v.ident(k + 1) {
+                        k += 1;
+                    }
+                    if v.ident(k) && (v.is(k + 1, "=") || v.is(k + 1, ":")) {
+                        let stop = v.stmt_end(i, end);
+                        let eq = (k + 1..stop).find(|&j| v.is(j, "="));
+                        if let Some(eq) = eq {
+                            let ty = if v.is(k + 1, ":") { v.ty(k + 2, eq) } else { None };
+                            self.globals.entry(v.t(k).to_owned()).or_insert(Global {
+                                ty,
+                                value: (eq + 1, stop),
+                                at: v.toks[k].start,
+                                text: v.text(i, eq),
+                            });
+                            i = stop.max(i + 1);
+                            continue;
+                        }
+                    }
+                }
                 _ => {}
             }
             i += 1;

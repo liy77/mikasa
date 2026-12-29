@@ -68,6 +68,59 @@ pub const ITER: &[Method] = methods! {
     "contains"("value: $R") -> "bool" : "Whether `value` lies within the range.";
 };
 
+/// Methods whose meaning in Mikasa's own runtime differs from Rust's.
+pub const NATIVE_TEXT: &[Method] = methods! {
+    "len"("") -> "int" : "Number of characters.";
+    "count"("") -> "int" : "Number of characters.";
+    "byte_len"("") -> "int" : "Number of UTF-8 bytes.";
+    "byte_at"("index: int") -> "int" : "The UTF-8 byte at `index`, or -1.";
+    "split"("separator: &str") -> "Vec<String>" : "The parts of the text between separators.";
+    "lines"("") -> "Vec<String>" : "The lines of the text.";
+    "chars"("") -> "Vec<String>" : "The characters of the text.";
+    "find"("needle: &str") -> "int" : "Index of `needle`, or -1.";
+    "slice"("start: int, end: int") -> "String" : "The text from `start` up to `end`.";
+    "char_at"("index: int") -> "String" : "The character at `index`.";
+    "trim"("") -> "String" : "Removes surrounding whitespace.";
+    "trim_start"("") -> "String" : "Removes leading whitespace.";
+    "trim_end"("") -> "String" : "Removes trailing whitespace.";
+    "starts_with"("prefix: &str") -> "bool" : "Whether the text starts with `prefix`.";
+    "ends_with"("suffix: &str") -> "bool" : "Whether the text ends with `suffix`.";
+    "contains"("needle: &str") -> "bool" : "Whether `needle` occurs.";
+    "replace"("from: &str, to: &str") -> "String" : "Replaces every occurrence of `from`.";
+};
+
+pub const NATIVE_VEC: &[Method] = methods! {
+    "len"("") -> "int" : "Number of elements.";
+    "count"("") -> "int" : "Number of elements.";
+    "iter"("") -> "Vec<$T>" : "The elements, ready for chaining.";
+    "into_iter"("") -> "Vec<$T>" : "A cursor over the elements.";
+    "next"("") -> "Option<$T>" : "Takes the next element.";
+    "collect"("") -> "Vec<$T>" : "The elements as a list.";
+    "map"("f") -> "Vec<$F>" => "$T" : "A new list with `f` applied to every element.";
+    "filter"("f") -> "Vec<$T>" => "$T" : "A new list with the elements for which `f` holds.";
+    "for_each"("f") -> "void" => "$T" : "Calls `f` on every element.";
+    "any"("f") -> "bool" => "$T" : "Whether `f` holds for any element.";
+    "all"("f") -> "bool" => "$T" : "Whether `f` holds for every element.";
+    "find"("f") -> "Option<$T>" => "$T" : "First element for which `f` holds.";
+    "reduce"("init, f") -> "$F" => "$F0, $T" : "Accumulates the elements into one value.";
+    "first"("") -> "Option<$T>" : "The first element.";
+    "last"("") -> "Option<$T>" : "The last element.";
+    "get"("index: int") -> "Option<$T>" : "The element at `index`.";
+    "contains"("value: $T") -> "bool" : "Whether `value` is present.";
+    "rev"("") -> "Vec<$T>" : "The elements in reverse order.";
+    "reversed"("") -> "Vec<$T>" : "The elements in reverse order.";
+    "sorted"("") -> "Vec<$T>" : "The elements in sorted order.";
+    "sum"("") -> "$T" : "Adds up the elements.";
+    "skip"("n: int") -> "Vec<$T>" : "The elements after the first `n`.";
+    "take"("n: int") -> "Vec<$T>" : "The first `n` elements.";
+    "join"("separator: &str") -> "String" : "Joins the elements into text.";
+    "push"("value: $T") -> "void" : "Appends `value`.";
+};
+
+pub const NATIVE_NUMBER: &[Method] = methods! {
+    "to_float"("") -> "float" : "The value as a float.";
+};
+
 pub const VEC: &[Method] = methods! {
     "iter"("") -> "Iter<$R>" : "Iterator over references to the elements.";
     "iter_mut"("") -> "Iter<&mut $T>" : "Iterator over mutable references to the elements.";
