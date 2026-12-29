@@ -281,6 +281,7 @@ impl<'ast> Compiler<'ast> {
             threads.emit(&mut self.code, &self.rt, target);
         }
         // Threads share the text arena, so nothing is reclaimed when a program has them.
+        self.rt.size_service_text();
         self.rt.emit(&mut self.code, self.threads.is_none());
         let stream = self
             .rt

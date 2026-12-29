@@ -735,11 +735,11 @@ fn merge_buffer_object(out: &mut Vec<Item>, visited: &mut Visited<'_>) -> Result
     // Native/Cranelift use the existing validated text conversion machinery.
     // The VM, including checked ownership, reads a bounded UTF-8 bank range.
     let source = if visited.target.backend == "native" {
-        r#"import { utf8_from_bytes } from text_data
+        r#"import { __mika_buffer_utf8 } from text_data
 func str __mika_buffer_decode(start: int, size: int) {
     mut bytes: Vec<int> = []
     for i in 0..size { bytes.push(native_byte_get(start+i)) }
-    return utf8_from_bytes(bytes).unwrap()
+    return __mika_buffer_utf8(bytes).unwrap()
 }
 "#
     } else {

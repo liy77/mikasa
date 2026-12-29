@@ -478,7 +478,7 @@ class ServerRequest {
         return result
     }
     int respond(status: int, content_type: &str, body: Buffer, timeout_ms: int) {
-        if !body.valid() || body.length() > 1048576 || content_type.byte_len() > 256 { return -3 }
+        if !body.valid() || content_type.byte_len() > 256 { return -3 }
         temp = __mika_http_server_buffer(content_type)
         if !temp.valid() { return -11 }
         n = temp.length()
@@ -490,8 +490,42 @@ class ServerRequest {
         desc.free()
         return result
     }
+    // Queues one extra response header for the next respond call.
+    int response_header(name: &str, value: &str) {
+        if name.byte_len() > 128 || value.byte_len() > 4096 { return -3 }
+        key = __mika_http_server_buffer(name)
+        if !key.valid() { return -11 }
+        data = __mika_http_server_buffer(value)
+        if !data.valid() { key.free(); return -11 }
+        n = key.length()
+        m = data.length()
+        desc = __mika_http_server_descriptor(__mika_buffer_base(key,n),n,__mika_buffer_base(data,m),m)
+        if !desc.valid() { key.free(); data.free(); return -11 }
+        result = native_service(1536,self.handle,__mika_buffer_base(desc,32),0,0)
+        key.free()
+        data.free()
+        desc.free()
+        return result
+    }
+    // Sends a regular file of up to 64 MiB. A missing file returns -15 and
+    // leaves the request open so the caller can answer with another status.
+    int respond_file(status: int, content_type: &str, path: &str, timeout_ms: int) {
+        if path.byte_len() > 4096 || content_type.byte_len() > 256 { return -3 }
+        temp = __mika_http_server_buffer(content_type)
+        if !temp.valid() { return -11 }
+        file = __mika_http_server_buffer(path)
+        if !file.valid() { temp.free(); return -11 }
+        n = temp.length()
+        size = file.length()
+        desc = __mika_http_server_descriptor(__mika_buffer_base(temp,n),n,__mika_buffer_base(file,size),size)
+        if !desc.valid() { temp.free(); file.free(); return -11 }
+        result = native_service(1537,self.handle,status,__mika_buffer_base(desc,32),timeout_ms)
+        temp.free()
+        file.free()
+        desc.free()
+        return result
+    }
     int respond_text(status: int, content_type: &str, body: &str, timeout_ms: int) {
-        if body.byte_len() > 1048576 { return -3 }
         data = __mika_http_server_buffer(body)
         if !data.valid() { return -11 }
         result = self.respond(status,content_type,data,timeout_ms)

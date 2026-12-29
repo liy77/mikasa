@@ -15,8 +15,8 @@ const SMALL: i64 = -6;
 const LIMIT: i64 = -11;
 const MALFORMED: i64 = -13;
 const MAX_HEADERS: usize = 16 * 1024;
-const MAX_BODY: usize = 1024 * 1024;
-const MAX_HANDLES: usize = 32;
+const MAX_HANDLES: usize = 4096;
+const MAX_RESPONSE_HEADERS: usize = 128;
 
 enum Wire {
     Plain(TcpStream),
@@ -29,6 +29,7 @@ struct Request {
     path: String,
     headers: Vec<(String, Vec<u8>)>,
     body: Vec<u8>,
+    response_headers: Vec<(String, String)>,
 }
 enum Handle {
     Listener(TcpListener),
@@ -143,12 +144,10 @@ fn parse_head(bytes: &[u8]) -> Result<Option<Head>, i64> {
                     .map_err(|_| MALFORMED)?
                     .parse::<usize>()
                     .map_err(|_| LIMIT)?;
-                if n > MAX_BODY {
-                    return Err(LIMIT);
-                }
                 content_length = Some(n);
             }
-            "transfer-encoding" | "upgrade" | "expect" => return Err(MALFORMED),
+            "transfer-encoding" | "upgrade" => return Err(MALFORMED),
+            "expect" if !value.eq_ignore_ascii_case(b"100-continue") => return Err(MALFORMED),
             _ => {}
         }
         list.push((name, value.to_vec()));
@@ -194,17 +193,28 @@ fn read_request(mut stream: TcpStream, deadline: Instant) -> Result<Request, i64
     if body.len() > body_len {
         return Err(MALFORMED);
     }
-    body.reserve(body_len - body.len());
+    // Grow as bytes arrive: a declared length alone reserves little memory.
+    body.reserve((body_len - body.len()).min(64 * 1024));
+    if body.len() < body_len && headers.iter().any(|(name, _)| name == "expect") {
+        stream
+            .write_all(b"HTTP/1.1 100 Continue\r\n\r\n")
+            .map_err(timeout)?;
+    }
+    // Once the head is in, an upload gets time for its size: at least 8 s of
+    // progress and 1 s per 64 KiB, up to two minutes.
+    let allowance = Duration::from_secs((8 + body_len as u64 / (64 * 1024)).min(120));
+    let body_deadline = deadline.max(Instant::now() + allowance);
+    let mut chunk = vec![0u8; 64 * 1024];
     while body.len() < body_len {
         stream
-            .set_read_timeout(Some(remaining(deadline)?))
+            .set_read_timeout(Some(remaining(body_deadline)?))
             .map_err(timeout)?;
-        let take = buf.len().min(body_len - body.len());
-        let n = stream.read(&mut buf[..take]).map_err(timeout)?;
+        let take = chunk.len().min(body_len - body.len());
+        let n = stream.read(&mut chunk[..take]).map_err(timeout)?;
         if n == 0 {
             return Err(MALFORMED);
         }
-        body.extend_from_slice(&buf[..n]);
+        body.extend_from_slice(&chunk[..n]);
     }
     Ok(Request {
         stream: Wire::Plain(stream),
@@ -213,7 +223,46 @@ fn read_request(mut stream: TcpStream, deadline: Instant) -> Result<Request, i64
         path,
         headers,
         body,
+        response_headers: Vec::new(),
     })
+}
+fn descriptor(bank: &[u8], at: i64) -> Result<[i64; 4], i64> {
+    let mut words = [0i64; 4];
+    for (i, part) in input(bank, at, 32)?.as_chunks::<8>().0.iter().enumerate() {
+        words[i] = i64::from_le_bytes(*part);
+    }
+    Ok(words)
+}
+fn response_header(name: &[u8], value: &[u8]) -> Result<(String, String), i64> {
+    let token = |b: &u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(b);
+    if name.is_empty()
+        || name.len() > 128
+        || !name.iter().all(token)
+        || value.len() > 4096
+        || !value.iter().all(|b| (32..127).contains(b))
+        || value.first() == Some(&b' ')
+        || value.last() == Some(&b' ')
+    {
+        return Err(INVALID);
+    }
+    let name = String::from_utf8(name.to_ascii_lowercase()).map_err(|_| INVALID)?;
+    // Framing and hop-by-hop fields stay owned by the server.
+    if matches!(
+        name.as_str(),
+        "content-type"
+            | "content-length"
+            | "connection"
+            | "transfer-encoding"
+            | "keep-alive"
+            | "upgrade"
+            | "trailer"
+            | "te"
+            | "proxy-connection"
+    ) {
+        return Err(INVALID);
+    }
+    let value = String::from_utf8(value.to_vec()).map_err(|_| INVALID)?;
+    Ok((name, value))
 }
 fn write_deadline(stream: &mut TcpStream, mut data: &[u8], deadline: Instant) -> Result<(), i64> {
     while !data.is_empty() {
@@ -312,6 +361,7 @@ impl HttpServerState {
                         path: request.path,
                         headers: request.headers,
                         body: request.body,
+                        response_headers: Vec::new(),
                     }));
                 }
                 let listener = self.listener(a)?;
@@ -339,42 +389,91 @@ impl HttpServerState {
                 put(bank, c, d, value)
             }
             1544 => put(bank, b, c, &self.request(a)?.body),
-            1545 => {
-                // Descriptor: content type offset+length, body offset+length.
+            1536 => {
+                // Descriptor: header name offset+length, value offset+length.
+                let words = descriptor(bank, b)?;
+                let header = response_header(
+                    input(bank, words[0], words[1])?,
+                    input(bank, words[2], words[3])?,
+                )?;
+                let Some(Handle::Request(req)) = self.handles.get_mut(&a) else {
+                    return Err(BAD_HANDLE);
+                };
+                let used: usize = req
+                    .response_headers
+                    .iter()
+                    .map(|(k, v)| k.len() + v.len() + 4)
+                    .sum();
+                if req.response_headers.len() >= MAX_RESPONSE_HEADERS
+                    || used + header.0.len() + header.1.len() + 4 > MAX_HEADERS
+                {
+                    return Err(LIMIT);
+                }
+                req.response_headers.push(header);
+                Ok(0)
+            }
+            1537 | 1545 => {
+                // Descriptor: content type offset+length, then body or file path.
                 if !(200..=599).contains(&b) {
                     return Err(INVALID);
                 }
-                let timeout = duration(d)?;
-                let desc = input(bank, c, 32)?;
-                let mut words = [0i64; 4];
-                for (i, part) in desc.as_chunks::<8>().0.iter().enumerate() {
-                    words[i] = i64::from_le_bytes(*part);
-                }
+                let limit = duration(d)?;
+                let words = descriptor(bank, c)?;
                 let content_type = input(bank, words[0], words[1])?;
-                let body = input(bank, words[2], words[3])?;
+                let payload = input(bank, words[2], words[3])?;
                 if content_type.is_empty()
                     || content_type.len() > 256
                     || !content_type.iter().all(|b| (32..127).contains(b))
-                    || body.len() > MAX_BODY
-                    || ((b == 204 || b == 205 || b == 304) && !body.is_empty())
                 {
                     return Err(INVALID);
                 }
                 let req = self.request(a)?;
                 let head_only = req.method == "HEAD";
                 let content_type = std::str::from_utf8(content_type).map_err(|_| INVALID)?;
+                let file;
+                let body = if op == 1537 {
+                    let path = std::str::from_utf8(payload).map_err(|_| INVALID)?;
+                    if path.is_empty() || path.len() > 4096 || path.contains('\0') {
+                        return Err(INVALID);
+                    }
+                    let source = std::fs::File::open(path).map_err(|e| {
+                        if e.kind() == io::ErrorKind::NotFound {
+                            -15
+                        } else {
+                            IO
+                        }
+                    })?;
+                    let meta = source.metadata().map_err(timeout)?;
+                    if !meta.is_file() {
+                        return Err(INVALID);
+                    }
+                    let mut source = source;
+                    let mut bytes = Vec::new();
+                    source.read_to_end(&mut bytes).map_err(timeout)?;
+                    file = bytes;
+                    file.as_slice()
+                } else {
+                    payload
+                };
+                if (b == 204 || b == 205 || b == 304) && !body.is_empty() {
+                    return Err(INVALID);
+                }
                 let length = if b == 204 || b == 304 {
                     String::new()
                 } else {
                     format!("Content-Length: {}\r\n", body.len())
                 };
+                let mut extra = String::new();
+                for (name, value) in &req.response_headers {
+                    extra.push_str(&format!("{name}: {value}\r\n"));
+                }
                 // Reason phrases are optional in HTTP/1.1.
-                let head = format!("HTTP/1.1 {b} \r\nContent-Type: {content_type}\r\n{length}Connection: close\r\n\r\n");
+                let head = format!("HTTP/1.1 {b} \r\nContent-Type: {content_type}\r\n{length}{extra}Connection: close\r\n\r\n");
                 // Response consumes the exchange even after partial network failure.
                 let Some(Handle::Request(req)) = self.handles.remove(&a) else {
                     return Err(BAD_HANDLE);
                 };
-                let deadline = Instant::now() + timeout;
+                let deadline = Instant::now() + limit;
                 match req.stream {
                     Wire::Plain(mut stream) => {
                         write_deadline(&mut stream, head.as_bytes(), deadline)?;
@@ -382,7 +481,13 @@ impl HttpServerState {
                             write_deadline(&mut stream, body, deadline)?;
                         }
                     }
-                    Wire::Secure(reply) => reply.send(b as u16, content_type, body, head_only)?,
+                    Wire::Secure(reply) => reply.send_with(
+                        b as u16,
+                        content_type,
+                        &req.response_headers,
+                        body,
+                        head_only,
+                    )?,
                 }
                 Ok(0)
             }
@@ -457,6 +562,61 @@ mod tests {
         peer.read_to_end(&mut response).unwrap();
         assert_eq!(response, b"HTTP/1.1 200 \r\nContent-Type: application/octet-stream\r\nContent-Length: 3\r\nConnection: close\r\n\r\na\0b");
         assert_eq!(state.invoke(1546, [listener, 0, 0, 0], &mut bank), 0);
+    }
+    #[test]
+    fn response_headers_and_file_bodies() {
+        let mut state = HttpServerState::default();
+        let mut bank = vec![0; 8192];
+        let address = b"127.0.0.1:0";
+        bank[..address.len()].copy_from_slice(address);
+        let listener = state.invoke(1540, [0, address.len() as i64, 0, 0], &mut bank);
+        let n = state.invoke(1541, [listener, 0, 128, 0], &mut bank);
+        let address = std::str::from_utf8(&bank[..n as usize]).unwrap();
+        let mut peer = TcpStream::connect(address).unwrap();
+        peer.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        peer.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .unwrap();
+        let request = state.invoke(1542, [listener, 1000, 0, 0], &mut bank);
+        assert!(request > listener);
+        let stage = |bank: &mut Vec<u8>, first: &[u8], second: &[u8]| {
+            bank[256..256 + first.len()].copy_from_slice(first);
+            bank[1024..1024 + second.len()].copy_from_slice(second);
+            for (word, value) in bank[0..32].as_chunks_mut::<8>().0.iter_mut().zip([
+                256i64,
+                first.len() as i64,
+                1024,
+                second.len() as i64,
+            ]) {
+                word.copy_from_slice(&value.to_le_bytes());
+            }
+        };
+        stage(&mut bank, b"Content-Length", b"9");
+        assert_eq!(state.invoke(1536, [request, 0, 0, 0], &mut bank), INVALID);
+        stage(&mut bank, b"X-Test", b"a\r\nInjected: 1");
+        assert_eq!(state.invoke(1536, [request, 0, 0, 0], &mut bank), INVALID);
+        stage(&mut bank, b"X-Test", b"ok");
+        assert_eq!(state.invoke(1536, [request, 0, 0, 0], &mut bank), 0);
+        let path = std::env::temp_dir().join(format!("mikasa-http-file-{}", std::process::id()));
+        let text = path.to_str().unwrap().as_bytes().to_vec();
+        let _ = std::fs::remove_file(&path);
+        stage(&mut bank, b"application/wasm", &text);
+        assert_eq!(state.invoke(1537, [request, 200, 0, 5000], &mut bank), -15);
+        let payload = vec![7u8; 2 * 1024 * 1024];
+        std::fs::write(&path, &payload).unwrap();
+        let reader = thread::spawn(move || {
+            let mut response = Vec::new();
+            peer.read_to_end(&mut response).unwrap();
+            response
+        });
+        assert_eq!(state.invoke(1537, [request, 200, 0, 5000], &mut bank), 0);
+        let _ = std::fs::remove_file(&path);
+        let response = reader.join().unwrap();
+        let head = format!(
+            "HTTP/1.1 200 \r\nContent-Type: application/wasm\r\nContent-Length: {}\r\nx-test: ok\r\nConnection: close\r\n\r\n",
+            payload.len()
+        );
+        assert!(response.starts_with(head.as_bytes()));
+        assert_eq!(&response[head.len()..], payload.as_slice());
     }
     #[test]
     fn framing_rejects_ambiguous_and_unsupported_requests() {

@@ -1,7 +1,7 @@
 //! Authenticated HTTPS listeners used by the hosted service API.
 use super::*;
 use bytes::Buf;
-use http_body_util::{BodyExt, Full, Limited};
+use http_body_util::{BodyExt, Full};
 use hyper::{service::service_fn, Request, Response};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use std::{
@@ -10,7 +10,6 @@ use std::{
 };
 use tokio::sync::{oneshot, Semaphore};
 
-const MAX: usize = 1024 * 1024;
 const HEAD: usize = 16384;
 const STREAMS: usize = 32;
 const DEADLINE: Duration = Duration::from_secs(60);
@@ -39,9 +38,23 @@ pub struct Exchange {
 pub struct Reply(pub(super) oneshot::Sender<Response<Bytes>>);
 impl Reply {
     pub fn send(self, status: u16, mime: &str, data: &[u8], head: bool) -> Result<(), i64> {
+        self.send_with(status, mime, &[], data, head)
+    }
+    /// Sends a reply with extra response headers. Callers validate the headers.
+    pub fn send_with(
+        self,
+        status: u16,
+        mime: &str,
+        extra: &[(String, String)],
+        data: &[u8],
+        head: bool,
+    ) -> Result<(), i64> {
         let mut reply = Response::builder()
             .status(status)
             .header("content-type", mime);
+        for (name, value) in extra {
+            reply = reply.header(name.as_str(), value.as_str());
+        }
         if !matches!(status, 204 | 304) {
             reply = reply.header("content-length", data.len());
         }
@@ -139,11 +152,7 @@ async fn serve_tcp(
             {
                 return Err(INVALID);
             }
-            let body = Limited::new(body, MAX)
-                .collect()
-                .await
-                .map_err(|_| TOO_LARGE)?
-                .to_bytes();
+            let body = body.collect().await.map_err(|_| TOO_LARGE)?.to_bytes();
             dispatch(
                 tx,
                 parts,
@@ -208,7 +217,6 @@ async fn serve_udp(incoming: quinn::Incoming, tx: SyncSender<Exchange>) {
                         match stream.recv_data().await {
                             Ok(Some(mut data))=>{
                                 let n=data.remaining();
-                                if n>MAX-body.len(){return;}
                                 body.extend_from_slice(&data.copy_to_bytes(n));
                             }
                             Ok(None)=>break,

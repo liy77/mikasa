@@ -41,6 +41,14 @@ pub(super) fn prepare_late(program: &mut Program) -> Check<()> {
 fn infer_auto(program: &mut Program) -> Check<()> {
     let mut returns = HashMap::new();
     for item in &program.items {
+        // Fields share the table under names no function can have.
+        if let Item::Struct { name, fields, .. } = item {
+            for field in fields {
+                if let Some(ty) = &field.ty {
+                    returns.insert(format!("{name}.{}", field.name), ty.clone());
+                }
+            }
+        }
         if let Item::Function {
             name, return_type, ..
         } = item
@@ -134,13 +142,35 @@ fn infer_block(
                     env.insert(name.clone(), found);
                 }
             }
+            Stmt::For {
+                pattern,
+                iter,
+                body,
+                ..
+            } => {
+                let mut inner = env.clone();
+                if let Pattern::Ident(name) = pattern {
+                    match infer_expr(iter, env, returns) {
+                        Some(Type::Vec(item)) if *item != Type::Unknown => {
+                            inner.insert(name.clone(), *item);
+                        }
+                        _ if matches!(iter.kind, E::Range { .. }) => {
+                            inner.insert(name.clone(), Type::Int);
+                        }
+                        _ => {
+                            inner.remove(name);
+                        }
+                    }
+                }
+                infer_block(body, &mut inner, returns)?;
+            }
             Stmt::If { then, els, .. } => {
                 infer_block(then, &mut env.clone(), returns)?;
                 if let Some(els) = els {
                     infer_stmt(els, env, returns)?;
                 }
             }
-            Stmt::While { body, .. } | Stmt::Loop { body, .. } | Stmt::For { body, .. } => {
+            Stmt::While { body, .. } | Stmt::Loop { body, .. } => {
                 infer_block(body, &mut env.clone(), returns)?;
             }
             Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
@@ -215,6 +245,16 @@ fn collect_returns(
     }
 }
 
+fn record_name(ty: &Type) -> Option<String> {
+    match ty {
+        Type::Named(name, args) if args.is_empty() => {
+            let name = name.strip_prefix('&').unwrap_or(name).trim_start();
+            Some(name.strip_prefix("mut ").unwrap_or(name).trim().to_owned())
+        }
+        _ => None,
+    }
+}
+
 fn infer_expr(
     expr: &Expr,
     env: &HashMap<String, Type>,
@@ -251,8 +291,38 @@ fn infer_expr(
                 _ => None,
             },
             E::Ident(name) => returns.get(name).cloned(),
+            E::Member {
+                base,
+                field,
+                optional: false,
+            } => {
+                let owner = infer_expr(base, env, returns)?;
+                if let Some(owner) = record_name(&owner) {
+                    return returns.get(&format!("{owner}_{field}")).cloned();
+                }
+                match (&owner, field.as_str()) {
+                    (Type::Str, "byte_len" | "byte_at") => Some(Type::Int),
+                    (Type::Vec(_), "len") => Some(Type::Int),
+                    (Type::Int | Type::Bool | Type::Float, "to_string") => Some(Type::Str),
+                    _ => None,
+                }
+            }
             _ => None,
         },
+        E::Member {
+            base,
+            field,
+            optional: false,
+        } => {
+            let owner = record_name(&infer_expr(base, env, returns)?)?;
+            returns.get(&format!("{owner}.{field}")).cloned()
+        }
+        E::Index { base, .. } => match infer_expr(base, env, returns)? {
+            Type::Vec(item) if *item != Type::Unknown => Some(*item),
+            _ => None,
+        },
+        E::Ternary { then, els, .. } => infer_expr(then, env, returns)
+            .filter(|t| infer_expr(els, env, returns).as_ref() == Some(t)),
         E::If { then, .. } => infer_expr(then, env, returns),
         E::Block(block) => block
             .tail
@@ -1899,12 +1969,15 @@ fn rewrite_option_expr(
 fn lower_defer_and_guard(program: &mut Program, guard_let: bool) -> Check<()> {
     for item in &mut program.items {
         match item {
-            Item::Function { body, .. } => {
+            Item::Function {
+                body, return_type, ..
+            } => {
                 let mut lower = Lower {
                     scopes: Vec::new(),
                     loops: Vec::new(),
                     guard_let,
                     temps: 0,
+                    returns: return_type.clone(),
                 };
                 lower.block(body, false)?;
             }
@@ -1919,6 +1992,7 @@ fn lower_defer_and_guard(program: &mut Program, guard_let: bool) -> Check<()> {
                     loops: Vec::new(),
                     guard_let,
                     temps: 0,
+                    returns: None,
                 };
                 lower.block(&mut block, false)?;
                 *stmt = if block.stmts.len() == 1 && block.tail.is_none() {
@@ -1938,6 +2012,7 @@ struct Lower {
     loops: Vec<usize>,
     guard_let: bool,
     temps: usize,
+    returns: Option<Type>,
 }
 
 impl Lower {
@@ -2026,8 +2101,29 @@ impl Lower {
                 });
                 Ok(())
             }
-            Stmt::Return { value, span } => {
-                out.extend(self.unwind(0));
+            Stmt::Return { mut value, span } => {
+                let cleanup = self.unwind(0);
+                // The returned value is computed before the deferred blocks run.
+                let simple = value.as_ref().is_none_or(|v| {
+                    matches!(
+                        v.kind,
+                        E::Literal(Literal::Int(_) | Literal::Bool(_) | Literal::Float(_))
+                    )
+                });
+                let unit = matches!(self.returns, Some(Type::Unit));
+                if !cleanup.is_empty() && !simple && !unit {
+                    self.temps += 1;
+                    let saved = format!("__defer_return_{}", self.temps);
+                    out.push(Stmt::Let {
+                        name: saved.clone(),
+                        mutable: false,
+                        ty: self.returns.clone().filter(|t| !matches!(t, Type::Unknown)),
+                        value: value.take(),
+                        span,
+                    });
+                    value = Some(ident(&saved, span));
+                }
+                out.extend(cleanup);
                 out.push(Stmt::Return { value, span });
                 Ok(())
             }

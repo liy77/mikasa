@@ -170,6 +170,10 @@ mod run {
     fn defer_contracts_auto_and_invariants_run_standalone() {
         assert_run("func main() { defer { println(2) } println(1) }", "1\n2\n");
         assert_run(
+            "func int f() { mut x = 1; defer { x = 2 } return x + 10 } func main() { println(f()) }",
+            "11\n",
+        );
+        assert_run(
             "func int twice(x: int) { return x + x } func main() { auto n = 7 println(twice(n)) }",
             "14\n",
         );

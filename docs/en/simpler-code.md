@@ -21,7 +21,7 @@ func main() {
 
 This prints `14`. `auto n = 7` is an integer binding. `func auto twice` infers the return type from `return x + x`. On the Astra VM, a parameter may also be written `x: auto`. The Rust backend needs an explicit parameter type, because Rust function parameters are not inferred from the call.
 
-A bare assignment still works: `n = 7` infers the type without writing `auto`. Use `auto` when you want the inference to be visible, the way C++ code does.
+A bare assignment still works: `n = 7` infers the type without writing `auto`. Use `auto` when you want the inference to be visible, the way C++ code does. Native AOT also infers `auto` from method calls, record fields, `byte_len()`, `byte_at()` and range loop variables.
 
 ## Borrow a named local without repeating `&`
 
@@ -68,7 +68,7 @@ This prints `20` and `2`. `window(samples, 1, 3)` borrows `samples` because the 
 ## Other short forms
 
 - Strings interpolate with `"${expression}"`.
-- `guard` leaves early when a condition fails. `defer` runs cleanup when the scope ends.
+- `guard` leaves early when a condition fails. `defer` runs cleanup when the scope ends. A returned value is computed before that cleanup.
 - `mikasa test` runs named tests in the same file as the functions they check. See [tests](named-tests.md).
 
 [Auto example](../../examples/mikasa/auto_bindings.mika).

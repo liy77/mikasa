@@ -14,11 +14,10 @@ const HANDLE: i64 = -7;
 const LIMIT: i64 = -9;
 const ENCODING: i64 = -10;
 const TYPE: i64 = -11;
-const MAX_INPUT: usize = 256 * 1024;
-const MAX_DEPTH: usize = 48;
-const MAX_NODES: usize = 8192;
-const MAX_HANDLES: usize = 128;
-const MAX_TOTAL: usize = 8 * 1024 * 1024;
+// Documents have no size, node or handle quota. Nesting stays bounded only
+// because parsing, cloning and dropping a tree recurse on the native stack.
+const MAX_DEPTH: usize = 128;
+const KSON_DEPTH: usize = 48;
 type R<T> = Result<T, i64>;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -44,13 +43,11 @@ struct Doc {
     format: Format,
     value: V,
     root: bool,
-    size: usize,
 }
 #[derive(Default)]
 pub(crate) struct FormatsState {
     next: i64,
     docs: HashMap<i64, Doc>,
-    used: usize,
 }
 
 fn range(bank: &[u8], o: i64, l: i64) -> R<std::ops::Range<usize>> {
@@ -71,34 +68,25 @@ fn output(bank: &mut [u8], o: i64, l: i64, bytes: &[u8]) -> R<i64> {
     Ok(bytes.len() as i64)
 }
 
-fn weight(v: &V, depth: usize, n: &mut usize) -> R<usize> {
-    *n += 1;
-    if depth > MAX_DEPTH || *n > MAX_NODES {
+fn check_depth(v: &V, depth: usize) -> R<()> {
+    if depth > MAX_DEPTH {
         return Err(LIMIT);
     }
-    let mut size = 64usize;
     match v {
-        V::Str(s) | V::Date(s) | V::DateTime(s) | V::Ref(s) => size += s.len(),
-        V::Bytes(s) => size += s.len(),
         V::Array(a) => {
             for c in a {
-                size = size.checked_add(weight(c, depth + 1, n)?).ok_or(LIMIT)?;
+                check_depth(c, depth + 1)?;
             }
         }
         V::Object(a) => {
-            for (k, c) in a {
-                size = size
-                    .checked_add(k.len() + weight(c, depth + 1, n)?)
-                    .ok_or(LIMIT)?;
+            for (_, c) in a {
+                check_depth(c, depth + 1)?;
             }
         }
-        V::Tagged { tag, payload } => size += tag.len() + weight(payload, depth + 1, n)?,
+        V::Tagged { payload, .. } => check_depth(payload, depth + 1)?,
         _ => {}
     }
-    if size > MAX_TOTAL {
-        return Err(LIMIT);
-    }
-    Ok(size)
+    Ok(())
 }
 fn json_integer_guard(src: &str) -> R<()> {
     let bytes = src.as_bytes();
@@ -219,7 +207,7 @@ fn kson_guard(src: &str) -> R<()> {
         }
         if line.starts_with('$') {
             sections += 1;
-            if sections > MAX_DEPTH {
+            if sections > KSON_DEPTH {
                 return Err(LIMIT);
             }
         }
@@ -260,7 +248,7 @@ fn kson_guard(src: &str) -> R<()> {
             b'@' | b'&' | b'*' => return Err(PARSE),
             b'[' | b'{' | b'(' => {
                 depth += 1;
-                if depth > MAX_DEPTH {
+                if depth > KSON_DEPTH {
                     return Err(LIMIT);
                 }
             }
@@ -401,9 +389,6 @@ fn xml_in(src: &str) -> R<V> {
     let mut seen_decl = false;
     loop {
         count += 1;
-        if count > MAX_NODES {
-            return Err(LIMIT);
-        }
         match r.read_event().map_err(|_| PARSE)? {
             Event::Start(e) => {
                 if stack.len() >= MAX_DEPTH / 3 {
@@ -512,9 +497,6 @@ fn xml_out(v: &V, out: &mut String) -> R<()> {
         } else {
             xml_out(child, out)?
         }
-        if out.len() > MAX_INPUT {
-            return Err(LIMIT);
-        }
     }
     out.push_str("</");
     out.push_str(name);
@@ -523,9 +505,6 @@ fn xml_out(v: &V, out: &mut String) -> R<()> {
 }
 
 fn parse(format: Format, src: &str) -> R<V> {
-    if src.len() > MAX_INPUT {
-        return Err(LIMIT);
-    }
     let value = match format {
         Format::Json => {
             let parsed = serde_json::from_str(src).map_err(|_| PARSE)?;
@@ -543,7 +522,7 @@ fn parse(format: Format, src: &str) -> R<V> {
         }
         Format::Xml => xml_in(src)?,
     };
-    weight(&value, 0, &mut 0)?;
+    check_depth(&value, 0)?;
     if format == Format::Kson {
         kson_names(&value)?
     }
@@ -566,9 +545,6 @@ fn serialize(format: Format, v: &V) -> R<String> {
             s
         }
     };
-    if s.len() > MAX_INPUT {
-        return Err(LIMIT);
-    }
     Ok(s)
 }
 
@@ -577,9 +553,6 @@ fn segments(path: &str) -> R<Vec<String>> {
         return Ok(Vec::new());
     }
     let path = path.strip_prefix('/').ok_or(BAD)?;
-    if path.len() > 4096 {
-        return Err(LIMIT);
-    }
     let mut parts = Vec::new();
     for part in path.split('/') {
         if parts.len() >= MAX_DEPTH {
@@ -709,18 +682,7 @@ fn scalar(v: &V) -> R<Vec<u8>> {
 }
 impl FormatsState {
     fn insert(&mut self, format: Format, value: V, root: bool) -> R<i64> {
-        if self.docs.len() >= MAX_HANDLES {
-            return Err(LIMIT);
-        }
-        let size = weight(&value, 0, &mut 0)?;
-        if self
-            .used
-            .checked_add(size)
-            .filter(|s| *s <= MAX_TOTAL)
-            .is_none()
-        {
-            return Err(LIMIT);
-        }
+        check_depth(&value, 0)?;
         self.next = self.next.checked_add(1).ok_or(LIMIT)?;
         self.docs.insert(
             self.next,
@@ -728,10 +690,8 @@ impl FormatsState {
                 format,
                 value,
                 root,
-                size,
             },
         );
-        self.used += size;
         Ok(self.next)
     }
     fn doc(&self, h: i64) -> R<&Doc> {
@@ -741,16 +701,11 @@ impl FormatsState {
         let old = self.doc(h)?;
         let mut doc = old.clone();
         edit(&mut doc.value)?;
-        doc.size = weight(&doc.value, 0, &mut 0)?;
+        check_depth(&doc.value, 0)?;
         if doc.root {
             serialize(doc.format, &doc.value)?;
         }
-        let total = (self.used - old.size)
-            .checked_add(doc.size)
-            .filter(|s| *s <= MAX_TOTAL)
-            .ok_or(LIMIT)?;
         self.docs.insert(h, doc);
-        self.used = total;
         Ok(0)
     }
     pub(crate) fn invoke(
@@ -785,8 +740,7 @@ impl FormatsState {
                 if [b, c, d] != [0; 3] {
                     return Err(BAD);
                 }
-                let doc = self.docs.remove(&a).ok_or(HANDLE)?;
-                self.used -= doc.size;
+                self.docs.remove(&a).ok_or(HANDLE)?;
                 Ok(0)
             }
             883 => {
@@ -1023,6 +977,23 @@ mod tests {
         assert!(parse(Format::Json, "{bad}").is_err());
         assert_eq!(parse(Format::Json, "18446744073709551616"), Err(LIMIT));
         assert!(parse(Format::Toml, "[bad").is_err());
+    }
+
+    #[test]
+    fn large_documents_and_many_handles() {
+        let mut state = FormatsState::default();
+        let items = vec!["1"; 200_000].join(",");
+        let text = "x".repeat(1024 * 1024);
+        let source = format!(r#"{{"items":[{items}],"text":"{text}"}}"#);
+        let value = parse(Format::Json, &source).unwrap();
+        assert_eq!(serialize(Format::Json, &value).unwrap(), source);
+        let doc = state.insert(Format::Json, value, true).unwrap();
+        assert!(doc > 0);
+        for _ in 0..1000 {
+            assert!(state.insert(Format::Json, V::Int(1), true).is_ok());
+        }
+        let key = "k".repeat(8192);
+        assert_eq!(segments(&format!("/{key}")).unwrap(), [key]);
     }
 
     #[test]

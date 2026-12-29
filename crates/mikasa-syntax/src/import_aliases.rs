@@ -233,6 +233,7 @@ pub fn lower_flat(program: &mut Program) {
         aliases: &aliases,
         members: None,
         errors: Vec::new(),
+        statics: BTreeSet::new(),
     };
     let mut global_scope = BTreeSet::new();
     for item in &mut program.items {
@@ -252,6 +253,18 @@ pub fn lower_module_privates(program: &mut Program, names: &BTreeMap<String, Str
         aliases: names,
         members: None,
         errors: Vec::new(),
+        statics: program
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Item::Const {
+                    name,
+                    changes: true,
+                    ..
+                } if names.contains_key(name) => Some(name.clone()),
+                _ => None,
+            })
+            .collect(),
     };
     let mut globals = BTreeSet::new();
     for item in &mut program.items {
@@ -287,6 +300,7 @@ pub(crate) fn rename_members<'a>(
         aliases: &aliases,
         members: Some(rename),
         errors: Vec::new(),
+        statics: BTreeSet::new(),
     };
     let mut globals = BTreeSet::new();
     for item in &mut program.items {
@@ -300,6 +314,8 @@ struct Walker<'a> {
     aliases: &'a BTreeMap<String, String>,
     members: Option<Rename<'a>>,
     errors: Vec<ProgramError>,
+    /// Renamed `static mut` items: a plain assignment to one writes that item.
+    statics: BTreeSet<String>,
 }
 impl Walker<'_> {
     fn member(&self, name: &mut String) {
@@ -613,11 +629,24 @@ impl Walker<'_> {
     fn stmt(&mut self, stmt: &mut Stmt, scope: &mut Scope) {
         match stmt {
             Stmt::Let {
-                name, ty, value, ..
+                name,
+                ty,
+                value,
+                mutable,
+                span,
             } => {
                 self.optional_ty(ty);
                 if let Some(value) = value {
                     self.expr(value, scope);
+                }
+                if !*mutable
+                    && ty.is_none()
+                    && value.is_some()
+                    && self.statics.contains(name)
+                    && !scope.contains(name)
+                {
+                    self.rename(name, scope, *span);
+                    return;
                 }
                 scope.insert(name.clone());
             }

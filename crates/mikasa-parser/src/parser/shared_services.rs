@@ -136,7 +136,7 @@ static TRANSPORT: LazyLock<String> = LazyLock::new(|| {
                 Ok(config) => state.1.bind_secure(args,bank,config).unwrap_or_else(|code| code),
                 Err(code) => code,
             },
-            1540..=1549 => state.1.invoke(op,args,bank),
+            1536..=1537 | 1540..=1549 => state.1.invoke(op,args,bank),
             _ => state.0.invoke(op,args,bank).unwrap()
         }"
     );
@@ -156,7 +156,7 @@ pub(super) fn deps(name: &str) -> &'static [&'static str] {
         "native_gpu" => &["wgpu@!=0.19.4+wgsl+dx12+metal","pollster@=0.3.0"],
         "native_formats" => &["quick-xml@0.40.1","toml@!1.1.2+std+serde+parse+display","serde_json@1"],
         "native_io" => &["libc@0.2"],
-        "native_data" | "crypto" => &["sha2@0.10","hmac@0.12","aws-lc-rs@!=1.17.0+non-fips+prebuilt-nasm","curve25519-dalek@!4+digest+zeroize","miniz_oxide@=0.8.9","zlib-rs@=0.6.10"],
+        "native_data" | "crypto" => &["sha2@0.10","hmac@0.12","aws-lc-rs@!=1.17.0+non-fips+prebuilt-nasm+unstable","argon2@=0.5.3","zeroize@=1.9.0","curve25519-dalek@!4+digest+zeroize","miniz_oxide@=0.8.9","zlib-rs@=0.6.10"],
         "native_zip" | "native_zlib_fast" => &["miniz_oxide@=0.8.9","zlib-rs@=0.6.10","libdeflater@=1.27.1"],
         "native_mqtt" => &["rumqttc@!=0.25.1+use-rustls-no-provider","rustls@!0.23+ring+std+tls12","webpki-roots@1"],
         "native_ws" => &["tungstenite@!=0.30.0+handshake","rustls@!0.23+ring+std+tls12","webpki-roots@1","url@2"],

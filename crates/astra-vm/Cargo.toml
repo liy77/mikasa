@@ -44,7 +44,8 @@ quick-xml = "0.40.1"
 lson = { path = "../../lson-src" }
 sha2 = "0.10"
 hmac = "0.12"
-aws-lc-rs = { version = "=1.17.0", default-features = false, features = ["non-fips", "prebuilt-nasm"] }
+aws-lc-rs = { version = "=1.17.0", default-features = false, features = ["non-fips", "prebuilt-nasm", "unstable"] }
+argon2 = "=0.5.3"
 zeroize = "=1.9.0"
 miniz_oxide = "=0.8.9"
 zlib-rs = "=0.6.10"

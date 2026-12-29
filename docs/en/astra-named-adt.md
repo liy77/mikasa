@@ -50,7 +50,7 @@ collections, and references are not supported as record fields. See
 
 These Rust spellings work on the VM, the JIT and AOT:
 
-- `const NAME: T = value`, in any order and across files. The value goes where the name is used. A `static` takes a literal only: there is no global state.
+- `const NAME: T = value`, in any order and across files. The value goes where the name is used. A `static` takes a literal only. `static mut NAME: int = 0` is global state, also inside modules and beside records.
 - `let x = e`, `let mut x = e`, `let (a, b) = e` and `let P = e else { return }`.
 - `match` on numbers, booleans, text and tuples written in place, with `0..=9`, `10..`, `-1`, `a | b`, `name @ 0..=9`, guards, and `return`, `break` or `continue` as an arm.
 - Enum variants with several values or named fields: `Shape::Rect { w, .. }`. In AOT each field pattern is a name or `_`, and the fields follow the rules of records above.

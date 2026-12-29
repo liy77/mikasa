@@ -21,7 +21,7 @@ func main() {
 
 Isso imprime `14`. `auto n = 7` é uma ligação inteira. `func auto twice` infere o retorno a partir de `return x + x`. Na VM Astra, um parâmetro também pode ser `x: auto`. O backend Rust pede o tipo explícito do parâmetro, porque parâmetros de função em Rust não são inferidos pela chamada.
 
-A atribuição simples continua valendo: `n = 7` infere o tipo sem escrever `auto`. Use `auto` quando quiser deixar a inferência visível, como no C++.
+A atribuição simples continua valendo: `n = 7` infere o tipo sem escrever `auto`. Use `auto` quando quiser deixar a inferência visível, como no C++. O AOT nativo também infere `auto` a partir de métodos, campos de registros, `byte_len()`, `byte_at()` e variáveis de laço em intervalos.
 
 ## Emprestar um local nomeado sem repetir `&`
 
@@ -68,7 +68,7 @@ Isso imprime `20` e `2`. `window(samples, 1, 3)` empresta `samples` porque o par
 ## Outras formas curtas
 
 - Strings interpolam com `"${expression}"`.
-- `guard` sai cedo quando a condição falha. `defer` executa a limpeza no fim do escopo.
+- `guard` sai cedo quando a condição falha. `defer` executa a limpeza no fim do escopo. O valor retornado é calculado antes dessa limpeza.
 - `mikasa test` executa os testes nomeados no mesmo arquivo das funções. Veja [testes](named-tests.md).
 
 [Exemplo de auto](../../examples/mikasa/auto_bindings.mika).

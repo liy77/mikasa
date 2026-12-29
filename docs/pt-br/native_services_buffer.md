@@ -28,7 +28,7 @@ func main() {
 - `length()`, `get(index)`, `set(index,value)`: tamanho e acesso verificado a bytes.
 - `fill(value)`, `write(text,index)`: preenche e escreve texto.
 - `read_int64_le(index)`, `write_int64_le(index,value)`: inteiro assinado de 64 bits.
-- `to_string()`, `to_bytes()`: converte para UTF-8 estrito (até 65.536 bytes) ou vetor copiado.
+- `to_string()`, `to_bytes()`: converte para UTF-8 estrito de qualquer tamanho de Buffer ou vetor copiado. Programas nativos com serviços têm uma arena de texto de 128 MiB.
 - `slice(first,after)`, `copy_to(target,target_index,source_index,count)`: fatia independente e cópia com sobreposição.
 - `truncate(size)`, `free()`: reduz tamanho, ou libera e zera; todos os aliases ficam inválidos após liberação.
 O pool gerenciado tem 31 MiB no total e até 4.096 alocações vivas. Identificadores não são reutilizados. As alocações restantes são descartadas ao encerrar. Ao misturar chamadas com offsets manuais, mantenha os offsets brutos abaixo de 1.048.576. A API bruta tem um banco físico de 32 MiB e suporta AOT independente; chamadas de serviço só podem acessar o primeiro MiB e a extensão gerenciada ativa; Buffer gerenciado usa `astra native-services` no PE/ELF. A biblioteca não é compartilhada entre threads.

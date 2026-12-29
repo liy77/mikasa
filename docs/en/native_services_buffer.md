@@ -28,7 +28,7 @@ func main() {
 - `length()`, `get(index)`, `set(index,value)`: size and checked byte access.
 - `fill(value)`, `write(text,index)`: fill and write text.
 - `read_int64_le(index)`, `write_int64_le(index,value)`: signed 64-bit integer.
-- `to_string()`, `to_bytes()`: strict UTF-8 (up to 65,536 bytes) or copied vector.
+- `to_string()`, `to_bytes()`: strict UTF-8 of any Buffer size or copied vector. Native service programs have a 128 MiB text arena.
 - `slice(first,after)`, `copy_to(target,target_index,source_index,count)`: independent slice and overlap-safe copy.
 - `truncate(size)`, `free()`: shrink, or release and zero; all aliases become invalid after release.
 The managed pool is 31 MiB total and up to 4,096 live allocations. IDs are never reused. Remaining allocations are discarded on exit. When mixing raw and managed calls, keep manually chosen offsets below 1,048,576. The raw API has a 32 MiB physical bank and freestanding AOT; service calls can access only the first MiB and the live managed extent; managed Buffer uses `astra native-services` in PE/ELF. The pool is not shared across threads.

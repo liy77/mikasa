@@ -482,6 +482,12 @@ pub(super) fn lower(p: &mut Program) -> Check<bool> {
                 }
                 pass.block(body)?;
             }
+            // The first value of a changing static is a constant scalar store.
+            Item::Stmt(Stmt::Expr(Expr {
+                kind: E::Call { callee, .. },
+                ..
+            })) if matches!(&callee.kind, E::Ident(name) if name == mikasa_syntax::rust_forms::statics::STORE) =>
+                {}
             Item::Stmt(s) => return Err(error(s.span(), "use a function for checked ADT code")),
             _ => {}
         }

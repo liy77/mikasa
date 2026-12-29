@@ -781,6 +781,151 @@ fn xeddsa_verify(public: &[u8], msg: &[u8], sig: &[u8]) -> bool {
 /// output is one record per peer behind a 4-byte length: ephemeral public key, root key
 /// and ratchet private key (32 each), then the SignalMessage; length 0 when the
 /// signature is not valid.
+const KEM_PUBLIC: usize = 1184;
+const KEM_SECRET: usize = 2400;
+const KEM_CIPHERTEXT: usize = 1088;
+const PQC_VERSION: u8 = 1;
+const PQC_PUBLIC: usize = KEM_PUBLIC + 32;
+const PQC_PRIVATE: usize = 1 + KEM_SECRET + 32 + PQC_PUBLIC;
+const PQC_HEADER: usize = 1 + KEM_CIPHERTEXT + 32 + 12;
+const PQC_DOMAIN: &[u8] = b"mikasa:pqc:hybrid-mlkem768-x25519-aes256gcm:v1\0";
+
+fn pqc_keygen() -> Option<Vec<u8>> {
+    use aws_lc_rs::kem;
+    use zeroize::Zeroizing;
+    let key = kem::DecapsulationKey::generate(&kem::ML_KEM_768).ok()?;
+    let secret = key.key_bytes().ok()?;
+    let public = key.encapsulation_key().ok()?.key_bytes().ok()?;
+    let x = Zeroizing::new(random32()?);
+    let mut out = Vec::with_capacity(PQC_PRIVATE);
+    out.push(PQC_VERSION);
+    out.extend_from_slice(secret.as_ref());
+    out.extend_from_slice(x.as_ref());
+    out.extend_from_slice(public.as_ref());
+    out.extend_from_slice(&x25519_public(*x));
+    (out.len() == PQC_PRIVATE).then_some(out)
+}
+
+fn pqc_public(private: &[u8]) -> Option<&[u8]> {
+    if private.len() != PQC_PRIVATE || private[0] != PQC_VERSION {
+        return None;
+    }
+    Some(&private[PQC_PRIVATE - PQC_PUBLIC..])
+}
+
+/// Binds both shared secrets to the whole exchange transcript.
+fn pqc_key(
+    kem_secret: &[u8],
+    x_secret: [u8; 32],
+    header: &[u8],
+    public: &[u8],
+) -> Option<(zeroize::Zeroizing<Vec<u8>>, [u8; 32])> {
+    use zeroize::Zeroizing;
+    let x_secret = Zeroizing::new(x_secret);
+    if x_secret.iter().all(|&b| b == 0) {
+        return None;
+    }
+    let mut hash = Sha256::new();
+    hash.update(PQC_DOMAIN);
+    hash.update(header);
+    hash.update(public);
+    let transcript: [u8; 32] = hash.finalize().into();
+    let mut ikm = Zeroizing::new(Vec::with_capacity(64));
+    ikm.extend_from_slice(kem_secret);
+    ikm.extend_from_slice(x_secret.as_ref());
+    let key = Zeroizing::new(hkdf_sha256(&transcript, &ikm, PQC_DOMAIN, 32)?);
+    Some((key, transcript))
+}
+
+fn pqc_aad(transcript: &[u8; 32], aad: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(32 + aad.len());
+    out.extend_from_slice(transcript);
+    out.extend_from_slice(aad);
+    out
+}
+
+fn pqc_seal(public: &[u8], aad: &[u8], plain: &[u8]) -> Option<Vec<u8>> {
+    use aws_lc_rs::kem;
+    use zeroize::Zeroizing;
+    if public.len() != PQC_PUBLIC {
+        return None;
+    }
+    let (kem_public, x_public) = public.split_at(KEM_PUBLIC);
+    let (ciphertext, secret) = kem::EncapsulationKey::new(&kem::ML_KEM_768, kem_public)
+        .ok()?
+        .encapsulate()
+        .ok()?;
+    let ephemeral = Zeroizing::new(random32()?);
+    let shared = x25519_shared(*ephemeral, x_public.try_into().ok()?);
+    let mut nonce = [0u8; 12];
+    aws_lc_rs::rand::fill(&mut nonce).ok()?;
+    let mut out = Vec::with_capacity(PQC_HEADER + plain.len() + 16);
+    out.push(PQC_VERSION);
+    out.extend_from_slice(ciphertext.as_ref());
+    out.extend_from_slice(&x25519_public(*ephemeral));
+    out.extend_from_slice(&nonce);
+    let (key, transcript) = pqc_key(secret.as_ref(), shared, &out, public)?;
+    let sealed = aes_gcm(true, &key, &nonce, &pqc_aad(&transcript, aad), plain)?;
+    out.extend_from_slice(&sealed);
+    Some(out)
+}
+
+fn pqc_open(private: &[u8], aad: &[u8], sealed: &[u8]) -> Option<Vec<u8>> {
+    use aws_lc_rs::kem;
+    use zeroize::Zeroizing;
+    let public = pqc_public(private)?;
+    if sealed.len() < PQC_HEADER + 16 || sealed[0] != PQC_VERSION {
+        return None;
+    }
+    let (header, body) = sealed.split_at(PQC_HEADER);
+    let ciphertext = &header[1..1 + KEM_CIPHERTEXT];
+    let ephemeral: [u8; 32] = header[1 + KEM_CIPHERTEXT..1 + KEM_CIPHERTEXT + 32]
+        .try_into()
+        .ok()?;
+    let nonce = &header[PQC_HEADER - 12..];
+    let secret = kem::DecapsulationKey::new(&kem::ML_KEM_768, &private[1..1 + KEM_SECRET])
+        .ok()?
+        .decapsulate(kem::Ciphertext::from(ciphertext))
+        .ok()?;
+    let x =
+        Zeroizing::new(<[u8; 32]>::try_from(&private[1 + KEM_SECRET..1 + KEM_SECRET + 32]).ok()?);
+    let (key, transcript) = pqc_key(
+        secret.as_ref(),
+        x25519_shared(*x, ephemeral),
+        header,
+        public,
+    )?;
+    aes_gcm(false, &key, nonce, &pqc_aad(&transcript, aad), body)
+}
+
+fn argon2id(password: &[u8], salt: &[u8], params: &[u8], len: usize) -> Option<Vec<u8>> {
+    use argon2::{Algorithm, Argon2, Params, Version};
+    let params: &[u8; 24] = params.try_into().ok()?;
+    let word = |i: usize| u32::try_from(i64::from_le_bytes(params.as_chunks::<8>().0[i])).ok();
+    let (memory, passes, lanes) = (word(0)?, word(1)?, word(2)?);
+    // Bounded so a stored parameter set cannot exhaust the host.
+    if !(8..=1024 * 1024).contains(&memory)
+        || !(1..=64).contains(&passes)
+        || !(1..=16).contains(&lanes)
+        || !(16..=1024).contains(&len)
+        || !(8..=1024).contains(&salt.len())
+        || password.len() > 64 * 1024
+    {
+        return None;
+    }
+    let params = Params::new(memory, passes, lanes, Some(len)).ok()?;
+    let mut out = vec![0u8; len];
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+        .hash_password_into(password, salt, &mut out)
+        .ok()?;
+    Some(out)
+}
+
+fn mldsa_pair(seed: &[u8]) -> Option<aws_lc_rs::unstable::signature::PqdsaKeyPair> {
+    use aws_lc_rs::unstable::signature::{PqdsaKeyPair, ML_DSA_65_SIGNING};
+    PqdsaKeyPair::from_seed(&ML_DSA_65_SIGNING, seed).ok()
+}
+
 pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, String> {
     if op == 502 {
         if args[2] != 0 || args[3] != 0 {
@@ -1050,14 +1195,170 @@ pub(super) fn invoke(op: i64, args: [i64; 4], bank: &mut [u8]) -> Result<i64, St
                 Err(code) => return Ok(code),
             }
         }
+        531 => {
+            if !input.is_empty() {
+                return Ok(BAD_DATA);
+            }
+            if dest.len() < PQC_PRIVATE {
+                return Ok(TOO_SMALL);
+            }
+            match pqc_keygen() {
+                Some(v) => v,
+                None => return Ok(FAILED),
+            }
+        }
+        532 => match pqc_public(input) {
+            Some(v) => v.to_vec(),
+            None => return Ok(BAD_DATA),
+        },
+        533 | 534 => {
+            let Some(parts) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let [key, aad, data] = parts.map(zeroize::Zeroizing::new);
+            let result = if op == 533 {
+                pqc_seal(&key, &aad, &data)
+            } else {
+                pqc_open(&key, &aad, &data)
+            };
+            match result {
+                Some(v) => v,
+                None => return Ok(BAD_DATA),
+            }
+        }
+        535 => {
+            let Some(parts) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let [password, salt, params] = parts.map(zeroize::Zeroizing::new);
+            match argon2id(&password, &salt, &params, dest.len()) {
+                Some(v) => v,
+                None => return Ok(BAD_DATA),
+            }
+        }
+        536 => {
+            let Some(parts) = descriptor::<2>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let [left, right] = parts.map(zeroize::Zeroizing::new);
+            return Ok(i64::from(
+                aws_lc_rs::constant_time::verify_slices_are_equal(&left, &right).is_ok(),
+            ));
+        }
+        537 => {
+            use aws_lc_rs::signature::KeyPair;
+            match mldsa_pair(input) {
+                Some(pair) => pair.public_key().as_ref().to_vec(),
+                None => return Ok(BAD_DATA),
+            }
+        }
+        538 => {
+            let Some(parts) = descriptor::<2>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            let [seed, message] = parts.map(zeroize::Zeroizing::new);
+            let Some(pair) = mldsa_pair(&seed) else {
+                return Ok(BAD_DATA);
+            };
+            let mut signature = vec![0u8; pair.algorithm().signature_len()];
+            if pair.sign(&message, &mut signature).is_err() {
+                return Ok(FAILED);
+            }
+            signature
+        }
+        539 => {
+            use aws_lc_rs::{signature::UnparsedPublicKey, unstable::signature::ML_DSA_65};
+            let Some([public, message, signature]) = descriptor::<3>(bank, input)? else {
+                return Ok(BAD_DATA);
+            };
+            return Ok(i64::from(
+                public.len() == 1952
+                    && signature.len() == 3309
+                    && UnparsedPublicKey::new(&ML_DSA_65, &public)
+                        .verify(&message, &signature)
+                        .is_ok(),
+            ));
+        }
         _ => return Err("native data: unknown operation".into()),
     };
+    let output = zeroize::Zeroizing::new(output);
     Ok(write(bank, dest, &output))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn call(op: i64, parts: &[&[u8]], capacity: usize) -> Result<Vec<u8>, i64> {
+        let mut bank = vec![0u8; parts.len() * 16];
+        for (i, part) in parts.iter().enumerate() {
+            let at = bank.len() as i64;
+            bank[i * 16..i * 16 + 8].copy_from_slice(&at.to_le_bytes());
+            bank[i * 16 + 8..i * 16 + 16].copy_from_slice(&(part.len() as i64).to_le_bytes());
+            bank.extend_from_slice(part);
+        }
+        let out = bank.len();
+        bank.resize(out + capacity, 0);
+        let n = invoke(
+            op,
+            [0, (parts.len() * 16) as i64, out as i64, capacity as i64],
+            &mut bank,
+        )
+        .unwrap();
+        if n < 0 {
+            return Err(n);
+        }
+        if capacity == 0 {
+            return Ok(vec![n as u8]);
+        }
+        Ok(bank[out..out + n as usize].to_vec())
+    }
+    #[test]
+    fn hybrid_post_quantum_envelope() {
+        let private = pqc_keygen().unwrap();
+        let public = pqc_public(&private).unwrap().to_vec();
+        let sealed = call(533, &[&public, b"user:1", b"verifier"], 4096).unwrap();
+        assert_eq!(sealed.len(), PQC_HEADER + 8 + 16);
+        assert_eq!(
+            call(534, &[&private, b"user:1", &sealed], 4096).unwrap(),
+            b"verifier"
+        );
+        assert_eq!(
+            call(534, &[&private, b"user:2", &sealed], 4096),
+            Err(BAD_DATA)
+        );
+        let other = pqc_keygen().unwrap();
+        assert_eq!(
+            call(534, &[&other, b"user:1", &sealed], 4096),
+            Err(BAD_DATA)
+        );
+        for at in [0, 10, 1 + KEM_CIPHERTEXT, PQC_HEADER - 1, PQC_HEADER] {
+            let mut bad = sealed.clone();
+            bad[at] ^= 1;
+            assert_eq!(call(534, &[&private, b"user:1", &bad], 4096), Err(BAD_DATA));
+        }
+        let mut weak = public.clone();
+        weak[KEM_PUBLIC..].fill(0);
+        assert_eq!(call(533, &[&weak, b"", b"x"], 4096), Err(BAD_DATA));
+    }
+    #[test]
+    fn argon2id_equality_and_mldsa() {
+        let params: Vec<u8> = [64i64, 2, 1].iter().flat_map(|v| v.to_le_bytes()).collect();
+        let a = call(535, &[b"password", b"0123456789abcdef", &params], 32).unwrap();
+        let b = call(535, &[b"password", b"0123456789abcdef", &params], 32).unwrap();
+        let c = call(535, &[b"passwore", b"0123456789abcdef", &params], 32).unwrap();
+        assert_eq!(call(536, &[&a, &b], 0).unwrap(), [1]);
+        assert_eq!(call(536, &[&a, &c], 0).unwrap(), [0]);
+        assert_eq!(call(536, &[&a, &a[..31]], 0).unwrap(), [0]);
+        assert_eq!(call(535, &[b"p", b"short", &params], 32), Err(BAD_DATA));
+        use aws_lc_rs::signature::KeyPair;
+        let seed = [9u8; 32];
+        let public = mldsa_pair(&seed).unwrap().public_key().as_ref().to_vec();
+        assert_eq!(public.len(), 1952);
+        let signature = call(538, &[&seed, b"audit"], 3309).unwrap();
+        assert_eq!(signature.len(), 3309);
+        assert_eq!(call(539, &[&public, b"audit", &signature], 0).unwrap(), [1]);
+        assert_eq!(call(539, &[&public, b"other", &signature], 0).unwrap(), [0]);
+    }
     #[test]
     fn known_vectors_and_invalid_input() {
         let mut bank = vec![0; 1024];

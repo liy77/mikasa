@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const MAGIC: &[u8; 8] = b"MKA-KV\x01\0";
-pub(crate) const MAX_DB: usize = 16 * 1024 * 1024;
 pub(crate) const MAX_KEY: usize = 4096;
-pub(crate) const MAX_VALUE: usize = 1024 * 1024;
-pub(crate) const MAX_ENTRIES: usize = 100_000;
+// The on-disk format stores lengths and counts as u32.
+pub(crate) const MAX_VALUE: usize = u32::MAX as usize;
+pub(crate) const MAX_ENTRIES: usize = u32::MAX as usize;
 const LOCK_SUFFIX: &str = ".mikasa-kv.lock";
 const TMP_MARKER: &str = ".mikasa-kv.tmp.";
 static TEMP_ID: AtomicU64 = AtomicU64::new(0);
@@ -34,7 +34,7 @@ fn valid_value(value: &str) -> io::Result<()> {
     if value.len() > MAX_VALUE {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "kv value exceeds 1 MiB",
+            "kv value exceeds 4 GiB",
         ));
     }
     Ok(())
@@ -166,8 +166,7 @@ fn encode(rows: &Rows) -> io::Result<Vec<u8>> {
     }
     let size = rows.iter().try_fold(MAGIC.len() + 4 + 8, |n, (k, v)| {
         n.checked_add(8 + k.len() + v.len())
-            .filter(|x| *x <= MAX_DB)
-            .ok_or_else(|| invalid("kv database exceeds 16 MiB"))
+            .ok_or_else(|| invalid("kv database is too large"))
     })?;
     let mut buffer = Vec::with_capacity(size);
     buffer.extend(MAGIC);
@@ -184,16 +183,13 @@ fn encode(rows: &Rows) -> io::Result<Vec<u8>> {
 
 fn load(path: &Path) -> io::Result<Rows> {
     regular_or_missing(path)?;
-    let file = match File::open(path) {
+    let mut file = match File::open(path) {
         Ok(file) => file,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Rows::new()),
         Err(err) => return Err(err),
     };
     let mut bytes = Vec::new();
-    file.take(MAX_DB as u64 + 1).read_to_end(&mut bytes)?;
-    if bytes.len() > MAX_DB {
-        return Err(invalid("kv database exceeds 16 MiB"));
-    }
+    file.read_to_end(&mut bytes)?;
     decode(&bytes)
 }
 
@@ -302,15 +298,10 @@ pub fn put_many(path: &str, entries: Vec<(String, String)>) -> Result<(), String
     if entries.len() > MAX_ENTRIES {
         return Err("too many kv batch entries".into());
     }
-    let mut bytes = 0usize;
     for (key, value) in &entries {
         valid_key(key)
             .and_then(|()| valid_value(value))
             .map_err(|e| e.to_string())?;
-        bytes = bytes
-            .checked_add(8 + key.len() + value.len())
-            .filter(|n| *n <= MAX_DB)
-            .ok_or("kv batch exceeds 16 MiB")?;
     }
     if entries.is_empty() {
         return Ok(());

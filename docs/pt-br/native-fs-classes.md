@@ -45,7 +45,7 @@ func main() {
 | `Fs::write_bytes(path, buffer)` | Bytes gerenciados Astra escritos |
 | `Fs::list_into(path, buffer)` | Nomes UTF-8 ordenados separados por NUL; número de bytes |
 
-Status -1 inválido, -2 não encontrado, -3 permissão, -4 já existe, -5 I/O, -6 capacidade, -7 handle inválido, -9 limite, -10 codificação. Em FileInfo, code 0 é sucesso; demais campos não têm significado quando há erro. kind 1 arquivo regular, 2 diretório, 3 link, 0 outros. Timestamp indisponível usa o mínimo de i64. Caminhos de até 32 KiB; escrita textual e leitura binária limitada até 256 KiB; continuam valendo os limites do pool Buffer, incluindo falha por esgotamento. Copy usa transferência eficiente do SO onde disponível; uma falha pode deixar um novo arquivo parcial. Para substituição atômica use `write_text_atomic`, não truncamento/escrita.
+Status -1 inválido, -2 não encontrado, -3 permissão, -4 já existe, -5 I/O, -6 capacidade, -7 handle inválido, -9 limite, -10 codificação. Em FileInfo, code 0 é sucesso; demais campos não têm significado quando há erro. kind 1 arquivo regular, 2 diretório, 3 link, 0 outros. Timestamp indisponível usa o mínimo de i64. Caminhos de até 32 KiB; escrita textual e leitura binária não têm teto fixo, e read_bytes reserva só o que o arquivo ocupa; continuam valendo os limites do pool Buffer, incluindo falha por esgotamento. Copy usa transferência eficiente do SO onde disponível; uma falha pode deixar um novo arquivo parcial. Para substituição atômica use `write_text_atomic`, não truncamento/escrita.
 
 ## Arquivos binários
 

@@ -203,7 +203,7 @@ impl ServiceState {
                     .bind_secure(args, bank, config)
                     .unwrap_or_else(|code| code))
             }
-            1540..=1549 => Ok(self.http_server.invoke(op, args, bank)),
+            1536..=1537 | 1540..=1549 => Ok(self.http_server.invoke(op, args, bank)),
             760..=779 => {
                 let result = self.ws.invoke(op, args, bank)?;
                 self.events.ws_result(op, args, result, bank);

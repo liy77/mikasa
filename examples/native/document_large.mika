@@ -1,0 +1,31 @@
+import { Document } from @json
+import { Buffer } from @buffer
+import { Fs } from @fs
+
+// A 1 MiB JSON document with 20,000 items, read from disk and parsed.
+func main() {
+    items = 20000
+    size = 2 + items * 52
+    data = Buffer::alloc(size)
+    data.fill(32)
+    data.set(0, 91)
+    for i in 0..items {
+        at = 1 + i * 52
+        _n = data.write("{\"id\":1}", at)
+        if i + 1 < items { data.set(at + 8, 44) }
+    }
+    data.set(size - 1, 93)
+    text = data.to_string()
+    data.free()
+    println(Fs::write_text("large.json", text) == size)
+    back = Fs::read_bytes("large.json", 1000000000)
+    println(back.length() == size)
+    doc = Document::parse_json(back.to_string())
+    back.free()
+    println(doc.valid())
+    last = doc.get("/19999/id")
+    println(last.valid())
+    last.close()
+    doc.close()
+    println(Fs::remove_file("large.json") == 0)
+}

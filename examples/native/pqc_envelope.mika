@@ -1,0 +1,42 @@
+import { Crypto } from @data
+import { Buffer } from @buffer
+
+func main() {
+    private_key = Crypto::pqc_keygen()
+    public_key = Crypto::pqc_public(private_key)
+    println(private_key.length() == 3649 && public_key.length() == 1216)
+
+    context = Buffer::from("account:42")
+    password = Buffer::from("correct horse battery staple")
+    salt = Crypto::random(16)
+    verifier = Crypto::argon2id(password,salt,19456,2,1,32)
+    println(verifier.length() == 32)
+
+    sealed = Crypto::pqc_seal(public_key,context,verifier)
+    println(sealed.length() == 32+1149)
+    opened = Buffer::alloc(32)
+    println(Crypto::pqc_open_into(private_key,context,sealed,opened) == 32)
+    println(Crypto::constant_time_equal(verifier,opened))
+
+    other = Buffer::from("account:43")
+    println(Crypto::pqc_open_into(private_key,other,sealed,opened) < 0)
+
+    seed = Crypto::random(32)
+    signing_key = Crypto::mldsa65_public(seed)
+    signature = Crypto::mldsa65_sign(seed,sealed)
+    println(Crypto::mldsa65_verify(signing_key,sealed,signature))
+    println(!Crypto::mldsa65_verify(signing_key,context,signature))
+
+    private_key.free()
+    public_key.free()
+    context.free()
+    password.free()
+    salt.free()
+    verifier.free()
+    sealed.free()
+    opened.free()
+    other.free()
+    seed.free()
+    signing_key.free()
+    signature.free()
+}

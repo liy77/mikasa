@@ -168,6 +168,8 @@ when enabled; generated Rust does not implement these classes.
 | header_into(name: &str, occurrence: int, output: [Buffer](native_services_buffer.md)) | int | Copy a case-insensitive header by zero-based occurrence. Return bytes copied, -15 if missing or -6 if too small. |
 | respond(status: int, content_type: &str, body: [Buffer](native_services_buffer.md), timeout_ms: int) | int | Send binary content and consume the exchange. Status must be 200–599. Use an empty body for 204, 205 and 304. HEAD omits the body. |
 | respond_text(status: int, content_type: &str, body: &str, timeout_ms: int) | int | Send UTF-8 text under the same rules as respond. The media type must contain 1–256 printable ASCII bytes. |
+| response_header(name: &str, value: &str) | int | Queue an extra header for the response. Up to 128 headers and 16 KiB. Framing and hop-by-hop headers are rejected with -3. |
+| respond_file(status: int, content_type: &str, path: &str, timeout_ms: int) | int | Send a regular file. A missing file returns -15 and leaves the request open. Never pass an unchecked request path. |
 | close() | int | Discard an unanswered request and release the connection. A second close returns -2. |
 
 ### Server limits
@@ -177,11 +179,11 @@ The following framing restrictions apply to listen, the plain HTTP/1.1 server.
 Validation errors before sending leave the request open. A write attempt consumes it even on failure.
 
 - Each exchange is one HTTP/1.1 request with an origin-form target. Up to 16 KiB headers,
-  64 header fields, 1 MiB body, and 32 total handles; timeouts 1–60,000 ms. Negative
+  64 header fields, no fixed body size cap (check body_length() when clients are untrusted), and 4096 total handles; timeouts 1–60,000 ms. Expect: 100-continue is answered, and a request body gets 8 s plus 1 s per 64 KiB (up to 120 s) to arrive. Negative
   statuses: -2 stale/wrong kind, -3 bad argument, -4 timeout, -5 I/O, -6 buffer too small,
   -11 limit, -13 malformed framing, -15 missing header. No partial destination write
   on insufficient capacity. The parser rejects duplicate Content-Length, Transfer-Encoding,
-  Expect, upgrade, missing Host, non-CRLF and absolute-form requests.
+  upgrade, missing Host, non-CRLF and absolute-form requests.
 
 ## HTTP/2, HTTP/3 and QUERY
 

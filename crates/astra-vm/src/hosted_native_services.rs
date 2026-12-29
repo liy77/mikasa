@@ -152,7 +152,7 @@ fn broker<R: Read>(
                     && !(1290..=1299).contains(&op)
                     && !(1400..=1436).contains(&op)
                     && !(1500..=1512).contains(&op)
-                    && !(1530..=1535).contains(&op)
+                    && !(1530..=1537).contains(&op)
                     && !(1540..=1549).contains(&op)
                     && !(1470..=1476).contains(&op)
                     && !(1480..=1488).contains(&op)
@@ -478,6 +478,7 @@ fn local_operation(op: i64) -> bool {
     matches!(
         op,
         500..=528
+            | 531..=539
             | 736..=744
             | 750..=759
             | 800..=805

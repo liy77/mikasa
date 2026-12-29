@@ -181,6 +181,7 @@ name = "astra-vm"
 version = "0.1.0"
 dependencies = [
  "anstream",
+ "argon2",
  "asm-kit",
  "aws-lc-rs",
  "base64",

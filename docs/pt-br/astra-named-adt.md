@@ -32,7 +32,7 @@ Um registro pode conter outro registro verificado, mesmo declarado depois. Leia 
 
 Estas formas do Rust funcionam na VM, no JIT e no AOT:
 
-- `const NOME: T = valor`, em qualquer ordem e entre arquivos. O valor entra onde o nome é usado. Um `static` só aceita um literal: não há estado global.
+- `const NOME: T = valor`, em qualquer ordem e entre arquivos. O valor entra onde o nome é usado. Um `static` só aceita um literal. `static mut NOME: int = 0` é estado global, também dentro de módulos e ao lado de registros.
 - `let x = e`, `let mut x = e`, `let (a, b) = e` e `let P = e else { return }`.
 - `match` em números, booleanos, textos e tuplas escritas no próprio `match`, com `0..=9`, `10..`, `-1`, `a | b`, `nome @ 0..=9`, guardas, e `return`, `break` ou `continue` como ramo.
 - Variantes de enum com vários valores ou campos nomeados: `Shape::Rect { w, .. }`. No AOT, o padrão de cada campo é um nome ou `_`, e os campos seguem as regras dos registros acima.

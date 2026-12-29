@@ -167,6 +167,8 @@ habilitado; o Rust gerado não implementa essas classes.
 | header_into(name: &str, occurrence: int, output: [Buffer](native_services_buffer.md)) | int | Copia um cabeçalho sem diferenciar maiúsculas, com índice a partir de zero. Retorna o tamanho, -15 se ausente ou -6 se faltar espaço. |
 | respond(status: int, content_type: &str, body: [Buffer](native_services_buffer.md), timeout_ms: int) | int | Envia bytes e encerra a troca. Aceita status de 200 a 599. Use corpo vazio para 204, 205 e 304. HEAD omite o corpo. |
 | respond_text(status: int, content_type: &str, body: &str, timeout_ms: int) | int | Envia texto UTF-8 com as mesmas regras de respond. O tipo de mídia deve conter de 1 a 256 bytes ASCII imprimíveis. |
+| response_header(name: &str, value: &str) | int | Acrescenta um cabeçalho à resposta. Até 128 cabeçalhos e 16 KiB. Cabeçalhos de enquadramento e de salto são recusados com -3. |
+| respond_file(status: int, content_type: &str, path: &str, timeout_ms: int) | int | Envia um arquivo comum. Arquivo ausente retorna -15 e mantém a requisição aberta. Nunca use um caminho da requisição sem validação. |
 | close() | int | Descarta uma requisição sem resposta e libera a conexão. Fechar de novo retorna -2. |
 
 ### Limites do servidor
@@ -175,10 +177,10 @@ As restrições de enquadramento a seguir valem para listen, o servidor HTTP/1.1
 
 Erros de validação antes do envio deixam a requisição aberta. Uma tentativa de escrita consome a requisição, mesmo quando falha.
 
-- Até 16 KiB de headers, 64 campos, 1 MiB de corpo, 32 handles e prazo de 1–60.000 ms.
+- Até 16 KiB de headers, 64 campos, corpo sem teto fixo (confira body_length() com clientes não confiáveis), 4096 handles e prazo de 1–60.000 ms. Expect: 100-continue é respondido, e o corpo da requisição tem 8 s mais 1 s por 64 KiB (até 120 s) para chegar.
   Status negativos: -2 handle inválido, -3 argumento, -4 timeout, -5 I/O, -6 buffer insuficiente,
   -11 limite, -13 framing inválido, -15 header ausente. Buffer pequeno não recebe escrita parcial.
-  Rejeita Content-Length duplicado, Transfer-Encoding, Expect, upgrade, Host ausente,
+  Rejeita Content-Length duplicado, Transfer-Encoding, upgrade, Host ausente,
   linhas sem CRLF e target em forma absoluta.
 
 ## HTTP/2, HTTP/3 e QUERY
