@@ -135,6 +135,9 @@ Padrões: rede desativada; sem download automático de imagem; raiz somente leit
 | network(name) | none por padrão; escolha bridge ou rede nomeada; host/container recusados |
 | pull_policy(policy) | never (padrão), missing, always |
 | detached(bool) / auto_remove(bool) | Desativados por padrão; execução em segundo plano ou remoção ao encerrar |
+| publish_loopback(host, container) | Publica uma porta TCP apenas em 127.0.0.1 no host; 1–65.535, até 16 portas, exige rede diferente de none |
+| exec_tmp_mib(n) | Desativado por padrão; adiciona um tmpfs executável privado em /var/tmp/exec (modo 0700, do usuário do contêiner) para runtimes que emitem código ao iniciar |
+| restart_policy(policy) | no, always, unless-stopped ou on-failure; não combina com auto_remove |
 | env(key, value) | Adiciona/substitui variável de ambiente explícita |
 | bind_read_only(host, target) / bind_read_write(host, target) | Caminho absoluto explícito no host e no contêiner |
 | volume_read_only(name, target) / volume_read_write(name, target) | Volume nomeado explícito; o motor pode criá-lo |
@@ -165,7 +168,7 @@ Passe uma string JSON (por exemplo, leitura de arquivo limitada via @fs) para `C
 }
 ```
 
-Só image e name são obrigatórios. Também são aceitas as chaves uid, gid, detached e mounts. Cada montagem é um objeto com kind ("bind" ou "volume"), source, target e read_only (booleano). Montagem gravável, rede nomeada ou outra política de download exigem escolha explícita. O código de saída e diagnóstico do motor determinam o sucesso; carregar o plano não verifica existência de imagem, rede ou volume.
+Só image e name são obrigatórios. Também são aceitas as chaves uid, gid, detached, mounts, restart, exec_tmp_mib e ports. Cada porta é um objeto com os inteiros host e container e é publicada em 127.0.0.1. Cada montagem é um objeto com kind ("bind" ou "volume"), source, target e read_only (booleano). Montagem gravável, rede nomeada ou outra política de download exigem escolha explícita. O código de saída e diagnóstico do motor determinam o sucesso; carregar o plano não verifica existência de imagem, rede ou volume.
 
 ### Ciclo de vida e observação finita
 

@@ -135,6 +135,9 @@ Default arguments: network disabled; no automatic image download; read-only root
 | network(name) | Default none; explicitly select bridge or a named network; host/container modes rejected |
 | pull_policy(policy) | never (default), missing, always |
 | detached(bool) / auto_remove(bool) | Both off by default; explicitly request background execution or removal on exit |
+| publish_loopback(host, container) | Publish a TCP port on the host's 127.0.0.1 only; 1–65,535, at most 16 ports, requires a network other than none |
+| exec_tmp_mib(n) | Off by default; adds a private executable tmpfs at /var/tmp/exec (mode 0700, owned by the container user) for runtimes that emit code at startup |
+| restart_policy(policy) | no, always, unless-stopped or on-failure; cannot be combined with auto_remove |
 | env(key, value) | Add/replace an explicit environment value |
 | bind_read_only(host, target) / bind_read_write(host, target) | Explicit absolute host path and container path |
 | volume_read_only(name, target) / volume_read_write(name, target) | Explicit named volume; the engine may create it |
@@ -165,7 +168,7 @@ Pass a JSON string (e.g. a bounded file read using @fs) to `ContainerPlan::from_
 }
 ```
 
-Only image and name are required. Additional optional keys are uid, gid, detached and mounts. Every mount is an object with kind ("bind" or "volume"), source, target and read_only (boolean). A writable mount, named network or new pull policy is an explicit relaxation, not a default. The engine's exit code and diagnostics determine success; loading a plan does not check whether an image, volume, or network exists.
+Only image and name are required. Additional optional keys are uid, gid, detached, mounts, restart, exec_tmp_mib and ports. Each port is an object with host and container integers and is published on 127.0.0.1. Every mount is an object with kind ("bind" or "volume"), source, target and read_only (boolean). A writable mount, named network or new pull policy is an explicit relaxation, not a default. The engine's exit code and diagnostics determine success; loading a plan does not check whether an image, volume, or network exists.
 
 ### Lifecycle and finite observation
 

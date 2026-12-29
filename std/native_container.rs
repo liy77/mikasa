@@ -632,6 +632,15 @@ impl ContainerPlan {
     pub fn auto_remove(&self, value: bool) -> i64 {
         self.number(6, i64::from(value), 0)
     }
+    pub fn publish_loopback(&self, host: i64, container: i64) -> i64 {
+        self.number(7, host, container)
+    }
+    pub fn exec_tmp_mib(&self, value: i64) -> i64 {
+        self.number(8, value, 0)
+    }
+    pub fn restart_policy(&self, value: &str) -> i64 {
+        self.text(3, value)
+    }
     pub fn network(&self, value: &str) -> i64 {
         self.text(0, value)
     }

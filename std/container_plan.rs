@@ -10,6 +10,8 @@ pub(crate) const MAX_MANIFEST: usize = 65_536;
 const MAX_VALUE: usize = 4096;
 const MAX_ARGS: usize = 128;
 const MAX_MOUNTS: usize = 32;
+const MAX_PORTS: usize = 16;
+const EXEC_TMP: &str = "/var/tmp/exec";
 
 #[derive(Clone, Debug)]
 pub(crate) struct Spec {
@@ -28,6 +30,15 @@ pub(crate) struct Spec {
     env: BTreeMap<String, String>,
     mounts: BTreeMap<String, Mount>,
     args: Vec<String>,
+    ports: BTreeMap<i64, i64>,
+    restart: String,
+    exec_tmp_mib: i64,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Port {
+    host: i64,
+    container: i64,
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -58,6 +69,10 @@ struct RawSpec {
     mounts: Vec<Mount>,
     #[serde(default)]
     args: Vec<String>,
+    #[serde(default)]
+    ports: Vec<Port>,
+    restart: Option<String>,
+    exec_tmp_mib: Option<i64>,
 }
 fn simple_name(value: &str) -> bool {
     !value.is_empty()
@@ -152,6 +167,9 @@ impl Spec {
             env: BTreeMap::new(),
             mounts: BTreeMap::new(),
             args: Vec::new(),
+            ports: BTreeMap::new(),
+            restart: String::new(),
+            exec_tmp_mib: 0,
         })
     }
     pub(crate) fn from_json(text: &str) -> Result<Self, i64> {
@@ -205,6 +223,15 @@ impl Spec {
         for arg in raw.args {
             spec.text(2, &arg)?;
         }
+        for p in raw.ports {
+            spec.number(7, p.host, p.container)?;
+        }
+        if let Some(v) = raw.restart {
+            spec.text(3, &v)?;
+        }
+        if let Some(v) = raw.exec_tmp_mib {
+            spec.number(8, v, 0)?;
+        }
         spec.argv()?;
         Ok(spec)
     }
@@ -218,7 +245,7 @@ impl Spec {
         Ok(())
     }
     pub(crate) fn number(&mut self, field: i64, a: i64, b: i64) -> Result<(), i64> {
-        if field != 4 && b != 0 {
+        if field != 4 && field != 7 && b != 0 {
             return Err(INVALID);
         }
         match field {
@@ -239,6 +266,21 @@ impl Spec {
             }
             5 if a == 0 || a == 1 => self.detached = a == 1,
             6 if a == 0 || a == 1 => self.auto_remove = a == 1,
+            8 if (0..=4096).contains(&a) && a <= self.memory_mib => {
+                if a > 0 && self.mounts.keys().any(|target| overlaps(target, EXEC_TMP)) {
+                    return Err(INVALID);
+                }
+                self.exec_tmp_mib = a;
+            }
+            7 if (1..=65535).contains(&a) && (1..=65535).contains(&b) => {
+                if self.ports.contains_key(&a) {
+                    return Err(INVALID);
+                }
+                if self.ports.len() >= MAX_PORTS {
+                    return Err(LIMIT);
+                }
+                self.ports.insert(a, b);
+            }
             _ => return Err(INVALID),
         }
         Ok(())
@@ -254,6 +296,9 @@ impl Spec {
                     return Err(LIMIT);
                 }
                 self.args.push(text.into());
+            }
+            3 if matches!(text, "no" | "always" | "unless-stopped" | "on-failure") => {
+                self.restart = text.into()
             }
             _ => return Err(INVALID),
         }
@@ -281,6 +326,7 @@ impl Spec {
                 }
                 if self.mounts.keys().any(|target| overlaps(target, second))
                     || (self.tmp_mib > 0 && overlaps(second, "/tmp"))
+                    || (self.exec_tmp_mib > 0 && overlaps(second, EXEC_TMP))
                 {
                     return Err(INVALID);
                 }
@@ -319,6 +365,12 @@ impl Spec {
         }
     }
     pub(crate) fn argv(&self) -> Result<Vec<String>, i64> {
+        // Engines cannot publish ports without a network or restart removed containers.
+        if (!self.ports.is_empty() && self.network == "none")
+            || (self.auto_remove && !matches!(self.restart.as_str(), "" | "no"))
+        {
+            return Err(INVALID);
+        }
         let mut args: Vec<String> = vec![
             "run".into(),
             "--name".into(),
@@ -348,11 +400,32 @@ impl Spec {
                 self.tmp_mib
             ));
         }
+        if self.exec_tmp_mib > 0 {
+            if self.exec_tmp_mib > self.memory_mib {
+                return Err(INVALID);
+            }
+            args.extend([
+                "--tmpfs".into(),
+                format!(
+                    "{EXEC_TMP}:rw,exec,nosuid,nodev,size={}m,mode=0700,uid={},gid={}",
+                    self.exec_tmp_mib, self.uid, self.gid
+                ),
+            ]);
+        }
         if self.detached {
             args.push("--detach".into());
         }
         if self.auto_remove {
             args.push("--rm".into());
+        }
+        if !self.restart.is_empty() {
+            args.extend(["--restart".into(), self.restart.clone()]);
+        }
+        for (host, container) in &self.ports {
+            args.extend([
+                "--publish".into(),
+                format!("127.0.0.1:{host}:{container}/tcp"),
+            ]);
         }
         for (k, v) in &self.env {
             args.extend(["--env".into(), format!("{k}={v}")]);
@@ -448,6 +521,47 @@ mod tests {
         assert!(a.contains(&"0.500".into()));
         assert!(a.contains(&"type=bind,source=/tmp/source,target=/data,readonly".into()));
         assert_eq!(&a[a.len() - 3..], &["--", "busybox:1.36", "--privileged"]);
+    }
+    #[test]
+    fn publishes_loopback_ports_and_restart_policy() {
+        let spec = Spec::from_json(
+            r#"{"image":"alpine","name":"web","network":"bridge","restart":"unless-stopped",
+                "ports":[{"host":8080,"container":80}]}"#,
+        )
+        .unwrap();
+        let a = spec.argv().unwrap();
+        assert!(a
+            .windows(2)
+            .any(|w| w == ["--publish", "127.0.0.1:8080:80/tcp"]));
+        assert!(a.windows(2).any(|w| w == ["--restart", "unless-stopped"]));
+
+        let mut p = Plan::new(Spec::new("alpine", "web").unwrap());
+        assert_eq!(p.number(7, 8080, 80), 0);
+        assert_eq!(p.argv(), Err(INVALID));
+        assert_eq!(p.text(0, "bridge"), 0);
+        assert!(p.argv().is_ok());
+        assert_eq!(p.number(7, 8080, 81), INVALID);
+        for (host, container) in [(0, 80), (80, 0), (65536, 80), (80, 65536)] {
+            let mut p = Plan::new(Spec::new("alpine", "web").unwrap());
+            assert_eq!(p.number(7, host, container), INVALID);
+        }
+        let mut p = Plan::new(Spec::new("alpine", "web").unwrap());
+        assert_eq!(p.text(3, "--privileged"), INVALID);
+        assert!(Spec::from_json(
+            r#"{"image":"alpine","name":"web","auto_remove":true,"restart":"always"}"#
+        )
+        .is_err());
+    }
+    #[test]
+    fn executable_scratch_is_private_to_the_container_user() {
+        let mut p = Plan::new(Spec::new("alpine", "web").unwrap());
+        assert!(!p.argv().unwrap().iter().any(|a| a.starts_with(EXEC_TMP)));
+        assert_eq!(p.number(8, 32, 0), 0);
+        assert!(p.argv().unwrap().contains(
+            &"/var/tmp/exec:rw,exec,nosuid,nodev,size=32m,mode=0700,uid=65532,gid=65532".into()
+        ));
+        assert_eq!(p.pair(4, "data", "/var/tmp"), INVALID);
+        assert!(Spec::from_json(r#"{"image":"alpine","name":"web","exec_tmp_mib":512}"#).is_err());
     }
     #[test]
     fn refuses_unsafe_or_ambiguous_parameters_and_poisoned_plans() {

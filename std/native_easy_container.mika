@@ -506,6 +506,9 @@ class ContainerPlan {
         if value { n = 1 }
         return native_service(1502,self.handle,6,n,0)
     }
+    int publish_loopback(host: int, container: int) { if self.status() < 0 { return self.status() } return native_service(1502,self.handle,7,host,container) }
+    int exec_tmp_mib(value: int) { if self.status() < 0 { return self.status() } return native_service(1502,self.handle,8,value,0) }
+    int restart_policy(value: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_text(self.handle,3,value) }
     int network(value: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_text(self.handle,0,value) }
     int pull_policy(value: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_text(self.handle,1,value) }
     int command_arg(value: &str) { if self.status() < 0 { return self.status() } return __mika_container_plan_text(self.handle,2,value) }
