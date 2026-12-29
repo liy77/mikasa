@@ -265,7 +265,10 @@ fn parse_program_mode(source: &str, native_async: bool, managed: bool) -> Progra
                 false,
                 managed,
             );
-            crate::import_aliases::lower_flat(&mut program);
+            // Managed codegen resolves each alias in the importing module's scope.
+            if !managed {
+                crate::import_aliases::lower_flat(&mut program);
+            }
             for error in &mut program.errors {
                 error.span = expansion.original_span(
                     wrappers

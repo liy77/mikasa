@@ -19,3 +19,11 @@ fn native_imports_still_use_native_aliases() {
     assert!(matches!(&p.items[0], Item::Import { path, .. } if path == "native_system"));
     assert!(!parse_native_program("import lib from @ffi").errors.is_empty());
 }
+
+#[test]
+fn managed_alias_does_not_collide_with_local_function() {
+    let p = parse_managed_program(
+        "import js from @json\nfunc int parse() { return 1 }\nfunc void run() { x = js::parse(\"{}\") }\n",
+    );
+    assert!(p.errors.is_empty(), "{:?}", p.errors);
+}
