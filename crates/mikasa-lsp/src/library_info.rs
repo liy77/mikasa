@@ -544,7 +544,8 @@ fn entry_note(line: &str, owner: Option<&str>, name: &str) -> Option<String> {
             })
         })?;
         (cells[at], *cells.last()?)
-    } else if let Some(bullet) = line.strip_prefix("- ") {
+    } else {
+        let bullet = line.strip_prefix("- ")?;
         if let Some(bold) = bullet.strip_prefix("**") {
             let (subject, meaning) = bold.split_once("**")?;
             (subject, meaning.trim())
@@ -552,8 +553,6 @@ fn entry_note(line: &str, owner: Option<&str>, name: &str) -> Option<String> {
             let (subject, meaning) = bullet.split_once("`: ")?;
             (subject, meaning.trim())
         }
-    } else {
-        return None;
     };
     let at = word_positions(subject, name).next()?;
     let prefix = &subject[..at];

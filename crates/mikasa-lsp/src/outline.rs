@@ -182,11 +182,11 @@ pub fn lex(src: &str) -> Vec<Tok> {
         } else if c.is_ascii_digit() {
             while i < b.len() {
                 let x = b[i];
-                if x.is_ascii_alphanumeric() || x == b'_' {
-                    i += 1;
-                } else if x == b'.'
-                    && b.get(i + 1).is_some_and(u8::is_ascii_digit)
-                    && !src[start..i].contains('.')
+                if x.is_ascii_alphanumeric()
+                    || x == b'_'
+                    || x == b'.'
+                        && b.get(i + 1).is_some_and(u8::is_ascii_digit)
+                        && !src[start..i].contains('.')
                 {
                     i += 1;
                 } else {
@@ -295,7 +295,11 @@ impl<'a> View<'a> {
             if s == "," && prev.is_empty() {
                 continue;
             }
-            let word = |x: &str| x.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_');
+            let word = |x: &str| {
+                x.chars()
+                    .next()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_')
+            };
             if prev == "," || (word(prev) && (word(s) || s == "&" || s == "(" || s == "[")) {
                 out.push(' ');
             }
@@ -476,7 +480,9 @@ impl Outline {
         let v = View { src, toks: &toks };
         let mut o = Outline::default();
         o.items(v, 0, toks.len());
-        o.rust_numbers = [": usize", ": i64", "func usize", "func i64"].iter().any(|s| src.contains(s));
+        o.rust_numbers = [": usize", ": i64", "func usize", "func i64"]
+            .iter()
+            .any(|s| src.contains(s));
         o.toks = toks;
         o
     }
@@ -596,7 +602,9 @@ impl Outline {
                     i = c + 1;
                     continue;
                 }
-                "const" | "static" if v.ident(i + 1) && !v.is(i + 1, "func") && !v.is(i + 1, "fn") => {
+                "const" | "static"
+                    if v.ident(i + 1) && !v.is(i + 1, "func") && !v.is(i + 1, "fn") =>
+                {
                     let mut k = i + 1;
                     if v.is(k, "mut") {
                         k += 1;
@@ -657,7 +665,11 @@ impl Outline {
                         continue;
                     }
                 }
-                _ if v.ident(i) && (i == 0 || v.toks[i].newline || matches!(v.t(i - 1), "pub" | "private" | ";")) => {
+                _ if v.ident(i)
+                    && (i == 0
+                        || v.toks[i].newline
+                        || matches!(v.t(i - 1), "pub" | "private" | ";")) =>
+                {
                     let mut k = i;
                     while matches!(v.t(k), "let" | "var" | "mut") && v.ident(k + 1) {
                         k += 1;
@@ -666,7 +678,11 @@ impl Outline {
                         let stop = v.stmt_end(i, end);
                         let eq = (k + 1..stop).find(|&j| v.is(j, "="));
                         if let Some(eq) = eq {
-                            let ty = if v.is(k + 1, ":") { v.ty(k + 2, eq) } else { None };
+                            let ty = if v.is(k + 1, ":") {
+                                v.ty(k + 2, eq)
+                            } else {
+                                None
+                            };
                             self.globals.entry(v.t(k).to_owned()).or_insert(Global {
                                 ty,
                                 value: (eq + 1, stop),
@@ -705,8 +721,10 @@ impl Outline {
             let begin = i;
             let mut k = skip_vis(v, i);
             let mut is_static = false;
-            while matches!(v.t(k), "static" | "async" | "unsafe" | "mut" | "override" | "const")
-                && !(v.is(k + 1, ":"))
+            while matches!(
+                v.t(k),
+                "static" | "async" | "unsafe" | "mut" | "override" | "const"
+            ) && !(v.is(k + 1, ":"))
             {
                 is_static |= v.is(k, "static");
                 k += 1;
@@ -731,7 +749,8 @@ impl Outline {
             if let Some((mut f, next)) = found {
                 f.is_static |= is_static;
                 if let Some((a, b)) = f.body {
-                    self.bodies.push((a, b, Some(owner.to_owned()), f.name.clone()));
+                    self.bodies
+                        .push((a, b, Some(owner.to_owned()), f.name.clone()));
                 }
                 let decl = self.types.get_mut(owner).unwrap();
                 if !decl.methods.iter().any(|m| m.name == f.name) {

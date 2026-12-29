@@ -116,7 +116,8 @@ impl Scheduler {
     fn schedule(&self, uri: Url, doc: &Arc<Document>, editing: bool) {
         let mut running = doc.diagnostic_worker.lock().unwrap();
         if *running {
-            doc.diagnostic_again.store(true, std::sync::atomic::Ordering::SeqCst);
+            doc.diagnostic_again
+                .store(true, std::sync::atomic::Ordering::SeqCst);
             return;
         }
         *running = true;
@@ -174,7 +175,8 @@ impl Scheduler {
                 // Update and release are serialized with scheduling: a change
                 // racing this handoff either keeps us running or starts anew.
                 let mut running = worker.lock().unwrap();
-                if again.load(std::sync::atomic::Ordering::SeqCst) && docs.current(&uri, &snapshot) {
+                if again.load(std::sync::atomic::Ordering::SeqCst) && docs.current(&uri, &snapshot)
+                {
                     continue;
                 }
                 if docs.current(&uri, &snapshot)
@@ -518,7 +520,8 @@ impl LanguageServer for Backend {
             .and_then(|w| w.did_change_watched_files.as_ref())
             .and_then(|w| w.dynamic_registration)
             .unwrap_or(false);
-        self.watch_files.store(watch, std::sync::atomic::Ordering::SeqCst);
+        self.watch_files
+            .store(watch, std::sync::atomic::Ordering::SeqCst);
         Ok(InitializeResult {
             server_info: Some(ServerInfo {
                 name: "mikasa-lsp".to_string(),
@@ -952,7 +955,8 @@ impl LanguageServer for Backend {
                     return Ok(Some(markdown_hover(value, None)));
                 }
                 if imported_symbol(&doc, &word, doc_dir(&doc)).is_none() {
-                    if let Some(value) = infer::declaration_markdown_at(&doc, byte as usize, &word) {
+                    if let Some(value) = infer::declaration_markdown_at(&doc, byte as usize, &word)
+                    {
                         return Ok(Some(markdown_hover(value, None)));
                     }
                 }
@@ -1502,7 +1506,9 @@ fn completion_items(
             return Ok(Some(items));
         }
     }
-    if let Some(items) = position_to_byte(&doc.text, pos).and_then(|b| infer::module_completions(doc, b)) {
+    if let Some(items) =
+        position_to_byte(&doc.text, pos).and_then(|b| infer::module_completions(doc, b))
+    {
         return Ok(Some(items));
     }
     // Static member access: `ClassName::<cursor>`.
@@ -1634,7 +1640,7 @@ fn completion_items(
                     if !exported(export) {
                         continue;
                     }
-                    if let Some(item) = declaration(&module.parsed().nodes, &export)
+                    if let Some(item) = declaration(&module.parsed().nodes, export)
                         .and_then(|node| declaration_completion(&module, node, local))
                     {
                         push(&mut items, item, 2);
@@ -3874,7 +3880,8 @@ fn locals_at(doc: &Document, pos: Position) -> Vec<locals::Local> {
         match found.iter_mut().find(|l| l.name == local.name) {
             Some(existing) => {
                 let shadows = local.name != "self"
-                    && (local.span.start > existing.span.end || local.span.end < existing.span.start);
+                    && (local.span.start > existing.span.end
+                        || local.span.end < existing.span.start);
                 if shadows {
                     *existing = local;
                 } else if let Some(ty) = local.ty {
