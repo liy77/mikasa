@@ -113,7 +113,12 @@ fn client(server: &Server, wire: &str) -> AiClient {
 #[test]
 fn request_quota_requires_both_headers_in_the_same_window() {
     let server = serve(|_, _, out| {
-        plain(out, "200 OK", "X-RateLimit-Limit-Requests: 120\r\nX-RateLimit-Remaining-Requests: 45\r\n", r#"{"choices":[{"message":{"content":"ok"}}]}"#);
+        plain(
+            out,
+            "200 OK",
+            "X-RateLimit-Limit-Requests: 120\r\nX-RateLimit-Remaining-Requests: 45\r\n",
+            r#"{"choices":[{"message":{"content":"ok"}}]}"#,
+        );
     });
     let mut request = client(&server, "chat").request();
     request.user("test");

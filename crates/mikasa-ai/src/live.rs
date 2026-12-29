@@ -520,8 +520,14 @@ impl Live {
         self.out.retry_after = after;
         // Retain two validated numbers only, never cookies or other headers.
         self.out.request_quota = [
-            ("x-ratelimit-remaining-requests", "x-ratelimit-limit-requests"),
-            ("anthropic-ratelimit-requests-remaining", "anthropic-ratelimit-requests-limit"),
+            (
+                "x-ratelimit-remaining-requests",
+                "x-ratelimit-limit-requests",
+            ),
+            (
+                "anthropic-ratelimit-requests-remaining",
+                "anthropic-ratelimit-requests-limit",
+            ),
         ]
         .iter()
         .find_map(|(remaining, limit)| {
