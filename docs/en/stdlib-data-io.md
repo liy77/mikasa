@@ -462,3 +462,20 @@ The test accepts example names to run a subset. The first case below checks enco
 ```sh
 node scripts/test-system-backends.mjs target/debug/mikasa target/debug/astra crypto_parity arc_vectors
 ```
+
+### Extract one field with @awk
+
+Import `awk_field` by name to read one field. The first field is 1. Field 0 returns the entire record. A space separator groups spaces and tabs. Other separators are literal and can contain multiple characters. A negative index, empty separator or missing field returns empty text in this function. The `awk` function that returns a list of rows still requires text vector support.
+
+```mikasa
+import { awk_field } from @awk
+
+func main() {
+    println(awk_field("um::dois::três", 2, "::") == "dois")
+    println(awk_field("  a\t b   c", 2, " ") == "b")
+    println(awk_field("um→ação", 2, "→") == "ação")
+    println(awk_field("a,,b", 2, ",") == "")
+    println(awk_field("x,y", 0, ",") == "x,y")
+    println(awk_field("x,y", 3, ",") == "")
+}
+```

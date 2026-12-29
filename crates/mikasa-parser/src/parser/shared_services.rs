@@ -106,6 +106,12 @@ pub(super) fn sources(name: &str) -> Option<Sources> {
         "native_cpu" => Some((facade!("cpu"),binding!(concat!(
             "mod cpu_platform {\n",include_str!("../../../astra-vm/src/cpu_platform.rs"),"\n}\n",host!("cpu")),
             "cpu::CpuState","if op==705 && args==[50,0,0,0] { std::thread::sleep(std::time::Duration::from_millis(50)); 0 } else { state.invoke(op,args,bank).unwrap() }"))),
+        "awk" => Some((include_str!("../../../../std/awk_field.mika"),r#"
+use mikasa_native_buffer::Buffer;
+pub fn awk(input:&str, field:i64, separator:&str)->Vec<String> {
+    input.lines().map(|record| awk_field(record,field,separator)).collect()
+}
+"#)),
         "crypto" => Some((include_str!("../../../../std/crypto.mika"),sources("native_data")?.1)),
         "native_data" => Some((facade!("data"),binding!(concat!(codec!(),host!("data")),"()","data::invoke(op,args,bank).unwrap()"))),
         "native_zip" => Some((facade!("zip"),binding!(concat!(codec!(),host!("compression"),host!("zip")),"()","zip::invoke(op,args,bank).unwrap()"))),

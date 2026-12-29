@@ -462,3 +462,20 @@ O teste aceita nomes de exemplos para executar só os casos escolhidos. Abaixo, 
 ```sh
 node scripts/test-system-backends.mjs target/debug/mikasa target/debug/astra crypto_parity arc_vectors
 ```
+
+### Extrair um campo com @awk
+
+Use a importação nomeada de `awk_field` para ler apenas um campo. O índice começa em 1. O campo 0 devolve a linha inteira. Um espaço como separador agrupa espaços e tabulações. Qualquer outro separador é literal e pode ter vários caracteres. Um índice negativo, um separador vazio ou um campo ausente devolvem texto vazio nessa função. A função `awk` que devolve uma lista de linhas ainda depende do suporte a vetores de texto.
+
+```mikasa
+import { awk_field } from @awk
+
+func main() {
+    println(awk_field("um::dois::três", 2, "::") == "dois")
+    println(awk_field("  a\t b   c", 2, " ") == "b")
+    println(awk_field("um→ação", 2, "→") == "ação")
+    println(awk_field("a,,b", 2, ",") == "")
+    println(awk_field("x,y", 0, ",") == "x,y")
+    println(awk_field("x,y", 3, ",") == "")
+}
+```

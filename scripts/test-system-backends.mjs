@@ -21,6 +21,7 @@ const services = [
   ['system_buffer_parity', 10],
   ['services_parity', 23],
   ['crypto_parity', 10],
+  ['awk_field_parity', 6],
   ['json_readers_parity', 4],
   ['math_classes', 11],
   ['math_managed', 13]
@@ -47,7 +48,7 @@ for (const [name, lines, input] of cases) {
     const source = readFileSync(new URL('../examples/native/' + name + '.mika', import.meta.url));
     writeFileSync(join(cwd, 'main.mika'), source);
     for (const [label, bin, args] of [
-      ['Native', mikasa, ['run', /^(system_|services_|math_|crypto_)/.test(name) ? '--services' : '--no-services']],
+      ['Native', mikasa, ['run', /^(system_|services_|math_|crypto_|awk_)/.test(name) ? '--services' : '--no-services']],
       ['Astra VM', astra, ['run']],
       ['Mikasa JIT', mikasa, ['jit']],
       ['Astra JIT', astra, ['jit']],

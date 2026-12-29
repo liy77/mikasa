@@ -2235,6 +2235,20 @@ fn merge_utility(
     out: &mut Vec<Item>,
     visited: &mut Visited<'_>,
 ) -> Result<bool, String> {
+    // A scalar projection does not require materializing the vector of rows.
+    if module == "awk"
+        && matches!(kind, ImportKind::Items(names) if names.as_slice() == ["awk_field"])
+    {
+        const FIELD: SourceModule = SourceModule {
+            name: "awk_field",
+            label: "bundled std/awk_field.mika",
+            source: include_str!("../../../std/awk_field.mika"),
+            exports: &["awk_field"],
+        };
+        merge_buffer_object(out, visited)?;
+        merge_source_library(&FIELD, kind, out, visited)?;
+        return Ok(true);
+    }
     let (module, src) = match module {
         "grep" => ("grep", include_str!("../../../std/grep.mika")),
         "awk" => ("awk", include_str!("../../../std/awk.mika")),
