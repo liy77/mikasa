@@ -9,7 +9,7 @@ use crate::config::{
     system_abi_id_for_target, system_export_targets, system_method_predicate,
     system_method_targets, system_method_unsupported, ConfigTarget,
 };
-use crate::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, UnOp};
+use crate::expr::{AssignOp, BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, UnOp};
 use crate::program::{ClassMember, ImportKind, Item, Program};
 use std::collections::{HashMap, HashSet};
 
@@ -49,32 +49,39 @@ fn analyze_program_inner(
     let mut out = Vec::new();
     let mut globals = HashSet::new();
     seed_globals(prog, &mut globals);
+    let context = Context {
+        system,
+        // Only the target-aware pass is fed diagnostic parses, whose spans are byte offsets.
+        source: if system.is_some() { &prog.source } else { "" },
+    };
 
     for item in &prog.items {
         match item {
             Item::Function { params, body, .. } | Item::GenericFunction { params, body, .. } => {
-                analyze_fn(params, body, &globals, &mut out, system);
+                analyze_fn(params, body, &globals, &mut out, context, false);
             }
             Item::Class { members, .. } => {
                 for m in members {
                     match m {
                         ClassMember::Method { params, body, .. }
                         | ClassMember::Constructor { params, body, .. } => {
-                            analyze_fn(params, body, &globals, &mut out, system);
+                            analyze_fn(params, body, &globals, &mut out, context, true);
                         }
                         ClassMember::Field(_) => {}
                     }
                 }
             }
-            Item::Impl { items, .. } => {
+            Item::Impl { items, .. } | Item::Trait { items, .. } => {
                 for nested in items {
-                    if let Item::Function { params, body, .. } = nested {
-                        analyze_fn(params, body, &globals, &mut out, system);
+                    if let Item::Function { params, body, .. }
+                    | Item::GenericFunction { params, body, .. } = nested
+                    {
+                        analyze_fn(params, body, &globals, &mut out, context, true);
                     }
                 }
             }
             Item::Test { seed, body, .. } => {
-                let mut scope = Scope::new(system);
+                let mut scope = Scope::new(context);
                 if let Some(seed) = seed {
                     scope.bind(seed.clone(), body.span, false);
                 }
@@ -87,7 +94,7 @@ fn analyze_program_inner(
                 scope.flush_unused(&mut out);
             }
             Item::Stmt(stmt) => {
-                let mut scope = Scope::new(system);
+                let mut scope = Scope::new(context);
                 walk_stmt(stmt, &mut scope, &globals, &mut out);
                 scope.flush_unused(&mut out);
             }
@@ -115,8 +122,25 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
         "assert",
         "true",
         "false",
+        "drop",
+        "await_task",
+        "size_of",
+        "std",
+        "core",
+        "alloc",
+        "crate",
+        "super",
     ] {
         globals.insert(b.into());
+    }
+    for (alias, _) in crate::lexicon::MIKASA_TYPES {
+        globals.insert((*alias).into());
+    }
+    for primitive in [
+        "str", "bool", "char", "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32",
+        "u64", "u128", "usize", "f32", "f64",
+    ] {
+        globals.insert(primitive.into());
     }
     for item in &prog.items {
         match item {
@@ -152,9 +176,28 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
                 }
                 ImportKind::File => {}
             },
+            Item::Stmt(Stmt::Let { name, .. }) => {
+                globals.insert(name.clone());
+            }
             Item::Impl { .. } | Item::Stmt(_) | Item::Test { .. } => {}
         }
     }
+}
+
+/// Shared inputs of one analysis pass.
+#[derive(Clone, Copy)]
+struct Context<'a> {
+    system: Option<&'a SystemContext>,
+    /// The parsed source; empty when the program was built by hand.
+    source: &'a str,
+}
+
+/// Functions declared without a body (trait and extern items) use no parameters.
+fn scope_text_present(source: &str, span: Span) -> bool {
+    source.is_empty()
+        || source
+            .get(span.start as usize..span.end as usize)
+            .is_some_and(|t| t.starts_with('{'))
 }
 
 fn analyze_fn(
@@ -162,11 +205,21 @@ fn analyze_fn(
     body: &Block,
     globals: &HashSet<String>,
     out: &mut Vec<AnalysisDiagnostic>,
-    system: Option<&SystemContext>,
+    context: Context<'_>,
+    method: bool,
 ) {
-    let mut scope = Scope::new(system);
+    if body.stmts.is_empty()
+        && body.tail.is_none()
+        && !scope_text_present(context.source, body.span)
+    {
+        return;
+    }
+    let mut scope = Scope::new(context);
+    if method || params.iter().any(|p| p.name == "self") {
+        scope.bind("self".into(), body.span, true);
+    }
     for p in params {
-        if p.name != "self" && p.name != "_" {
+        if p.name != "self" && p.name != "_" && !p.name.is_empty() {
             scope.bind(p.name.clone(), p.span, p.name.starts_with('_'));
         }
     }
@@ -252,18 +305,56 @@ struct Binding {
 struct Scope<'a> {
     frames: Vec<HashMap<String, Binding>>,
     system: Option<&'a SystemContext>,
+    source: &'a str,
     // An ABI-id predicate can prove one immediate branch unreachable for
     // the selected target. Ordinary diagnostics still run inside it.
     inactive_system_branch: bool,
 }
 
 impl<'a> Scope<'a> {
-    fn new(system: Option<&'a SystemContext>) -> Self {
+    fn new(context: Context<'a>) -> Self {
         Self {
             frames: vec![HashMap::new()],
-            system,
+            system: context.system,
+            source: context.source,
             inactive_system_branch: false,
         }
+    }
+
+    fn text(&self, span: Span) -> Option<&'a str> {
+        self.source.get(span.start as usize..span.end as usize)
+    }
+
+    fn after(&self, span: Span) -> &'a str {
+        self.source
+            .get(span.end as usize..)
+            .map_or("", str::trim_start)
+    }
+
+    /// Whether `callee` names a macro invocation: `name!(..)`, `name![..]` or `name!{..}`.
+    fn is_macro(&self, callee: &Expr) -> bool {
+        let name = match &callee.kind {
+            ExprKind::Ident(name) | ExprKind::Member { field: name, .. } => name,
+            ExprKind::Path { segments } => match segments.last() {
+                Some(last) => last,
+                None => return false,
+            },
+            _ => return false,
+        };
+        if !self
+            .text(callee.span)
+            .is_some_and(|t| t.ends_with(name.as_str()))
+        {
+            return false;
+        }
+        self.after(callee.span)
+            .strip_prefix('!')
+            .is_some_and(|rest| rest.trim_start().starts_with(['(', '[', '{']))
+    }
+
+    /// Whether `span` covers exactly the identifier `name`. Synthetic names have no own text.
+    fn names(&self, span: Span, name: &str) -> bool {
+        self.source.is_empty() || self.text(span) == Some(name)
     }
 
     fn system_export(&self, callee: &Expr) -> Option<&str> {
@@ -468,8 +559,13 @@ fn walk_stmt(
                 scope.mark_used(name);
                 return;
             }
-            if name != "_" {
-                scope.bind(name.clone(), *span, name.starts_with('_'));
+            if name != "_" && !name.is_empty() {
+                // A local import has no value and is only a name in scope.
+                scope.bind(
+                    name.clone(),
+                    *span,
+                    name.starts_with('_') || value.is_none(),
+                );
             }
         }
         Stmt::Return { value, .. } | Stmt::Yield { value, .. } => {
@@ -576,6 +672,121 @@ fn walk_stmt(
     }
 }
 
+/// Words that introduce a declaration the subset parser may leave as a bare name.
+fn is_declaration_word(name: &str) -> bool {
+    matches!(
+        name,
+        "let"
+            | "mut"
+            | "const"
+            | "static"
+            | "move"
+            | "ref"
+            | "async"
+            | "unsafe"
+            | "dyn"
+            | "impl"
+            | "func"
+            | "fn"
+            | "struct"
+            | "enum"
+            | "type"
+            | "mod"
+            | "use"
+            | "pub"
+            | "where"
+            | "else"
+            | "in"
+            | "as"
+    )
+}
+
+/// Macro arguments follow each macro's own syntax: patterns after `matches!`,
+/// named arguments in `format!`, predicates in `cfg!`.
+fn walk_macro(
+    callee: &Expr,
+    args: &[Expr],
+    scope: &mut Scope,
+    globals: &HashSet<String>,
+    out: &mut Vec<AnalysisDiagnostic>,
+) {
+    let name = match &callee.kind {
+        ExprKind::Ident(name) | ExprKind::Member { field: name, .. } => name.as_str(),
+        ExprKind::Path { segments } => segments.last().map_or("", String::as_str),
+        _ => return,
+    };
+    match name {
+        "cfg" | "stringify" | "include_str" | "include_bytes" | "include" | "env"
+        | "option_env" | "concat" | "module_path" | "file" | "line" | "column"
+        | "compile_error" | "macro_rules" => {}
+        "matches" => {
+            if let Some(value) = args.first() {
+                walk_expr(value, scope, globals, out);
+            }
+            for pattern in args.iter().skip(1) {
+                if matches!(pattern.kind, ExprKind::Match { .. }) {
+                    let before = out.len();
+                    walk_expr(pattern, scope, globals, out);
+                    let mut kept = out.split_off(before);
+                    kept.retain(|d| d.severity != Severity::Hint);
+                    out.append(&mut kept);
+                } else {
+                    mark_mentions(pattern, scope, globals);
+                }
+            }
+        }
+        _ => {
+            for arg in args {
+                match &arg.kind {
+                    // `format!("{name}", name = value)`
+                    ExprKind::Assign {
+                        target,
+                        op: AssignOp::Plain,
+                        value,
+                    } if matches!(target.kind, ExprKind::Ident(_)) => {
+                        walk_expr(value, scope, globals, out);
+                    }
+                    _ if known_macro(name) => walk_expr(arg, scope, globals, out),
+                    // Other macros may use names in their own syntax.
+                    _ => mark_mentions(arg, scope, globals),
+                }
+            }
+        }
+    }
+}
+
+fn known_macro(name: &str) -> bool {
+    matches!(
+        name,
+        "format"
+            | "format_args"
+            | "print"
+            | "println"
+            | "eprint"
+            | "eprintln"
+            | "write"
+            | "writeln"
+            | "panic"
+            | "unreachable"
+            | "todo"
+            | "unimplemented"
+            | "assert"
+            | "assert_eq"
+            | "assert_ne"
+            | "debug_assert"
+            | "debug_assert_eq"
+            | "debug_assert_ne"
+            | "dbg"
+            | "vec"
+    )
+}
+
+/// Counts the locals an expression mentions without reporting unknown names.
+fn mark_mentions(expr: &Expr, scope: &mut Scope, globals: &HashSet<String>) {
+    let mut ignored = Vec::new();
+    walk_expr(expr, scope, globals, &mut ignored);
+}
+
 fn bind_pattern(pat: &Pattern, scope: &mut Scope, fallback_span: Span) {
     match pat {
         Pattern::Ident(name) => {
@@ -619,6 +830,9 @@ fn walk_expr(
             } else if !globals.contains(name)
                 && !name.chars().next().is_some_and(|c| c.is_uppercase())
                 && name != "_"
+                && !name.is_empty()
+                && scope.names(expr.span, name)
+                && !is_declaration_word(name)
             {
                 let mut message = format!("variable `{name}` not found in this scope");
                 let choices = globals.iter().map(String::as_str).chain(
@@ -666,6 +880,9 @@ fn walk_expr(
             walk_expr(then, scope, globals, out);
             walk_expr(els, scope, globals, out);
         }
+        ExprKind::Call { callee, args, .. } if scope.is_macro(callee) => {
+            walk_macro(callee, args, scope, globals, out);
+        }
         ExprKind::Call { callee, args, .. } => {
             scope.check_system_call(callee, out);
             walk_expr(callee, scope, globals, out);
@@ -676,6 +893,11 @@ fn walk_expr(
         ExprKind::Array(elems) | ExprKind::Tuple(elems) => {
             for e in elems {
                 walk_expr(e, scope, globals, out);
+            }
+        }
+        ExprKind::StructLit { name, fields, .. } if name == crate::expr::MENTIONS => {
+            for (name, _) in fields {
+                scope.mark_used(name);
             }
         }
         ExprKind::StructLit { fields, spread, .. } => {
@@ -800,5 +1022,28 @@ mod builtin_typo_tests {
                 program.errors
             );
         }
+    }
+
+    fn editor_warnings(source: &str) -> Vec<String> {
+        let target = crate::config::ConfigTarget::host("rust");
+        let program = crate::program::parse_editor(source, target);
+        super::analyze_program_for_target(&program, target)
+            .into_iter()
+            .filter(|d| d.severity == super::Severity::Warning)
+            .map(|d| d.message)
+            .collect()
+    }
+
+    #[test]
+    fn editor_understands_closures_macros_and_types() {
+        let source = "func bool check(said: &[String]) {\n    has = |list: &[&str]| said.iter().any(|w| list.contains(&w.as_str()))\n    pair = said.first()?\n    ok = matches!(pair.as_str(), \"e\" | \"and\")\n    name = str::to_string(pair)\n    label = format!(\"{value}\", value = name)\n    println!(\"{}\", label)\n    return has(&[\"a\"]) && ok\n}\n";
+        assert_eq!(editor_warnings(source), Vec::<String>::new());
+        assert_eq!(editor_warnings("func void main() {\n    println!(missing)\n}\n").len(), 1);
+    }
+
+    #[test]
+    fn editor_understands_methods_and_destructuring() {
+        let source = "impl Thing {\n    func i32 total() {\n        values = [(1, 2)]\n        return values.iter().map(|(a, b)| a + b + self.extra).sum()\n    }\n}\n";
+        assert_eq!(editor_warnings(source), Vec::<String>::new());
     }
 }

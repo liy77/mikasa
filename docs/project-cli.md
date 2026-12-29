@@ -150,3 +150,4 @@ These calls are not supported in the direct AOT subset.
 - **Completion** offers parameters and locals in scope, declarations of the current file, imports from local Mikasa modules and library classes, including `SystemTime::now()`. Import lists and module paths complete as you type.
 - **Members** are inferred for `Vec`, text and library values, also inside branches and loops. Text includes `byte_len` and `byte_at`.
 - **Go to definition** follows locals and imports into local modules or into a copy of the bundled library source.
+- **Diagnostics** follow bindings from typed closures, patterns, `if let`, generics and methods, and recognize macros such as `matches!` and type names such as `str`. `view` and `App` declarations in `.mika` files are left to `mui-lsp`.

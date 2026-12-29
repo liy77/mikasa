@@ -1,13 +1,25 @@
-<svg width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg">
-  <!-- app.bundle icon: a package/box, in the Mocida palette. -->
-  <!-- box body -->
-  <path d="M16 4 L27 9.5 L27 22.5 L16 28 L5 22.5 L5 9.5 Z" fill="#1e293b" stroke="#5271ff" stroke-width="1.4" stroke-linejoin="round"/>
-  <!-- top faces -->
-  <path d="M16 4 L27 9.5 L16 15 L5 9.5 Z" fill="#5271ff" opacity="0.9"/>
-  <!-- right face tint -->
-  <path d="M16 15 L27 9.5 L27 22.5 L16 28 Z" fill="#ff3131" opacity="0.85"/>
-  <!-- left face -->
-  <path d="M16 15 L5 9.5 L5 22.5 L16 28 Z" fill="#334155" opacity="0.9"/>
-  <!-- seam -->
-  <path d="M16 15 L16 28" stroke="#0f172a" stroke-width="1" opacity="0.5"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 400 400">
+  <!-- app.bundle icon: the Mocida cube tied up as a package. -->
+  <defs>
+    <linearGradient id="top" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#6e88ff"/>
+      <stop offset="55%" stop-color="#c48cff"/>
+      <stop offset="100%" stop-color="#ff5a5a"/>
+    </linearGradient>
+    <linearGradient id="left" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6b85ff"/>
+      <stop offset="100%" stop-color="#3a52d0"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0%" y1="0%" x2="40%" y2="100%">
+      <stop offset="0%" stop-color="#ff5252"/>
+      <stop offset="100%" stop-color="#d01828"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(200 200)">
+    <path fill="url(#left)" d="M-160,-92 L0,0 L0,184 L-160,92 Z"/>
+    <path fill="url(#right)" d="M160,-92 L0,0 L0,184 L160,92 Z"/>
+    <path fill="url(#top)" d="M0,-184 L160,-92 L0,0 L-160,-92 Z"/>
+    <path fill="#fff" fill-opacity="0.92" d="M-99.2,-127 L-60.8,-149 L99.2,-57 L60.8,-35 Z"/>
+    <path fill="#fff" fill-opacity="0.92" d="M60.8,-35 L99.2,-57 L99.2,127 L60.8,149 Z"/>
+  </g>
 </svg>

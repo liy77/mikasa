@@ -118,44 +118,6 @@ func main() {
 
 Runnable file: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). Prints `200`, `5`, `hello`.
 
-## Projects with direct Rust imports
-
-`import {HttpRequest} from @http` also works with `syntax = "rust"`. Add the engine to `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`.
-
-### Methods with direct Rust imports
-
-Generated Rust uses byte slices in place of [Buffer](native_services_buffer.md). Dropping a response closes it. Use `Option` to distinguish missing values from empty ones.
-
-| Method | Behavior |
-|---|---|
-| HttpRequest.bodyBytes(data) | Move bytes into the body without an explicit copy. |
-| HttpRequest.sendLines(cancel, line) | Invoke line for each line. Return false or set the cancellation flag to stop. |
-| HttpRequest.download(path, progress) | Report bytes saved and optional total length. Return false to cancel. |
-| HttpResponse.bytes() | Borrow the entire body without moving the cursor. |
-| HttpResponse.intoBytes() | Consume the response and return a byte vector. |
-| HttpResponse.text() | Decode UTF-8 and replace invalid sequences. |
-| HttpResponse.header_bytes(name, occurrence) | Read the original bytes at a zero-based header index. |
-| HttpResponse.headerRecords() | Return a vector of all binary header records. |
-
-### HttpStream
-
-In direct Rust imports, start() returns an HttpStream. Drop it to cancel pending work.
-
-| Method | Behavior |
-|---|---|
-| wait(milliseconds) | Wait for progress and return 0, 1, 2 or a negative error. |
-| protocol() | Return the negotiated version or the transfer error. |
-| status() | Wait for the HTTP status or a transport error. |
-| ok() | Check for HTTP status 200 through 299. |
-| read_into(output) | Read one chunk into the output slice and return the byte count. |
-| nextLine() | Return the next line without its terminator or None at end. |
-| length() | Return the advertised length or None. |
-| header(name) | Return the first value if present and valid UTF-8. |
-| header_bytes(name, occurrence) | Return raw bytes for a zero-based occurrence. |
-| headerRecords() | Serialize all headers, including duplicates. |
-| final_url() | Wait for headers and return the effective URL. |
-| finish() | Consume the stream and collect unread bytes in a response. |
-
 ## HTTP/1.1 server (Native AOT with services)
 
 ```mika
@@ -177,7 +139,7 @@ The same server classes are available in Astra VM, owned VM, and the service-bac
 Native AOT profile (no Rust transpilation). Build with `astra native-services main.mika`.
 See the [loopback test](../../examples/native/http_server.mika) for a complete
 client/server exchange in one process. Feature-enabled JIT is covered by the same test
-when enabled; generated Rust and direct Rust imports do not implement these classes.
+when enabled; generated Rust does not implement these classes.
 
 ## HttpServer
 

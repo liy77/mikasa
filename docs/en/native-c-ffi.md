@@ -16,21 +16,14 @@ import { c_void, c_char, c_int, c_long, c_uint, CStr, CString } from @c
 The ordinary generated-Rust module exports `c_void`, `c_char`, `c_schar`, `c_uchar`, `c_short`,
 `c_ushort`, `c_int`, `c_uint`, `c_long`, `c_ulong`, `c_longlong`,
 `c_ulonglong`, `c_float`, `c_double`, `CStr` and `CString`. These are
-the real Rust `std::ffi` types, not integer handles. In a project using
-`syntax = "rust"`, for example:
-
-```mikasa
-import { c_void } from @c
-extern "C" func *mut c_void identity(p: *mut c_void) { return p }
-```
+the real Rust `std::ffi` types, not integer handles.
 
 A `c_void` pointer is an opaque raw address, not a Mikasa integer.
 Dereferencing it or invoking an unsafe foreign function still requires the
-appropriate Rust safety invariants. Rust generation uses Cargo; ordinary
-generated Rust also provides these named type imports. On the VM
+appropriate Rust safety invariants. On the VM
 and hosted AOT, `#[link]` declarations accept the same `c_` names without a
 type import, and an address is an `int`: see [any C signature](#any-c-signature).
-The regular Mikasa wrappers keep their existing int/f32/f64 value semantics. In [direct Rust imports](precise-stdlib.md), the Rust compiler resolves the public names of the entire std::ffi module; the scalar broker remains separate.
+The regular Mikasa wrappers keep their existing int/f32/f64 value semantics.
 
 ## Call a C function
 

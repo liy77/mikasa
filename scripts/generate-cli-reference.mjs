@@ -87,7 +87,6 @@ const ptDescriptions = {
 'c-lib':'Gera biblioteca estática e cabeçalho para uso por C no sistema anfitrião.',
 'init':'Cria um projeto Mikasa sem depender de Cargo.',
 'prepare':'Restaura explicitamente dependências Cargo e adaptadores Rust confiáveis declarados em properties.kson.',
-'port-rust':'Converte fontes Rust para Mikasa Precise com verificação de ida e volta.',
 'package':'Gerencia fontes Mikasa com revisão fixa e cache compartilhado.',
 'package add':'Registra um pacote-fonte GitHub com commit imutável.',
 'package install':'Restaura as revisões registradas em mikasa-packages.lock.',

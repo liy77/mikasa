@@ -160,7 +160,7 @@ pub fn scan_program(parsed: &Program) -> ModuleVisibility {
 /// Explicit restricted visibility inside classes, structs, trait/impl
 /// members is not yet enforced by Astra's flattened object representation.
 /// Reject rather than silently treating it as public. Function-body locals
-/// aren't touched, and Precise Rust syntax uses its own frontend.
+/// aren't touched.
 pub fn unsupported_member_visibility(source: &str) -> Option<Span> {
     let tokens: Vec<_> = Tokenizer::source_tokens(source)
         .filter(|(t, r)| {
@@ -220,7 +220,7 @@ pub fn unsupported_member_visibility(source: &str) -> Option<Span> {
     }
     None
 }
-pub const MEMBER_VISIBILITY_ERROR: &str = "private/pub(crate) member visibility is not supported in this Mikasa profile; use a private top-level declaration or Precise Rust";
+pub const MEMBER_VISIBILITY_ERROR: &str = "private/pub(crate) member visibility is not supported in this Mikasa profile; use a private top-level declaration";
 
 // The streaming Rust emitter already handles plain pub. Normalize its new
 // top-level modifiers without changing byte offsets, then restore exact source

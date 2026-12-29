@@ -119,13 +119,6 @@
       "c-out/libmaths.a"
     ]
   },
-  "mikasa port-rust": {
-    "commands": [
-      "mikasa port-rust helper.rs --check"
-    ],
-    "pt": "Verifica a conversão Rust → Mikasa Precise sem gravar arquivos.",
-    "en": "Check Rust → Mikasa Precise conversion without writing files."
-  },
   "mikasa package": {
     "commands": [
       "mikasa package --help"

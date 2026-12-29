@@ -36,8 +36,36 @@
         "extensions": [".kson"],
         "configuration": "./kson-language-configuration.json",
         "icon": {
-          "light": "./icons/kson-icon.svg",
+          "light": "./icons/kson-icon-light.svg",
           "dark": "./icons/kson-icon.svg"
+        }
+      },
+      {
+        "id": "kmodel",
+        "aliases": ["KModel", "kmodel"],
+        "extensions": [".kmodel"],
+        "configuration": "./kson-language-configuration.json",
+        "icon": {
+          "light": "./icons/kmodel-icon-light.svg",
+          "dark": "./icons/kmodel-icon.svg"
+        }
+      },
+      {
+        "id": "lson",
+        "aliases": ["LSON", "lson"],
+        "extensions": [".lson"],
+        "icon": {
+          "light": "./icons/lson-icon-light.svg",
+          "dark": "./icons/lson-icon.svg"
+        }
+      },
+      {
+        "id": "astra",
+        "aliases": ["Astra", "astra"],
+        "extensions": [".ast"],
+        "icon": {
+          "light": "./icons/astra-icon-light.svg",
+          "dark": "./icons/astra-icon.svg"
         }
       }
     ],
@@ -133,6 +161,16 @@
         "language": "kson",
         "scopeName": "source.kson",
         "path": "./syntaxes/kson.tmLanguage.json"
+      },
+      {
+        "language": "kmodel",
+        "scopeName": "source.kmodel",
+        "path": "./syntaxes/kmodel.tmLanguage.json"
+      },
+      {
+        "language": "lson",
+        "scopeName": "source.lson",
+        "path": "./syntaxes/lson.tmLanguage.json"
       }
     ],
     "configuration": {

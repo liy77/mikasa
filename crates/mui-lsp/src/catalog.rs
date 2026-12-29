@@ -222,6 +222,193 @@ pub const WIDGETS: &[Widget] = &[
         positional: false,
         container: true,
     },
+    Widget {
+        name: "Glass",
+        doc: "Translucent backdrop surface: frosted, liquid or metal glass that can hold children.",
+        props: &[
+            "effect", "method", "glassStyle", "glassAppearance", "glassShape", "glassGroup", "glassSpacing",
+            "glassShadow", "glassTransition", "glassUnion", "tint", "tintOpacity", "blur", "refraction", "bevel",
+            "specular", "dispersion", "rimWidth", "thickness", "noise", "radius", "shadow", "interactive",
+            "occlude", "orientation", "gap", "align", "justify",
+        ],
+        positional: false,
+        container: true,
+    },
+    Widget {
+        name: "MouseArea",
+        doc: "Invisible pointer-event region for clicks, hovers, drags and drops.",
+        props: &[
+            "onClick", "onPress", "onRelease", "onMouseUp", "onDrag", "onDragEnd", "onHover", "onEnter",
+            "onLeave", "cursor", "draggable", "hoverBackground", "radius", "borderWidth", "borderColor",
+            "dragDySignal", "dropSignal",
+        ],
+        positional: false,
+        container: true,
+    },
+    Widget {
+        name: "GestureArea",
+        doc: "Touch and pointer gesture region for taps, long presses, drags and swipes.",
+        props: &[
+            "longPressMs", "dragMinDistance", "tapMaxDistance", "swipeMinDistance", "swipeMinVelocity",
+            "cursor", "radius", "borderWidth", "borderColor",
+        ],
+        positional: false,
+        container: true,
+    },
+    Widget {
+        name: "SegmentedControl",
+        doc: "Row of mutually exclusive `Segment` choices.",
+        props: &[
+            "selected", "material", "background", "trackColor", "fillColor", "selectedBackground",
+            "selectedColor", "textColor", "selectedTextColor", "borderColor", "borderWidth", "radius",
+            "iconSize", "fontSize", "animMs", "cursor", "onChange",
+        ],
+        positional: false,
+        container: true,
+    },
+    Widget {
+        name: "Segment",
+        doc: "One choice inside a `SegmentedControl`.",
+        props: &["icon", "src", "symbol"],
+        positional: true,
+        container: false,
+    },
+    Widget {
+        name: "TabBar",
+        doc: "Tab bar holding `TabItem` children.",
+        props: &[
+            "selected", "background", "barColor", "selectedColor", "selectedTint", "textColor",
+            "unselectedTint", "borderColor", "borderWidth", "radius", "iconSize", "fontSize", "cursor", "onChange",
+        ],
+        positional: false,
+        container: true,
+    },
+    Widget {
+        name: "TabItem",
+        doc: "One tab inside a `TabBar`.",
+        props: &["icon", "src", "symbol"],
+        positional: true,
+        container: false,
+    },
+    Widget {
+        name: "NavBar",
+        doc: "Navigation bar holding `NavBrand` and `NavItem` children.",
+        props: &[
+            "page", "selected", "background", "titleColor", "brandColor", "textColor", "linkColor",
+            "selectedTextColor", "linkActiveColor", "borderColor", "borderWidth", "fontSize", "brandSize",
+            "cursor", "onChange", "brand", "title", "logo", "onBrandClick", "onLogoClick",
+        ],
+        positional: false,
+        container: true,
+    },
+    Widget {
+        name: "NavItem",
+        doc: "One destination inside a `NavBar`.",
+        props: &["icon", "page", "value", "id"],
+        positional: true,
+        container: false,
+    },
+    Widget {
+        name: "Link",
+        doc: "Clickable hyperlink text.",
+        props: &["href", "color", "fontSize", "onClick"],
+        positional: true,
+        container: false,
+    },
+    Widget {
+        name: "Icon",
+        doc: "Icon image that can be tinted.",
+        props: &["tint", "color", "antialiasing", "radius"],
+        positional: true,
+        container: false,
+    },
+    Widget {
+        name: "Ring",
+        doc: "Circular progress or count indicator.",
+        props: &["count", "seen", "thickness", "trackColor", "color"],
+        positional: false,
+        container: false,
+    },
+    Widget {
+        name: "Video",
+        doc: "Video surface. The positional argument is the source path.",
+        props: &["source", "fillMode", "autoplay", "repeat", "loop", "muted", "volume", "radius"],
+        positional: true,
+        container: false,
+    },
+    Widget {
+        name: "WebView",
+        doc: "Embedded web page.",
+        props: &["url", "src", "radius", "borderColor", "borderWidth"],
+        positional: true,
+        container: false,
+    },
+    Widget {
+        name: "Dropdown",
+        doc: "Dropdown selector.",
+        props: &["onSelect"],
+        positional: false,
+        container: true,
+    },
+    Widget {
+        name: "Menu",
+        doc: "Menu list.",
+        props: &["onSelect"],
+        positional: false,
+        container: true,
+    },
+    Widget {
+        name: "Tooltip",
+        doc: "Hover tooltip.",
+        props: &["text"],
+        positional: false,
+        container: true,
+    },
+];
+
+/// Alternative spellings accepted by the MocidaUI runtime.
+const ALIASES: &[(&str, &str)] = &[
+    ("Rect", "Rectangle"),
+    ("Box", "Rectangle"),
+    ("Radio", "RadioButton"),
+    ("TextInput", "TextField"),
+    ("Segmented", "SegmentedControl"),
+    ("NavigationBar", "NavBar"),
+    ("Hyperlink", "Link"),
+    ("Webview", "WebView"),
+    ("Sound", "Audio"),
+    ("Mesh", "Mesh3D"),
+];
+
+/// Further runtime props offered after each widget's main list.
+const EXTRA_PROPS: &[(&str, &[&str])] = &[
+    (
+        "Rectangle",
+        &["transition", "gradientFrom", "gradientTo", "gradientDir", "animateIn", "hoverBackground", "filterBlur"],
+    ),
+    (
+        "Button",
+        &[
+            "variant", "hoverBackground", "textAlign", "tint", "tintOpacity", "color", "transition",
+            "transitionEase", "animateIn", "modal", "checked", "pickFile", "pickFilter", "onEscape",
+        ],
+    ),
+    ("Stack", &["freeLayout", "transition", "animateIn", "animateOrigin", "onEscape", "onKeyInput"]),
+    ("Text", &["rich", "linkColor", "lineHeight", "letterSpacing", "textShadow", "hoverScale", "shimmer", "transition"]),
+    ("Image", &["antialiasing", "cache", "transition", "animateIn", "spin"]),
+    ("TextField", &["material", "focusRingColor", "autofocus", "transition", "onFiles", "onEscape"]),
+    (
+        "Scroll",
+        &[
+            "fadeEdges", "wheelPace", "dragScroll", "scrollbarColor", "scrollbarTrackColor", "scrollbarWidth",
+            "scrollX", "scrollY", "focusItem", "focusTick", "onReachStart", "onReachEnd",
+        ],
+    ),
+    ("Switch", &["material"]),
+    ("RadioButton", &["material"]),
+    ("Checkbox", &["material"]),
+    ("Slider", &["material", "variant", "transition"]),
+    ("ProgressBar", &["max", "tint"]),
 ];
 
 /// Enum name → member list. Drives `FontStyle.` completion + member validation.
@@ -465,7 +652,14 @@ pub const APP_FIELDS: &[(&str, &str)] = &[
 // ---- lookups ----
 
 pub fn widget(name: &str) -> Option<&'static Widget> {
+    let name = ALIASES.iter().find(|(a, _)| *a == name).map_or(name, |(_, w)| *w);
     WIDGETS.iter().find(|w| w.name == name)
+}
+
+/// Every prop specific to a widget.
+pub fn widget_props(w: &Widget) -> impl Iterator<Item = &'static str> {
+    let extra = EXTRA_PROPS.iter().find(|(n, _)| *n == w.name).map_or(&[][..], |(_, p)| *p);
+    w.props.iter().chain(extra).copied()
 }
 
 pub fn prop_doc(name: &str) -> Option<&'static str> {

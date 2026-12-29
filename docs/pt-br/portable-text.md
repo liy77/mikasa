@@ -42,8 +42,7 @@ use a biblioteca criptográfica documentada.
 Use match explícito de Result para portabilidade nativa. O
 [programa de teste compartilhado](../../examples/mikasa/portable-text.mika)
 exercita Unicode, ASCII, limites, sinais e vetores de checksum conhecidos.
-Consulte também [números e coleções](stdlib-numeric.md) e
-[importações diretas do Rust](precise-stdlib.md), o dialeto distinto do compilador Rust.
+Consulte também [números e coleções](stdlib-numeric.md).
 
 ## Texto portátil avançado e hashing incremental
 

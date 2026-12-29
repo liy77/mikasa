@@ -36,6 +36,8 @@ use crate::locals;
 use crate::rust_prelude;
 use crate::stdlib_methods;
 
+mod infer;
+
 pub struct Backend {
     client: Client,
     docs: DocumentMap,
@@ -152,6 +154,24 @@ fn source_diagnostics_with_importer(
     importer: Option<&Path>,
     target: ConfigTarget<'_>,
 ) -> Vec<Diagnostic> {
+    if let Some(code) = crate::mui::without_markup(doc.source()) {
+        let mut masked = Document::new(code, doc.version);
+        masked.path.clone_from(&doc.path);
+        let diagnostics = code_diagnostics(&masked, dir, importer, target);
+        if let Some(found) = masked.deprecations.into_inner() {
+            let _ = doc.deprecations.set(found);
+        }
+        return diagnostics;
+    }
+    code_diagnostics(doc, dir, importer, target)
+}
+
+fn code_diagnostics(
+    doc: &Document,
+    dir: Option<&Path>,
+    importer: Option<&Path>,
+    target: ConfigTarget<'_>,
+) -> Vec<Diagnostic> {
     let selected = match filter_source(doc.source(), target) {
         Ok(selected) => selected,
         Err(error) => {
@@ -210,23 +230,19 @@ fn source_diagnostics_with_importer(
     let prog = if has_identity_source && target == ConfigTarget::host("rust") {
         doc.program()
     } else {
-        owned_prog = mikasa_syntax::program::parse_diagnostics_for_target(&without_needs, target);
+        owned_prog = mikasa_syntax::program::parse_editor(&without_needs, target);
         &owned_prog
     };
     let member_error = mikasa_syntax::visibility::MEMBER_VISIBILITY_ERROR;
     let member_span = mikasa_syntax::visibility::unsupported_member_visibility(&without_needs);
-    let precise = (member_span.is_some() || prog.errors.iter().any(|e| e.message == member_error))
-        && imports::precise_project(dir);
-    if !precise {
-        if let Some(span) = member_span {
-            diagnostics.push(Diagnostic {
-                range: doc.span_to_range(span),
-                severity: Some(DiagnosticSeverity::ERROR),
-                source: Some("mikasa".into()),
-                message: member_error.into(),
-                ..Default::default()
-            });
-        }
+    if let Some(span) = member_span {
+        diagnostics.push(Diagnostic {
+            range: doc.span_to_range(span),
+            severity: Some(DiagnosticSeverity::ERROR),
+            source: Some("mikasa".into()),
+            message: member_error.into(),
+            ..Default::default()
+        });
     }
     let misspelled = mikasa_syntax::spelling::check(&without_needs);
     diagnostics.extend(misspelled.iter().map(|one| Diagnostic {
@@ -249,7 +265,7 @@ fn source_diagnostics_with_importer(
         })
     {
         for error in &prog.errors {
-            if error.message == member_error && (precise || member_span.is_some()) {
+            if error.message == member_error && member_span.is_some() {
                 continue;
             }
             if misspelled.iter().any(|one| one.message == error.message) {
@@ -449,6 +465,7 @@ impl LanguageServer for Backend {
                 )),
                 document_symbol_provider: Some(OneOf::Left(true)),
                 hover_provider: Some(HoverProviderCapability::Simple(true)),
+                inlay_hint_provider: Some(OneOf::Left(true)),
                 completion_provider: Some(CompletionOptions {
                     // `.` for member access, `:` for `Type::static` access.
                     // (`:` triggers on every keystroke of `::`, but the
@@ -670,6 +687,29 @@ impl LanguageServer for Backend {
         })))
     }
 
+    async fn inlay_hint(&self, params: InlayHintParams) -> Result<Option<Vec<InlayHint>>> {
+        let Some(doc) = self.docs.get(&params.text_document.uri) else {
+            return Ok(None);
+        };
+        let start = position_to_byte(&doc.text, params.range.start).unwrap_or(0);
+        let end = position_to_byte(&doc.text, params.range.end).unwrap_or(doc.source().len());
+        let hints = infer::type_hints(&doc, start, end)
+            .into_iter()
+            .take(2000)
+            .map(|(at, ty)| InlayHint {
+                position: doc.byte_to_position_pub(at),
+                label: InlayHintLabel::String(format!(": {}", infer::short_type(&ty))),
+                kind: Some(InlayHintKind::TYPE),
+                text_edits: None,
+                tooltip: Some(InlayHintTooltip::String(ty)),
+                padding_left: None,
+                padding_right: None,
+                data: None,
+            })
+            .collect();
+        Ok(Some(hints))
+    }
+
     async fn hover(&self, params: HoverParams) -> Result<Option<Hover>> {
         let uri = params
             .text_document_position_params
@@ -758,8 +798,26 @@ impl LanguageServer for Backend {
         ) && position_to_byte(&doc.text, pos)
             .is_some_and(|byte| contract_token_at(doc.lexemes(), byte, &word));
 
+        let byte = position_to_byte(&doc.text, pos).unwrap_or(0);
+        let access = infer::is_access(&doc, byte);
+        if access {
+            let engine = infer::analyze(&doc, byte);
+            if let Some(owner) = engine.receiver.as_deref().map(locals::bare) {
+                if let Some(hover) = class_hover(&doc, owner, &word) {
+                    return Ok(Some(hover));
+                }
+            }
+            if let Some(value) = engine
+                .member
+                .as_ref()
+                .and_then(|m| infer::member_markdown(&doc, m, &word))
+            {
+                return Ok(Some(markdown_hover(value, None)));
+            }
+        }
+
         // A local or a member access takes precedence over a same-named import.
-        let member_access = is_member_access(&doc.text, pos);
+        let member_access = access || is_member_access(&doc.text, pos);
         if member_access && member_receiver_type(&doc, pos, &word).is_some() {
             if let Some(hover) = member_hover(&doc, pos, &word) {
                 return Ok(Some(hover));
@@ -771,14 +829,27 @@ impl LanguageServer for Backend {
                 imp.module_span.contains(byte) || imp.list_span.is_some_and(|l| l.contains(byte))
             });
             if !in_import {
+                if let Some(value) = infer::member_declaration_at(&doc, byte as usize) {
+                    return Ok(Some(markdown_hover(value, None)));
+                }
                 if let Some(local) = locals_at(&doc, pos)
                     .into_iter()
-                    .find(|l| l.name == word && word != "self")
+                    .find(|l| l.name == word && (word != "self" || l.ty.is_some()))
                 {
                     return Ok(Some(local_hover(&doc, pos, &local)));
                 }
                 if let Some(node) = declaration(&doc.parsed().nodes, &word) {
-                    return Ok(Some(markdown_hover(declaration_markdown(&doc, node), None)));
+                    let value = match node {
+                        AstNode::Struct { .. } => infer::declaration_in(&doc, &word)
+                            .unwrap_or_else(|| declaration_markdown(&doc, node)),
+                        _ => declaration_markdown(&doc, node),
+                    };
+                    return Ok(Some(markdown_hover(value, None)));
+                }
+                if imported_symbol(&doc, &word, doc_dir(&doc)).is_none() {
+                    if let Some(value) = infer::declaration_markdown_at(&doc, byte as usize, &word) {
+                        return Ok(Some(markdown_hover(value, None)));
+                    }
                 }
             }
         }
@@ -1190,9 +1261,8 @@ impl LanguageServer for Backend {
 }
 
 /// Hover for a member access on a file class, imported type or stdlib type.
-fn member_hover(doc: &Document, pos: Position, word: &str) -> Option<Hover> {
-    let receiver_type = member_receiver_type(doc, pos, word)?;
-    let owner = locals::bare(&receiver_type).to_owned();
+fn class_hover(doc: &Document, owner: &str, word: &str) -> Option<Hover> {
+    let owner = owner.to_owned();
     let module = owner_module(doc, &owner);
     let owner_doc = module.as_deref().unwrap_or(doc);
     if let Some(members) = owner_doc.class_members(&owner) {
@@ -1227,6 +1297,15 @@ fn member_hover(doc: &Document, pos: Position, word: &str) -> Option<Hover> {
             return Some(hover);
         }
     }
+    None
+}
+
+fn member_hover(doc: &Document, pos: Position, word: &str) -> Option<Hover> {
+    let receiver_type = member_receiver_type(doc, pos, word)?;
+    let owner = locals::bare(&receiver_type).to_owned();
+    if let Some(hover) = class_hover(doc, &owner, word) {
+        return Some(hover);
+    }
     if let Some(field) = fields_of(doc, &owner).into_iter().find(|f| f.name == word) {
         return Some(markdown_hover(
             format!(
@@ -1249,6 +1328,49 @@ fn member_hover(doc: &Document, pos: Position, word: &str) -> Option<Hover> {
     ))
 }
 
+fn inferred_members(doc: &Document, pos: Position) -> Option<Vec<CompletionItem>> {
+    let byte = position_to_byte(&doc.text, pos)?;
+    let ty = infer::receiver_before(doc, byte)?;
+    let owner = locals::bare(&ty);
+    if let Some((module, class)) = related_managed_class(doc, owner) {
+        let export = canonical_managed_type(module, class, owner);
+        let mut items: Vec<_> = class
+            .methods
+            .values()
+            .filter(|method| !method.is_static)
+            .map(|method| managed_method_completion(module, export, method))
+            .collect();
+        if builtin_imports::bundled_module(module) == Some("time") {
+            items.extend(field_completions(doc, owner));
+        }
+        return Some(items);
+    }
+    let module = owner_module(doc, owner);
+    let owner_doc = module.as_deref().unwrap_or(doc);
+    if let Some(members) = owner_doc.class_members(owner) {
+        return Some(
+            members
+                .iter()
+                .filter_map(member_to_completion)
+                .map(|mut item| {
+                    if let Some(note) = mikasa_syntax::deprecated::member_note(
+                        owner_doc.source(),
+                        owner,
+                        &item.label,
+                    ) {
+                        mark_deprecated_completion(&mut item, &note);
+                    }
+                    item
+                })
+                .collect(),
+        );
+    }
+    infer::completions(doc, &ty).or_else(|| {
+        let fields = field_completions(doc, owner);
+        (!fields.is_empty()).then_some(fields)
+    })
+}
+
 fn completion_items(
     doc: &Document,
     uri: &Url,
@@ -1267,10 +1389,16 @@ fn completion_items(
         return Ok(None);
     }
     // Member access: offer only the receiver's members.
+    if let Some(items) = inferred_members(doc, pos) {
+        return Ok(Some(items));
+    }
     if let Some(receiver) = receiver_before_dot(&doc.text, pos) {
         if let Some(items) = members_of(doc, &receiver, pos) {
             return Ok(Some(items));
         }
+    }
+    if let Some(items) = position_to_byte(&doc.text, pos).and_then(|b| infer::module_completions(doc, b)) {
+        return Ok(Some(items));
     }
     // Static member access: `ClassName::<cursor>`.
     if let Some(class_name) = receiver_before_colons(&doc.text, pos) {
@@ -2740,7 +2868,18 @@ fn static_members_of(
     }
     let module = owner_module(doc, class_name);
     let Some(members) = module.as_deref().unwrap_or(doc).class_members(class_name) else {
-        return plain_static_members(doc, class_name);
+        let known = plain_static_members(doc, class_name);
+        return match (known, infer::static_completions(doc, class_name)) {
+            (Some(mut known), Some(more)) => {
+                for item in more {
+                    if !known.iter().any(|k| k.label == item.label) {
+                        known.push(item);
+                    }
+                }
+                Some(known)
+            }
+            (known, more) => known.or(more),
+        };
     };
     let doc = module.as_deref().unwrap_or(doc);
 
@@ -3415,7 +3554,7 @@ fn infer_local_class_binding(doc: &Document, name: &str, pos: Position) -> Optio
         _ => None,
     })?;
     let source = doc.source().get(span.start as usize..span.end as usize)?;
-    let program = mikasa_syntax::program::parse_diagnostics(source);
+    let program = mikasa_syntax::program::parse_editor(source, ConfigTarget::host("rust"));
     let Item::Function { params, body, .. } = program.items.first()? else {
         return None;
     };
@@ -3621,6 +3760,32 @@ impl locals::Types for FileTypes<'_> {
 }
 
 fn locals_at(doc: &Document, pos: Position) -> Vec<locals::Local> {
+    let Some(byte) = position_to_byte(&doc.text, pos) else {
+        return Vec::new();
+    };
+    let inferred = infer::locals_of(&infer::analyze(doc, byte));
+    let mut found = parsed_locals_at(doc, pos);
+    for local in inferred {
+        match found.iter_mut().find(|l| l.name == local.name) {
+            Some(existing) => {
+                let shadows = local.name != "self"
+                    && (local.span.start > existing.span.end || local.span.end < existing.span.start);
+                if shadows {
+                    *existing = local;
+                } else if let Some(ty) = local.ty {
+                    let partial = ty.contains("<_,") || ty.contains("<_>") || ty.contains(", _>");
+                    if existing.ty.is_none() || !partial {
+                        existing.ty = Some(ty);
+                    }
+                }
+            }
+            None => found.push(local),
+        }
+    }
+    found
+}
+
+fn parsed_locals_at(doc: &Document, pos: Position) -> Vec<locals::Local> {
     let Some(byte) = position_to_byte(&doc.text, pos) else {
         return Vec::new();
     };
@@ -4225,6 +4390,11 @@ fn definition(doc: &Document, uri: &Url, pos: Position, word: &str) -> Option<Lo
             range: Range::default(),
         });
     }
+    if infer::is_access(doc, byte as usize) {
+        if let Some(found) = infer::definition_at(doc, uri, byte as usize, word) {
+            return Some(found);
+        }
+    }
     if is_member_access(&doc.text, pos) {
         let owner = if let Some(ty) = receiver_before_colons(&doc.text, pos) {
             ty
@@ -4701,6 +4871,16 @@ mod config_diagnostics_tests {
     }
 
     #[test]
+    fn mui_markup_is_left_to_the_mui_server() {
+        let ds = diagnostics(
+            "App() {\n  background: #0d141f\n}\n\nview Main() {\n  mut n = signal(0)\n  Text(text: n)\n}\n\nfunc int check() {\n  return missing\n}\n",
+        );
+        assert_eq!(ds.len(), 1, "{ds:?}");
+        assert!(ds[0].message.contains("missing"), "{ds:?}");
+        assert_eq!(ds[0].range.start.line, 10);
+    }
+
+    #[test]
     fn editor_skips_dormant_imports_but_reports_active_missing_import() {
         let ds = diagnostics(concat!(
             "#[config(backend = \"vm\")]\n",
@@ -4956,7 +5136,7 @@ mod system_target_tests {
 mod visibility_editor_tests {
     use super::*;
     #[test]
-    fn unsupported_member_visibility_is_reported_in_ordinary_but_not_precise() {
+    fn unsupported_member_visibility_is_reported() {
         let docs = DocumentMap::default();
         let root = std::env::temp_dir().join(format!(
             "mikasa-visibility-member-lsp-{}",
@@ -4983,9 +5163,6 @@ mod visibility_editor_tests {
                 .any(|d| d.message == message && d.range.start == Position::new(1, 2)),
             "{ds:?}"
         );
-        std::fs::write(root.join("properties.kson"), "syntax = \"precise\"\n").unwrap();
-        let ds = source_diagnostics_with_importer(&doc, Some(&root), Some(&path), target);
-        assert!(!ds.iter().any(|d| d.message == message), "{ds:?}");
     }
     #[test]
     fn private_is_highlighted_only_as_declaration_modifier() {

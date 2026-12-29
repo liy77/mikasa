@@ -283,6 +283,21 @@ pub fn parse_diagnostics_for_target(
     source: &str,
     target: crate::config::ConfigTarget<'_>,
 ) -> Program {
+    parse_diagnostics_mode(source, target, false)
+}
+
+/// Diagnostics parse for the language server. Bodies also keep bindings
+/// written in Rust spellings and inline modules contribute their items.
+/// Use it for editor analysis only.
+pub fn parse_editor(source: &str, target: crate::config::ConfigTarget<'_>) -> Program {
+    parse_diagnostics_mode(source, target, true)
+}
+
+fn parse_diagnostics_mode(
+    source: &str,
+    target: crate::config::ConfigTarget<'_>,
+    editor: bool,
+) -> Program {
     let expansion = match crate::macros::expand_source(source) {
         Ok(expansion) => expansion,
         Err(error) => {
@@ -380,7 +395,7 @@ pub fn parse_diagnostics_for_target(
             token
         })
         .collect();
-    let mut program = parse_tokenized(expanded, tokens);
+    let mut program = parse_tokens_mode(expanded, tokens, false, false, editor);
     // The editor is backend-neutral; well-formed async function bodies are
     // allowed in Rust and checked again by the native-specific loader.
     // Do not suppress syntax errors or capability-checking diagnostics.
@@ -430,7 +445,50 @@ fn is_hint(attribute: &str) -> bool {
     )
 }
 
+/// Attributes the editor reads through so the item they decorate is still analysed.
+fn is_editor_hint(attribute: &str) -> bool {
+    let Some(rest) = attribute.strip_prefix("#[") else {
+        return attribute.starts_with("#![");
+    };
+    let name: String = rest
+        .trim_start()
+        .chars()
+        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
+        .collect();
+    matches!(
+        name.as_str(),
+        "cfg"
+            | "cfg_attr"
+            | "test"
+            | "ignore"
+            | "should_panic"
+            | "path"
+            | "macro_use"
+            | "macro_export"
+            | "no_mangle"
+            | "serde"
+            | "default"
+            | "track_caller"
+            | "unsafe"
+            | "link"
+            | "link_name"
+            | "tokio"
+            | "windows"
+            | "windows_subsystem"
+    )
+}
+
 fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async: bool) -> Program {
+    parse_tokens_mode(source, raw, check_effects, native_async, false)
+}
+
+fn parse_tokens_mode(
+    source: &str,
+    raw: Vec<Token>,
+    check_effects: bool,
+    native_async: bool,
+    editor: bool,
+) -> Program {
     let field_schemas = contracts::FieldSchemas::scan(&raw);
     let toks: Vec<Token> = raw
         .into_iter()
@@ -438,7 +496,8 @@ fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async
             let trivia = matches!(
                 t.kind,
                 TokenKind::Whitespace | TokenKind::Comment | TokenKind::DocComment | TokenKind::Eof
-            ) || (t.kind == TokenKind::Attribute && is_hint(&t.value));
+            ) || (t.kind == TokenKind::Attribute
+                && (is_hint(&t.value) || (editor && is_editor_hint(&t.value))));
             let empty_nl = t.kind != TokenKind::Newline && t.value.trim().is_empty();
             !(trivia || empty_nl)
         })
@@ -449,6 +508,7 @@ fn parse_tokens(source: &str, raw: Vec<Token>, check_effects: bool, native_async
         errors: Vec::new(),
         check_effects,
         native_async,
+        editor,
         nested_items: 0,
         field_schemas,
     };
@@ -485,6 +545,7 @@ struct ItemParser {
     errors: Vec<ProgramError>,
     check_effects: bool,
     native_async: bool,
+    editor: bool,
     nested_items: usize,
     field_schemas: contracts::FieldSchemas,
 }
@@ -637,6 +698,9 @@ impl ItemParser {
                 });
             }
         }
+        if self.editor && self.parse_editor_item(out) {
+            return;
+        }
         if let Some(span) = visibility {
             if !matches!(
                 self.peek_val(),
@@ -699,6 +763,62 @@ impl ItemParser {
                 }
             }
             out.push(item);
+        }
+    }
+
+    /// Item forms the editor reads through: inline modules, extern blocks and
+    /// extra function qualifiers. Returns true when the item was consumed.
+    fn parse_editor_item(&mut self, out: &mut Vec<Item>) -> bool {
+        let next = self.at(self.pos + 1).map(|t| t.value.clone());
+        match self.peek_val() {
+            Some("mod") if next.is_some() => {
+                self.bump(); // mod
+                self.bump(); // name
+                if self.peek_val() == Some("{") {
+                    let items = self.parse_braced_items();
+                    out.extend(items);
+                } else {
+                    self.eat(";");
+                }
+                true
+            }
+            Some("extern") | Some("unsafe")
+                if self.peek_val() == Some("extern") || next.as_deref() == Some("extern") =>
+            {
+                self.eat("unsafe");
+                self.eat("extern");
+                if self.peek_val() == Some("crate") {
+                    self.bump();
+                    if let Some(t) = self.bump() {
+                        out.push(Item::Import {
+                            kind: ImportKind::Alias(t.value),
+                            path: String::new(),
+                            span: self.prev_end_span(),
+                        });
+                    }
+                    return true;
+                }
+                if matches!(
+                    self.peek_kind(),
+                    Some(TokenKind::String | TokenKind::InterpolatedString)
+                ) {
+                    self.bump();
+                }
+                if self.peek_val() == Some("{") {
+                    let items = self.parse_braced_items();
+                    out.extend(items);
+                    return true;
+                }
+                false
+            }
+            Some("const" | "unsafe" | "async")
+                if matches!(next.as_deref(), Some("unsafe" | "extern" | "async"))
+                    || (self.peek_val() == Some("const") && next.as_deref() == Some("func")) =>
+            {
+                self.bump();
+                self.parse_editor_item(out)
+            }
+            _ => false,
         }
     }
 
@@ -959,6 +1079,61 @@ impl ItemParser {
             _ => false,
         }
     }
+    /// Index of the function name in `func RET name(...)`, whatever `RET` spells.
+    fn editor_function_name(&self) -> Option<usize> {
+        let mut i = self.pos;
+        let mut depth = 0i32;
+        let value = |i: usize| self.at(i).map(|t| t.value.as_str()).unwrap_or("");
+        while let Some(t) = self.at(i) {
+            match t.value.as_str() {
+                "<" | "(" | "[" => depth += 1,
+                ">" if i > 0 && value(i - 1) == "-" => {}
+                ">" | ")" | "]" => depth -= 1,
+                ">>" => depth -= 2,
+                "{" | ";" => return None,
+                _ if t.kind == TokenKind::Newline && depth == 0 => return None,
+                name if depth == 0
+                    && name
+                        .chars()
+                        .next()
+                        .is_some_and(|c| c == '_' || c.is_alphabetic())
+                    && !matches!(
+                        name,
+                        "fn" | "mut" | "dyn" | "impl" | "const" | "unsafe" | "extern"
+                    ) =>
+                {
+                    let after = value(i + 1);
+                    if after == "(" {
+                        return Some(i);
+                    }
+                    if after == "<" {
+                        let mut j = i + 1;
+                        let mut angles = 0i32;
+                        while let Some(n) = self.at(j) {
+                            match n.value.as_str() {
+                                "<" => angles += 1,
+                                ">" if value(j - 1) != "-" => angles -= 1,
+                                ">>" => angles -= 2,
+                                "{" | ";" => break,
+                                _ => {}
+                            }
+                            j += 1;
+                            if angles <= 0 {
+                                if value(j) == "(" {
+                                    return Some(i);
+                                }
+                                break;
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+            i += 1;
+        }
+        None
+    }
+
     fn parse_function(&mut self, is_unsafe: bool) -> Option<Item> {
         let start = self.cur_span();
         let token_start = self.pos;
@@ -968,7 +1143,18 @@ impl ItemParser {
         let mut type_params =
             (self.peek_val() == Some("<")).then(|| self.collect_balanced_angles());
         let mut return_type = None;
-        let name = if self.peek_kind() == Some(TokenKind::ReturnType) {
+        let declared = self.editor.then(|| self.editor_function_name()).flatten();
+        let name = if let Some(at) = declared {
+            if at > self.pos {
+                let spelling: String = self.toks[self.pos..at]
+                    .iter()
+                    .map(|t| t.value.as_str())
+                    .collect();
+                return_type = Some(expr::type_from_source(&spelling));
+            }
+            self.pos = at;
+            self.bump().map(|t| t.value).unwrap_or_default()
+        } else if self.peek_kind() == Some(TokenKind::ReturnType) {
             let candidate = self.bump().unwrap().value;
             let angles = (self.peek_val() == Some("<")).then(|| self.collect_balanced_angles());
             if angles.is_some() && self.peek_val() == Some("(") {
@@ -1024,6 +1210,18 @@ impl ItemParser {
         }
         if self.at(after_newlines).is_some_and(|t| t.value == "{") {
             self.pos = after_newlines;
+        }
+        if self.editor && self.peek_val() == Some("where") {
+            let mut depth = 0i32;
+            while let Some(v) = self.peek_val() {
+                match v {
+                    "(" | "[" | "<" => depth += 1,
+                    ")" | "]" | ">" => depth -= 1,
+                    "{" | ";" if depth <= 0 => break,
+                    _ => {}
+                }
+                self.bump();
+            }
         }
         let clauses = self.contract_header(&params);
         if !clauses.is_empty() && type_params.is_some() {
@@ -1174,9 +1372,33 @@ impl ItemParser {
             if v == "&" {
                 self.bump();
                 self.eat("mut");
-            } else if v == "mut" && self.at(self.pos + 1).map(|t| t.value.as_str()) == Some("self")
+            } else if v == "mut"
+                && (self.editor || self.at(self.pos + 1).map(|t| t.value.as_str()) == Some("self"))
             {
                 self.bump();
+            }
+            if self.editor && self.peek_val() == Some("(") {
+                self.bump();
+                let mut depth = 1;
+                while depth > 0 {
+                    let Some(t) = self.bump() else { break };
+                    match t.value.as_str() {
+                        "(" => depth += 1,
+                        ")" => depth -= 1,
+                        "mut" | "," | "&" => {}
+                        _ if t.kind != TokenKind::Newline => params.push(Param {
+                            span: span_of(&t),
+                            name: t.value,
+                            ty: None,
+                        }),
+                        _ => {}
+                    }
+                }
+                if self.eat(":") {
+                    self.parse_type_until(&[",", ")"]);
+                }
+                self.eat(",");
+                continue;
             }
             if !self.is_ident() {
                 self.bump();
@@ -1504,6 +1726,11 @@ impl ItemParser {
                 .take(9)
                 .map(|t| t.value.as_str())
                 .eq(["{", "func", "void", "drop", "(", "&", "mut", "self", ")"]);
+        if self.editor && self.peek_val() != Some("{") {
+            while self.peek_val().is_some_and(|v| v != "{" && v != ";") {
+                self.bump();
+            }
+        }
         let mut items = self.parse_braced_items();
         if checked_drop_receiver {
             if let [Item::Function { params, .. }] = items.as_mut_slice() {
@@ -1527,6 +1754,11 @@ impl ItemParser {
         let name = self.expect_ident("trait name");
         if self.peek_val() == Some("<") {
             self.collect_balanced_angles();
+        }
+        if self.editor && self.peek_val() != Some("{") {
+            while self.peek_val().is_some_and(|v| v != "{" && v != ";") {
+                self.bump();
+            }
         }
         let items = self.parse_braced_items();
         let span = Span::merge(start, self.prev_end_span());
@@ -1625,7 +1857,11 @@ impl ItemParser {
             self.bump();
             return;
         }
-        let (block, errs) = expr::parse_stmts_tokens(&self.toks[start..end]);
+        let (block, errs) = if self.editor {
+            expr::parse_editor_stmts(&self.toks[start..end])
+        } else {
+            expr::parse_stmts_tokens(&self.toks[start..end])
+        };
         self.record_expr_errors(errs);
         self.pos = end;
         for stmt in block.stmts {
@@ -1704,6 +1940,8 @@ impl ItemParser {
     fn parse_body_tokens(&self, tokens: &[Token]) -> (Block, Vec<expr::ParseError>) {
         if self.check_effects {
             expr::parse_effect_stmts(tokens)
+        } else if self.editor {
+            expr::parse_editor_stmts(tokens)
         } else {
             expr::parse_stmts_tokens(tokens)
         }
@@ -1794,6 +2032,8 @@ impl ItemParser {
             }
             match v {
                 "<" | "(" | "[" => depth += 1,
+                ">" if self.editor && self.pos > 0 && self.toks[self.pos - 1].value == "-" => {}
+                ">>" if self.editor => depth -= 2,
                 ">" | ")" | "]" => depth -= 1,
                 _ => {}
             }

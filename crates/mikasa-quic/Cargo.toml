@@ -3,7 +3,7 @@ name = "mikasa-quic"
 version = "0.1.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
-description = "Opt-in peer endpoints for Mikasa precise and mobile native hosts"
+description = "Opt-in peer endpoints for Mikasa and mobile native hosts"
 
 [workspace]
 

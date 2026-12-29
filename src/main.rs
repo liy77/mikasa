@@ -264,13 +264,6 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .help("Library name and symbol prefix (default: file stem)"))
             .arg(Arg::new("output").short('o').long("output").value_name("DIR")
                 .help("Output directory (default: dist/c/<library>)")))
-        .subcommand(ClapCommand::new("port-rust")
-            .about("Port Rust sources to Mikasa for generated Rust and verify the round trip")
-            .arg(Arg::new("inputs").value_name("FILE|DIR").required(true).num_args(1..))
-            .arg(Arg::new("output").short('o').long("output").value_name("DIR")
-                .help("Write .mika files here, mirroring the inputs (default: next to each .rs)"))
-            .arg(Arg::new("check").long("check").action(clap::ArgAction::SetTrue)
-                .help("Only verify the round trip; write nothing")))
         .subcommand(ClapCommand::new("package")
             .about("Manage pinned Mikasa source packages (shared cache)")
             .subcommand_required(true)
@@ -686,83 +679,6 @@ fn run_vm(sub: &str, p: &path::Path, output: Option<&path::Path>, args: Vec<Stri
             }
         }
     }
-}
-
-fn port_rust(args: &clap::ArgMatches) -> i32 {
-    fn collect(
-        path: &path::Path,
-        base: &path::Path,
-        out: &mut Vec<(path::PathBuf, path::PathBuf)>,
-    ) {
-        if path.is_dir() {
-            let mut entries: Vec<_> = fs::read_dir(path)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .map(|e| e.path())
-                .collect();
-            entries.sort();
-            for entry in entries {
-                let name = entry.file_name().and_then(|n| n.to_str()).unwrap_or("");
-                if !matches!(name, "target" | "dist" | ".git") {
-                    collect(&entry, base, out);
-                }
-            }
-        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
-            let rel = path
-                .strip_prefix(base)
-                .unwrap_or(path.file_name().map(path::Path::new).unwrap_or(path));
-            out.push((path.to_path_buf(), rel.to_path_buf()));
-        }
-    }
-    let mut files = Vec::new();
-    for input in args.get_many::<String>("inputs").into_iter().flatten() {
-        let p = path::Path::new(input);
-        let base = if p.is_dir() {
-            p
-        } else {
-            p.parent().unwrap_or(path::Path::new("."))
-        };
-        collect(p, base, &mut files);
-    }
-    let output = args.get_one::<String>("output").map(path::PathBuf::from);
-    let check = args.get_flag("check");
-    let mut failed = 0;
-    for (file, rel) in &files {
-        let src = match fs::read_to_string(file) {
-            Ok(s) => s,
-            Err(e) => {
-                eprintln!("{}: {e}", file.display());
-                failed += 1;
-                continue;
-            }
-        };
-        match mikasa_precise::verify::round_trip(&src) {
-            Ok(mika) => {
-                if !check {
-                    let dest = match &output {
-                        Some(dir) => dir.join(rel).with_extension("mika"),
-                        None => file.with_extension("mika"),
-                    };
-                    if let Some(parent) = dest.parent() {
-                        let _ = fs::create_dir_all(parent);
-                    }
-                    if let Err(e) = fs::write(&dest, mika) {
-                        eprintln!("{}: {e}", dest.display());
-                        failed += 1;
-                        continue;
-                    }
-                }
-                println!("ok   {}", file.display());
-            }
-            Err(e) => {
-                println!("FAIL {}\n{}", file.display(), e.message);
-                failed += 1;
-            }
-        }
-    }
-    println!("{} ported, {} failed", files.len() - failed, failed);
-    i32::from(failed > 0)
 }
 
 /// Build date stamped in by `build.rs` at compile time (UTC, `YYYY-MM-DD`).
@@ -1405,7 +1321,6 @@ async fn compiler_main(matches: clap::ArgMatches) {
             println!("TypeScript declarations: {}", artifacts.types.display());
             return;
         }
-        Some(("port-rust", args)) => std::process::exit(port_rust(args)),
         Some(("c-lib", args)) => {
             let explicit = args.get_one::<String>("input").map(path::Path::new);
             let project = project(explicit);
@@ -1753,11 +1668,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
             "."
         };
     let input = project.input(explicit_input, default_entry);
-    // Direct Rust projects use the same source roots and Cargo manifest for
-    // run and build. Ordinary single-file execution still defaults to Native.
-    let rust_project = input.is_dir() && transpiler::source::precise::is_precise(&input);
-    let package = rust_project
-        || (compile && input.is_dir() && transpiler::source::is_mikasa_package(&input));
+    let package = compile && input.is_dir() && transpiler::source::is_mikasa_package(&input);
     let output = if package && explicit_output.is_none() && project.config.is_none() {
         input.join("dist")
     } else {
@@ -1847,8 +1758,6 @@ async fn compiler_main(matches: clap::ArgMatches) {
     let backend = requested_backend.unwrap_or_else(|| {
         if run && is_artifact {
             "vm"
-        } else if rust_project {
-            "rust"
         } else if ui
             || matches.subcommand_name().is_none()
             || option(&matches, sub, "target").is_some_and(|target| !native_target_name(target))
@@ -2107,24 +2016,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
         fail("--listen requires a MocidaUI input");
     }
 
-    let precise = package
-        .then(|| transpiler::source::precise::precise_properties(&input))
-        .flatten();
-    if let Some(props) = precise {
-        let rust_dir = transpiler::source::precise::transpile(&input, &output, &props)
-            .unwrap_or_else(|e| fail(e));
-        transpiler::diagnostics::pretty::ok(&format!(
-            "Generated Rust project → {}",
-            rust_dir.display()
-        ));
-        if run {
-            std::process::exit(transpiler::build::run_with_args(&output, &args));
-        }
-        let exe = transpiler::source::precise::build(&rust_dir, &props, is_release)
-            .unwrap_or_else(|e| fail(e));
-        transpiler::diagnostics::pretty::ok(&format!("Built {}", exe.display()));
-        return;
-    } else if package {
+    if package {
         transpiler::build::configuration::set_build_root(&output.join("rust"));
         match transpiler::source::transpile_crs_project_to(&input, &output) {
             Ok(dir) => transpiler::diagnostics::pretty::ok(&format!(

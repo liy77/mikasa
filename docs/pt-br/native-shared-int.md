@@ -4,9 +4,8 @@
 
 Os três módulos nomeados oferecem o mesmo serviço AOT hospedado e exportam
 `RcInt`, `WeakInt`, `CellInt`, `RefCellInt`, `IntBorrow` e `IntAccess`.
-O estado i64 gerenciado é real, sem ponteiros brutos. No backend de Rust gerado
-Rust/Cargo, os mesmos nomes de módulos importam os tipos reais de
-`std::rc`, `std::cell` e `std::borrow`. As classes de inteiros formam
+O estado i64 gerenciado é real, sem ponteiros brutos.
+ As classes de inteiros formam
 um subconjunto deliberadamente distinto: não são Rc, RefCell e Borrow/Cow
 genéricos do Rust, Weak genérico, RAII automático ou atomics de memória compartilhada.
 

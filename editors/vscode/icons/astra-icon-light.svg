@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="24 24 464 464" role="img" aria-label="Astra">
+  <defs>
+    <linearGradient id="metal" x2=".8" y2="1">
+      <stop stop-color="#334155"/><stop offset=".47" stop-color="#334155"/><stop offset=".78" stop-color="#334155"/><stop offset="1" stop-color="#334155"/>
+    </linearGradient>
+    <linearGradient id="orbit" x1="0" y1="1" x2="1" y2="0">
+      <stop stop-color="#334155"/><stop offset=".23" stop-color="#334155"/><stop offset=".76" stop-color="#334155"/><stop offset="1" stop-color="#334155"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#metal)" d="M256 38c12 158 16 186 47 195l65 11-72 10c-23 4-34 14-39 53l-18 10c-10-41-23-48-56-52L44 252l143-12c50-5 55-15 69-202ZM246 353l20-10-10 131ZM393 259l16-13 59 6Z"/>
+  <path fill="#64748b" d="M149 231q49-16 69-43c-7 30-21 41-69 43Zm109 75c3-48 13-49 85-52q-50 14-67 43Z"/>
+  <path fill="url(#orbit)" d="M279 164C499 41 513 150 323 284 177 387-29 442 125 273-91 439 94 465 347 302 541 177 531 19 279 164Z"/>
+</svg>

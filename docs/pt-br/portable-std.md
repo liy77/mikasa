@@ -4,9 +4,8 @@
 
 Os seis módulos são escritos em Mikasa, sem broker, código estrangeiro ou
 acesso ao sistema. Usam o perfil escalar/vetorial/ADT verificado do AOT
-independente, VM, VM com ownership e Rust gerado. No Rust gerado, as importações
-referem-se aos módulos originais `std::array`, `std::vec`, `std::option`,
-`std::result`, `std::default`, `std::ops` do Rust. A API ordinária não
+independente, VM, VM com ownership e Rust gerado.
+ A API ordinária não
 promete genéricos constantes, traits, iteradores ou alocação arbitrários.
 
 ## Início rápido — leitura com menos código
@@ -26,7 +25,7 @@ verificada; use array_repeat_int para erros recuperáveis.
 IntVec::get_or, first_or, last_or usam valores alternativos explícitos
 em ausência. BoolVec::get_or, any, all, count_true consultam vetores
 bool. São classes escritas em Mikasa, compatíveis com VM, VM owned, Rust
-gerado e AOT independente. Não alteram a biblioteca padrão Rust no Rust gerado.
+gerado e AOT independente.
 
 ## @array — forma de comprimento fixo
 
@@ -191,7 +190,7 @@ genérica com formatação do Rust.
   continuação em erro nem garantias de unwinding Rust.
 
 [Exemplo escalar](../../examples/mikasa/portable-scalar.mika).
-Rust gerado continua importando os módulos reais do Rust. Traits de formatação
+Traits de formatação
 arbitrários, Any/reflexão, Pin, marker, hints de otimização e backtraces
 não estão implícitos.
 

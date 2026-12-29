@@ -1,5 +1,5 @@
 //! Operations 1110 to 1117: `@ai` for the VM, the JIT and hosted AOT. The requests themselves are
-//! made by the `mikasa-ai` crate, which precise projects use too.
+//! made by the `mikasa-ai` crate.
 pub(super) type AiState = mikasa_ai::Handles;
 
 fn range(bank: &[u8], offset: i64, length: i64) -> Result<std::ops::Range<usize>, String> {

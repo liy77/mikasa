@@ -7,6 +7,7 @@
 // TypeScript providers (see extension.ts).
 
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import * as vscode from 'vscode';
 import {
@@ -17,6 +18,10 @@ import {
 } from 'vscode-languageclient/node';
 
 const EXE = process.platform === 'win32' ? 'mui-lsp.exe' : 'mui-lsp';
+
+function setting(name: string): boolean {
+  return vscode.workspace.getConfiguration('mui').get<boolean>(name, true);
+}
 
 /** Try to locate a `mui-lsp` binary. Mirrors how cforge discovers `mui-dev`. */
 function locateServer(context: vscode.ExtensionContext): string | undefined {
@@ -48,7 +53,25 @@ function locateServer(context: vscode.ExtensionContext): string | undefined {
     dir = parent;
   }
 
-  // 5) On PATH (resolved by the OS when we spawn just the name).
+  // 5) A Mikasa toolchain install, or the directory holding the Mikasa server.
+  const mikasaServer = vscode.workspace.getConfiguration('mikasa').get<string>('serverPath') ?? '';
+  const installs = [process.env.MIKASA_PATH, path.join(os.homedir(), '.mikasa')].flatMap((root) =>
+    root ? [path.join(root, 'bin', EXE)] : []
+  );
+  if (path.isAbsolute(mikasaServer)) {
+    installs.unshift(path.join(path.dirname(mikasaServer), EXE));
+  }
+  for (const cand of installs) {
+    if (fs.existsSync(cand)) return cand;
+  }
+
+  // 6) On PATH when the binary is really there.
+  for (const entry of (process.env.PATH ?? '').split(path.delimiter)) {
+    const cand = entry && path.join(entry, EXE);
+    if (cand && fs.existsSync(cand)) return cand;
+  }
+
+  // 7) On PATH (resolved by the OS when we spawn just the name).
   //    We can't cheaply test this here, so only use it as a last resort when
   //    the user opted in via the setting `mui.lsp.usePath`.
   if (vscode.workspace.getConfiguration('mui').get<boolean>('lsp.usePath')) {
@@ -82,8 +105,11 @@ export async function start(
       { scheme: 'file', language: 'mui' },
       { scheme: 'file', language: 'mikasa' },
     ],
-    synchronize: {
-      fileEvents: vscode.workspace.createFileSystemWatcher('**/*.{mui,mika}'),
+    middleware: {
+      provideDocumentColors: (document, token, next) =>
+        setting('colorDecorators') ? next(document, token) : [],
+      handleDiagnostics: (uri, diagnostics, next) =>
+        next(uri, setting('diagnostics') ? diagnostics : []),
     },
   };
 

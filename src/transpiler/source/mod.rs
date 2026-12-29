@@ -2,7 +2,6 @@
 
 mod files;
 pub(crate) mod interop;
-pub mod precise;
 mod project;
 
 pub use files::compile;
@@ -12,13 +11,10 @@ use std::{path, process::Command};
 
 /// True when `project_dir` looks like a Mikasa lib/bin package.
 pub fn is_mikasa_package(project_dir: &path::Path) -> bool {
-    project::is_mikasa_package(project_dir) || precise::is_precise(project_dir)
+    project::is_mikasa_package(project_dir)
 }
 
 pub fn ensure_mikasa_dep_built(pkg_dir: &path::Path) -> Result<(), String> {
-    if let Some(props) = precise::precise_properties(pkg_dir) {
-        return precise::transpile(pkg_dir, &pkg_dir.join("dist"), &props).map(|_| ());
-    }
     if is_mikasa_package(pkg_dir) {
         return transpile_crs_project(pkg_dir).map(|_| ()).map_err(|e| {
             format!(

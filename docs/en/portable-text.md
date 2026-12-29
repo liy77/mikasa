@@ -39,8 +39,7 @@ for security.
 Use explicit typed Result matching for native portability. The
 [shared test program](../../examples/mikasa/portable-text.mika) exercises
 Unicode, ASCII, boundary values, signs, and known checksum vectors.
-See also [numbers and collections](stdlib-numeric.md) and
-[Direct Rust imports](precise-stdlib.md) for the distinct Rust compiler dialect.
+See also [numbers and collections](stdlib-numeric.md).
 
 ## Advanced portable text and incremental hashing
 

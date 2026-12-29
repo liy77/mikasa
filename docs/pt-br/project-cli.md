@@ -183,3 +183,4 @@ O `mikasa-lsp` oferece autocompletar, hover, ajuda de assinatura e ir para defin
 - **Autocompletar** sugere parâmetros e variáveis locais no escopo, declarações do arquivo atual, importações de módulos Mikasa locais e classes de bibliotecas, incluindo `SystemTime::now()`. Listas de importação e caminhos de módulo são completados enquanto você digita.
 - **Membros** são inferidos para `Vec`, texto e valores de bibliotecas, inclusive dentro de condicionais e laços. Texto inclui `byte_len` e `byte_at`.
 - **Ir para definição** acompanha variáveis locais e importações até módulos locais ou até uma cópia do código da biblioteca embutida.
+- **Diagnósticos** acompanham variáveis criadas por closures tipadas, padrões, `if let`, genéricos e métodos, e reconhecem macros como `matches!` e nomes de tipos como `str`. Declarações `view` e `App` em arquivos `.mika` ficam a cargo do `mui-lsp`.

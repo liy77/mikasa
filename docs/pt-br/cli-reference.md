@@ -6,7 +6,7 @@ Comece com mikasa init, confira o projeto com mikasa check e use mikasa run para
 
 Cada entrada inclui a ajuda literal do binário: `<VALOR>` é obrigatório, `[VALOR]` é opcional. Defaults, aliases públicos e valores aceitos aparecem junto da opção. Use --help depois de qualquer comando. O subcomando help também navega pela ajuda; não executa seu programa.
 
-**70/71 comandos com execução registrada** · 1 não executado(s) · 1 diagnóstico(s) esperado(s).
+**69/70 comandos com execução registrada** · 1 não executado(s) · 1 diagnóstico(s) esperado(s).
 
 Os exemplos usam arquivos de teste públicos e resultados registrados de uma execução Linux x86-64. Imagens mostram os dados reais renderizados; caminhos e saídas longas foram normalizados ou recortados. Comandos opcionais não executados são identificados. [Reproduza os exemplos](../../examples/cli-reference/) · [Resultados, códigos de saída e tamanhos brutos](https://github.com/liy77/mikasa/blob/main/docs/cli-example-results.json). Execute os comandos em uma cópia de teste preparada conforme o guia; use PE/.exe no Windows em vez de ELF.
 
@@ -28,7 +28,6 @@ Os exemplos usam arquivos de teste públicos e resultados registrados de uma exe
 - [`mikasa doctor`](#mikasa-doctor)
 - [`mikasa js-lib`](#mikasa-js-lib)
 - [`mikasa c-lib`](#mikasa-c-lib)
-- [`mikasa port-rust`](#mikasa-port-rust)
 - [`mikasa package`](#mikasa-package)
 - [`mikasa package add`](#mikasa-package-add)
 - [`mikasa package install`](#mikasa-package-install)
@@ -124,7 +123,6 @@ Commands:
   doctor            Check the project, Cargo and rustc without changing files
   js-lib            Build a real native Node-API addon from Mikasa functions [aliases: napi]
   c-lib             Build a host C static library and header from Mikasa functions
-  port-rust         Port Rust sources to Mikasa for generated Rust and verify the round trip
   package           Manage pinned Mikasa source packages (shared cache)
   init              Scaffold a new Mikasa project (properties.kson, main.mika, .gitignore) — no cargo needed
   install           Register dependencies; @cargo/NAME[@VERSION] downloads through Cargo into the shared cache without compiling. Bare names retain registry metadata mode.
@@ -749,41 +747,6 @@ Options:
       --name <LIBRARY>           Library name and symbol prefix (default: file stem)
   -o, --output <DIR>             Output directory (default: dist/c/<library>)
   -h, --help                     Print help
-```
-<!-- cli-help:end -->
-
-## mikasa port-rust
-
-Converte fontes Rust para Mikasa com Rust gerado com verificação de ida e volta.
-
-**Exemplo prático**
-
-Verifica a conversão Rust → Mikasa com Rust gerado sem gravar arquivos.
-
-```sh
-mikasa port-rust helper.rs --check
-```
-
-**Saída real verificada** · Linux x86-64 · código(s) de saída 0
-
-```text
-ok   helper.rs
-1 ported, 0 failed
-```
-
-<!-- cli-help:start -->
-```text
-Port Rust sources to Mikasa for generated Rust and verify the round trip
-
-Usage: mikasa port-rust [OPTIONS] <FILE|DIR>...
-
-Arguments:
-  <FILE|DIR>...
-
-Options:
-  -o, --output <DIR>  Write .mika files here, mirroring the inputs (default: next to each .rs)
-      --check         Only verify the round trip; write nothing
-  -h, --help          Print help
 ```
 <!-- cli-help:end -->
 

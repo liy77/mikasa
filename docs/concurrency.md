@@ -74,8 +74,6 @@ Bare module names `atomic` and `sync` are reserved; a project-local module with
 the same filename must be imported through an explicit file path.
 
 
-In [Precise](en/precise-stdlib.md), named `@atomic` imports resolve directly to public Rust `std::sync::atomic` items, including real `Ordering` and target-supported atomics. This is a Rust/Cargo profile, not the standalone AOT bank.
-
 ## Direct-native atomic bank (ELF and PE, x86-64)
 
 The AOT compiler does not expose `Ordering`, generic atomic types or pointer atomics; unsupported imports fail explicitly. The original seven functions remain SeqCst. The AOT compiler supports 21 named functions from `atomic`, with the same

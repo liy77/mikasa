@@ -372,7 +372,6 @@ name = "http-bench"
 version = "0.1.0"
 dependencies = [
  "mikasa-http",
- "mikasa-precise",
  "rustls",
 ]
 
@@ -711,15 +710,6 @@ dependencies = [
  "tokio-rustls",
  "tokio-util",
  "webpki-roots",
-]
-
-[[package]]
-name = "mikasa-precise"
-version = "0.1.0"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
 ]
 
 [[package]]

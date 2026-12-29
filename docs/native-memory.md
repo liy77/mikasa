@@ -6,7 +6,7 @@ These source-only APIs operate on owned Vec<int> byte sequences and logical
 offsets, without system allocator calls, host services or foreign pointers.
 The same portable source is intended for the checked VM, generated Rust and
 standalone Native AOT. This is not Rust's raw pointer or arbitrary allocator
-API. Precise resolves the [real Rust modules](en/precise-stdlib.md) instead.
+API.
 
 | Module | Function | Result |
 | --- | --- | --- |

@@ -5,9 +5,8 @@
 These six named-import libraries are implemented in Mikasa itself. They
 need no host-service broker, external code or OS APIs. They use the checked
 standalone scalar/vector/ADT profile, the VM, the ownership-checked VM,
-and generated Rust. Direct import mode instead imports the actual `std::array`,
-`std::vec`, `std::option`, `std::result`, `std::default`, `std::ops`
-Rust modules; the ordinary helpers are not blanket implementations of
+and generated Rust.
+These helpers are not blanket implementations of
 Rust's const generics, arbitrary traits, allocation or iterator APIs.
 
 ## Quick start — read without boilerplate
@@ -27,8 +26,7 @@ Use array_repeat_int for recoverable errors. IntVec::get_or,
 first_or and last_or use explicit caller defaults on missing values.
 BoolVec::get_or, any, all, count_true cover boolean vectors.
 The classes are ordinary Mikasa source, usable via VM, owned VM,
-generated Rust and standalone native AOT. They do not alter Rust's
-standard library.
+generated Rust and standalone native AOT.
 
 ## @array — fixed-length operations
 
@@ -200,8 +198,8 @@ examples do not imply generic Rust formatting compatibility.
   generic checked arithmetic/contract trap; no successful continuation,
   catch_unwind or Rust unwinding guarantee is promised.
 
-[Scalar witness](../../examples/mikasa/portable-scalar.mika). Rust's
-reserved imports still resolve to actual Rust std modules. Compiler/runtime
+[Scalar witness](../../examples/mikasa/portable-scalar.mika).
+ Compiler/runtime
 facilities such as arbitrary formatting traits, Any/reflection, Pin,
 marker traits, optimizer hints and backtraces are not implied.
 

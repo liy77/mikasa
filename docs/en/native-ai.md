@@ -2,7 +2,7 @@
 
 [Português (Brasil)](../pt-br/native-ai.md)
 
-`@ai` talks to language models: text, conversations, pictures, tools, JSON objects, embeddings and streams. The same engine ([crates/mikasa-ai](../../crates/mikasa-ai/src/lib.rs)) runs under Astra VM, checked VM, JIT, service-backed AOT, generated Rust. It sends its requests through `@http`: connections stay open between requests and are shared (HTTP/1.1 and HTTP/2), and any number of answers can arrive at the same time. No Node.js and no external program is involved.
+`@ai` talks to language models: text, conversations, pictures, tools, JSON objects, embeddings and streams. The same engine ([crates/mikasa-ai](../../crates/mikasa-ai/src/lib.rs)) runs under Astra VM, checked VM, JIT, service-backed AOT and generated Rust. It sends its requests through `@http`: connections stay open between requests and are shared (HTTP/1.1 and HTTP/2), and any number of answers can arrive at the same time. No Node.js and no external program is involved.
 
 ```mikasa
 import { AiClient } from @ai
@@ -118,14 +118,3 @@ When something went wrong: `error()` with the provider's words, `error_code()`, 
 `generate_object` checks that the answer is a JSON object, not every rule of the schema: for that use `Schema.safe_parse(answer.output_json())` from `@schema`.
 
 There is no fixed limit on inputs, answers or open requests; close what is done with. Texts go through the memory bank of the VM (32 MiB) there. Runnable: [ai.mika](../../examples/native/ai.mika), [ai_chat.mika](../../examples/native/ai_chat.mika).
-
-## Projects with direct Rust imports
-
-`import {AiClient, AiEvent} from @ai` also works with `syntax = "rust"`. Add the engine to `properties.kson`: `mikasa-ai = { path = "../mikasa/crates/mikasa-ai" }`. The methods are the same with Rust types and without `close()`: dropping a stream cancels it. A request can hand its events to a function, and a flag of another thread stops it within milliseconds, also while the provider is silent:
-
-```mika
-answer = chat.each(&cancel, |event| {
-    if let AiEvent::Text(piece) = event { print!("{piece}"); }
-    true
-})
-```

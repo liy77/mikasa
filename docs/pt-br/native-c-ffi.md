@@ -16,24 +16,17 @@ import { c_void, c_char, c_int, c_long, c_uint, CStr, CString } from @c
 O módulo Rust gerado exporta `c_void`, `c_char`, `c_schar`, `c_uchar`, `c_short`,
 `c_ushort`, `c_int`, `c_uint`, `c_long`, `c_ulong`, `c_longlong`,
 `c_ulonglong`, `c_float`, `c_double`, `CStr` e `CString`. São os tipos
-reais de `std::ffi` do Rust, não handles inteiros. Em projetos com
-`syntax = "rust"`, por exemplo:
-
-```mikasa
-import { c_void } from @c
-extern "C" func *mut c_void identity(p: *mut c_void) { return p }
-```
+reais de `std::ffi` do Rust, não handles inteiros.
 
 Um ponteiro `c_void` é um endereço opaco, não um inteiro Mikasa.
 Desreferenciá-lo ou chamar funções estrangeiras inseguras exige respeitar
-as invariantes de segurança do Rust. A geração de Rust usa Cargo; o backend Rust
-gerado também fornece essas importações de tipos. Endereços brutos, callbacks,
+as invariantes de segurança do Rust. Endereços brutos, callbacks,
 tipos sem sinal e assinaturas misturadas arbitrárias **não** são expostos pelo broker
 escalar Astra. Nas declarações `#[link]` hospedadas de VM/AOT, use diretamente
 os aliases exatos `c_int` (i32), `c_longlong` (i64), `c_float` (f32) e
 `c_double` (f64), sem importá-los, e os demais tipos de [qualquer assinatura C](#qualquer-assinatura-c).
 As outras grafias de ABI são rejeitadas, não aproximadas. As funções Mikasa
-geradas conservam os tipos de valores int/f32/f64 existentes. No [Rust gerado](precise-stdlib.md), o compilador Rust resolve os nomes públicos de todo o módulo std::ffi; o broker escalar continua separado.
+geradas conservam os tipos de valores int/f32/f64 existentes.
 
 ## Chame uma função C
 

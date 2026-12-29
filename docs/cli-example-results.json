@@ -232,20 +232,6 @@
       "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
       "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
     },
-    "mikasa port-rust": {
-      "state": "passed",
-      "steps": [
-        {
-          "command": "mikasa port-rust helper.rs --check",
-          "exit": 0,
-          "stdout": "ok   helper.rs\n1 ported, 0 failed",
-          "stderr": ""
-        }
-      ],
-      "artifacts": [],
-      "source_base": "3681fc9dded1672d5271bac2b28a1608da41e019",
-      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit 3681fc9)\nMikasa v0.26.12 (build 2026-12-25, commit 3681fc9)"
-    },
     "mikasa package": {
       "state": "passed",
       "steps": [

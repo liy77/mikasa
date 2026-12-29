@@ -39,8 +39,35 @@ const SELECTOR: vscode.DocumentSelector = [
 
 const LANG_IDS = new Set(['mui', 'mikasa']);
 
-let client: LanguageClient | undefined;
+/** Top-level `App(...)` or `view Name(` declaration. */
+const UI_DECLARATION = /^(?:pub )?(?:App\s*[({]|view\s+\p{Lu}[\p{L}\p{N}_]*\s*[({<])/mu;
 
+/** `.mika` files belong to the Mikasa extension unless they declare UI. */
+function isUiDocument(doc: vscode.TextDocument): boolean {
+  if (doc.languageId === 'mui') return true;
+  return LANG_IDS.has(doc.languageId) && UI_DECLARATION.test(doc.getText());
+}
+
+let client: LanguageClient | undefined;
+let fallback: vscode.Disposable[] = [];
+
+async function stopServer(): Promise<void> {
+  const current = client;
+  client = undefined;
+  if (current?.isRunning()) {
+    await current.stop().catch(() => undefined);
+  }
+}
+
+/** (Re)start the language server, falling back to the built-in providers. */
+async function startServer(context: vscode.ExtensionContext): Promise<void> {
+  await stopServer();
+  for (const provider of fallback.splice(0)) provider.dispose();
+  client = await lspClient.start(context);
+  if (!client) {
+    fallback = registerFallbackProviders();
+  }
+}
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
   // Load Mikasa keyword/type descriptions from the shared lexicon so they
   // match the Mikasa extension exactly. Canonical file lives one level up
@@ -52,68 +79,89 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // completion, hover, color, symbols, go-to-definition and diagnostics — so we
   // skip the in-process providers to avoid duplicates. If no server binary is
   // found, fall back to the built-in TypeScript providers below.
-  client = await lspClient.start(context);
-  if (client) {
-    context.subscriptions.push({ dispose: () => void client?.stop() });
-  } else {
-    registerFallbackProviders(context);
-  }
+  let queue = startServer(context);
+  const restart = () => (queue = queue.catch(() => undefined).then(() => startServer(context)));
 
   context.subscriptions.push(
     vscode.commands.registerCommand('mui.restartLanguageServer', async () => {
-      if (client) {
-        await vscode.window.withProgress(
-          {
-            location: vscode.ProgressLocation.Notification,
-            title: 'Restarting MUI Language Server…',
-            cancellable: false,
-          },
-          async () => {
-            await client!.stop();
-            await client!.start();
-          }
-        );
-      } else {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: 'Restarting MUI Language Server…',
+          cancellable: false,
+        },
+        restart
+      );
+      if (!client) {
         vscode.window.showInformationMessage(
-          'MUI: running in built-in mode (no mui-lsp binary found) — nothing to restart.'
+          'MUI: running in built-in mode (no mui-lsp binary found).'
         );
       }
+    }),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('mui.lsp')) void restart();
     })
   );
+  await queue;
 }
 
 /** In-process language features used when the `mui-lsp` server isn't available. */
-function registerFallbackProviders(context: vscode.ExtensionContext): void {
-  context.subscriptions.push(
-    vscode.languages.registerColorProvider(SELECTOR, new MuiColorProvider()),
+function registerFallbackProviders(): vscode.Disposable[] {
+  const colors = new MuiColorProvider();
+  const completion = new MuiCompletionProvider();
+  const hover = new MuiHoverProvider();
+  const symbols = new MuiDocumentSymbolProvider();
+  const definition = new MuiDefinitionProvider();
+  const signatures = new MuiSignatureHelpProvider();
+  const providers: vscode.Disposable[] = [
+    vscode.languages.registerColorProvider(SELECTOR, {
+      provideDocumentColors: (doc) =>
+        isUiDocument(doc) ? colors.provideDocumentColors(doc) : [],
+      provideColorPresentations: (color, ctx) => colors.provideColorPresentations(color, ctx),
+    }),
     vscode.languages.registerCompletionItemProvider(
       SELECTOR,
-      new MuiCompletionProvider(),
+      {
+        provideCompletionItems: (doc, pos) =>
+          isUiDocument(doc) ? completion.provideCompletionItems(doc, pos) : [],
+      },
       '.', // enum member access (FontStyle.)
       ':', // prop value position
       ' ' // new arg / new node
     ),
-    vscode.languages.registerHoverProvider(SELECTOR, new MuiHoverProvider()),
-    vscode.languages.registerDocumentSymbolProvider(SELECTOR, new MuiDocumentSymbolProvider()),
-    vscode.languages.registerDefinitionProvider(SELECTOR, new MuiDefinitionProvider()),
+    vscode.languages.registerHoverProvider(SELECTOR, {
+      provideHover: (doc, pos) => (isUiDocument(doc) ? hover.provideHover(doc, pos) : undefined),
+    }),
+    vscode.languages.registerDocumentSymbolProvider(SELECTOR, {
+      provideDocumentSymbols: (doc) =>
+        isUiDocument(doc) ? symbols.provideDocumentSymbols(doc) : [],
+    }),
+    vscode.languages.registerDefinitionProvider(SELECTOR, {
+      provideDefinition: (doc, pos) =>
+        isUiDocument(doc) ? definition.provideDefinition(doc, pos) : undefined,
+    }),
     vscode.languages.registerSignatureHelpProvider(
       SELECTOR,
-      new MuiSignatureHelpProvider(),
+      {
+        provideSignatureHelp: (doc, pos) =>
+          isUiDocument(doc) ? signatures.provideSignatureHelp(doc, pos) : undefined,
+      },
       '(',
       ','
-    )
-  );
+    ),
+  ];
 
   // ---- Diagnostics ----
   const diags = vscode.languages.createDiagnosticCollection('mui');
-  context.subscriptions.push(diags);
+  providers.push(diags);
 
   const refresh = (doc?: vscode.TextDocument) => {
     if (!doc || !LANG_IDS.has(doc.languageId)) return;
-    diags.set(doc.uri, computeDiagnostics(doc));
+    if (isUiDocument(doc)) diags.set(doc.uri, computeDiagnostics(doc));
+    else diags.delete(doc.uri);
   };
 
-  context.subscriptions.push(
+  providers.push(
     vscode.workspace.onDidOpenTextDocument(refresh),
     vscode.workspace.onDidChangeTextDocument((e) => refresh(e.document)),
     vscode.workspace.onDidCloseTextDocument((d) => diags.delete(d.uri)),
@@ -124,10 +172,12 @@ function registerFallbackProviders(context: vscode.ExtensionContext): void {
     })
   );
   vscode.workspace.textDocuments.forEach(refresh);
+  return providers;
 }
 
 export async function deactivate(): Promise<void> {
-  await client?.stop();
+  await stopServer();
+  for (const provider of fallback.splice(0)) provider.dispose();
 }
 
 /**

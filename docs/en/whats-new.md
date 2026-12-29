@@ -2,6 +2,14 @@
 
 [Português (Brasil)](../pt-br/whats-new.md)
 
+## One Mikasa syntax
+
+The Precise dialect (`syntax = "rust"` or `"precise"` in `properties.kson`) and the `mikasa port-rust` command were removed. Use `mikasa build --backend rust` to generate Rust, or `mikasa rust bind` to import Rust sources from Native AOT. See [Native packages](native-packages.md).
+
+## Accurate editor diagnostics and MUI help
+
+`mikasa-lsp` recognizes closure parameters, macros, patterns and type names. `mui-lsp` adds hover, completion and go-to-definition for views and more widgets, and works with non-ASCII text. See [Mikasa editor support](project-cli.md) and [MUI editor support](mui.md).
+
 ## Richer editor help
 
 `mikasa-lsp` shows the members of library classes on hover, completes locals and imports from other modules, and follows those imports to their definitions. See [editor support](project-cli.md).

@@ -1,10 +1,13 @@
 use tower_lsp::{LspService, Server};
 
+mod builtin_methods;
 mod docs;
 mod imports;
 mod lexicon;
 mod library_info;
 mod locals;
+mod mui;
+mod outline;
 mod rust_prelude;
 mod server;
 mod stdlib_methods;

@@ -1,16 +1,6 @@
 //! The engine of `@http`.
 //!
-//! The VM, the JIT and hosted AOT reach it through the native services (operations 650 to 679);
-//! precise projects import the same classes directly:
-//!
-//! ```mika
-//! import {HttpRequest} from @http
-//!
-//! mut request = HttpRequest::get("https://example.com/")
-//! request.timeout(5000)
-//! response = request.send()
-//! if response.ok() { println!("{}", response.text()) }
-//! ```
+//! The VM, the JIT and hosted AOT reach it through the native services (operations 650 to 679).
 //!
 //! Plain synchronous reads use a pool of HTTP/1 drivers. Other requests share an async runtime
 //! and connection pools by configuration. Requests that trust different certificates never share a connection.

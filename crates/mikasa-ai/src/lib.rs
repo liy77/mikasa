@@ -1,19 +1,7 @@
 //! The engine of `@ai`.
 //!
 //! The VM, the JIT and hosted AOT reach it through the native services (operations 1110 to 1117),
-//! generated Rust carries it along, and precise projects import the same classes directly:
-//!
-//! ```mika
-//! import {AiClient, AiEvent} from @ai
-//!
-//! mut ai = AiClient::create("https://api.openai.com/v1", "gpt-6-luna")
-//! ai.api_key(&key)
-//! answer = ai.stream_text("Hello").each(&cancel, |event| {
-//!     if let AiEvent::Text(piece) = event { print!("{piece}"); }
-//!     true
-//! })
-//! if !answer.ok() { println!("{}", answer.error()) }
-//! ```
+//! and generated Rust carries it along.
 //!
 //! One request speaks the format of whoever answers it: Chat Completions, which most providers
 //! and local servers copy, OpenAI's Responses, Anthropic's Messages or Gemini. Streams start at

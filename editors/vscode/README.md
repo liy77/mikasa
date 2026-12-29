@@ -12,6 +12,7 @@ legacy `.crs`). Mikasa was formerly called Mikasa.
 - Completion: keywords, file-local symbols, `cstd::*` helpers.
 - Semantic tokens, folding, and format document.
 - Run and debug the current file (Astra interprets it; `mikasa` transpiles it).
+- File icons for `.mika`, `.kson`, `.kmodel`, `.lson` and `.ast`, with highlighting for the KSON family.
 
 ## Requirements
 

@@ -2,14 +2,13 @@
 
 [English](../en/native-uikit.md)
 
-Crie interfaces desktop em Mikasa **Native AOT**, com componentes tipados, eventos e sinais reais do Mocida. O código do aplicativo vira código de máquina nativo; o renderer continua um processo especializado. Não é necessário usar Rust gerado. A biblioteca não instala automaticamente o renderer.
+Crie interfaces desktop em Mikasa **Native AOT**, com componentes tipados, eventos e sinais reais do Mocida. O código do aplicativo vira código de máquina nativo; o renderer continua um processo especializado. A biblioteca não instala automaticamente o renderer.
 
-[Primeira janela](#primeira-janela) · [Ciclo de vida](#ciclo-de-vida-da-janela) · [Controles](#controles-e-feedback) · [Layout](#layout-e-composição) · [Anchors](#anchors-e-posicionamento) · [Eventos](#eventos-e-polling) · [Propriedades](#propriedades-json) · [Erros](#limites-e-erros) · [Vidro desktop](#vidro-líquido-sobre-a-área-de-trabalho-windows) · [Host avançado](#integração-avançada-mocida-no-mesmo-processo) · [Capturas](#captura-reproduzível)
+[Primeira janela](#primeira-janela) · [Ciclo de vida](#ciclo-de-vida-da-janela) · [Controles](#controles-e-feedback) · [Layout](#layout-e-composição) · [Anchors](#anchors-e-posicionamento) · [Eventos](#eventos-e-polling) · [Propriedades](#propriedades-json) · [Erros](#limites-e-erros) · [Vidro desktop](#vidro-líquido-sobre-a-área-de-trabalho-windows) · [Capturas](#captura-reproduzível)
 
 | Perfil | Importação | Execução |
 | --- | --- | --- |
 | Native AOT (principal) | `Window`, `SignalBridge`, `DesktopGlass` | Código nativo hospedado; renderer externo compatível. VM, JIT e Rust gerado usam a mesma API. |
-| Host avançado no mesmo processo | APIs emprestadas de `mui-runtime` | Integração opcional em Rust; não exigida pelo SignalBridge normal. |
 
 ## Primeira janela
 
@@ -371,7 +370,7 @@ IDs de eventos são únicos por janela: 1–2147483647. `show()` confirma apenas
 | desktop_glass | Vidro desktop gerenciado no Windows via `DesktopGlass` | Native AOT com host de vidro compatível; mesma API nos backends complementares. |
 | Caminho estrito Win32/GTK/AppKit | Subconjunto de documentos aceita preflight nativa | Configure renderer/backend compatível; builder não é prova de GUI nativa. |
 
-A API MUI completa também possui árvores dinâmicas, views e imports, reatividade, comandos e eventos específicos; precise de uma dessas funcionalidades, use um documento MUI real ou o host vinculado. Não tratamos props não suportadas como implementadas.
+A API MUI completa também possui árvores dinâmicas, views e imports, reatividade, comandos e eventos específicos; precise de uma dessas funcionalidades, use um documento MUI real. Não tratamos props não suportadas como implementadas.
 
 ## SignalBridge (Native AOT e outros backends)
 
@@ -396,67 +395,6 @@ Use `Window::open_mui("panel.mui")`, confira `valid()` e chame `show()`. A árvo
 | `set_named_string(name: &str, value: &str) -> int` | Envia texto UTF-8 de até 4096 bytes; zero após confirmação. |
 
 Nomes de 1 a 64 bytes seguem identificadores ASCII, começando por letra ou `_`. Verifique os códigos de retorno; sinal desconhecido falha explicitamente. O renderer compatível é obrigatório. [Veja a configuração e exemplos de SignalBridge](native-uikit-signal.md).
-
-## Integração avançada Mocida no mesmo processo
-
-Um projeto com backend Rust e `syntax = "rust"` pode importar as APIs
-**reais** do host do Mocida:
-
-```mikasa
-import { SignalBridge } from @uikit
-func void update(bridge: &mut SignalBridge<'_>) {
-    bridge.set_i32("count", bridge.get_i32("count") + 1)
-}
-```
-
-No Windows, com a feature Cargo `desktop-glass` do Mocida habilitada:
-
-```mikasa
-#[cfg(windows)]
-import { desktop_glass } from @uikit
-```
-
-Essas importações viram `use mui_runtime::native::{...};` no Rust e exigem
-a fonte/SDK compatível do Mocida. Declare a dependência explicitamente em
-`properties.kson`, ajustando o caminho para seu checkout:
-
-```kson
-syntax = "rust"
-$dependencies
-    mui-runtime = { path = "../mocida/mocida-rs/mui-runtime", features = ["desktop-glass"] }
-```
-
-O `SignalBridge<'_>` é emprestado pelo callback síncrono
-`native::Options::on_tick` do host Mocida. Lê e escreve os sinais reais
-(`get`, `get_i32`, `set`, `set_i32`, `keep_animating`); não fabrique uma
-instância nem retenha a referência emprestada após o callback. O módulo
-`desktop_glass` é o glass sobre o desktop real, específico do Windows
-(não é o fundo comum da janela). Usa o HWND real e captura do desktop;
-ative somente em experiências desktop confiáveis e autorizadas pelo usuário.
-A importação por si só não captura nada. A API depende da biblioteca
-compatível no Windows e da feature habilitada.
-
-O construtor `Window` documentado aqui usa um processo separado. Seu protocolo
-limitado de eventos não pode transferir HWND, uma referência mutável emprestada
-ou callback do host entre processos. As duas importações novas **não** são APIs
-Astra VM/JIT/Native AOT hospedado e não possuem fallback SDL nem simulado;
-um projeto Cargo deve fornecer a dependência nativa compatível.
-Inversamente, o construtor hospedado não vira implicitamente a API no mesmo
-processo em código Rust.
-
-| API real | Descrição |
-| --- | --- |
-| `get(name: &str) -> Option<&str>` | Valor emprestado do sinal, ou None. |
-| `get_i32(name: &str) -> i32` | Converte o sinal em inteiro; 0 se ausente/inválido. |
-| `set(name: &str, value: impl Into<String>)` | Altera sinal de texto no host. |
-| `set_i32(name: &str, value: i32)` | Altera sinal inteiro. |
-| `keep_animating()` | Mantém o timer de animação composta ativo no próximo quadro. |
-| `desktop_glass::follow(window: isize, on_change: fn())` | Acompanha HWND real; requer módulo Windows. |
-| `desktop_glass::stop()` | Para acompanhamento. |
-| `desktop_glass::regions() -> Vec<Region>` | Regiões de glass publicadas pelo host. |
-| `desktop_glass::backdrop() -> Option<Backdrop>` | Backdrop disponível, quando houver. |
-
-Consulte o [código do host Mocida](https://github.com/liy77/mocida/blob/main/mocida-rs/mui-runtime/src/native.rs) e o [módulo desktop_glass](https://github.com/liy77/mocida/blob/main/mocida-rs/mui-runtime/src/native/desktop_glass.rs) para as APIs de captura/pintura de baixo nível, que pertencem ao renderer, não ao construtor Window.
 
 ## Captura reproduzível
 
@@ -526,8 +464,7 @@ normalmente, -1 falha, -2 handle inválido/expirado, -3 geometria inválida,
 renderizador indisponível. `wait(ms)` respeita o limite temporal do UIKit,
 retornando -12 se o renderizador continuar ativo. Encerre com `close()` ou
 na finalização da execução; o processo depende do pipe do aplicativo.
-Nenhum pixel é retornado por essa API. O import direto do Rust do módulo
-desktop_glass real do Mocida continua sendo outra interface de host Rust.
+Nenhum pixel é retornado por essa API.
 
 ## Viewports Scene3D nativos
 

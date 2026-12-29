@@ -1039,6 +1039,14 @@ impl Builder {
                 specs.push(t.value.clone());
                 self.cursor += 1;
             }
+            let specs_only: Vec<&str> = specs
+                .iter()
+                .map(String::as_str)
+                .filter(|s| !s.trim().is_empty())
+                .collect();
+            if specs_only == ["*"] {
+                specs.clear();
+            }
             match crate::named_imports::parse(&specs) {
                 Ok(bindings) => items.extend(bindings.iter().map(|b| b.local().to_owned())),
                 Err(message) => self.out.errors.push(SyntaxError {

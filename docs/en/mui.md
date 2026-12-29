@@ -149,6 +149,15 @@ astra.mika ──parse──► mui-syntax AST
 
 **External apps (MoonLight, etc.):** Set `ASTRA_MUI_PATH=/path/app.mika` to make `astra-gui` load the UI and have Astra **interpret** the accompanying `backend.mika` (`gui_seed`, `gui_watch`, `gui_on`, and `gui_poll`). The app does not need Rust code.
 
+## Editor support (mui-lsp)
+
+`mui-lsp` serves `.mui` files and the `.mika` files that declare a `view` or `App`. Other `.mika` files are left to `mikasa-lsp`. The `editors/vscode-mui` extension uses `mui.lsp.path` or discovers `mui-lsp` beside the Mikasa server, in `$MIKASA_PATH/bin`, in `~/.mikasa/bin` or on `PATH`.
+
+- **Hover** describes widgets, their props, enum members, local views and view bindings.
+- **Completion** offers the props of the enclosing widget, the parameters of local and imported views, and the names bound in the current view.
+- **Go to definition** jumps to local views, view bindings and views imported from other `.mui` files.
+- The catalog includes `Glass`, `MouseArea`, `GestureArea`, `SegmentedControl`, `TabBar`, `NavBar`, `Icon`, `Link`, `Ring`, `Video` and `WebView`, plus runtime aliases such as `Box` and `Radio`.
+
 ## References
 
 - [M5 structural code generation](../superpowers/specs/2026-06-17-mui-structural-codegen-design.md)

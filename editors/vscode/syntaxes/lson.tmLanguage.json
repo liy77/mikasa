@@ -1,0 +1,17 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "LSON",
+  "scopeName": "source.lson",
+  "patterns": [
+    { "name": "keyword.other.lson", "match": "^LSON/\\d+" },
+    {
+      "match": "^([A-Z][A-Z0-9\\-]*)(:)(.*)$",
+      "captures": {
+        "1": { "name": "variable.other.key.lson" },
+        "2": { "name": "punctuation.separator.key-value.lson" },
+        "3": { "name": "constant.numeric.hex.lson" }
+      }
+    },
+    { "name": "string.unquoted.lson", "match": "^[A-Za-z0-9+/=]+$" }
+  ]
+}

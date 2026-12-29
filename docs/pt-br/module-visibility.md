@@ -44,7 +44,7 @@ constitui sandbox do SO.
 O caminho de geração Rust para módulos preserva a visibilidade das funções,
 structs/classes, enums, traits e aliases de tipo nomeados, em vez de promover
 todas as declarações. Membros e exports de ABI estrangeira seguem suas regras
-próprias. Rust gerado delega a visibilidade diretamente ao compilador Rust.
+próprias.
 Projetos legados que dependiam de exportações implícitas devem marcar as
 interfaces com `pub` ou `pub(crate)`.
 

@@ -1,17 +1,23 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420" width="420" height="420" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Mocida (.mui)">
-  <title>Mocida — .mui</title>
-  <!-- The real Mocida mark: two overlapping rounded squares (blue + red),
-       copied from mocida/assets/logo.svg so .mui files carry the genuine
-       Mocida brand. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="32" height="32" role="img" aria-label="Mocida">
+  <title>Mocida</title>
   <defs>
-    <filter id="m-glow" x="-25%" y="-25%" width="150%" height="150%">
-      <feGaussianBlur stdDeviation="10" result="b"/>
-      <feMerge>
-        <feMergeNode in="b"/>
-        <feMergeNode in="SourceGraphic"/>
-      </feMerge>
-    </filter>
+    <linearGradient id="top" x1="15%" y1="0%" x2="85%" y2="100%">
+      <stop offset="0%" stop-color="#6e88ff"/>
+      <stop offset="55%" stop-color="#c48cff"/>
+      <stop offset="100%" stop-color="#ff5a5a"/>
+    </linearGradient>
+    <linearGradient id="left" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#6b85ff"/>
+      <stop offset="100%" stop-color="#3a52d0"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0%" y1="0%" x2="40%" y2="100%">
+      <stop offset="0%" stop-color="#ff5252"/>
+      <stop offset="100%" stop-color="#d01828"/>
+    </linearGradient>
   </defs>
-  <rect x="30"  y="30"  width="240" height="240" rx="32" fill="#5271ff" filter="url(#m-glow)" opacity="0.95"/>
-  <rect x="150" y="150" width="240" height="240" rx="32" fill="#ff3131" filter="url(#m-glow)" opacity="0.95"/>
+  <g transform="translate(200 200)">
+    <path fill="url(#left)" d="M-160,-92 L0,0 L0,184 L-160,92 Z"/>
+    <path fill="url(#right)" d="M160,-92 L0,0 L0,184 L160,92 Z"/>
+    <path fill="url(#top)" d="M0,-184 L160,-92 L0,0 L-160,-92 Z"/>
+  </g>
 </svg>

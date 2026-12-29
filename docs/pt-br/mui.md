@@ -171,6 +171,15 @@ update.
 `astra-gui` carregar a UI e o sibling `backend.mika` **interpretado pelo Astra**
 (`gui_seed` / `gui_watch` / `gui_on` / `gui_poll`). Zero Rust no app.
 
+## Suporte no editor (mui-lsp)
+
+O `mui-lsp` atende arquivos `.mui` e os arquivos `.mika` que declaram uma `view` ou `App`. Os demais `.mika` ficam com o `mikasa-lsp`. A extensão `editors/vscode-mui` usa `mui.lsp.path` ou localiza o `mui-lsp` ao lado do servidor do Mikasa, em `$MIKASA_PATH/bin`, em `~/.mikasa/bin` ou no `PATH`.
+
+- **Hover** descreve widgets, suas propriedades, membros de enums, views locais e variáveis da view.
+- **Autocompletar** sugere as propriedades do widget atual, os parâmetros de views locais e importadas e os nomes definidos na view atual.
+- **Ir para definição** leva até views locais, variáveis da view e views importadas de outros arquivos `.mui`.
+- O catálogo inclui `Glass`, `MouseArea`, `GestureArea`, `SegmentedControl`, `TabBar`, `NavBar`, `Icon`, `Link`, `Ring`, `Video` e `WebView`, além de apelidos do runtime como `Box` e `Radio`.
+
 ## Referências
 
 - Codegen M5: [`docs/superpowers/specs/2026-06-17-mui-structural-codegen-design.md`](.././superpowers/specs/2026-06-17-mui-structural-codegen-design.md)

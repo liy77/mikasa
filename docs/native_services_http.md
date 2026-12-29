@@ -4,7 +4,7 @@
 
 [English](en/native_services_http.md) · [Português (Brasil)](pt-br/native_services_http.md)
 
-`@http` is an HTTP/1.1, HTTP/2 and HTTP/3 client built on Hyper, reqwest, Tokio and rustls with ring ([crates/mikasa-http](../crates/mikasa-http/src/lib.rs)). The VM, the JIT, hosted AOT and precise projects use the same engine. It keeps connections open between requests, runs any number of requests side by side, streams answers and uploads, writes downloads to files, and verifies HTTPS. It is an unrestricted host network service, distinct from the origin-restricted `http_guarded` API, whose policy is unchanged.
+`@http` is an HTTP/1.1, HTTP/2 and HTTP/3 client built on Hyper, reqwest, Tokio and rustls with ring ([crates/mikasa-http](../crates/mikasa-http/src/lib.rs)). The VM, the JIT, hosted AOT and generated Rust use the same engine. It keeps connections open between requests, runs any number of requests side by side, streams answers and uploads, writes downloads to files, and verifies HTTPS. It is an unrestricted host network service, distinct from the origin-restricted `http_guarded` API, whose policy is unchanged.
 
 Import named functions from `@http` and helpers from `@buffer`. The checked 1,048,576-byte bank is private to each execution. Offsets and lengths are signed i64 byte counts. Text is UTF-8 without NUL; header values and bodies may contain binary bytes. Handles are positive opaque integers, not OS descriptors. Check negative results, close requests and responses separately; IDs are never reused. There is no fixed number of open handles; they are separate from TLS handles.
 

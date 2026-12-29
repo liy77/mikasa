@@ -7,7 +7,7 @@ consulta o host real da execução. Não expõe ponteiros do sistema, handles
 de kernel ou chamadas arbitrárias. AOT com serviços produz código PE/ELF
 real nos hosts Windows/Linux suportados e encaminha essas consultas;
 o AOT independente não oferece estas classes. VM, VM owned e JIT opcional
-usam o mesmo dispatcher. Rust gerado utiliza separadamente as APIs Rust/FFI.
+usam o mesmo dispatcher.
 A presença dos métodos de macOS/iOS/Android não prova que o SDK inteiro
 funciona nesses sistemas.
 

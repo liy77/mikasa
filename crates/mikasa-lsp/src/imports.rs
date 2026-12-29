@@ -235,12 +235,8 @@ fn resolve_inner(
             None => Resolution::Unknown,
         };
     }
-    // Ordinary projects share the same exact root-anchored resolver as the
-    // compiler. Keep Precise Rust inline-module behavior unchanged.
-    if m.starts_with("crate::")
-        && doc_dir.is_some_and(|dir| namespace_root(dir).is_some())
-        && !precise_project(doc_dir)
-    {
+    // Projects share the same exact root-anchored resolver as the compiler.
+    if m.starts_with("crate::") && doc_dir.is_some_and(|dir| namespace_root(dir).is_some()) {
         return doc_dir
             .and_then(|dir| ordinary_namespace(m, dir))
             .map_or(Resolution::Unknown, |candidate| {
@@ -327,7 +323,7 @@ fn ordinary_namespace(
 pub fn local_mikasa_source(module: &str, dir: Option<&Path>) -> Option<(PathBuf, String)> {
     let dir = dir?;
     let spelling = module.trim().trim_matches('"');
-    if spelling.starts_with("crate::") && !precise_project(Some(dir)) {
+    if spelling.starts_with("crate::") {
         let candidate = ordinary_namespace(spelling, dir)?;
         if candidate.kind != mikasa_syntax::crate_namespace::Kind::Mikasa {
             return None;
@@ -468,35 +464,6 @@ fn manifest_deps(text: &str, deps: &mut HashMap<String, String>) {
     }
 }
 
-/// The ordinary editor should not impose Astra-only member restrictions
-/// on a project explicitly choosing the Rust-backed Precise frontend.
-pub fn precise_project(dir: Option<&Path>) -> bool {
-    let Some(dir) = dir else {
-        return false;
-    };
-    let Some(root) = dir
-        .ancestors()
-        .find(|p| p.join("properties.kson").is_file())
-    else {
-        return false;
-    };
-    let Ok(text) = std::fs::read_to_string(root.join("properties.kson")) else {
-        return false;
-    };
-    text.lines()
-        .filter(|line| !line.starts_with(char::is_whitespace))
-        .any(|line| {
-            let Some((key, value)) = line.split_once('=') else {
-                return false;
-            };
-            if key.trim() != "syntax" {
-                return false;
-            }
-            let value = value.split('#').next().unwrap_or("").trim();
-            matches!(value, "\"rust\"" | "'rust'" | "\"precise\"" | "'precise'")
-        })
-}
-
 /// Directory of a `file://` document URI.
 pub fn dir_of_uri(uri: &tower_lsp::lsp_types::Url) -> Option<PathBuf> {
     uri.to_file_path()
@@ -537,10 +504,6 @@ mod tests {
         std::fs::write(root.join("math/ops.rs"), "pub fn inside()->i64{1}").unwrap();
         assert!(!Resolver::new(Some(&dir))
             .lookup("crate::math::ops")
-            .is_found());
-        std::fs::write(root.join("properties.kson"), "syntax = 'precise'\n").unwrap();
-        assert!(Resolver::new(Some(&dir))
-            .lookup("crate::inline_module")
             .is_found());
         std::fs::remove_dir_all(root).unwrap();
     }

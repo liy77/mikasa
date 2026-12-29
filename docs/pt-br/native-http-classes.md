@@ -118,44 +118,6 @@ func main() {
 
 Arquivo executável: [http_buffer_get.mika](../../examples/native/http_buffer_get.mika). Imprime `200`, `5`, `hello`.
 
-## Importações diretas com Rust gerado
-
-`import {HttpRequest} from @http` também funciona com `syntax = "rust"`. Declare o motor no `properties.kson`: `mikasa-http = { path = "../mikasa/crates/mikasa-http" }`.
-
-### Métodos específicos de Rust gerado
-
-Em Rust gerado, use fatias de bytes no lugar de [Buffer](native_services_buffer.md). A resposta é fechada quando sai de escopo. Use `Option` para distinguir ausência de um valor vazio.
-
-| Método | Uso |
-|---|---|
-| HttpRequest.bodyBytes(data) | Transfere os bytes para o corpo sem fazer uma cópia explícita. |
-| HttpRequest.sendLines(cancel, line) | Chama line para cada linha. Retorne false ou ative a flag de cancelamento para interromper. |
-| HttpRequest.download(path, progress) | Informa os bytes gravados e o tamanho opcional. Retorne false para cancelar. |
-| HttpResponse.bytes() | Empresta o corpo inteiro sem avançar o cursor. |
-| HttpResponse.intoBytes() | Consome a resposta e devolve um vetor de bytes. |
-| HttpResponse.text() | Decodifica UTF-8 com substituição de sequências inválidas. |
-| HttpResponse.header_bytes(name, occurrence) | Obtém os bytes originais da ocorrência indicada, a partir de zero. |
-| HttpResponse.headerRecords() | Devolve um vetor com todos os registros binários de cabeçalho. |
-
-### HttpStream
-
-Em Rust gerado, start() devolve um HttpStream. Descartá-lo cancela o trabalho pendente.
-
-| Método | Uso |
-|---|---|
-| wait(milliseconds) | Espera progresso e devolve 0, 1, 2 ou um erro negativo. |
-| protocol() | Informa a versão recebida ou o erro da transferência. |
-| status() | Aguarda o código HTTP ou erro de transporte. |
-| ok() | Verifica se o status está entre 200 e 299. |
-| read_into(output) | Lê um bloco na fatia de saída e retorna o número de bytes. |
-| nextLine() | Devolve a próxima linha sem terminador ou None no fim. |
-| length() | Devolve o tamanho anunciado ou None. |
-| header(name) | Obtém a primeira ocorrência em UTF-8 válido, se houver. |
-| header_bytes(name, occurrence) | Obtém os bytes da ocorrência indicada, a partir de zero. |
-| headerRecords() | Serializa todos os cabeçalhos inclusive os duplicados. |
-| final_url() | Aguarda os cabeçalhos e retorna a URL efetiva. |
-| finish() | Consome o fluxo e reúne os bytes ainda não lidos numa resposta. |
-
 ## Servidor HTTP/1.1 (Native AOT com serviços)
 
 ```mika
@@ -176,7 +138,7 @@ func main() {
 Disponível nas rotas Astra VM, VM com ownership e Native AOT com serviços, sem transpilação
 Rust. Execute `astra native-services main.mika`. O [exemplo loopback](../../examples/native/http_server.mika)
 testa servidor e cliente reais no mesmo processo. O teste também inclui JIT quando
-habilitado; Os dois modos de geração Rust não implementam essas classes.
+habilitado; o Rust gerado não implementa essas classes.
 
 ## HttpServer
 

@@ -145,7 +145,7 @@ pub fn documentation(name: &str) -> String {
     let backend = if canonical == "native_gpu" {
         "Astra shared GPU services: real DX12, Vulkan or Metal hardware only; adapter and device availability varies by OS. No CPU fallback. VM, owned VM, JIT and service-backed AOT."
     } else if canonical == "native_shared_int" {
-        "Bounded managed i64 values: explicit RcInt owners, non-owning WeakInt tokens, CellInt, RefCellInt and IntBorrow leases; no raw pointers or generic Rust types. Mikasa Native and Astra VM. Direct Rust imports expose borrow, rc and cell."
+        "Bounded managed i64 values: explicit RcInt owners, non-owning WeakInt tokens, CellInt, RefCellInt and IntBorrow leases; no raw pointers or generic Rust types. Mikasa Native and Astra VM."
     } else if canonical == "native_path" {
         "Lexical UTF-8 Path and managed PathBuf using host OS path syntax. Astra VM, owned VM, JIT, service-backed AOT and generated Rust text methods. No filesystem I/O or containment guarantee."
     } else if canonical == "native_cpu" {

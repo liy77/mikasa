@@ -1,0 +1,21 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "KModel",
+  "scopeName": "source.kmodel",
+  "patterns": [
+    { "include": "source.kson#comments" },
+    { "include": "source.kson#annotations" },
+    { "include": "source.kson#sections" },
+    {
+      "match": "^\\s*([A-Za-z_][A-Za-z0-9_.\\-]*)\\s*(:)",
+      "captures": {
+        "1": { "name": "variable.other.key.kmodel" },
+        "2": { "name": "punctuation.separator.key-value.kmodel" }
+      }
+    },
+    { "include": "source.kson#strings" },
+    { "name": "support.type.kmodel", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" },
+    { "include": "source.kson#numbers" },
+    { "include": "source.kson#constants" }
+  ]
+}

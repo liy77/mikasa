@@ -58,8 +58,6 @@ com rejeição explícita de Ordering, tipos genéricos e ponteiros.
 [Exemplo completo](../../examples/mikasa/atomic-sync.mika).
 
 
-No [Rust gerado](precise-stdlib.md), os imports nomeados de `@atomic` resolvem diretamente os itens públicos de `std::sync::atomic` do Rust, incluindo o `Ordering` real e os atomics disponíveis no alvo. Esse perfil usa Rust/Cargo; não é o banco AOT independente.
-
 ## Banco atômico AOT direto (Linux/Windows x86-64)
 
 O compilador nativo emite operações reais no hardware, sem chamar Cargo nem

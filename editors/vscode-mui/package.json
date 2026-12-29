@@ -2,7 +2,7 @@
   "name": "mui-lang",
   "displayName": "MUI (mocida UI)",
   "description": "Language support for MocidaUI (.mui, and .mika files that declare a view) — syntax highlight, color swatches, file icons, and autocomplete. .crm is retired.",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "mikasa",
   "repository": {
     "type": "git",
@@ -14,7 +14,7 @@
   "categories": ["Programming Languages"],
   "icon": "icons/mui-extension-icon.png",
   "main": "./out/extension.js",
-  "activationEvents": ["onLanguage:mui", "onLanguage:crm"],
+  "activationEvents": ["onLanguage:mui", "onLanguage:mikasa", "onLanguage:crm"],
   "contributes": {
     "languages": [
       {
@@ -35,6 +35,33 @@
           "light": "./icons/bundle-icon.svg",
           "dark": "./icons/bundle-icon.svg"
         }
+      },
+      {
+        "id": "mocida-scene",
+        "aliases": ["Mocida Scene"],
+        "extensions": [".scene"],
+        "icon": {
+          "light": "./icons/scene-icon-light.svg",
+          "dark": "./icons/scene-icon.svg"
+        }
+      },
+      {
+        "id": "mocida-graph",
+        "aliases": ["Mocida Graph"],
+        "extensions": [".graph"],
+        "icon": {
+          "light": "./icons/graph-icon.svg",
+          "dark": "./icons/graph-icon.svg"
+        }
+      },
+      {
+        "id": "mocida-project",
+        "aliases": ["Mocidad Project"],
+        "filenames": ["mocidad.project"],
+        "icon": {
+          "light": "./icons/mocidad-icon.png",
+          "dark": "./icons/mocidad-icon.png"
+        }
       }
     ],
     "commands": [
@@ -54,6 +81,21 @@
         "language": "mocida-bundle",
         "scopeName": "source.mocida-bundle",
         "path": "./syntaxes/bundle.tmLanguage.json"
+      },
+      {
+        "language": "mocida-scene",
+        "scopeName": "source.mocida-scene",
+        "path": "./syntaxes/scene.tmLanguage.json"
+      },
+      {
+        "language": "mocida-graph",
+        "scopeName": "source.mocida-graph",
+        "path": "./syntaxes/graph.tmLanguage.json"
+      },
+      {
+        "language": "mocida-project",
+        "scopeName": "source.mocida-project",
+        "path": "./syntaxes/project.tmLanguage.json"
       }
     ],
     "configuration": {

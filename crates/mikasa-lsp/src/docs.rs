@@ -20,6 +20,10 @@ use tower_lsp::lsp_types::{
 
 use crate::imports::{self, ImportRef};
 
+fn editor_program(source: &str) -> mikasa_syntax::program::Program {
+    mikasa_syntax::program::parse_editor(source, mikasa_syntax::config::ConfigTarget::host("rust"))
+}
+
 #[derive(Clone, Default)]
 pub struct DocumentMap {
     docs: Arc<DashMap<Url, Arc<Document>>>,
@@ -43,6 +47,8 @@ pub struct Document {
     pub semantic: OnceLock<Vec<SemanticToken>>,
     pub folding: OnceLock<Vec<FoldingRange>>,
     pub diagnostic_worker: Arc<Mutex<bool>>,
+    pub outline: OnceLock<crate::outline::Outline>,
+    files: DashMap<std::path::PathBuf, (std::time::Instant, Option<Arc<Document>>)>,
 }
 
 impl Document {
@@ -65,6 +71,8 @@ impl Document {
             semantic: OnceLock::new(),
             folding: OnceLock::new(),
             diagnostic_worker,
+            outline: OnceLock::new(),
+            files: DashMap::new(),
         }
     }
 
@@ -130,14 +138,13 @@ impl Document {
         let program = self
             .scopes
             .entry(start as u32)
-            .or_insert_with(|| Arc::new(mikasa_syntax::program::parse_diagnostics(slice)))
+            .or_insert_with(|| Arc::new(editor_program(slice)))
             .clone();
         (!program.items.is_empty()).then_some((start as u32, program))
     }
 
     pub fn program(&self) -> &mikasa_syntax::program::Program {
-        self.program
-            .get_or_init(|| mikasa_syntax::program::parse_diagnostics(self.source()))
+        self.program.get_or_init(|| editor_program(self.source()))
     }
 
     fn resolutions(&self) -> &BTreeMap<String, imports::Resolution> {
@@ -188,11 +195,51 @@ impl Document {
             return None;
         }
         let (path, source) = imports::local_mikasa_source(spelling, Some(dir))?;
+        Some(Self::shared_module(path, source))
+    }
+
+    /// Memoize a module lookup for this revision.
+    pub fn memo_module(
+        &self,
+        key: &str,
+        find: impl FnOnce() -> Option<Arc<Document>>,
+    ) -> Option<Arc<Document>> {
+        if let Some(found) = self.modules.get(key) {
+            if found.0.elapsed() < std::time::Duration::from_secs(2) {
+                return found.1.clone();
+            }
+        }
+        let found = find();
+        self.modules
+            .insert(key.to_owned(), (std::time::Instant::now(), found.clone()));
+        found
+    }
+
+    /// A Mikasa module read from `path`.
+    pub fn module_file(&self, path: &std::path::Path) -> Option<Arc<Document>> {
+        if let Some(found) = self.files.get(path) {
+            if found.0.elapsed() < std::time::Duration::from_secs(2) {
+                return found.1.clone();
+            }
+        }
+        let found = std::fs::metadata(path)
+            .ok()
+            .filter(|m| m.len() <= 2 * 1024 * 1024)
+            .and_then(|_| std::fs::read_to_string(path).ok())
+            .map(|source| Self::shared_module(path.to_path_buf(), source));
+        self.files.insert(
+            path.to_path_buf(),
+            (std::time::Instant::now(), found.clone()),
+        );
+        found
+    }
+
+    fn shared_module(path: std::path::PathBuf, source: String) -> Arc<Document> {
         static MODULES: once_cell::sync::Lazy<DashMap<std::path::PathBuf, Arc<Document>>> =
             once_cell::sync::Lazy::new(DashMap::new);
         if let Some(found) = MODULES.get(&path) {
             if found.source() == source {
-                return Some(found.clone());
+                return found.clone();
             }
         }
         let mut module = Document::new(source, 0);
@@ -202,7 +249,7 @@ impl Document {
             MODULES.clear();
         }
         MODULES.insert(path, module.clone());
-        Some(module)
+        module
     }
 
     /// Use the matched declaration span and walk only contiguous comment

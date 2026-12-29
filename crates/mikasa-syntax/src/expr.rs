@@ -528,6 +528,18 @@ pub fn parse_stmts_tokens(tokens: &[Token]) -> (Block, Vec<ParseError>) {
     (block, p.errors)
 }
 
+/// The editor's reading of a body: it also keeps the bindings of Rust
+/// spellings (typed and destructuring closure parameters, local constants,
+/// a `?` that ends a line) so scope checks see what the author wrote.
+/// The resulting tree is meant for analysis, not for execution.
+pub(crate) fn parse_editor_stmts(tokens: &[Token]) -> (Block, Vec<ParseError>) {
+    let mut p = Parser::from_tokens(tokens);
+    p.editor = true;
+    let to = p.toks.len();
+    let block = p.parse_block_inner(0, to);
+    (block, p.errors)
+}
+
 pub(crate) fn parse_effect_stmts(tokens: &[Token]) -> (Block, Vec<ParseError>) {
     let mut p = Parser::from_tokens(tokens);
     p.check_effects = true;
@@ -559,6 +571,7 @@ struct Parser<'a> {
     no_struct: bool,
     check_effects: bool,
     allow_macros: bool,
+    editor: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -584,6 +597,7 @@ impl<'a> Parser<'a> {
             no_struct: false,
             check_effects: false,
             allow_macros: true,
+            editor: false,
         }
     }
 
@@ -648,6 +662,10 @@ impl<'a> Parser<'a> {
                 break;
             };
 
+            // A new line that opens with `(`, `[`, `-` or `*` starts another statement.
+            if self.editor && matches!(op, "(" | "[" | "*" | "-") && self.starts_line(self.pos) {
+                break;
+            }
             // Postfix: call, index, member, path/turbofish.
             match op {
                 "(" => {
@@ -705,7 +723,9 @@ impl<'a> Parser<'a> {
                         let start = lhs.span;
                         self.bump(); // !
                         let opener = self.peek_val().unwrap_or("(").to_string();
-                        if opener == "(" {
+                        if self.editor {
+                            lhs = self.parse_editor_macro(lhs);
+                        } else if opener == "(" {
                             lhs = self.parse_call(lhs, None);
                         } else {
                             // `vec![...]` / `name!{...}`: keep args as one Array
@@ -839,7 +859,11 @@ impl<'a> Parser<'a> {
                 let inclusive = op == "..=";
                 let start = lhs.span;
                 self.bump();
-                let end = self.parse_expr_bp(bp_range() + 1)?;
+                let end = if self.editor && self.range_is_open() {
+                    Expr::new(ExprKind::Tuple(Vec::new()), self.span_at(self.pos - 1))
+                } else {
+                    self.parse_expr_bp(bp_range() + 1)?
+                };
                 let span = Span::merge(start, end.span);
                 lhs = Expr::new(
                     ExprKind::Range {
@@ -956,9 +980,318 @@ impl<'a> Parser<'a> {
         }
     }
 
+    /// The closing index of the bracket at `idx`.
+    fn closing_bracket(&self, idx: usize) -> usize {
+        let mut depth = 0i32;
+        for i in idx..self.toks.len() {
+            match self.toks[i].value.as_str() {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => {
+                    depth -= 1;
+                    if depth == 0 {
+                        return i;
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.toks.len()
+    }
+
+    /// Macro calls are delimited by their brackets whatever syntax sits inside.
+    fn parse_editor_macro(&mut self, callee: Expr) -> Expr {
+        let open = self.pos;
+        let close = self.closing_bracket(open);
+        let name = match &callee.kind {
+            ExprKind::Ident(name) => name.clone(),
+            ExprKind::Path { segments } => segments.last().cloned().unwrap_or_default(),
+            _ => String::new(),
+        };
+        let errors = self.errors.len();
+        self.bump();
+        let mut args = Vec::new();
+        match name.as_str() {
+            "matches" => {
+                if let Some(value) = self.parse_expr_bp(0) {
+                    args.push(value);
+                }
+                if self.eat(",") {
+                    let pattern = self.parse_pattern();
+                    let guard = if self.eat("if") {
+                        self.parse_expr_bp(0)
+                    } else {
+                        None
+                    };
+                    let at = self.cur_span();
+                    args.push(Expr::new(
+                        ExprKind::Match {
+                            scrutinee: Box::new(Expr::new(ExprKind::Tuple(Vec::new()), at)),
+                            arms: vec![MatchArm {
+                                pattern,
+                                guard,
+                                body: Expr::new(ExprKind::Tuple(Vec::new()), at),
+                                span: at,
+                            }],
+                        },
+                        at,
+                    ));
+                }
+            }
+            "cfg" => {}
+            _ => {
+                while self.pos < close {
+                    let before = self.pos;
+                    if self.eat(",") || self.eat(";") {
+                        continue;
+                    }
+                    // A run of tokens up to the next separator.
+                    let mut stop = self.pos;
+                    let mut depth = 0i32;
+                    while stop < close {
+                        match self.toks[stop].value.as_str() {
+                            "(" | "[" | "{" => depth += 1,
+                            ")" | "]" | "}" => depth -= 1,
+                            "," | ";" if depth == 0 => break,
+                            _ => {}
+                        }
+                        stop += 1;
+                    }
+                    let saved = self.parse_expr_bp(0);
+                    if self.pos == stop {
+                        args.extend(saved);
+                    } else {
+                        // Not a plain expression: keep the names it mentions.
+                        self.pos = before;
+                        args.push(self.mentioned_names(before, stop));
+                        self.pos = stop;
+                    }
+                    if self.pos == before {
+                        self.bump();
+                    }
+                }
+            }
+        }
+        self.errors.truncate(errors);
+        let end = self.span_at(close.min(self.toks.len().saturating_sub(1)));
+        self.pos = (close + 1).min(self.toks.len());
+        let span = Span::merge(callee.span, end);
+        Expr::new(
+            ExprKind::Call {
+                callee: Box::new(callee),
+                args,
+                turbofish: None,
+            },
+            span,
+        )
+    }
+
+    /// Bare names inside tokens that could not be read as an expression.
+    fn mentioned_names(&self, from: usize, to: usize) -> Expr {
+        let fields = (from..to)
+            .filter_map(|i| {
+                let t = self.toks[i];
+                let prev = i.checked_sub(1).map_or("", |p| self.toks[p].value.as_str());
+                let next = self.toks.get(i + 1).map_or("", |n| n.value.as_str());
+                (is_word_token(t)
+                    && !matches!(prev, "." | "::" | "?." | "'")
+                    && !matches!(next, "::" | ":" | "!"))
+                .then(|| {
+                    (
+                        t.value.clone(),
+                        Expr::new(ExprKind::Ident(t.value.clone()), span_of(t)),
+                    )
+                })
+            })
+            .collect();
+        let span = Span::merge(self.span_at(from), self.span_at(to.saturating_sub(1)));
+        Expr::new(
+            ExprKind::StructLit {
+                name: MENTIONS.into(),
+                fields,
+                spread: None,
+            },
+            span,
+        )
+    }
+
+    fn range_is_open(&self) -> bool {
+        match self.peek_val() {
+            None => true,
+            Some("]" | ")" | "}" | "," | ";") => true,
+            Some("{") => self.no_struct,
+            Some(_) => self.starts_line(self.pos),
+        }
+    }
+
+    /// Whether token `idx` touches the one before it in the source.
+    fn touches_previous(&self, idx: usize) -> bool {
+        let (Some(t), Some(prev)) = (self.toks.get(idx), idx.checked_sub(1).map(|i| self.toks[i]))
+        else {
+            return false;
+        };
+        match (&prev.location_data, &t.location_data) {
+            (Some(a), Some(b)) => a.range.1 == b.range.0,
+            _ => false,
+        }
+    }
+
+    /// Tokens that only editor analysis reads as expressions.
+    fn parse_editor_prefix(&mut self, t: &'a Token, span: Span) -> Option<Expr> {
+        let next = self.toks.get(self.pos + 1).map(|n| n.value.as_str());
+        match t.value.as_str() {
+            "||" => {
+                self.bump();
+                Some(self.closure_body(span, Vec::new()))
+            }
+            "move" | "async" if matches!(next, Some("|" | "||" | "move" | "{")) => {
+                self.bump();
+                self.parse_expr_bp(bp_unary())
+            }
+            "..." | ".." | "..=" => {
+                let inclusive = t.value == "..=";
+                self.bump();
+                let end = if self.range_is_open() {
+                    Expr::new(ExprKind::Tuple(Vec::new()), span)
+                } else {
+                    self.parse_expr_bp(bp_range() + 1)?
+                };
+                let full = Span::merge(span, end.span);
+                Some(Expr::new(
+                    ExprKind::Range {
+                        start: Box::new(Expr::new(ExprKind::Tuple(Vec::new()), span)),
+                        end: Box::new(end),
+                        inclusive,
+                    },
+                    full,
+                ))
+            }
+            "return" | "break" | "continue" => self.parse_jump(),
+            "loop" | "while" | "for" | "unsafe"
+                if t.kind != TokenKind::Identifier || t.value != "unsafe" || next == Some("{") =>
+            {
+                let stmt = match t.value.as_str() {
+                    "loop" if next == Some("{") => self.parse_loop_stmt(),
+                    "while" => self.parse_while_stmt(),
+                    "for" => self.parse_for_stmt(),
+                    "unsafe" if next == Some("{") => {
+                        self.bump();
+                        let body = self.parse_block_braced();
+                        Stmt::Unsafe {
+                            span: Span::merge(span, body.span),
+                            body,
+                        }
+                    }
+                    _ => return None,
+                };
+                let full = Span::merge(span, stmt.span());
+                Some(Expr::new(
+                    ExprKind::Block(Block {
+                        stmts: vec![stmt],
+                        tail: None,
+                        span: full,
+                    }),
+                    full,
+                ))
+            }
+            "<" => {
+                // `<T as Trait>::item`
+                self.bump();
+                self.skip_type_until(&[]);
+                self.eat(">");
+                if self.peek_val() == Some("::") {
+                    let base = Expr::new(ExprKind::Ident("Self".into()), span);
+                    Some(self.parse_path_or_turbofish(base))
+                } else {
+                    Some(Expr::new(ExprKind::Raw(String::new()), span))
+                }
+            }
+            "b" | "c" | "r" | "br" | "cr"
+                if self.toks.get(self.pos + 1).is_some_and(|n| {
+                    matches!(n.kind, TokenKind::String | TokenKind::InterpolatedString)
+                        || (n.value == "#" && matches!(t.value.as_str(), "r" | "br" | "cr"))
+                }) && self.touches_previous(self.pos + 1) =>
+            {
+                self.bump();
+                let mut hashes = 0;
+                while self.eat("#") {
+                    hashes += 1;
+                }
+                if hashes == 0 {
+                    return self.parse_prefix();
+                }
+                self.bump();
+                while hashes > 0 && self.eat("#") {
+                    hashes -= 1;
+                }
+                Some(Expr::new(ExprKind::Literal(Literal::Int(0)), span))
+            }
+            _ if t.kind == TokenKind::Number
+                && next == Some(".")
+                && self.touches_previous(self.pos + 1)
+                && !self.toks.get(self.pos + 2).is_some_and(|n| {
+                    self.touches_previous(self.pos + 2)
+                        && (is_word_token(n)
+                            || n.kind == TokenKind::Number
+                            || n.value.starts_with('.'))
+                }) =>
+            {
+                self.bump();
+                self.bump();
+                let value = t.value.replace('_', "").parse::<f64>().unwrap_or(0.0);
+                Some(Expr::new(
+                    ExprKind::Literal(Literal::Float(value)),
+                    Span::merge(span, self.span_at(self.pos - 1)),
+                ))
+            }
+            _ if matches!(
+                t.kind,
+                TokenKind::ReturnType | TokenKind::ModuleVar | TokenKind::ModulePath
+            ) && is_word_token(t) =>
+            {
+                self.bump();
+                if self.peek_val() == Some("{") && !self.no_struct {
+                    return Some(self.parse_struct_lit(t.value.clone(), span));
+                }
+                Some(Expr::new(ExprKind::Ident(t.value.clone()), span))
+            }
+            _ => None,
+        }
+    }
+
+    fn closure_body(&mut self, open: Span, params: Vec<String>) -> Expr {
+        if self.peek_val() == Some("->")
+            || (self.peek_val() == Some("-")
+                && self.toks.get(self.pos + 1).is_some_and(|t| t.value == ">"))
+        {
+            self.bump();
+            self.eat(">");
+            self.skip_type_until(&["{"]);
+        }
+        let body = self
+            .parse_expr_bp(0)
+            .unwrap_or_else(|| Expr::new(ExprKind::Raw(String::new()), self.cur_span()));
+        let span = Span::merge(open, body.span);
+        Expr::new(
+            ExprKind::Closure {
+                params,
+                body: Box::new(body),
+            },
+            span,
+        )
+    }
+
     fn parse_prefix(&mut self) -> Option<Expr> {
         let t = self.peek()?;
         let span = span_of(t);
+        if self.editor {
+            let at = self.pos;
+            if let Some(e) = self.parse_editor_prefix(t, span) {
+                return Some(e);
+            }
+            if self.pos != at {
+                return None;
+            }
+        }
         match t.kind {
             TokenKind::Number => {
                 self.bump();
@@ -1393,6 +1726,9 @@ impl<'a> Parser<'a> {
             } else {
                 break;
             }
+            if self.editor && self.eat(";") {
+                continue;
+            }
             if !self.eat(",") {
                 break;
             }
@@ -1408,9 +1744,18 @@ impl<'a> Parser<'a> {
     fn ternary_colon_ahead(&self) -> bool {
         let mut depth = 0i32;
         let mut i = self.pos + 1;
+        if self.editor && self.pos + 1 < self.toks.len() && self.starts_line(self.pos + 1) {
+            return false;
+        }
         while let Some(t) = self.toks.get(i) {
             if matches!(t.kind, TokenKind::Newline | TokenKind::Eof) {
                 return false;
+            }
+            if self.editor && depth == 0 && i > self.pos + 1 && self.starts_line(i) {
+                // A multiline ternary usually breaks before `:` or after `?`.
+                if t.value != ":" {
+                    return false;
+                }
             }
             match t.value.as_str() {
                 "(" | "[" | "{" => depth += 1,
@@ -1439,7 +1784,94 @@ impl<'a> Parser<'a> {
         false
     }
 
+    /// Whether the token at `idx` sits on a later source line than the one before it.
+    fn starts_line(&self, idx: usize) -> bool {
+        let line = |i: usize| self.toks.get(i).and_then(|t| t.location_data.as_ref());
+        match (idx.checked_sub(1).and_then(line), line(idx)) {
+            (Some(before), Some(at)) => at.first_line > before.last_line,
+            _ => false,
+        }
+    }
+
+    /// Skip a type up to the next top-level token in `stops`.
+    fn skip_type_until(&mut self, stops: &[&str]) {
+        let mut depth = 0i32;
+        while let Some(v) = self.peek_val() {
+            if depth == 0 && stops.contains(&v) {
+                break;
+            }
+            match v {
+                "<" | "(" | "[" | "{" => depth += 1,
+                ">" | ")" | "]" | "}" => {
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                }
+                ">>" => depth = (depth - 2).max(0),
+                ";" if depth == 0 => break,
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
+    /// Collect the names a closure parameter pattern binds, up to `,`, `:` or `|`.
+    fn editor_closure_pattern(&mut self, params: &mut Vec<String>) {
+        let mut depth = 0i32;
+        while let Some(t) = self.peek() {
+            let v = t.value.as_str();
+            if depth == 0 && matches!(v, "," | ":" | "|") {
+                break;
+            }
+            match v {
+                "(" | "[" | "{" => depth += 1,
+                ")" | "]" | "}" => {
+                    if depth == 0 {
+                        break;
+                    }
+                    depth -= 1;
+                }
+                _ if is_word_token(t) && !matches!(v, "mut" | "ref" | "box") => {
+                    let next = self.toks.get(self.pos + 1).map(|n| n.value.as_str());
+                    let prev = self.pos.checked_sub(1).map(|i| self.toks[i].value.as_str());
+                    let path = matches!(next, Some("::" | "(" | "{"))
+                        || (depth > 0 && next == Some(":"))
+                        || prev == Some("::");
+                    if !path {
+                        params.push(t.value.clone());
+                    }
+                }
+                _ => {}
+            }
+            self.bump();
+        }
+    }
+
+    fn parse_editor_closure(&mut self, open: Span) -> Expr {
+        self.bump(); // |
+        let mut params = Vec::new();
+        while let Some(v) = self.peek_val() {
+            if v == "|" {
+                break;
+            }
+            let before = self.pos;
+            self.editor_closure_pattern(&mut params);
+            if self.eat(":") {
+                self.skip_type_until(&[",", "|"]);
+            }
+            if self.pos == before || !self.eat(",") {
+                break;
+            }
+        }
+        self.eat("|");
+        self.closure_body(open, params)
+    }
+
     fn parse_closure(&mut self, open: Span) -> Expr {
+        if self.editor {
+            return self.parse_editor_closure(open);
+        }
         self.bump(); // |
         let mut params = Vec::new();
         while let Some(v) = self.peek_val() {
@@ -1601,6 +2033,11 @@ impl<'a> Parser<'a> {
     fn parse_if_expr(&mut self) -> Option<Expr> {
         let start = self.cur_span();
         self.bump(); // if
+        let binding = if self.editor {
+            self.parse_opt_let_pattern()
+        } else {
+            None
+        };
         let saved = self.no_struct;
         self.no_struct = true;
         let cond = self.parse_expr_bp(0);
@@ -1617,6 +2054,29 @@ impl<'a> Parser<'a> {
             None
         };
         let end = els.as_ref().map(|e| e.span).unwrap_or(then.span);
+        if let Some(pattern) = binding {
+            let mut arms = vec![MatchArm {
+                span: then.span,
+                pattern,
+                guard: None,
+                body: then,
+            }];
+            if let Some(els) = els {
+                arms.push(MatchArm {
+                    span: els.span,
+                    pattern: Pattern::Wildcard,
+                    guard: None,
+                    body: *els,
+                });
+            }
+            return Some(Expr::new(
+                ExprKind::Match {
+                    scrutinee: Box::new(cond),
+                    arms,
+                },
+                Span::merge(start, end),
+            ));
+        }
         Some(Expr::new(
             ExprKind::If {
                 cond: Box::new(cond),
@@ -1729,6 +2189,60 @@ impl<'a> Parser<'a> {
         let Some(t) = self.peek().cloned() else {
             return Pattern::Wildcard;
         };
+        if self.editor {
+            let next = self.toks.get(self.pos + 1).copied();
+            match t.value.as_str() {
+                "&&" | "box" | "*" => {
+                    self.bump();
+                    return self.parse_pattern_atom();
+                }
+                "[" => {
+                    self.bump();
+                    let mut elems = Vec::new();
+                    while self.peek_val().is_some_and(|v| v != "]") {
+                        let before = self.pos;
+                        elems.push(self.parse_pattern());
+                        if !self.eat(",") || self.pos == before {
+                            break;
+                        }
+                    }
+                    self.eat("]");
+                    return Pattern::Tuple(elems);
+                }
+                ".." => {
+                    self.bump();
+                    if self
+                        .peek_val()
+                        .is_none_or(|v| matches!(v, ")" | "]" | "," | "=>" | "="))
+                    {
+                        return Pattern::Wildcard;
+                    }
+                    self.pos -= 1;
+                }
+                "b" | "c"
+                    if next.is_some_and(|n| {
+                        matches!(n.kind, TokenKind::String | TokenKind::InterpolatedString)
+                    }) && self.touches_previous(self.pos + 1) =>
+                {
+                    self.bump();
+                    let first = self.parse_pattern_atom();
+                    if self.eat("..=") || self.eat("..") {
+                        self.parse_pattern_atom();
+                        return Pattern::Wildcard;
+                    }
+                    return first;
+                }
+                _ if matches!(t.kind, TokenKind::String | TokenKind::InterpolatedString)
+                    && next.is_some_and(|n| matches!(n.value.as_str(), ".." | "..=")) =>
+                {
+                    self.bump();
+                    self.bump();
+                    self.parse_pattern_atom();
+                    return Pattern::Wildcard;
+                }
+                _ => {}
+            }
+        }
         if matches!(t.value.as_str(), "true" | "false") {
             self.bump();
             return Pattern::Literal(Literal::Bool(t.value == "true"));
@@ -1935,6 +2449,9 @@ impl<'a> Parser<'a> {
                 continue;
             }
             let before = self.pos;
+            if self.editor && self.parse_editor_stmt_prefix(to, &mut stmts) {
+                continue;
+            }
             if self.peek_val() == Some("let") && self.parse_let_stmt(to, &mut stmts) {
                 continue;
             }
@@ -1953,6 +2470,7 @@ impl<'a> Parser<'a> {
             let next_is = self.toks.get(self.pos + 1).map(|t| t.value.as_str());
             let is_binding = self.peek_val() == Some("mut")
                 || (self.at_ident() && matches!(next_is, Some("=") | Some(":")))
+                || (self.editor && self.at_editor_binding())
                 || (self.peek_val() == Some("auto")
                     && self.toks.get(self.pos + 1).is_some_and(|t| {
                         matches!(
@@ -2109,7 +2627,11 @@ impl<'a> Parser<'a> {
         }
         let pattern = self.parse_pattern();
         if self.eat(":") {
-            self.parse_type();
+            if self.editor {
+                self.skip_type_until(&["="]);
+            } else {
+                self.parse_type();
+            }
         }
         if !self.eat("=") {
             self.err(self.cur_span(), "expected `=` after a `let` pattern");
@@ -2143,12 +2665,109 @@ impl<'a> Parser<'a> {
                 });
                 self.take_elements(&elems, &from, span, stmts);
             }
+            other if self.editor => {
+                let whole = format!("__let{}", span.start);
+                let from = Expr::new(ExprKind::Ident(whole.clone()), span);
+                stmts.push(Stmt::Let {
+                    name: whole,
+                    mutable: false,
+                    ty: None,
+                    value: Some(value),
+                    span,
+                });
+                let mut names = Vec::new();
+                pattern_names(&other, &mut names);
+                for name in names {
+                    stmts.push(Stmt::Let {
+                        name,
+                        mutable: true,
+                        ty: None,
+                        value: Some(from.clone()),
+                        span,
+                    });
+                }
+            }
             _ => self.err(
                 span,
                 "this pattern may not match; add `else { .. }` or use `match`",
             ),
         }
         true
+    }
+
+    /// Names the lexer tagged as types or keywords can still be bindings.
+    fn at_editor_binding(&self) -> bool {
+        let Some(t) = self.peek() else {
+            return false;
+        };
+        let next = self.toks.get(self.pos + 1).map(|n| n.value.as_str());
+        let after = self.toks.get(self.pos + 2).map(|n| n.value.as_str());
+        matches!(
+            t.kind,
+            TokenKind::Type | TokenKind::ParamType | TokenKind::Keyword
+        ) && is_word_token(t)
+            && !matches!(
+                t.value.as_str(),
+                "return" | "break" | "continue" | "if" | "for" | "while" | "loop" | "match"
+            )
+            && matches!(next, Some("=") | Some(":"))
+            && !(next == Some("=") && matches!(after, Some(">") | Some("=")))
+            && !(next == Some(":") && after == Some(":"))
+    }
+
+    /// Editor-only statements: attributes, local constants and items declared
+    /// inside a block. Returns true when a whole statement was consumed.
+    fn parse_editor_stmt_prefix(&mut self, to: usize, stmts: &mut Vec<Stmt>) -> bool {
+        let Some(t) = self.peek() else {
+            return false;
+        };
+        if t.kind == TokenKind::Attribute {
+            self.bump();
+            return true;
+        }
+        let at = |p: &Self, n: usize| p.toks.get(p.pos + n).copied();
+        let word_at = |p: &Self, n: usize| at(p, n).is_some_and(is_word_token);
+        let val_at = |p: &Self, n: usize| at(p, n).map(|t| t.value.clone()).unwrap_or_default();
+        match t.value.as_str() {
+            "const" | "static" if word_at(self, 1) && val_at(self, 1) != "func" => {
+                self.bump();
+                self.eat("mut");
+                false
+            }
+            "use" | "import" if self.pos + 1 < to && val_at(self, 1) != "=" => {
+                self.bump();
+                let mut depth = 0i32;
+                let mut from = false;
+                while self.pos < to && (depth > 0 || !self.starts_line(self.pos)) {
+                    let tok = self.toks[self.pos];
+                    match tok.value.as_str() {
+                        ";" => {
+                            self.bump();
+                            break;
+                        }
+                        "{" => depth += 1,
+                        "}" => depth -= 1,
+                        "from" => from = true,
+                        _ if !from && is_word_token(tok) && tok.value != "as" => {
+                            let next = val_at(self, 1);
+                            if next != "::" && next != "as" {
+                                stmts.push(Stmt::Let {
+                                    name: tok.value.clone(),
+                                    mutable: false,
+                                    ty: None,
+                                    value: None,
+                                    span: span_of(tok),
+                                });
+                            }
+                        }
+                        _ => {}
+                    }
+                    self.bump();
+                }
+                true
+            }
+            _ => false,
+        }
     }
 
     fn take_elements(&mut self, elems: &[Pattern], from: &Expr, span: Span, stmts: &mut Vec<Stmt>) {
@@ -2194,7 +2813,15 @@ impl<'a> Parser<'a> {
         let name = self.expect_ident("binding name");
         // Optional `: Type` annotation (`mut doubled: Vec<i32> = ...`).
         let ty = if self.eat(":") {
+            let errors = self.errors.len();
             let ty = self.parse_type();
+            if self.editor
+                && !matches!(self.peek_val(), Some("=") | Some(";") | None)
+                && !self.starts_line(self.pos)
+            {
+                self.errors.truncate(errors);
+                self.skip_type_until(&["="]);
+            }
             if ty.has_named_lifetime() {
                 self.err(
                     start,
@@ -2600,6 +3227,41 @@ fn type_from_str(s: &str) -> Type {
 // The Pratt prefix parser may look behind a bang for legacy macro calls.
 // A keyword that introduces an expression has already been consumed: in
 // `if !(cond)` the bang belongs to the condition, never to a macro named if.
+/// Name of the struct literal that carries identifiers found in unreadable tokens.
+pub(crate) const MENTIONS: &str = "#mentions";
+
+fn pattern_names(pattern: &Pattern, out: &mut Vec<String>) {
+    match pattern {
+        Pattern::Ident(name) => out.push(name.clone()),
+        Pattern::Bind(name, inner) => {
+            out.push(name.clone());
+            pattern_names(inner, out);
+        }
+        Pattern::Fields { fields, .. } => {
+            for (_, inner) in fields {
+                pattern_names(inner, out);
+            }
+        }
+        Pattern::Or(all) | Pattern::Tuple(all) | Pattern::TupleStruct { elems: all, .. } => {
+            for inner in all {
+                pattern_names(inner, out);
+            }
+        }
+        Pattern::Literal(_) | Pattern::Wildcard | Pattern::Range { .. } => {}
+    }
+}
+
+fn is_word_token(t: &Token) -> bool {
+    !matches!(
+        t.kind,
+        TokenKind::String | TokenKind::InterpolatedString | TokenKind::Number
+    ) && t
+        .value
+        .chars()
+        .next()
+        .is_some_and(|c| c == '_' || c.is_alphabetic())
+}
+
 fn may_precede_macro_bang(t: &Token) -> bool {
     matches!(
         t.kind,

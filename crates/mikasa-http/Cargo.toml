@@ -2,7 +2,7 @@
 name = "mikasa-http"
 version = "0.1.0"
 edition = "2021"
-description = "The engine of @http: one pooled HTTPS client for the VM, JIT, AOT and precise projects"
+description = "The engine of @http: one pooled HTTPS client for the VM, JIT and AOT"
 license = "MIT OR Apache-2.0"
 
 [dependencies]

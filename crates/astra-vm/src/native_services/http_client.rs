@@ -1,5 +1,5 @@
 //! Operations 650 to 681: `@http` for the VM, the JIT and hosted AOT. The requests themselves are
-//! made by the `mikasa-http` crate, which precise projects use too.
+//! made by the `mikasa-http` crate.
 use super::{put, range, BAD_HANDLE, INVALID, TOO_SMALL};
 use mikasa_http::{HttpRequest, HttpResponse, HttpStream, NO_HEADER};
 use std::{collections::HashMap, ops::Range, path::Path};

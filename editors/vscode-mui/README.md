@@ -6,6 +6,8 @@ the two share conventions (and the same `mut`/bare bindings — **no `let`**).
 
 ## Features
 
+- **File icons** for `.mui`, `app.bundle`, `.scene`, `.graph` and `mocidad.project`.
+
 - **Syntax highlighting** (`syntaxes/mui.tmLanguage.json`) — `view`
   declarations, element tags (PascalCase), prop names, `${…}` interpolation,
   enum access (`FontStyle.Bold`), Mikasa keywords/types/operators, comments,

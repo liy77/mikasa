@@ -49,15 +49,13 @@ Example fixture: [path_example.mika](../examples/native/path_example.mika).
 `astra run`, `astra run --owned`, optional `astra jit`, and
 `astra native-services` share the gateway.
 
-## Rust-backed profiles
+## Rust-backed profile
 
 The ordinary generated-Rust backend shares the same lexical implementation
 for the text methods and predicates, via `mikasa run --backend rust`. Its `Path` class
 does not include the bank/Buffer Into methods, which are specific to Astra.
 The [text-only example](../examples/native/path_text_example.mika) is common
-to both. [Precise](en/precise-stdlib.md), when mapping `@path` to Rust std, uses Rust's
-borrowed `std::path::Path` and owned `PathBuf` API instead; it is not this
-static class facade.
+to both.
 
 ## Owned PathBuf values
 
@@ -96,6 +94,4 @@ func main() {
   Not a Rust move/borrow-compatible `PathBuf` or arbitrary OS-string API.
 
 The same ordinary Mikasa API uses shared lexical code in Astra and generated
-Rust; no path operation accesses files. _Precise_ uses the actual Rust
-`std::path::{Path, PathBuf, Component, Components}` and its ordinary
-ownership rules instead.
+Rust; no path operation accesses files.

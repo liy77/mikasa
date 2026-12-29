@@ -4,7 +4,7 @@
 
 The @c library loads a local shared C library through the operating system, binds explicitly declared scalar C signatures, and calls the actual exported native function. Use it for **trusted native code** whose ABI you already know. The library is not a sandbox. The separate [mikasa c-lib](mikasa-c-interop.md) command exports Mikasa functions for a C caller; this guide covers the opposite direction.
 
-## C ABI types in Rust-backed Mikasa and Precise
+## C ABI types in Rust-backed Mikasa
 
 Import exact target C types instead of assuming that C `char` is signed or
 that `long` is always 64-bit:
@@ -16,21 +16,14 @@ import { c_void, c_char, c_int, c_long, c_uint, CStr, CString } from @c
 The ordinary generated-Rust module exports `c_void`, `c_char`, `c_schar`, `c_uchar`, `c_short`,
 `c_ushort`, `c_int`, `c_uint`, `c_long`, `c_ulong`, `c_longlong`,
 `c_ulonglong`, `c_float`, `c_double`, `CStr` and `CString`. These are
-the real Rust `std::ffi` types, not integer handles. In a project using
-`syntax = "rust"`, for example:
-
-```mikasa
-import { c_void } from @c
-extern "C" func *mut c_void identity(p: *mut c_void) { return p }
-```
+the real Rust `std::ffi` types, not integer handles.
 
 A `c_void` pointer is an opaque raw address, not a Mikasa integer.
 Dereferencing it or invoking an unsafe foreign function still requires the
-appropriate Rust safety invariants. Precise uses Rust/Cargo; ordinary
-generated Rust also provides these named type imports. On the VM
+appropriate Rust safety invariants. On the VM
 and hosted AOT, `#[link]` declarations accept the same `c_` names without a
 type import, and an address is an `int`: see [any C signature](#any-c-signature).
-The regular Mikasa wrappers keep their existing int/f32/f64 value semantics. In [Precise](en/precise-stdlib.md), the Rust compiler resolves the public names of the entire std::ffi module; the scalar broker remains separate.
+The regular Mikasa wrappers keep their existing int/f32/f64 value semantics.
 
 ## Call a C function
 

@@ -13,7 +13,7 @@
 //!   the file that defines it
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tower_lsp::jsonrpc::Result;
 use tower_lsp::lsp_types::*;
@@ -40,6 +40,11 @@ impl Backend {
 
     async fn refresh_diagnostics(&self, uri: &Url) {
         let Some(doc) = self.docs.get(uri) else {
+            if crate::docs::is_mikasa_path(uri) {
+                self.client
+                    .publish_diagnostics(uri.clone(), Vec::new(), None)
+                    .await;
+            }
             return;
         };
         let mut diagnostics: Vec<Diagnostic> = doc
@@ -60,11 +65,10 @@ impl Backend {
         if let Ok(file_path) = uri.to_file_path() {
             let dir = file_path.parent().map(PathBuf::from).unwrap_or_default();
             for imp in &doc.parsed.imports {
-                let resolved = if std::path::Path::new(&imp.path).is_absolute() {
-                    PathBuf::from(&imp.path)
-                } else {
-                    dir.join(&imp.path)
-                };
+                if !is_file_import(imp) {
+                    continue;
+                }
+                let resolved = import_file(&dir, &imp.path);
                 if !resolved.exists() {
                     diagnostics.push(Diagnostic {
                         range: doc.span_to_range(imp.span),
@@ -123,9 +127,10 @@ impl LanguageServer for Backend {
     }
 
     async fn did_open(&self, params: DidOpenTextDocumentParams) {
-        let uri = params.text_document.uri;
-        self.docs.open(uri.clone(), params.text_document.text);
-        self.refresh_diagnostics(&uri).await;
+        let DidOpenTextDocumentParams { text_document: item } = params;
+        let shared = item.language_id == "mikasa" || crate::docs::is_mikasa_path(&item.uri);
+        self.docs.open(item.uri.clone(), item.text, shared);
+        self.refresh_diagnostics(&item.uri).await;
     }
 
     async fn did_change(&self, params: DidChangeTextDocumentParams) {
@@ -138,6 +143,9 @@ impl LanguageServer for Backend {
 
     async fn did_close(&self, params: DidCloseTextDocumentParams) {
         self.docs.close(&params.text_document.uri);
+        self.client
+            .publish_diagnostics(params.text_document.uri, Vec::new(), None)
+            .await;
     }
 
     async fn document_symbol(
@@ -147,6 +155,25 @@ impl LanguageServer for Backend {
         let Some(doc) = self.docs.get(&params.text_document.uri) else {
             return Ok(None);
         };
+        if doc.shared {
+            // One outline per `.mika` file is enough: only the views join it.
+            let views = doc
+                .parsed
+                .views
+                .iter()
+                .map(|view| {
+                    let mut s = symbol(
+                        view.name.clone(),
+                        Some("view".into()),
+                        SymbolKind::CLASS,
+                        doc.span_to_range(view.span),
+                    );
+                    s.selection_range = doc.span_to_range(name_span(&doc, view.span, &view.name));
+                    s
+                })
+                .collect();
+            return Ok(Some(DocumentSymbolResponse::Nested(views)));
+        }
         let mut symbols: Vec<DocumentSymbol> = Vec::new();
 
         if let Some(app) = &doc.parsed.app {
@@ -200,15 +227,40 @@ impl LanguageServer for Backend {
         let Some(word) = word_at(&doc, pos) else {
             return Ok(None);
         };
+        let text = doc.full_text();
+        let byte = doc.position_to_byte(pos);
+        let start = word_start(text, byte);
+        if doc.is_hidden(start) {
+            return Ok(None);
+        }
+        let head = &doc.code[..start];
+        let tail = &text[start + word.len()..];
 
         // 1) Widget.
         if let Some(w) = catalog::widget(&word) {
-            return Ok(Some(md_hover(format!(
+            let mut value = format!(
                 "**{}**{}\n\n{}",
                 w.name,
                 if w.container { " · container" } else { "" },
                 w.doc
+            );
+            if !w.props.is_empty() {
+                let props: Vec<String> = catalog::widget_props(w).map(|p| format!("`{p}`")).collect();
+                value.push_str(&format!("\n\n**Props:** {}", props.join(", ")));
+            }
+            return Ok(Some(md_hover(value)));
+        }
+        if let Some(view) = doc.parsed.views.iter().find(|v| v.name == word) {
+            return Ok(Some(md_hover(format!(
+                "```mui\n{}\n```\n\nView declared in this file.",
+                view_signature(view)
             ))));
+        }
+        // Enum member after `EnumType.`.
+        if let Some(owner) = enum_dot_before(head) {
+            if catalog::enum_members(&owner).is_some_and(|m| m.contains(&word.as_str())) {
+                return Ok(Some(md_hover(format!("`{owner}.{word}` — enum member"))));
+            }
         }
         // 2) Enum type.
         if let Some(members) = catalog::enum_members(&word) {
@@ -222,13 +274,45 @@ impl LanguageServer for Backend {
                     .join(", ")
             ))));
         }
-        // 3) Keyword.
-        if let Some((_, detail, doc_)) = catalog::MUI_KEYWORDS.iter().find(|(k, ..)| *k == word) {
-            return Ok(Some(md_hover(format!("```mui\n{detail}\n```\n\n{doc_}"))));
-        }
         // 4) Prop.
-        if let Some(d) = catalog::prop_doc(&word) {
-            return Ok(Some(md_hover(format!("**{word}** (prop)\n\n{d}"))));
+        let label = tail.trim_start_matches([' ', '\t']);
+        let is_label = label.starts_with(':') && !label.starts_with("::");
+        if is_label {
+            if let Some(owner) = arg_context(head).and_then(|ctx| catalog::widget(&ctx.element)) {
+                let known = catalog::prop_doc(&word);
+                let listed = catalog::widget_props(owner).any(|p| p == word)
+                    || catalog::COMMON_PROPS.contains(&word.as_str());
+                if known.is_some() || listed {
+                    let mut value = format!("**{word}** — `{}` prop", owner.name);
+                    if let Some(d) = known {
+                        value.push_str(&format!("\n\n{d}"));
+                    }
+                    if let Some(values) = catalog::prop_values(&word) {
+                        let values: Vec<String> = values.iter().map(|v| format!("`{v}`")).collect();
+                        value.push_str(&format!("\n\nValues: {}", values.join(", ")));
+                    }
+                    return Ok(Some(md_hover(value)));
+                }
+            }
+            if enclosing_block_owner(head).is_some_and(|o| o.eq_ignore_ascii_case("app")) {
+                if let Some((_, d)) = catalog::APP_FIELDS.iter().find(|(f, _)| *f == word) {
+                    return Ok(Some(md_hover(format!("**{word}** — App field\n\n{d}"))));
+                }
+            }
+        }
+        // 3) Keyword. The Mikasa server describes its own keywords in `.mika`.
+        if !doc.shared {
+            if let Some((_, detail, doc_)) =
+                catalog::MUI_KEYWORDS.iter().find(|(k, ..)| *k == word)
+            {
+                return Ok(Some(md_hover(format!("```mui\n{detail}\n```\n\n{doc_}"))));
+            }
+        } else if matches!(word.as_str(), "view" | "signal" | "computed" | "effect") {
+            if let Some((_, detail, doc_)) =
+                catalog::MUI_KEYWORDS.iter().find(|(k, ..)| *k == word)
+            {
+                return Ok(Some(md_hover(format!("```mui\n{detail}\n```\n\n{doc_}"))));
+            }
         }
         // 5) Imported component.
         for imp in &doc.parsed.imports {
@@ -244,7 +328,7 @@ impl LanguageServer for Backend {
         if let Some(widget_name) = ids.get(&word) {
             let props_summary = catalog::widget(widget_name)
                 .map(|w| {
-                    let mut ps: Vec<&str> = w.props.to_vec();
+                    let mut ps: Vec<&str> = catalog::widget_props(w).collect();
                     ps.truncate(6);
                     ps.iter()
                         .map(|p| format!("`{p}`"))
@@ -256,6 +340,11 @@ impl LanguageServer for Backend {
                 "**{word}** — `{widget_name}` widget reference (via `id: {word}`)\n\nProps: {props_summary}…"
             ))));
         }
+        if !doc.shared {
+            if let Some(state) = find_binding(&doc, &word, byte) {
+                return Ok(Some(md_hover(format!("```mui\n{}\n```", state.detail))));
+            }
+        }
         Ok(None)
     }
 
@@ -266,11 +355,21 @@ impl LanguageServer for Backend {
             return Ok(None);
         };
         let byte = doc.position_to_byte(pos);
-        let full = doc.full_text();
-        let before = &full[..byte.min(full.len())];
+        if doc.is_hidden(byte) {
+            return Ok(None);
+        }
+        let code = &doc.code[..byte];
+        let view = doc
+            .parsed
+            .views
+            .iter()
+            .find(|v| v.span.start as usize <= byte && byte <= v.span.end as usize);
+        if doc.shared && view.is_none() && enclosing_block_owner(code).is_none() {
+            return Ok(None);
+        }
 
         // a) `Ident.` completion — enum members or component-id props.
-        if let Some(ident) = enum_dot_before(before) {
+        if let Some(ident) = enum_dot_before(code) {
             if let Some(members) = catalog::enum_members(&ident) {
                 let items = members
                     .iter()
@@ -281,42 +380,80 @@ impl LanguageServer for Backend {
             // Component id declared via `id: varname` → offer that widget's props.
             let ids = collect_ids(&doc.parsed);
             if let Some(widget_name) = ids.get(&ident) {
-                let mut items: Vec<CompletionItem> = Vec::new();
-                if let Some(w) = catalog::widget(widget_name) {
-                    for p in w.props {
-                        items.push(prop_item(p));
-                    }
-                }
-                for p in catalog::COMMON_PROPS {
-                    items.push(prop_item(p));
-                }
+                let items = prop_names(widget_name)
+                    .into_iter()
+                    .map(|p| simple_item(p, CompletionItemKind::PROPERTY, catalog::prop_doc(p).unwrap_or("")))
+                    .collect();
                 return Ok(Some(CompletionResponse::Array(items)));
             }
+            return Ok(None);
         }
 
         // b) Inside an element's `( ... )` arg list.
-        if let Some(ctx) = arg_context(before) {
+        if let Some(ctx) = arg_context(code) {
+            let w = catalog::widget(&ctx.element);
+            let own = doc.parsed.views.iter().find(|v| v.name == ctx.element);
+            let imported = doc
+                .parsed
+                .imports
+                .iter()
+                .any(|i| i.kind == ImportKind::Mui && i.names.contains(&ctx.element));
+            if ctx.declares {
+                return Ok(None);
+            }
+            let custom = ctx.element.starts_with(char::is_uppercase);
+            if w.is_none() && own.is_none() && !imported && (!custom || doc.shared) {
+                if doc.shared {
+                    return Ok(None);
+                }
+                return Ok(Some(CompletionResponse::Array(binding_items(&doc, byte))));
+            }
+            if own.is_none() && imported && ctx.prop.is_none() {
+                if let Some(params) = imported_params(uri, &doc, &ctx.element) {
+                    let items = params
+                        .into_iter()
+                        .map(|(name, ty)| {
+                            let mut it = simple_item(&name, CompletionItemKind::PROPERTY, &ty);
+                            it.insert_text = Some(format!("{name}: "));
+                            it
+                        })
+                        .collect();
+                    return Ok(Some(CompletionResponse::Array(items)));
+                }
+            }
             match ctx.prop {
                 // value position: `prop: |`
                 Some(prop) => {
-                    return Ok(Some(CompletionResponse::Array(value_items(&prop))));
+                    let mut items = value_items(&prop);
+                    if !doc.shared {
+                        items.extend(binding_items(&doc, byte));
+                    }
+                    return Ok(Some(CompletionResponse::Array(items)));
                 }
                 // prop-name position.
                 None => {
-                    let w = catalog::widget(&ctx.element);
                     let mut items: Vec<CompletionItem> = Vec::new();
-                    if let Some(w) = w {
-                        for p in w.props {
-                            items.push(prop_item(p));
+                    if let Some(own) = own {
+                        for p in &own.params {
+                            let mut it = simple_item(
+                                &p.name,
+                                CompletionItemKind::PROPERTY,
+                                p.ty.as_deref().unwrap_or(""),
+                            );
+                            it.insert_text = Some(format!("{}: ", p.name));
+                            items.push(it);
                         }
+                    } else {
+                        items.extend(prop_names(&ctx.element).into_iter().map(prop_item));
                     }
-                    for p in catalog::COMMON_PROPS {
-                        items.push(prop_item(p));
+                    if !doc.shared && w.is_some_and(|w| w.positional) && !ctx.has_previous {
+                        items.extend(binding_items(&doc, byte));
                     }
                     return Ok(Some(CompletionResponse::Array(items)));
                 }
             }
         }
+        let before = code;
 
         // c) Inside `App() { ... }` → app fields.
         if enclosing_block_owner(before)
@@ -335,9 +472,24 @@ impl LanguageServer for Backend {
         }
 
         // d) Element / statement position: widgets + imported components + kw.
+        if doc.shared && view.is_none() {
+            return Ok(None);
+        }
         let mut items: Vec<CompletionItem> = Vec::new();
         for w in catalog::WIDGETS {
             items.push(widget_item(w));
+        }
+        for v in &doc.parsed.views {
+            if view.is_some_and(|current| current.name == v.name) {
+                continue;
+            }
+            let mut it = simple_item(&v.name, CompletionItemKind::CLASS, &view_signature(v));
+            it.insert_text = Some(format!("{}($0)", v.name));
+            it.insert_text_format = Some(InsertTextFormat::SNIPPET);
+            items.push(it);
+        }
+        if !doc.shared {
+            items.extend(binding_items(&doc, byte));
         }
         for imp in &doc.parsed.imports {
             if imp.kind == ImportKind::Mui {
@@ -354,6 +506,9 @@ impl LanguageServer for Backend {
             }
         }
         for (kw, detail, d) in catalog::MUI_KEYWORDS {
+            if doc.shared && !matches!(*kw, "signal" | "computed" | "effect") {
+                continue;
+            }
             let mut it = simple_item(kw, CompletionItemKind::KEYWORD, d);
             it.detail = Some((*detail).to_string());
             items.push(it);
@@ -379,32 +534,50 @@ impl LanguageServer for Backend {
         };
         let dir = file_path.parent().map(PathBuf::from).unwrap_or_default();
 
-        // The word is either an imported name (jump to the file) or it sits on
-        // an import line (jump to the path).
-        let target_path = doc.parsed.imports.iter().find_map(|imp| {
-            let on_this_import =
-                imp.names.iter().any(|n| n == &word) || imp.path.contains(&word) || word == "from";
-            if on_this_import {
-                let p = if std::path::Path::new(&imp.path).is_absolute() {
-                    PathBuf::from(&imp.path)
-                } else {
-                    dir.join(&imp.path)
-                };
-                Some(p)
-            } else {
-                None
+        let byte = doc.position_to_byte(pos);
+        if let Some(view) = doc.parsed.views.iter().find(|v| v.name == word) {
+            return Ok(Some(GotoDefinitionResponse::Scalar(Location {
+                uri: uri.clone(),
+                range: doc.span_to_range(name_span(&doc, view.span, &view.name)),
+            })));
+        }
+        if !doc.shared {
+            if let Some(state) = find_binding(&doc, &word, byte) {
+                return Ok(Some(GotoDefinitionResponse::Scalar(Location {
+                    uri: uri.clone(),
+                    range: doc.span_to_range(state.span),
+                })));
             }
+        }
+        // The word is either an imported name or sits on the import itself.
+        let target = doc.parsed.imports.iter().find(|imp| {
+            is_file_import(imp)
+                && (!doc.shared || imp.kind == ImportKind::Mui)
+                && (imp.names.contains(&word)
+                    || (imp.span.start as usize <= byte && byte <= imp.span.end as usize))
         });
-
-        let Some(path) = target_path else {
+        let Some(imp) = target else {
             return Ok(None);
         };
+        let path = import_file(&dir, &imp.path);
+        if !path.is_file() {
+            return Ok(None);
+        }
         let Ok(target_uri) = Url::from_file_path(&path) else {
             return Ok(None);
         };
+        let range = (imp.kind == ImportKind::Mui)
+            .then(|| std::fs::read_to_string(&path).ok())
+            .flatten()
+            .and_then(|text| {
+                let other = Document::new(text);
+                let view = other.parsed.views.iter().find(|v| v.name == word)?;
+                Some(other.span_to_range(name_span(&other, view.span, &view.name)))
+            })
+            .unwrap_or_default();
         let loc = Location {
             uri: target_uri,
-            range: Range::new(Position::new(0, 0), Position::new(0, 0)),
+            range,
         };
         Ok(Some(GotoDefinitionResponse::Scalar(loc)))
     }
@@ -439,6 +612,184 @@ impl LanguageServer for Backend {
             ..Default::default()
         }])
     }
+}
+
+// ---- document helpers ----
+
+fn is_file_import(imp: &mui_syntax::ast::Import) -> bool {
+    !imp.path.is_empty() && Path::new(&imp.path).extension().is_some()
+}
+
+fn import_file(dir: &Path, path: &str) -> PathBuf {
+    let p = Path::new(path);
+    if p.is_absolute() {
+        p.to_path_buf()
+    } else {
+        dir.join(p)
+    }
+}
+
+fn imported_params(uri: &Url, doc: &Document, name: &str) -> Option<Vec<(String, String)>> {
+    let imp = doc
+        .parsed
+        .imports
+        .iter()
+        .find(|i| i.kind == ImportKind::Mui && i.names.iter().any(|n| n == name))?;
+    let file = uri.to_file_path().ok()?;
+    let text = std::fs::read_to_string(import_file(file.parent()?, &imp.path)).ok()?;
+    let other = Document::new(text);
+    let view = other.parsed.views.iter().find(|v| v.name == name)?;
+    Some(
+        view.params
+            .iter()
+            .map(|p| (p.name.clone(), p.ty.clone().unwrap_or_default()))
+            .collect(),
+    )
+}
+
+fn view_signature(view: &mui_syntax::ast::View) -> String {
+    let params: Vec<String> = view
+        .params
+        .iter()
+        .map(|p| match &p.ty {
+            Some(ty) if !ty.is_empty() => format!("{}: {ty}", p.name),
+            _ => p.name.clone(),
+        })
+        .collect();
+    format!("view {}({})", view.name, params.join(", "))
+}
+
+/// The span of the first whole-word `name` inside `within`.
+fn name_span(doc: &Document, within: mikasa_syntax::ast::Span, name: &str) -> mikasa_syntax::ast::Span {
+    let text = doc.full_text();
+    let Some(slice) = text.get(within.start as usize..within.end as usize) else {
+        return within;
+    };
+    let word = |c: char| c == '_' || c.is_alphanumeric();
+    slice
+        .match_indices(name)
+        .map(|(i, _)| i)
+        .find(|&i| {
+            !slice[..i].chars().next_back().is_some_and(word)
+                && !slice[i + name.len()..].chars().next().is_some_and(word)
+        })
+        .map_or(within, |i| {
+            let at = within.start + i as u32;
+            mikasa_syntax::ast::Span::new(at, at + name.len() as u32)
+        })
+}
+
+struct Binding {
+    name: String,
+    detail: String,
+    span: mikasa_syntax::ast::Span,
+}
+
+/// Parameters and state declared by the view around `at`.
+fn bindings_at(doc: &Document, at: usize) -> Vec<Binding> {
+    let Some(view) = doc
+        .parsed
+        .views
+        .iter()
+        .find(|v| v.span.start as usize <= at && at <= v.span.end as usize)
+    else {
+        return Vec::new();
+    };
+    let text = doc.full_text();
+    let mut out: Vec<Binding> = view
+        .params
+        .iter()
+        .map(|p| Binding {
+            name: p.name.clone(),
+            detail: match &p.ty {
+                Some(ty) if !ty.is_empty() => format!("{}: {ty}", p.name),
+                _ => p.name.clone(),
+            },
+            span: name_span(doc, p.span, &p.name),
+        })
+        .collect();
+    collect_lets(doc, text, &view.body, at, &mut out);
+    out
+}
+
+fn collect_lets(doc: &Document, text: &str, nodes: &[Node], at: usize, out: &mut Vec<Binding>) {
+    let inside = |s: mikasa_syntax::ast::Span| s.start as usize <= at && at <= s.end as usize;
+    for node in nodes {
+        match node {
+            Node::Let { name, span, .. } => {
+                let source = text
+                    .get(span.start as usize..span.end as usize)
+                    .unwrap_or(name);
+                let detail = source.lines().next().unwrap_or(name).trim().to_string();
+                out.push(Binding {
+                    name: name.clone(),
+                    detail,
+                    span: name_span(doc, *span, name),
+                });
+            }
+            Node::Element(e) if inside(e.span) => collect_lets(doc, text, &e.children, at, out),
+            Node::If {
+                then, els, span, ..
+            } if inside(*span) => {
+                collect_lets(doc, text, then, at, out);
+                if let Some(els) = els {
+                    collect_lets(doc, text, els, at, out);
+                }
+            }
+            Node::For {
+                pattern,
+                body,
+                span,
+                ..
+            } if inside(*span) => {
+                if !pattern.is_empty() && pattern.chars().all(|c| c == '_' || c.is_alphanumeric()) {
+                    out.push(Binding {
+                        name: pattern.clone(),
+                        detail: format!("for {pattern}"),
+                        span: name_span(doc, *span, pattern),
+                    });
+                }
+                collect_lets(doc, text, body, at, out);
+            }
+            Node::Match { arms, span, .. } if inside(*span) => {
+                for arm in arms.iter().filter(|a| inside(a.span)) {
+                    collect_lets(doc, text, &arm.body, at, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn find_binding(doc: &Document, name: &str, at: usize) -> Option<Binding> {
+    bindings_at(doc, at).into_iter().rev().find(|b| b.name == name)
+}
+
+fn binding_items(doc: &Document, at: usize) -> Vec<CompletionItem> {
+    bindings_at(doc, at)
+        .into_iter()
+        .map(|b| simple_item(&b.name, CompletionItemKind::VARIABLE, &b.detail))
+        .collect()
+}
+
+fn prop_names(widget: &str) -> Vec<&'static str> {
+    let mut out: Vec<&'static str> = Vec::new();
+    let own: Vec<&str> = catalog::widget(widget).map(|w| catalog::widget_props(w).collect()).unwrap_or_default();
+    for p in own.iter().chain(catalog::COMMON_PROPS) {
+        if !out.contains(p) {
+            out.push(p);
+        }
+    }
+    out
+}
+
+fn word_start(text: &str, byte: usize) -> usize {
+    let bytes = text.as_bytes();
+    let mut start = byte;
+    while start > 0 && (bytes[start - 1].is_ascii_alphanumeric() || bytes[start - 1] == b'_') {
+        start -= 1;
+    }
+    start
 }
 
 // ---- completion-item builders ----
@@ -553,7 +904,7 @@ fn snippet_item(snippet: &str, detail: &str) -> CompletionItem {
 fn symbol(name: String, detail: Option<String>, kind: SymbolKind, range: Range) -> DocumentSymbol {
     #[allow(deprecated)]
     DocumentSymbol {
-        name,
+        name: if name.trim().is_empty() { "?".into() } else { name },
         detail,
         kind,
         tags: None,
@@ -616,6 +967,8 @@ struct ArgCtx {
     element: String,
     /// `Some(prop)` when the cursor is in the value position `prop: |`.
     prop: Option<String>,
+    has_previous: bool,
+    declares: bool,
 }
 
 /// If the cursor sits inside an element's `( ... )` arg list, returns the
@@ -671,9 +1024,13 @@ fn arg_context(before: &str) -> Option<ArgCtx> {
     // Value position when the current arg contains a top-level `:` that isn't
     // part of `::`.
     let prop = top_level_colon_prop(cur);
+    let pre = pre.trim_end();
+    let declares = pre[..pre.len() - name.len()].trim_end().ends_with("view");
     Some(ArgCtx {
         element: name,
         prop,
+        has_previous: arg_start > 0,
+        declares,
     })
 }
 
@@ -843,9 +1200,10 @@ fn scan_colors(doc: &Document) -> Vec<ColorInformation> {
                 continue;
             }
         }
-        // rgba( ... ) / rgb( ... )
-        if (text[i..].starts_with("rgba(") || text[i..].starts_with("rgb("))
-            && (i == 0 || !(bytes[i - 1] as char).is_alphanumeric())
+        // rgba( ... ) / rgb( ... ). `i` may sit inside a multibyte character.
+        if c == b'r'
+            && (bytes[i..].starts_with(b"rgba(") || bytes[i..].starts_with(b"rgb("))
+            && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'))
         {
             if let Some(close) = text[i..].find(')') {
                 let end = i + close + 1;
@@ -1012,6 +1370,20 @@ mod tests {
             enclosing_block_owner("view Main() {\n  Stack() {\n    ").as_deref(),
             Some("Stack")
         );
+    }
+
+    #[test]
+    fn colors_are_found_after_non_ascii_text() {
+        let doc = Document::new(
+            "// véu #111c22\nview Main() {\n  Text(\"ação → saída\", color: #c8d6ff, tint: rgba(0, 0, 0, 0.5))\n}\n"
+                .into(),
+        );
+        let colors = scan_colors(&doc);
+        assert_eq!(colors.len(), 2);
+        assert_eq!(colors[0].range.start.line, 2);
+        let line = "// —\nText(\"ã\", color: #ffffff)";
+        let doc = Document::new(line.into());
+        assert_eq!(scan_colors(&doc)[0].range.start.character, 17);
     }
 
     #[test]
