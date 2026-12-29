@@ -50,6 +50,7 @@ pub mod reflect;
 mod run_cache;
 mod rust_only_concurrency;
 pub mod script_args;
+pub mod service_host;
 pub mod source_packages;
 mod stdin_peek;
 pub mod stdlib;

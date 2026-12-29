@@ -211,6 +211,8 @@ impl Handles {
                 11 => r.total_millis(),
                 12 => r.winner(),
                 13 => r.tool_count(),
+                15 => r.request_quota().map_or(BAD, |q| q.0 as i64),
+                16 => r.request_quota().map_or(BAD, |q| q.1 as i64),
                 _ => BAD,
             },
             Item::Stream(s, _) => match field {

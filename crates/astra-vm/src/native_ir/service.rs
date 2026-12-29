@@ -139,6 +139,23 @@ impl Gateway {
         op.byte_cost(args, live)
     }
 
+    pub(crate) fn detach(
+        &mut self,
+        op: i64,
+        args: [i64; 4],
+    ) -> Option<crate::native_services::Detached> {
+        let bank = self.bank.as_ref()?;
+        self.services.as_mut()?.detach(op, args, bank)
+    }
+    pub(crate) fn attach(&mut self, done: crate::native_services::Finished) -> i64 {
+        self.services
+            .get_or_insert_with(Default::default)
+            .attach(done)
+    }
+    /// The whole byte bank, for runtimes that copy into it in bulk.
+    pub(crate) fn bank_mut(&mut self) -> &mut [u8] {
+        self.bank.get_or_insert_with(|| vec![0; CAPACITY])
+    }
     pub(crate) fn decode_utf8(&mut self, offset: i64, len: i64) -> Result<String, String> {
         if len > 65536 {
             return Err("Buffer: UTF-8 conversion exceeds 65536 bytes".into());

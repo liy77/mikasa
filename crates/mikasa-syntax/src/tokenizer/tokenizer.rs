@@ -336,8 +336,6 @@ pub struct Tokenizer {
     // Byte offsets just after each physical newline in this logical line.
     // Location queries must never rescan the prefix for each token.
     newline_ends: Vec<usize>,
-    // Legacy lookahead uses a character ordinal, even after multibyte text.
-    // Reuse the last seek rather than restarting at the beginning each time.
     chunk_line: isize,
     chunk_column: usize,
     chunk_offset: usize,
@@ -2325,16 +2323,11 @@ impl Tokenizer {
     }
 
     fn peek(&mut self) -> char {
-        // `chunk_column` is a byte offset, so step over the whole current
-        // scalar instead of counting characters from the start of the chunk.
-        let mut next = self.chunk_column + 1;
-        if next >= self.chunk.len() {
-            return '\0';
-        }
-        while !self.chunk.is_char_boundary(next) {
-            next += 1;
-        }
-        self.chunk[next..].chars().next().unwrap_or_default()
+        // `chunk_column` is a byte offset.
+        self.chunk
+            .get(self.chunk_column..)
+            .and_then(|rest| rest.chars().nth(1))
+            .unwrap_or_default()
     }
 }
 

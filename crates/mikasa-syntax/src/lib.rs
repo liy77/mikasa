@@ -39,6 +39,7 @@ pub mod invariants;
 pub mod lexicon;
 pub mod link;
 pub mod macros;
+pub mod module_access;
 pub mod named_imports;
 pub mod old_names;
 pub mod portable_data;

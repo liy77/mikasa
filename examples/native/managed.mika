@@ -1,0 +1,31 @@
+// mikasa run --backend managed examples/native/managed.mika
+import { spawn_with, join } from @sync
+
+class Counter {
+    total: int
+
+    Counter() { self.total = 0 }
+
+    void add(mut self, n: int) { self.total += n }
+}
+
+func int doubled(n: int) { return n * 2 }
+
+func main() {
+    mut c = Counter::new()
+    shared = c
+    c.add(2)
+    println(shared.total)
+    names = ["  Ana ", "Bia"]
+    clean = names.map(|n| n.trim().to_uppercase())
+    println(clean.join(", "))
+    println("moonfall".find("fall"))
+    println(join(spawn_with(21, doubled)))
+    user = json { "name": "Ana", "age": 30 }
+    println(user["name"])
+}
+
+test "managed values" {
+    assert " a ".trim() == "a"
+    assert [1, 2, 3].filter(|n| n > 1).len() == 2
+}

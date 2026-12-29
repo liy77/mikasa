@@ -811,6 +811,7 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "Shadow3D",
                 "DesktopGlass",
                 "desktop_glass",
+                "UiHost",
                 "SignalBridge",
                 "SignalRead",
                 "SignalText",

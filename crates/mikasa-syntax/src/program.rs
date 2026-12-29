@@ -201,13 +201,8 @@ pub fn parse_native_program(source: &str) -> Program {
     parse_program_mode(source, true, false)
 }
 
-/// Import names provided directly by the managed AOT runtime.
-pub const MANAGED_LIBRARIES: &[&str] = &[
-    "json", "fs", "os", "time", "thread", "process", "http", "regex", "crypto", "url", "html",
-    "ffi", "ui", "ai",
-];
-
-/// Preserve managed library names before native aliases are resolved.
+/// Parse for the managed AOT profile. Built-in imports keep a leading `@`
+/// followed by their stable module identity, so they never collide with files.
 pub fn parse_managed_program(source: &str) -> Program {
     parse_program_mode(source, true, true)
 }
@@ -257,14 +252,26 @@ fn parse_program_mode(source: &str, native_async: bool, managed: bool) -> Progra
                 }
             };
             let text = links.source.as_ref();
-            let mut program = parse_tokens_mode(
-                text,
-                Tokenizer::new(text.to_owned()).into_tokens(),
-                false,
-                native_async,
-                false,
-                managed,
-            );
+            let tokens = if managed {
+                let mut tokens: Vec<Token> = Tokenizer::source_tokens(text)
+                    .map(|(mut token, range)| {
+                        if let Some(info) = &mut token.location_data {
+                            info.range = (range.start, range.end);
+                        }
+                        token
+                    })
+                    .collect();
+                crate::module_access::lower(&mut tokens);
+                tokens
+            } else {
+                Tokenizer::new(text.to_owned()).into_tokens()
+            };
+            let parse = || parse_tokens_mode(text, tokens, false, native_async, false, managed);
+            let mut program = if managed {
+                expr::with_line_statements(parse)
+            } else {
+                parse()
+            };
             // Managed codegen resolves each alias in the importing module's scope.
             if !managed {
                 crate::import_aliases::lower_flat(&mut program);
@@ -948,13 +955,12 @@ impl ItemParser {
             }
         }
         if self.managed && path.starts_with('@') {
-            if MANAGED_LIBRARIES.contains(&&path[1..]) {
-                path.remove(0);
-            } else {
-                self.errors.push(ProgramError {
+            match crate::builtin_imports::resolve(&path) {
+                Some(module) => path = format!("@{module}"),
+                None => self.errors.push(ProgramError {
                     span,
-                    message: format!("unknown managed library: {path}"),
-                });
+                    message: crate::builtin_imports::unknown_message(&path),
+                }),
             }
         } else if path.starts_with('@')
             && crate::builtin_imports::cargo_adapter_alias(&path).is_none()

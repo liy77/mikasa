@@ -687,8 +687,7 @@ impl<'a> Parser<'a> {
             if self.editor && matches!(op, "(" | "[" | "*" | "-") && self.starts_line(self.pos) {
                 break;
             }
-            // A tuple or list on the next statement line is not a call or an index.
-            if matches!(op, "(" | "[") && self.line_starts.get(self.pos) == Some(&true) {
+            if matches!(op, "(" | "[") && line_statements() && self.starts_line(self.pos) {
                 break;
             }
             // Postfix: call, index, member, path/turbofish.
@@ -1008,8 +1007,8 @@ impl<'a> Parser<'a> {
     /// The closing index of the bracket at `idx`.
     fn closing_bracket(&self, idx: usize) -> usize {
         let mut depth = 0i32;
-        for (i, token) in self.toks.iter().enumerate().skip(idx) {
-            match token.value.as_str() {
+        for i in idx..self.toks.len() {
+            match self.toks[i].value.as_str() {
                 "(" | "[" | "{" => depth += 1,
                 ")" | "]" | "}" => {
                     depth -= 1;
@@ -1780,14 +1779,15 @@ impl<'a> Parser<'a> {
     fn ternary_colon_ahead(&self) -> bool {
         let mut depth = 0i32;
         let mut i = self.pos + 1;
-        if self.editor && self.pos + 1 < self.toks.len() && self.starts_line(self.pos + 1) {
+        let lines = self.editor || line_statements();
+        if lines && self.pos + 1 < self.toks.len() && self.starts_line(self.pos + 1) {
             return false;
         }
         while let Some(t) = self.toks.get(i) {
             if matches!(t.kind, TokenKind::Newline | TokenKind::Eof) {
                 return false;
             }
-            if self.editor && depth == 0 && i > self.pos + 1 && self.starts_line(i) {
+            if lines && depth == 0 && i > self.pos + 1 && self.starts_line(i) {
                 // A multiline ternary usually breaks before `:` or after `?`.
                 if t.value != ":" {
                     return false;
@@ -3394,6 +3394,22 @@ fn may_precede_macro_bang(t: &Token) -> bool {
         t.value.as_str(),
         "if" | "while" | "guard" | "return" | "yield"
     )
+}
+
+thread_local! {
+    static LINE_STATEMENTS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+fn line_statements() -> bool {
+    LINE_STATEMENTS.with(|l| l.get())
+}
+
+/// Parses with line breaks ending calls and `?` expressions.
+pub(crate) fn with_line_statements<T>(parse: impl FnOnce() -> T) -> T {
+    let before = LINE_STATEMENTS.with(|l| l.replace(true));
+    let out = parse();
+    LINE_STATEMENTS.with(|l| l.set(before));
+    out
 }
 
 fn span_of(t: &Token) -> Span {

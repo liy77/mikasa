@@ -352,6 +352,14 @@ impl TlsStream {
 }
 
 impl TlsState {
+    pub(super) fn http_request(&self, id: i64) -> Option<mikasa_http::HttpRequest> {
+        self.http.request_copy(id)
+    }
+
+    pub(super) fn http_keep(&mut self, response: mikasa_http::HttpResponse) -> i64 {
+        self.http.keep(response)
+    }
+
     pub(super) fn http_summary(&self, id: i64) -> Option<[i64; 3]> {
         self.http.summary(id)
     }

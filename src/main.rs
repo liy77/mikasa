@@ -363,6 +363,8 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .help("Build browser package <name>_web/ for a MocidaUI file"))
             .arg(target_flag("Native windows-x86_64/linux-x86_64, or an object for ios-arm64/ios-simulator-arm64/macos-arm64/linux-arm64/android-arm64/freebsd-arm64/netbsd-arm64/openbsd-arm64; napi addon; Rust target with --backend rust"))
             .arg(Arg::new("max-bytes").long("max-bytes").value_name("BYTES").value_parser(clap::value_parser!(u64).range(1..)).help("Refuse native executable exceeding this size"))
+            .arg(Arg::new("gui").long("gui").action(clap::ArgAction::SetTrue)
+                .help("Build a Windows GUI executable without a console (--backend managed)"))
             .arg(Arg::new("locked").long("locked").action(clap::ArgAction::SetTrue).help("Verify native source lock"))
             .arg(Arg::new("lockfile").long("lockfile").requires("locked").value_name("FILE").value_parser(clap::value_parser!(path::PathBuf)))
             .arg(Arg::new("verbose").short('V').long("verbose")
@@ -450,7 +452,9 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("list").long("list").action(clap::ArgAction::SetTrue)
                 .help("List test names without running them"))
             .arg(Arg::new("cases").long("cases").value_name("N").default_value("16")
-                .help("Number of seeds for a property test")))
+                .help("Number of seeds for a property test"))
+            .arg(Arg::new("backend").long("backend").value_parser(["managed"])
+                .help("Run the tests as managed AOT code")))
         .subcommand(ClapCommand::new("check")
             .about("Check source syntax, imports, and warnings without compiling")
             .arg(Arg::new("input")
@@ -510,7 +514,7 @@ fn native_lock_command() -> ClapCommand {
 fn backend_flag() -> Arg {
     Arg::new("backend")
         .long("backend")
-        .value_parser(["native", "vm", "jit", "rust"])
+        .value_parser(["native", "managed", "vm", "jit", "rust"])
         .help("Execution backend (default: native); --jit is short for --backend jit")
 }
 
@@ -1143,7 +1147,39 @@ fn doctor() -> i32 {
     i32::from(result.is_err())
 }
 
+fn run_managed(
+    mode: mikasa_managed::Mode,
+    input: &path::Path,
+    output: Option<&path::Path>,
+    args: Vec<String>,
+) -> i32 {
+    let exe = env::current_exe().unwrap_or_else(|error| fail(error));
+    let sibling = exe.with_file_name("mikasa-managed.exe");
+    let stub = if sibling.is_file() { sibling } else { exe };
+    mikasa_managed::drive(mode, input, output, &stub, args).unwrap_or_else(|error| fail(error))
+}
+
+/// A managed program built on top of this executable runs instead of the CLI.
+fn packed_managed() -> Option<i32> {
+    use std::io::{Read, Seek, SeekFrom};
+    if !mikasa_managed::supported() {
+        return None;
+    }
+    let exe = env::current_exe().ok()?;
+    let mut file = fs::File::open(&exe).ok()?;
+    let mut tail = [0u8; 8];
+    file.seek(SeekFrom::End(-8)).ok()?;
+    file.read_exact(&mut tail).ok()?;
+    if &tail != mikasa_managed::abi::MAGIC {
+        return None;
+    }
+    mikasa_managed::run_packed(&fs::read(&exe).ok()?)
+}
+
 fn main() -> std::process::ExitCode {
+    if let Some(status) = packed_managed() {
+        std::process::exit(status);
+    }
     let mut argv: Vec<_> = env::args_os().collect();
     // Windows cannot set the child argv[0] through Command; the SDK frontend
     // passes its original display name once so help/usage stays canonical.
@@ -1577,6 +1613,17 @@ async fn compiler_main(matches: clap::ArgMatches) {
             let explicit = args.get_one::<String>("input").map(path::Path::new);
             let project = project(explicit);
             let input = project.input(explicit, "main.mika");
+            if args.get_one::<String>("backend").is_some() {
+                if args.get_one::<String>("filter").is_some() || args.get_flag("list") {
+                    fail("--backend managed runs every test; FILTER and --list are not supported");
+                }
+                std::process::exit(run_managed(
+                    mikasa_managed::Mode::Test,
+                    &input,
+                    None,
+                    Vec::new(),
+                ));
+            }
             let cases = args
                 .get_one::<String>("cases")
                 .and_then(|value| value.parse().ok())
@@ -1771,6 +1818,9 @@ async fn compiler_main(matches: clap::ArgMatches) {
             "native"
         }
     });
+    if backend != "managed" && sub.is_some_and(|sub| flag(sub, "gui")) {
+        fail("--gui requires --backend managed");
+    }
     if ui
         && option(&matches, sub, "target").is_some_and(|target| {
             astra_vm::native_cli::BUILD_TARGETS.contains(&target) && target.ends_with("arm64")
@@ -1835,6 +1885,31 @@ async fn compiler_main(matches: clap::ArgMatches) {
         }
         if flag(sub, "owned") {
             fail("--owned requires --backend vm");
+        }
+        if backend == "managed" {
+            if explicit_target.is_some() || services || native_build_flags {
+                fail("managed AOT does not accept native targets, --locked, --max-bytes or service flags");
+            }
+            if run {
+                if explicit_output.is_some() {
+                    fail("managed run does not create output; use mikasa build --backend managed");
+                }
+                std::process::exit(run_managed(mikasa_managed::Mode::Run, &input, None, args));
+            }
+            let output = backend_output(&project, &input, explicit_output, "exe");
+            fs::create_dir_all(output.parent().unwrap_or(path::Path::new(".")))
+                .unwrap_or_else(|error| fail(error));
+            let mode = if flag(sub, "gui") {
+                mikasa_managed::Mode::BuildGui
+            } else {
+                mikasa_managed::Mode::Build
+            };
+            let status = run_managed(mode, &input, Some(&output), Vec::new());
+            if status != 0 {
+                std::process::exit(status);
+            }
+            println!("compiled: {}", output.display());
+            return;
         }
         if backend == "jit" {
             if !run

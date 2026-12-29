@@ -1,0 +1,73 @@
+# Managed AOT backend
+
+[Português (Brasil)](../pt-br/managed-aot.md) · [Repository reference](../managed-aot.md).
+
+`--backend managed` compiles a Mikasa program to x86-64 machine code with a garbage-collected runtime. It supports classes, closures, collections, `json`, threads and the standard library modules. It currently targets Windows x64.
+
+```sh
+mikasa run --backend managed app.mika -- first second
+mikasa build --backend managed app.mika -o app.exe
+mikasa build --backend managed --gui app.mika -o app.exe
+mikasa test --backend managed app.mika
+```
+
+Set `backend` to `managed` in the `$runtime` section of `properties.kson` to use it for `run` and `build`. `--gui` builds an executable that opens no console. The standalone `mikasa-managed` tool offers the same commands: `run`, `test`, `build`, `build-gui` and `build-tests`.
+
+## Values
+
+- Class instances and `Vec`s are shared references. Mutating a copy taken from a field or a `Vec` changes the original. `clone()` makes a shallow copy.
+- Strings are immutable. `find` and `slice` use byte offsets, and `find` returns -1 when nothing matches.
+- Closures such as `|n| n * 2` capture their surroundings and can be passed to `map`, `filter` and `sort_by`.
+- `json` values are read with `value["key"]`.
+- Unknown free functions are compile errors. Class methods are resolved when they run, so a misspelled method fails at run time.
+- `requires` and `ensures` contracts are checked at run time.
+
+## Built-in methods
+
+| Type | Methods |
+| --- | --- |
+| string | `trim`, `trim_start`, `trim_end`, `find`, `slice`, `replace`, `lines`, `chars`, `contains`, `starts_with`, `ends_with`, `to_lowercase`, `to_uppercase`, `byte_at`, `byte_len` |
+| Vec | `push`, `pop`, `insert`, `remove`, `clear`, `map`, `filter`, `sort_by`, `sorted`, `join` |
+| Option, Result | `is_some`, `is_none`, `is_ok`, `is_err`, `unwrap`, `unwrap_or` |
+| float | `abs`, `sqrt`, `round`, `floor`, `ceil`, `sin`, `cos`, `atan2` |
+
+## Threads and callbacks
+
+`spawn(worker)` and `spawn_with(input, worker)` from `@sync` start a thread, and `join(handle)` returns its result. Calls into C through `@c` release the runtime, so other threads keep running during long native calls.
+
+`callback(handler)` returns the address of a C function that calls `handler` with the first six integer arguments and returns its `int` result. A program can create at most 32 callbacks.
+
+```mika
+import { callback } from @sync
+
+func int on_window(window: int, _b: int, _c: int, _d: int, _e: int, _f: int) { return 1 }
+
+func main() {
+    address = callback(on_window)
+    println(address != 0)
+}
+```
+
+## Buffers and native memory
+
+`buffer.copy_to_address(address, index, count)` copies `count` bytes from `index` in the `Buffer` to a native address. `copy_from_address(address, index, count)` copies the other way. The address must point to at least `count` valid bytes.
+
+## In-process windows
+
+`UiHost` from `@uikit` drives a MocidaUI document inside the same process. It loads `mui_host.dll` next to the executable, or the file named by `MUI_HOST_LIB`.
+
+```mika
+import { UiHost } from @uikit
+
+func main() {
+    window = UiHost::open("app.mui", false)
+    if !window.valid() { println(window.error()); return }
+    while window.next() {
+        window.set_i32("count", window.get_i32("count") + 1)
+    }
+}
+```
+
+`next()` waits for the next tick and returns false once the window closes. `get` and `set` handle text signals, `get_i32` and `set_i32` integer signals, and `keep_animating()` asks for another tick. The library exports `mui_host_start`, `mui_host_next`, `mui_host_get_i32`, `mui_host_set_i32`, `mui_host_get`, `mui_host_set`, `mui_host_animate` and `mui_host_error`.
+
+See the [runnable example](../../examples/native/managed.mika).
