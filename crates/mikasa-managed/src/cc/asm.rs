@@ -5,15 +5,11 @@ pub struct R(pub u8);
 pub const RAX: R = R(0);
 pub const RCX: R = R(1);
 pub const RDX: R = R(2);
-pub const RBX: R = R(3);
 pub const RSP: R = R(4);
 pub const RBP: R = R(5);
-pub const RSI: R = R(6);
-pub const RDI: R = R(7);
 pub const R8: R = R(8);
 pub const R9: R = R(9);
 pub const R10: R = R(10);
-pub const R11: R = R(11);
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct L(usize);
@@ -29,7 +25,6 @@ pub struct Asm {
 pub const JE: u8 = 0x84;
 pub const JNE: u8 = 0x85;
 pub const JO: u8 = 0x80;
-pub const JB: u8 = 0x82;
 pub const JL: u8 = 0x8C;
 pub const JGE: u8 = 0x8D;
 pub const JLE: u8 = 0x8E;
