@@ -120,6 +120,111 @@ func int asm_reg(src: &str, p: int) {
     if asm_is(src,p,"r15") { return 31 }
     return -1
 }
+// SSE descriptor = 256 + mandatory prefix * 256 + opcode.
+// VEX descriptor = 65536 + pp * 256 + opcode. All use map 0F, W=0.
+func int asm_vector_op(src: &str, p: int) {
+    if asm_is(src,p,"addps") { return 344 }
+    if asm_is(src,p,"vaddps") { return 65624 }
+    if asm_is(src,p,"addpd") { return 26456 }
+    if asm_is(src,p,"vaddpd") { return 65880 }
+    if asm_is(src,p,"addss") { return 62552 }
+    if asm_is(src,p,"addsd") { return 62296 }
+    if asm_is(src,p,"mulps") { return 345 }
+    if asm_is(src,p,"vmulps") { return 65625 }
+    if asm_is(src,p,"mulpd") { return 26457 }
+    if asm_is(src,p,"vmulpd") { return 65881 }
+    if asm_is(src,p,"mulss") { return 62553 }
+    if asm_is(src,p,"mulsd") { return 62297 }
+    if asm_is(src,p,"subps") { return 348 }
+    if asm_is(src,p,"vsubps") { return 65628 }
+    if asm_is(src,p,"subpd") { return 26460 }
+    if asm_is(src,p,"vsubpd") { return 65884 }
+    if asm_is(src,p,"subss") { return 62556 }
+    if asm_is(src,p,"subsd") { return 62300 }
+    if asm_is(src,p,"minps") { return 349 }
+    if asm_is(src,p,"vminps") { return 65629 }
+    if asm_is(src,p,"minpd") { return 26461 }
+    if asm_is(src,p,"vminpd") { return 65885 }
+    if asm_is(src,p,"minss") { return 62557 }
+    if asm_is(src,p,"minsd") { return 62301 }
+    if asm_is(src,p,"divps") { return 350 }
+    if asm_is(src,p,"vdivps") { return 65630 }
+    if asm_is(src,p,"divpd") { return 26462 }
+    if asm_is(src,p,"vdivpd") { return 65886 }
+    if asm_is(src,p,"divss") { return 62558 }
+    if asm_is(src,p,"divsd") { return 62302 }
+    if asm_is(src,p,"maxps") { return 351 }
+    if asm_is(src,p,"vmaxps") { return 65631 }
+    if asm_is(src,p,"maxpd") { return 26463 }
+    if asm_is(src,p,"vmaxpd") { return 65887 }
+    if asm_is(src,p,"maxss") { return 62559 }
+    if asm_is(src,p,"maxsd") { return 62303 }
+    if asm_is(src,p,"sqrtps") { return 337 }
+    if asm_is(src,p,"sqrtpd") { return 26449 }
+    if asm_is(src,p,"sqrtss") { return 62545 }
+    if asm_is(src,p,"sqrtsd") { return 62289 }
+    if asm_is(src,p,"andps") { return 340 }
+    if asm_is(src,p,"vandps") { return 65620 }
+    if asm_is(src,p,"andpd") { return 26452 }
+    if asm_is(src,p,"vandpd") { return 65876 }
+    if asm_is(src,p,"andnps") { return 341 }
+    if asm_is(src,p,"vandnps") { return 65621 }
+    if asm_is(src,p,"andnpd") { return 26453 }
+    if asm_is(src,p,"vandnpd") { return 65877 }
+    if asm_is(src,p,"orps") { return 342 }
+    if asm_is(src,p,"vorps") { return 65622 }
+    if asm_is(src,p,"orpd") { return 26454 }
+    if asm_is(src,p,"vorpd") { return 65878 }
+    if asm_is(src,p,"xorps") { return 343 }
+    if asm_is(src,p,"vxorps") { return 65623 }
+    if asm_is(src,p,"xorpd") { return 26455 }
+    if asm_is(src,p,"vxorpd") { return 65879 }
+    if asm_is(src,p,"movaps") { return 296 }
+    if asm_is(src,p,"movups") { return 272 }
+    if asm_is(src,p,"movapd") { return 26408 }
+    if asm_is(src,p,"movupd") { return 26384 }
+    if asm_is(src,p,"movss") { return 62480 }
+    if asm_is(src,p,"movsd") { return 62224 }
+    if asm_is(src,p,"movdqa") { return 26479 }
+    if asm_is(src,p,"movdqu") { return 62575 }
+    if asm_is(src,p,"paddb") { return 26620 }
+    if asm_is(src,p,"paddw") { return 26621 }
+    if asm_is(src,p,"paddd") { return 26622 }
+    if asm_is(src,p,"paddq") { return 26580 }
+    if asm_is(src,p,"psubb") { return 26616 }
+    if asm_is(src,p,"psubw") { return 26617 }
+    if asm_is(src,p,"psubd") { return 26618 }
+    if asm_is(src,p,"psubq") { return 26619 }
+    if asm_is(src,p,"pmullw") { return 26581 }
+    if asm_is(src,p,"pand") { return 26587 }
+    if asm_is(src,p,"por") { return 26603 }
+    if asm_is(src,p,"pxor") { return 26607 }
+    if asm_is(src,p,"pcmpeqd") { return 26486 }
+    if asm_is(src,p,"pcmpgtd") { return 26470 }
+    return -1
+}
+
+func int asm_vector_reg(src: &str, pos: int) {
+    mut offset = 0
+    if asm_byte(src,pos) == 121 || asm_byte(src,pos) == 89 { offset = 16 } else {
+        if asm_byte(src,pos) != 120 && asm_byte(src,pos) != 88 { return -1 }
+    }
+    for j in 1..3 {
+        c = asm_byte(src,pos+j)
+        if c != 109 && c != 77 { return -1 }
+    }
+    finish = asm_end(src,pos)
+    if finish < pos+4 || finish > pos+5 { return -1 }
+    mut id = 0
+    for k in (pos+3)..finish {
+        digit = asm_byte(src,k) - 48
+        if digit < 0 || digit > 9 { return -1 }
+        id = id*10 + digit
+    }
+    if id > 15 { return -1 }
+    return offset + id
+}
+
 func int asm_xop(src: &str, p: int) {
     if asm_is(src,p,"mov") { return 0 }
     if asm_is(src,p,"add") { return 1 }
@@ -174,7 +279,7 @@ func int asm_xop(src: &str, p: int) {
     if asm_is(src,p,"sal") { return 18 }
     if asm_is(src,p,"jc") { return 34 }
     if asm_is(src,p,"jnc") { return 35 }
-    return -1
+    return asm_vector_op(src,p)
 }
 
 // Registers 0..15 are dwords, 16..31 are qwords. Branches have fixed rel32
@@ -221,7 +326,37 @@ func Result<Vec<int>,int> assemble_x64(src: &str) {
         } else {
             if !asm_space(asm_byte(src,pos)) { return Err(2) }
             pos = asm_skip(src,pos)
-            if op >= 30 {
+            if op >= 256 {
+                vd = asm_vector_reg(src,pos)
+                if vd < 0 { return Err(2) }
+                pos = asm_skip(src,asm_end(src,pos))
+                if asm_byte(src,pos) != 44 { return Err(2) }
+                pos = asm_skip(src,pos+1)
+                vs = asm_vector_reg(src,pos)
+                if vs < 0 || vd / 16 != vs / 16 { return Err(2) }
+                pos = asm_end(src,pos)
+                mut right = vs
+                if op >= 65536 {
+                    pos = asm_skip(src,pos)
+                    if asm_byte(src,pos) != 44 { return Err(2) }
+                    pos = asm_skip(src,pos+1)
+                    right = asm_vector_reg(src,pos)
+                    if right < 0 || vd / 16 != right / 16 { return Err(2) }
+                    pos = asm_end(src,pos)
+                    code.push(196)
+                    code.push(225 - (vd / 8 % 2)*128 - (right / 8 % 2)*32)
+                    code.push((15 - vs % 16)*8 + (vd / 16)*4 + (op / 256) % 4)
+                } else {
+                    if vd >= 16 { return Err(2) }
+                    mandatory = op / 256 - 1
+                    if mandatory != 0 { code.push(mandatory) }
+                    rex = 64 + (vd / 8)*4 + vs / 8
+                    if rex != 64 { code.push(rex) }
+                    code.push(15)
+                }
+                code.push(op % 256)
+                code.push(192 + (vd % 8)*8 + right % 8)
+            } else if op >= 30 {
                 if refs.len() >= 1024 { return Err(5) }
                 refs.push(pos)
                 stop = asm_end(src,pos)

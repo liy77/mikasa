@@ -24,6 +24,14 @@ pub extern "C" fn assemble(bits: i32, params: i32, locals: i32) -> i32 {
     };
     let result = if bits == 0 {
         mikasa_asm::assemble_x64(source)
+    } else if bits == -2 {
+        mikasa_asm::assemble_arm64(source)
+    } else if bits == -3 {
+        mikasa_asm::assemble_arm32(source)
+    } else if bits == -4 {
+        mikasa_asm::assemble_riscv64(source)
+    } else if bits == -1 {
+        mikasa_asm::assemble_wat(source)
     } else {
         mikasa_asm::assemble_wasm_fn(source, params.into(), locals.into(), bits.into())
     };
@@ -40,4 +48,37 @@ pub extern "C" fn assemble(bits: i32, params: i32, locals: i32) -> i32 {
 #[no_mangle]
 pub extern "C" fn byte_at(index: usize) -> i32 {
     OUTPUT.with_borrow(|bytes| bytes.get(index).copied().unwrap_or(-1) as i32)
+}
+
+// WAT accepts modules containing imports, start functions and arbitrary
+// memory/table declarations. They can be downloaded but are never started here.
+#[no_mangle]
+pub extern "C" fn preview_safe() -> bool {
+    use wasmparser::{Parser, Payload};
+    OUTPUT.with_borrow(|bytes| {
+        let wasm = bytes.iter().map(|b| *b as u8).collect::<Vec<_>>();
+        for part in Parser::new(0).parse_all(&wasm) {
+            match part {
+                Ok(Payload::MemorySection(memories)) => {
+                    if memories.count() > 1 {
+                        return false;
+                    }
+                    for memory in memories {
+                        let Ok(m) = memory else { return false };
+                        if m.memory64 || m.shared || m.maximum.is_none_or(|max| max > 16) {
+                            return false;
+                        }
+                    }
+                }
+                Ok(
+                    Payload::ImportSection(_)
+                    | Payload::TableSection(_)
+                    | Payload::StartSection { .. },
+                )
+                | Err(_) => return false,
+                _ => {}
+            }
+        }
+        true
+    })
 }

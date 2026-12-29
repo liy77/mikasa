@@ -143,11 +143,15 @@ Portable checked and saturating integer arithmetic. Err(1) is signed overflow, E
 
 ## asm
 
-Assemble integer functions directly in Mikasa. All three APIs return bytes (0–255) in emission order. No external assembler or @js is needed. Limit input to 65,536 UTF-8 bytes. Separate instructions with whitespace or semicolons. Use # for line comments, signed decimal numbers or hexadecimal with 0x.
+Assemble machine code and WebAssembly in Mikasa without @js or an external assembler. The seven APIs return bytes in emission order. Source is limited to 65,536 UTF-8 bytes. Outside WAT, separate instructions with whitespace or semicolons and use signed decimal numbers or 0x hexadecimal. A # starts a line comment except in ARM immediate operands.
 
-- [`func Result<Vec<int>,int> assemble_x64(src: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L182)
-- [`func Result<Vec<int>,int> assemble_wasm_fn(src: &str, params: int, locals: int, bits: int)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L506)
-- [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L686)
+- [`func Result<Vec<int>,int> assemble_x64(src: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L287)
+- [`func Result<Vec<int>,int> assemble_wasm_fn(src: &str, params: int, locals: int, bits: int)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L641)
+- [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L821)
+- [`func Result<Vec<int>,int> assemble_wat(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_wat.mika#L3)
+- [`func Result<Vec<int>,int> assemble_arm64(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_targets.mika#L219)
+- [`func Result<Vec<int>,int> assemble_arm32(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_targets.mika#L222)
+- [`func Result<Vec<int>,int> assemble_riscv64(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_targets.mika#L225)
 
 ### x86-64 · Intel
 
@@ -155,9 +159,35 @@ Use destination first. Try `mov r8, 7; mov rax, 6; imul rax, r8; ret`. All 16 ge
 
 Supported mnemonics · `mov`, `add`, `or`, `adc`, `sbb`, `and`, `sub`, `xor`, `cmp`, `test`, `imul`, `lea`, `inc`, `dec`, `neg`, `not`, `push`, `pop`, `shl`, `shr`, `sar`, `rol`, `ror`, `ret`, `nop`, `cqo`, `cdq`, `idiv`, `div`, `mul`, `jmp`, `call`, `jo`, `jno`, `jb`, `jae`, `je`, `jne`, `jbe`, `ja`, `js`, `jns`, `jp`, `jnp`, `jl`, `jge`, `jle`, `jg`, `jz`, `jnz`, `sal`, `jc`, `jnc`.
 
-Terminate with `ret`. Label names are case sensitive and end with a colon. Branches use rel32 with up to 256 labels, 64 bytes per name and 1,024 references. Output is raw machine code. Calling conventions, valid addresses, balanced pushes, and control flow are the caller’s responsibility. No object files, linking, SIMD or automatic execution.
+Terminate with `ret`. Label names are case sensitive and end with a colon. Branches use rel32 with up to 256 labels, 64 bytes per name and 1,024 references. Output is raw machine code. Calling conventions, valid addresses, balanced pushes, and control flow are the caller’s responsibility. No object files, linking or automatic execution.
 
-### WebAssembly
+### SIMD · x86-64
+
+Use two XMM registers (0–15) for SSE. The suffixes ps, pd, ss and sd select packed f32, packed f64, scalar f32 and scalar f64. Try `addps xmm0, xmm1` or `sqrtsd xmm0, xmm1`. AVX uses three registers of the same width, for example `vaddps ymm0, ymm1, ymm2`. No vector memory operands or AVX-512.
+
+SSE · `add sub mul div min max sqrt` × `ps pd ss sd`, `and andn or xor` × `ps pd`, `movaps movups movapd movupd movss movsd movdqa movdqu paddb paddw paddd paddq psubb psubw psubd psubq pmullw pand por pxor pcmpeqd pcmpgtd`.
+
+AVX · `vadd vsub vmul vdiv vmin vmax vand vandn vor vxor` × `ps pd`.
+
+### ARM · RISC-V
+
+The fixed-width encoders return little-endian instruction words. Use lowercase register names. Each supports nop and a final ret. They do not resolve symbols or link object files.
+
+**ARM64 (AArch64)** uses x0–x30 or w0–w30. Use mov (register or unsigned 16-bit immediate), add/sub (register or unsigned 12-bit immediate), mul, and, orr and eor. Use fadd, fsub, fmul and fdiv on s0–s31, d0–d31 or NEON v0.4s–v31.4s. NEON also supports integer add and sub.
+
+**ARM32 (A32)** uses r0–r14. Use mov, add, sub, and, orr or eor with a register or an unsigned 8-bit immediate, mul with registers, and bx lr or ret to finish.
+
+**RISC-V (RV64IM subset)** uses x0–x31, zero, ra and a0–a7. Supports add, sub, mul, and, or, xor, sll, srl, sra, slt, sltu, and signed 12-bit immediates for addi, andi, ori, xori.
+
+### WebAssembly Text · WAT
+
+Pass a full core module to `assemble_wat`. The native wat 1.252 parser and wasmparser 0.252 validator support linear and folded syntax, multiple functions, types, imports, exports, globals, tables, memory, data, f32/f64 and SIMD v128. The resulting module must fit 65,536 bytes. No imports are resolved at assembly time. Component Model text and proposals disabled by the validator are outside this API.
+
+Try `mikasa run --services examples/native/assembly_wat.mika` with a current CLI for hosted native AOT. The VM and Rust backend also support WAT. Only the playground runs eligible modules automatically. Its editor limit is 8 KiB.
+
+[assembly_wat.mika](https://github.com/liy77/mikasa/blob/main/examples/native/assembly_wat.mika) · [assembly_targets.mika](https://github.com/liy77/mikasa/blob/main/examples/native/assembly_targets.mika)
+
+### WebAssembly · integer shorthand
 
 `assemble_wasm` emits a module exporting `run() -> i32`. Use `assemble_wasm_fn` for 0–16 parameters and 0–64 extra zero-initialized locals. Parameters occupy the first local indices. All share the return width (32 or 64). For example, `assemble_wasm_fn("local.get 0 local.get 1 i64.add", 2, 0, 64)` exports a sum of two i64 values. Return exactly one value of the declared type.
 
@@ -172,6 +202,11 @@ Blocks are void and require an empty stack at each boundary after consuming any 
 `Err(1)` empty or oversized input, `Err(2)` syntax or operand, `Err(3)` number, index or signature, `Err(4)` stack, control flow or return, `Err(5)` missing, duplicate or invalid label.
 
 ## bits
+
+Read an unsigned 32-bit word at a byte offset. Err(1) indicates an invalid four-byte range, Err(2) a non-byte value inside that range.
+
+- [`func Result<int,int> read_u32_le(data: &Vec<int>, offset: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L148)
+- [`func Result<int,int> read_u32_be(data: &Vec<int>, offset: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L151)
 
 - [`func int reverse_bits(value: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L117)
 
@@ -885,6 +920,10 @@ Unicode scalar validation, UTF-8/UTF-16 lengths and radix digit conversion.
 - [`func Result<int,int> from_digit(digit: int, radix: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L27)
 
 ## str
+
+Find the last occurrence, including overlaps. Returns the UTF-8 byte offset, -1 on a miss, or the byte length for an empty pattern.
+
+- [`func Result<int,int> find_last_text(text: &str, pattern: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L235)
 
 Search starts at a UTF-8 byte offset and returns the absolute position or -1. An empty pattern returns the supplied start. `Err(2)` indicates a start outside zero through the byte length inclusive.
 

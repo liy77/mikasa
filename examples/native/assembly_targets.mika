@@ -1,0 +1,42 @@
+import { assemble_x64, assemble_arm64, assemble_arm32, assemble_riscv64 } from @asm
+import { read_u32_le, read_u32_be } from @bits
+import { find_last_text } from @str
+
+func main() {
+    match assemble_x64("vaddps ymm0, ymm1, ymm2; ret") {
+        Ok(avx) => {
+            n = avx.len()
+            for i in 0..(n as i64) { println(avx[i as usize]) }
+        }
+        Err(code) => { println(0 - code) }
+    }
+    match assemble_arm64("fadd v0.4s, v1.4s, v2.4s; ret") {
+        Ok(neon) => {
+            match read_u32_le(&neon,0) {
+                Ok(word) => { println(word) }
+                Err(e) => { println(0 - e) }
+            }
+        }
+        Err(reason) => { println(0 - reason) }
+    }
+    match assemble_arm32("mov r0, #42; bx lr") {
+        Ok(arm) => {
+            match read_u32_be(&arm,0) {
+                Ok(first) => { println(first) }
+                Err(err) => { println(0 - err) }
+            }
+        }
+        Err(problem) => { println(0 - problem) }
+    }
+    match assemble_riscv64("addi a0, zero, 42; ret") {
+        Ok(rv) => {
+            size = rv.len()
+            for j in 0..(size as i64) { println(rv[j as usize]) }
+        }
+        Err(status) => { println(0 - status) }
+    }
+    match find_last_text("ababa","aba") {
+        Ok(pos) => { println(pos) }
+        Err(error) => { println(0 - error) }
+    }
+}

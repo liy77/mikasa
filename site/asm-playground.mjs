@@ -30,8 +30,9 @@ export async function renderAsmPlayground(stage){
         </figure>
       </div>
       <details class="uikit-help"><summary>${t('How does it work?','Como funciona?')}</summary>
-        <p>${t('The Mikasa assembler runs locally as WebAssembly. Edit the source to rebuild. x86-64 output is raw machine code for inspection only. A WebAssembly example runs in a dedicated worker with a time limit and no host imports.','O montador escrito em Mikasa roda localmente como WebAssembly. Edite o código para remontar. O navegador só exibe os bytes x86-64. Os exemplos WebAssembly rodam em um worker com limite de tempo e sem importações do host.')}</p>
+        <p>${t('The Mikasa assembler runs locally as WebAssembly. Edit the source to rebuild. x86-64, ARM and RISC-V output is raw machine code for inspection only. A WebAssembly example runs in a dedicated worker with a time limit and no host imports.','O montador escrito em Mikasa roda localmente como WebAssembly. Edite o código para remontar. O navegador só exibe os bytes x86-64, ARM e RISC-V. Os exemplos WebAssembly rodam em um worker com limite de tempo e sem importações do host.')}</p>
         <p>${t('Choose a template for the signature and number of local variables. Download the current .bin or .wasm. The editor accepts up to 8 KiB.','Escolha um exemplo para definir a assinatura e a quantidade de variáveis locais. Baixe o arquivo .bin ou .wasm gerado. O editor aceita até 8 KiB.')}</p>
+        <p>${t("WAT accepts complete core modules. To preview, export a scalar run() without arguments, imports, a start section or tables. Declare at most one private memory with an explicit maximum of 16 pages. Other valid modules can still be downloaded.","O WAT aceita módulos completos do núcleo WebAssembly. Para ver o resultado, exporte run() com retorno escalar, sem parâmetros, importações, seção start ou tabelas. Declare no máximo uma memória privada com limite explícito de até 16 páginas. Outros módulos válidos continuam disponíveis para download.")}</p>
       </details>
     </section>`;
     if(!/<h1\b/.test(html))throw Error('Missing @asm heading');

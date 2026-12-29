@@ -14,7 +14,9 @@ self.onmessage=async({data:{bits,args,locals,source}})=>{
     const size=asm.assemble(bits,args.length,locals);
     if(size<0)return postMessage({error:-size});
     const bytes=Uint8Array.from({length:size},(_,i)=>asm.byte_at(i));
-    if(!bits)return postMessage({bytes});
+    if(bits===0||bits< -1)return postMessage({bytes});
+    // WAT modules may be downloaded without granting them host capabilities.
+    if(bits===-1&&(!asm.preview_safe()||!WebAssembly.validate(bytes)))return postMessage({bytes,preview:false});
     const module=await WebAssembly.compile(bytes);
     if(WebAssembly.Module.imports(module).length)throw Error();
     const values=[];
@@ -26,8 +28,16 @@ self.onmessage=async({data:{bits,args,locals,source}})=>{
     }
     phase='trap';
     const instance=new WebAssembly.Instance(module,{});
+    if(bits===-1&&(typeof instance.exports.run!=='function'||instance.exports.run.length))return postMessage({bytes,preview:false});
     postMessage({running:true});
-    const result=instance.exports.run(...values);
-    postMessage({bytes,result:String(result)});
+    let result;
+    try {
+      result=instance.exports.run(...values);
+    } catch (error) {
+      // A valid core result such as v128 cannot cross the browser's API.
+      if(bits===-1&&error instanceof TypeError)return postMessage({bytes,preview:false});
+      throw error;
+    }
+    postMessage({bytes,result:result===undefined?'void':String(result)});
   }catch{postMessage({error:phase})}
 };

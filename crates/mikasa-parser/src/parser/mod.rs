@@ -5983,6 +5983,10 @@ impl Parser {
             "fs" => Some((FS_SOURCE, FS_PORTABLE)),
             "ws" => Some((WS_SOURCE, "")),
             "reflect" => Some((REFLECT_SOURCE, "")),
+            "asm" => Some((
+                portable_std::ASM_ENCODERS,
+                include_str!("../../../../std/asm_wat.rs"),
+            )),
             "fmt" => portable_std::module(name).map(|library| {
                 (
                     library.source,
@@ -6126,6 +6130,10 @@ impl Parser {
     /// External crate deps (pinned `name@version`) a std module's crate needs.
     fn std_module_crate_deps(name: &str) -> &'static [&'static str] {
         match name {
+            "asm" => &[
+                "wat@=1.252.0",
+                "wasmparser@!=0.252.0+std+validate+features+simd",
+            ],
             "http" => &["ureq@2", "serde_json@1"],
             "json" => &["serde_json@1"],
             "crypto" => &["sha2@0.10", "hmac@0.12"],

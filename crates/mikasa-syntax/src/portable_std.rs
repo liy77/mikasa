@@ -6,12 +6,32 @@ pub struct Library {
     pub exports: &'static [&'static str],
     pub private_helpers: &'static [&'static str],
 }
+// The stand-alone encoders are also used by Rust emission without the Astra ABI.
+pub const ASM_ENCODERS: &str = concat!(
+    include_str!("../../../std/asm.mika"),
+    "\n",
+    include_str!("../../../std/asm_targets.mika")
+);
 pub const LIBRARIES: &[Library] = &[
     Library {
         name: "asm",
         label: "bundled std/asm.mika",
-        source: include_str!("../../../std/asm.mika"),
-        exports: &["assemble_x64", "assemble_wasm", "assemble_wasm_fn"],
+        source: concat!(
+            include_str!("../../../std/asm.mika"),
+            "\n",
+            include_str!("../../../std/asm_targets.mika"),
+            "\n",
+            include_str!("../../../std/asm_wat.mika")
+        ),
+        exports: &[
+            "assemble_x64",
+            "assemble_wasm",
+            "assemble_wasm_fn",
+            "assemble_wat",
+            "assemble_arm64",
+            "assemble_arm32",
+            "assemble_riscv64",
+        ],
         private_helpers: &[
             "asm_byte",
             "asm_space",
@@ -25,6 +45,11 @@ pub const LIBRARIES: &[Library] = &[
             "asm_same",
             "asm_reg",
             "asm_xop",
+            "asm_vector_op",
+            "asm_vector_reg",
+            "asm_fixed_reg",
+            "asm_fixed_op",
+            "asm_fixed",
             "asm_wop",
         ],
     },
@@ -135,6 +160,7 @@ pub const LIBRARIES: &[Library] = &[
             "parse_int",
             "find_text",
             "find_text_from",
+            "find_last_text",
             "count_text",
             "uppercase_ascii_bytes",
             "lowercase_ascii_bytes",
@@ -210,8 +236,10 @@ pub const LIBRARIES: &[Library] = &[
             "rotate_left",
             "rotate_right",
             "swap_bytes",
+            "read_u32_le",
+            "read_u32_be",
         ],
-        private_helpers: &["bits_mask", "bits_has_bit"],
+        private_helpers: &["bits_mask", "bits_has_bit", "bits_u32"],
     },
     Library {
         name: "iter",

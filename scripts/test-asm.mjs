@@ -1,8 +1,9 @@
-// Run against a freshly built Mikasa CLI. No generated x86-64 code is executed.
+// Run against a freshly built Mikasa CLI. No generated machine code is executed.
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 
 const bin=process.argv[2]||'mikasa';
@@ -39,10 +40,15 @@ const body=cases.map(([arch,src],i)=>`
     println(999)`).join('\n');
 try{
   writeFileSync(file,`import { assemble_x64, assemble_wasm } from @asm
-import { reverse_bits } from @bits
-import { find_text_from } from @str
+import { reverse_bits, read_u32_le, read_u32_be } from @bits
+import { find_text_from, find_last_text } from @str
 func main() {
 ${body}
+    data: Vec<int> = [256,0,128,255,255]
+    match read_u32_le(&data,0) { Ok(a) => { println(-9) } Err(e4) => { println(e4) } }
+    match read_u32_be(&data,2) { Ok(b) => { println(-9) } Err(e5) => { println(e5) } }
+    match read_u32_le(&data,1) { Ok(c) => { println(c) } Err(e6) => { println(-9) } }
+    match find_last_text("aaaa","aa") { Ok(d) => { println(d) } Err(e7) => { println(-9) } }
     println(reverse_bits(1))
     println(reverse_bits(-1))
     println(reverse_bits(reverse_bits(-42)))
@@ -51,14 +57,14 @@ ${body}
     match find_text_from("abc","abc",-1) { Ok(bad) => { println(-9) } Err(e3) => { println(e3) } }
 }
 `);
-  const invoke=(args)=>execFileSync(bin,[...args,file],{encoding:'utf8',timeout:120000}).replaceAll('\r','');
+  const invoke=(args,path=file)=>execFileSync(bin,[...args,path],{encoding:'utf8',timeout:120000}).replaceAll('\r','');
   invoke(['check']);
   const web=new WebAssembly.Instance(new WebAssembly.Module(
     readFileSync(new URL('../site/assets/asm.wasm',import.meta.url))
   )).exports;
   for(const args of [['vm','run'],['vm','run','--owned']]){
     const outputs=invoke(args).split('999\n');
-    assert.equal(outputs.pop().trim(),'-9223372036854775808\n-1\n-42\n2\n3\n2');
+    assert.equal(outputs.pop().trim(),'2\n1\n4294934528\n2\n-9223372036854775808\n-1\n-42\n2\n3\n2');
     assert.equal(outputs.length,cases.length);
     for(const [i,[arch,source,expected]] of cases.entries()){
       const bytes=outputs[i].trim().split('\n').map(Number);
@@ -73,6 +79,14 @@ ${body}
         assert.equal(new WebAssembly.Instance(module).exports.run(),expected,source);
       }
     }
-    console.log(args.join(' '),cases.length,'assembler cases plus bits and str passed');
+    const example=name=>new URL('../examples/native/assembly_'+name+'.mika',import.meta.url);
+    const execute=name=>invoke(args,fileURLToPath(example(name))).trim().split('\n').map(Number);
+    assert.deepEqual(execute('targets'),[196,225,116,88,194,195,1310905376,704684259,19,5,160,2,103,128,0,0,2]);
+    const wat=execute('wat');
+    const input=JSON.parse(readFileSync(example('wat'),'utf8').match(/assemble_wat\((".*")\)/)[1]);
+    for(const b of Buffer.from(input))web.put(b);
+    assert.deepEqual(wat,Array.from({length:web.assemble(-1,0,0)},(_,i)=>web.byte_at(i)));
+    assert.equal(new WebAssembly.Instance(new WebAssembly.Module(Uint8Array.from(wat))).exports.run(),42);
+    console.log(args.join(' '),cases.length,'assembler cases plus multi-target, WAT, bits and str passed');
   }
 }finally{rmSync(dir,{recursive:true,force:true})}

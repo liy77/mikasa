@@ -1,0 +1,18 @@
+// The service reads and replaces one bounded, managed scratch region.
+// It returns only compiled bytes. Imports and start functions never run.
+func Result<Vec<int>,int> assemble_wat(source: &str) {
+    n = source.byte_len()
+    if n == 0 || n > 65536 { return Err(1) }
+    handle = native_service(750,65536,0,0,0)
+    base = native_service(752,handle,0,65536,0)
+    for i in 0..n { native_byte_set(base+i,source.byte_at(i)) }
+    length = native_service(1555,base,n,65536,0)
+    mut out: Vec<int> = []
+    if length > 0 && length <= 65536 {
+        for j in 0..length { out.push(native_byte_get(base+j)) }
+    }
+    native_service(753,handle,0,0,0)
+    if length < 0 { return Err(0-length) }
+    if length == 0 || length > 65536 { return Err(1) }
+    return Ok(out)
+}

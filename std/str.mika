@@ -230,3 +230,25 @@ func Result<Vec<int>,int> replace_text_bytes(text: &str, pattern: &str, replacem
     for k in start..size { out.push(text.byte_at(k)) }
     return Ok(out)
 }
+
+// Find the last occurrence without constructing reversed UTF-8 strings.
+func Result<int,int> find_last_text(text: &str, pattern: &str) {
+    size = text.byte_len()
+    n = pattern.byte_len()
+    if size > 65536 || n > 65536 { return Err(1) }
+    if n == 0 { return Ok(size) }
+    if n > size { return Ok(-1) }
+    table = str_prefix_table(pattern)
+    mut matched = 0
+    mut last = -1
+    for i in 0..size {
+        b = text.byte_at(i)
+        while matched > 0 && b != pattern.byte_at(matched) { matched = table[(matched-1) as usize] }
+        if b == pattern.byte_at(matched) { matched += 1 }
+        if matched == n {
+            last = i+1-n
+            matched = table[(n-1) as usize]
+        }
+    }
+    return Ok(last)
+}

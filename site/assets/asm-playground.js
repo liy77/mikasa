@@ -7,10 +7,13 @@ for(const section of document.querySelectorAll('[data-asm]')){
   const preset=find('#asm-preset'),editor=find('textarea'),status=find('[data-status]');
   const hex=find('.asm-bytes'),result=find('[data-result]');
   const inputs=find('[data-inputs]'),download=find('[data-download]'),paint=find('[data-uikit-highlight]');
-  for(const target of [0,1]){
+  const targets=new Map([[0,'x86-64'],[-2,'ARM64 · AArch64'],[-3,'ARM32 · A32'],[-4,'RISC-V'],[32,'WebAssembly'],[-1,'WebAssembly · WAT']]);
+  const target=s=>targets.get(s.bits===64?32:s.bits);
+  const wasm=s=>s.bits>0||s.bits===-1;
+  for(const label of targets.values()){
     const group=document.createElement('optgroup');
-    group.label=target?'WebAssembly':'x86-64';
-    for(const s of samples.filter(s=>Number(!!s.bits)===target))group.append(new Option(s.name,s.id));
+    group.label=label;
+    for(const s of samples.filter(s=>target(s)===label))group.append(new Option(s.name,s.id));
     preset.append(group);
   }
   enhancePresets(preset,pt,Object.fromEntries(samples.map(s=>[s.id,s.icon])));
@@ -28,12 +31,12 @@ for(const section of document.querySelectorAll('[data-asm]')){
   };
   let sample,worker,timer,deadline,bytes;
   function highlight(){
-    const pattern=/#.*|[a-z_][\w.]*(?=:)|\b(?:r(?:[89]|1[0-5])d?|[re](?:[abcd]x|[sd]i|[sb]p))\b|\b(?:0x[\da-f]+|\d+)\b|[a-z_][\w.]*/gi;
+    const pattern=/(?:#(?![0-9+-])|;;).*|"[^"\n]*"|\$[\w.]+|[a-z_][\w.]*(?=:)|\b(?:r(?:[89]|1[0-5])d?|[re](?:[abcd]x|[sd]i|[sb]p))\b|\b(?:0x[\da-f]+|\d+)\b|[a-z_][\w.]*/gi;
     paint.replaceChildren();let last=0;
     for(const m of editor.value.matchAll(pattern)){
       const s=m[0],span=document.createElement('span');
-      const cls=s[0]==='#'?'comment':/^\d/.test(s)?'number':editor.value[m.index+s.length]===':'?'string':
-        /^([er](([abcd]x|[sd]i|[sb]p)|\d+d?))$/i.test(s)?'module':'keyword';
+      const cls=/^[#;]/.test(s)?'comment':/^["$]/.test(s)?'string':/^\d/.test(s)?'number':editor.value[m.index+s.length]===':'?'string':
+        /^([er](([abcd]x|[sd]i|[sb]p)|\d+d?)|[xy]mm\d+|[axwsd]\d+|v\d+\.4s|zero|ra|lr)$/i.test(s)?'module':'keyword';
       span.className='uikit-token-'+cls;span.textContent=s;
       paint.append(editor.value.slice(last,m.index),span);last=m.index+s.length;
     }
@@ -46,7 +49,12 @@ for(const section of document.querySelectorAll('[data-asm]')){
   function finish(data){
     stop();
     status.dataset.error=String(!!data.error);
-    if(data.error){status.textContent=errors[data.error];return}
+    if(data.error){
+      status.textContent=sample.bits===-1&&data.error===2
+        ?t('Check the WAT syntax and module declarations.','Confira a sintaxe WAT e as declarações do módulo.')
+        :errors[data.error];
+      return;
+    }
     bytes=data.bytes;download.disabled=false;
     find('[data-count]').textContent=bytes.length+' bytes';
     hex.dataset.uikitMounted='true';
@@ -59,10 +67,11 @@ for(const section of document.querySelectorAll('[data-asm]')){
     }
     hex.replaceChildren(...rows);
     const label=document.createElement('span'),value=document.createElement('strong');
-    label.textContent=sample.bits?t('Return value','Retorno de run'):t('Target','Destino');
-    value.textContent=sample.bits?data.result:'x86-64';
+    const executed=data.result!==undefined;
+    label.textContent=executed?t('Return value','Retorno de run'):t('Target','Destino');
+    value.textContent=executed?data.result:target(sample);
     result.append(label,value);
-    status.textContent=sample.bits?t('Executed locally','Executado localmente'):t('Assembled only','Montado sem executar');
+    status.textContent=data.preview===false?t('Valid module · download only','Módulo válido · somente download'):executed?t('Executed locally','Executado localmente'):t('Assembled only','Montado sem executar');
   }
   function schedule(delay=220){
     stop();highlight();bytes=null;download.disabled=true;delete hex.dataset.uikitMounted;
@@ -85,9 +94,9 @@ for(const section of document.querySelectorAll('[data-asm]')){
   function load(){
     sample=samples.find(s=>s.id===preset.value);
     find('[data-hint]').textContent=sample.hint;
-    find('[data-target]').textContent=sample.bits?'WebAssembly':'x86-64';
+    find('[data-target]').textContent=target(sample);
     const type='i'+sample.bits;
-    find('[data-signature]').textContent=sample.bits?'run('+sample.args.map(()=>type).join(', ')+') → '+type+(sample.locals?' · +1 local':''):'Intel · .bin';
+    find('[data-signature]').textContent=sample.bits===-1?'(module …)':sample.bits>0?'run('+sample.args.map(()=>type).join(', ')+') → '+type+(sample.locals?' · +1 local':''):sample.bits===0?'Intel · .bin':'LE · .bin';
     inputs.replaceChildren();
     sample.args.forEach((v,i)=>{
       const label=document.createElement('label'),field=document.createElement('input');
@@ -95,13 +104,13 @@ for(const section of document.querySelectorAll('[data-asm]')){
       label.append('arg '+i,field);inputs.append(label);
     });
     editor.value=sample.source;editor.scrollTop=editor.scrollLeft=0;
-    download.textContent=t('Download','Baixar')+(sample.bits?' .wasm':' .bin');schedule(0);
+    download.textContent=t('Download','Baixar')+(wasm(sample)?' .wasm':' .bin');schedule(0);
   }
   download.onclick=()=>{
     if(!bytes)return;
     const a=document.createElement('a');
-    a.href=URL.createObjectURL(new Blob([bytes],{type:sample.bits?'application/wasm':'application/octet-stream'}));
-    a.download=sample.id+(sample.bits?'.wasm':'.bin');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+    a.href=URL.createObjectURL(new Blob([bytes],{type:wasm(sample)?'application/wasm':'application/octet-stream'}));
+    a.download=sample.id+(wasm(sample)?'.wasm':'.bin');a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
   };
   preset.addEventListener('change',load);find('[data-reset]').onclick=load;
   editor.addEventListener('scroll',sync);

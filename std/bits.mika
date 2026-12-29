@@ -129,3 +129,25 @@ func int reverse_bits(value: int) {
     if high == 1 { out += (-9223372036854775807 - 1) }
     return out
 }
+
+// Decode exactly four bytes inside a larger byte vector. Err(1) means
+// an invalid window, Err(2) an element outside the unsigned byte range.
+func Result<int,int> bits_u32(data: &Vec<int>, offset: int, little: bool) {
+    n = data.len()
+    if offset < 0 || offset > (n as i64) - 4 { return Err(1) }
+    mut value = 0
+    for i in 0..4 {
+        mut index = offset+i
+        if little { index = offset+3-i }
+        b = data[index as usize]
+        if b < 0 || b > 255 { return Err(2) }
+        value = value*256 + b
+    }
+    return Ok(value)
+}
+func Result<int,int> read_u32_le(data: &Vec<int>, offset: int) {
+    return bits_u32(data,offset,true)
+}
+func Result<int,int> read_u32_be(data: &Vec<int>, offset: int) {
+    return bits_u32(data,offset,false)
+}

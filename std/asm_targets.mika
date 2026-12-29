@@ -1,0 +1,227 @@
+
+// Fixed-width, little-endian targets. Register classes are separated by 32.
+// AArch64: x, w, s, d, v.4s. A32: r. RV64: x and ABI argument aliases.
+func int asm_fixed_reg(src: &str, pos: int, target: int) {
+    lead = asm_byte(src,pos)
+    mut group = -1
+    if target == 32 && lead == 114 { group = 0 }
+    if target != 32 && lead == 120 { group = 0 }
+    if target == 64 {
+        if lead == 119 { group = 32 }
+        if lead == 115 { group = 64 }
+        if lead == 100 { group = 96 }
+        if lead == 118 { group = 128 }
+    }
+    if target == 65 {
+        if asm_is(src,pos,"zero") { return 0 }
+        if asm_is(src,pos,"ra") { return 1 }
+        if lead == 97 { group = 10 }
+    }
+    if group < 0 { return -1 }
+    mut finish = asm_end(src,pos)
+    if group == 128 {
+        if finish < pos+5 || !asm_is(src,finish-3,".4s") { return -1 }
+        finish -= 3
+    }
+    if finish < pos+2 || finish > pos+3 { return -1 }
+    mut r = 0
+    for j in (pos+1)..finish {
+        digit = asm_byte(src,j) - 48
+        if digit < 0 || digit > 9 { return -1 }
+        r = r*10 + digit
+    }
+    if r > 31 || (group == 10 && r > 7) || (target == 32 && r > 14) { return -1 }
+    if target == 64 && group < 64 && r == 31 { return -1 }
+    return group + r
+}
+
+func int asm_fixed_op(src: &str, p: int) {
+    if asm_is(src,p,"mov") { return 0 }
+    if asm_is(src,p,"add") { return 1 }
+    if asm_is(src,p,"sub") { return 2 }
+    if asm_is(src,p,"mul") { return 3 }
+    if asm_is(src,p,"and") { return 4 }
+    if asm_is(src,p,"orr") { return 5 }
+    if asm_is(src,p,"eor") { return 6 }
+    if asm_is(src,p,"fadd") { return 7 }
+    if asm_is(src,p,"fsub") { return 8 }
+    if asm_is(src,p,"fmul") { return 9 }
+    if asm_is(src,p,"fdiv") { return 10 }
+    if asm_is(src,p,"addi") { return 11 }
+    if asm_is(src,p,"xor") { return 12 }
+    if asm_is(src,p,"or") { return 13 }
+    if asm_is(src,p,"ret") { return 14 }
+    if asm_is(src,p,"bx") { return 15 }
+    if asm_is(src,p,"nop") { return 16 }
+    if asm_is(src,p,"sll") { return 17 }
+    if asm_is(src,p,"srl") { return 18 }
+    if asm_is(src,p,"sra") { return 19 }
+    if asm_is(src,p,"slt") { return 20 }
+    if asm_is(src,p,"sltu") { return 21 }
+    if asm_is(src,p,"andi") { return 22 }
+    if asm_is(src,p,"ori") { return 23 }
+    if asm_is(src,p,"xori") { return 24 }
+    return -1
+}
+
+func Result<Vec<int>,int> asm_fixed(src: &str, target: int) {
+    size = src.byte_len()
+    if size == 0 || size > 65536 { return Err(1) }
+    mut out: Vec<int> = []
+    mut pos = 0
+    mut done = false
+    while pos < size {
+        pos = asm_next(src,pos)
+        if pos == size { break }
+        if done { return Err(4) }
+        op = asm_fixed_op(src,pos)
+        if op < 0 { return Err(2) }
+        pos = asm_end(src,pos)
+        mut word = -1
+        if op == 14 || op == 15 || op == 16 {
+            if op == 16 {
+                if target == 32 { word = 3810586624 }
+                if target == 64 { word = 3573751839 }
+                if target == 65 { word = 19 }
+            } else {
+                if op == 15 {
+                    pos = asm_skip(src,pos)
+                    if target != 32 || !asm_is(src,pos,"lr") { return Err(2) }
+                    pos += 2
+                }
+                done = true
+                if target == 32 { word = 3778019102 }
+                if target == 64 { word = 3596551104 }
+                if target == 65 { word = 32871 }
+            }
+        } else {
+            if !asm_space(asm_byte(src,pos)) { return Err(2) }
+            pos = asm_skip(src,pos)
+            dest = asm_fixed_reg(src,pos,target)
+            if dest < 0 { return Err(2) }
+            pos = asm_skip(src,asm_end(src,pos))
+            if asm_byte(src,pos) != 44 { return Err(2) }
+            pos = asm_skip(src,pos+1)
+            mut first = dest
+            if op != 0 {
+                first = asm_fixed_reg(src,pos,target)
+                if first < 0 || first / 32 != dest / 32 { return Err(2) }
+                pos = asm_skip(src,asm_end(src,pos))
+                if asm_byte(src,pos) != 44 { return Err(2) }
+                pos = asm_skip(src,pos+1)
+            }
+            last = asm_fixed_reg(src,pos,target)
+            mut imm = 0
+            if last < 0 {
+                if target != 65 && asm_byte(src,pos) == 35 { pos += 1 }
+                end_num = asm_number_end(src,pos)
+                match asm_num(src,pos,end_num) {
+                    Ok(number) => { imm = number }
+                    Err(err) => { return Err(err) }
+                }
+                pos = end_num
+            } else {
+                if last / 32 != dest / 32 { return Err(2) }
+                pos = asm_end(src,pos)
+            }
+            rd = dest % 32
+            rn = first % 32
+            rm = last % 32
+            if target == 64 {
+                mut wide = 0
+                if dest < 32 { wide = 2147483648 }
+                if last < 0 {
+                    if dest >= 64 || imm < 0 || imm > 65535 { return Err(3) }
+                    if op == 0 { word = wide + 1384120320 + imm*32 + rd }
+                    if imm > 4095 && op != 0 { return Err(3) }
+                    if op == 1 { word = wide + 285212672 + imm*1024 + rn*32 + rd }
+                    if op == 2 { word = wide + 1358954496 + imm*1024 + rn*32 + rd }
+                } else {
+                    fields = rm*65536 + rn*32 + rd
+                    if dest < 64 {
+                        if op == 0 { word = wide + 704644064 + rm*65536 + rd }
+                        if op == 1 { word = wide + 184549376 + fields }
+                        if op == 2 { word = wide + 1258291200 + fields }
+                        if op == 3 { word = wide + 453016576 + fields }
+                        if op == 4 { word = wide + 167772160 + fields }
+                        if op == 5 { word = wide + 704643072 + fields }
+                        if op == 6 { word = wide + 1241513984 + fields }
+                    } else {
+                        if dest < 128 {
+                            mut fp = 505413632 + fields
+                            if dest >= 96 { fp += 4194304 }
+                            if op == 7 { word = fp + 10240 }
+                            if op == 8 { word = fp + 14336 }
+                            if op == 9 { word = fp + 2048 }
+                            if op == 10 { word = fp + 6144 }
+                        } else {
+                            if op == 1 { word = 1317045248 + fields }
+                            if op == 2 { word = 1853916160 + fields }
+                            if op == 7 { word = 1310774272 + fields }
+                            if op == 8 { word = 1319162880 + fields }
+                            if op == 9 { word = 1847647232 + fields }
+                            if op == 10 { word = 1847655424 + fields }
+                        }
+                    }
+                }
+            }
+            if target == 32 {
+                mut operand = rm
+                if last < 0 {
+                    if imm < 0 || imm > 255 { return Err(3) }
+                    operand = 33554432 + imm
+                }
+                common = 3758096384 + rn*65536 + rd*4096 + operand
+                if op == 0 { word = 3785359360 + rd*4096 + operand }
+                if op == 1 { word = common + 8388608 }
+                if op == 2 { word = common + 4194304 }
+                if op == 3 && last >= 0 { word = 3758096528 + rd*65536 + rm*256 + rn }
+                if op == 4 { word = common }
+                if op == 5 { word = common + 25165824 }
+                if op == 6 { word = common + 2097152 }
+            }
+            if target == 65 {
+                common_rv = rn*32768 + rd*128
+                if last < 0 {
+                    if imm < (0 - 2048) || imm > 2047 { return Err(3) }
+                    if imm < 0 { imm += 4096 }
+                    itype = imm*1048576 + common_rv + 19
+                    if op == 11 { word = itype }
+                    if op == 22 { word = itype + 28672 }
+                    if op == 23 { word = itype + 24576 }
+                    if op == 24 { word = itype + 16384 }
+                } else {
+                    rtype = rm*1048576 + common_rv + 51
+                    if op == 1 { word = rtype }
+                    if op == 2 { word = rtype + 1073741824 }
+                    if op == 3 { word = rtype + 33554432 }
+                    if op == 4 { word = rtype + 28672 }
+                    if op == 12 { word = rtype + 16384 }
+                    if op == 13 { word = rtype + 24576 }
+                    if op == 17 { word = rtype + 4096 }
+                    if op == 18 { word = rtype + 20480 }
+                    if op == 19 { word = rtype + 1073762304 }
+                    if op == 20 { word = rtype + 8192 }
+                    if op == 21 { word = rtype + 12288 }
+                }
+            }
+        }
+        if word < 0 { return Err(2) }
+        for b in 0..4 { out.push(word % 256); word /= 256 }
+        if pos < size {
+            sep = asm_byte(src,pos)
+            if sep != 59 && sep != 35 && !asm_space(sep) { return Err(2) }
+        }
+    }
+    if !done { return Err(4) }
+    return Ok(out)
+}
+func Result<Vec<int>,int> assemble_arm64(source: &str) {
+    return asm_fixed(source,64)
+}
+func Result<Vec<int>,int> assemble_arm32(source: &str) {
+    return asm_fixed(source,32)
+}
+func Result<Vec<int>,int> assemble_riscv64(source: &str) {
+    return asm_fixed(source,65)
+}

@@ -18,12 +18,13 @@ function run(bytes,...args){
   return new WebAssembly.Instance(m).exports.run(...args);
 }
 test('all browser templates assemble and integer modules execute with exact results',()=>{
-  const outputs={module:42,params:42,choose:42,repeat:21,memory:42,long:27021597764222979n};
+  const outputs={module:42,params:42,choose:42,repeat:21,memory:42,long:27021597764222979n,watfloat:Math.PI*6.25,watsimd:42,watfunc:42};
   for(const pt of [true,false])for(const s of asmSamples(pt)){
     const out=assemble(s.source,s.bits,s.args.length,s.locals);
     assert.ok(Buffer.isBuffer(out),s.name);
-    if(s.bits)assert.equal(run(out,...s.args.map(s.bits===64?BigInt:Number)),outputs[s.id]);
-    else assert.equal(out.at(-1),195);
+    if(s.bits>0||s.bits===-1)assert.equal(run(out,...s.args.map(s.bits===64?BigInt:Number)),outputs[s.id]);
+    else if(!s.bits)assert.equal(out.at(-1),195);
+    else assert.equal(out.length%4,0);
   }
 });
 test('REX, SIB, sign extension, branch displacements and immediate limits',()=>{
@@ -54,4 +55,31 @@ test('WASM integer types, locals, control flow and memory are validated',()=>{
   assert.equal(assemble('i32.const 1',32,17),-3);
   assert.equal(assemble(' '.repeat(65537)),-1);
   assert.equal(run(assemble('i32.const 42',32)),42);
+});
+
+test('SIMD and fixed-width instructions have independently decoded little-endian encodings',()=>{
+  const expected={
+    sse:'0f28c10f58c20f59c3c3',scalar:'f20f51c0f20f58c1c3',avx:'c4e17458c2c4e17c59c3c3',
+    a64:'600480d2001c0091c0035fd6',neon:'20d4224e00dc236ec0035fd6',armfp:'2008621e0028631ec0035fd6',
+    arm32:'2800a0e3020080e21eff2fe1',rv:'13056000930570003305b50267800000'
+  };
+  for(const [id,bytes] of Object.entries(expected)){
+    const sample=asmSamples(false).find(s=>s.id===id);
+    assert.equal(assemble(sample.source,sample.bits).toString('hex'),bytes,id);
+  }
+  for(const [bits,source] of [[0,'addps ymm0,ymm1;ret'],[0,'vmulps ymm1,xmm0,ymm3;ret'],
+    [-2,'add x0,w1,x2;ret'],[-2,'fmul v0.4s,v1.4s,v32.4s;ret'],[-3,'mov r0,#256;ret'],
+    [-4,'addi x1,x2,2048;ret'],[-4,'addi x1,x2,-2049;ret']])assert.ok(assemble(source,bits)<0,source);
+});
+test('WAT validates without instantiating imports or a start function',()=>{
+  for(const source of ['(module (import "m" "f" (func)))','(module (func $s unreachable) (start $s))',
+    '(module (table 2 funcref))','(module (memory 1))','(module (memory 1 17))']){
+    assert.ok(WebAssembly.validate(assemble(source,-1)));
+    assert.equal(asm.preview_safe(),0);
+  }
+  assert.equal(assemble('(module (func invalid))',-1),-2);
+  assert.equal(assemble('(module (func (result i32) f32.const 1))',-1),-4);
+  const good=assemble('(module (memory 1 2) (func (export "run") (result f32) f32.const 1.5))',-1);
+  assert.equal(asm.preview_safe(),1);
+  assert.equal(run(good),1.5);
 });

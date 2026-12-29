@@ -7,4 +7,5 @@ description = "Tokenizer and AST for the Mikasa language. Shared between cforge 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 once_cell = "1.21.3"
+memchr = "2"
 regex = "1.11.2"

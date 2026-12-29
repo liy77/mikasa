@@ -46,6 +46,7 @@ dependencies = [
 name = "mikasa-syntax"
 version = "0.0.1-pre-alpha"
 dependencies = [
+ "memchr",
  "once_cell",
  "regex",
  "serde",

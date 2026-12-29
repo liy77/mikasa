@@ -118,11 +118,11 @@ fn raw_string_end(bytes: &[u8], at: usize) -> Option<usize> {
     }
     let hashes = body - (r + 1);
     let mut i = body + 1;
-    while i < bytes.len() {
-        if bytes[i] == b'"'
-            && bytes
-                .get(i + 1..i + 1 + hashes)
-                .is_some_and(|s| s.iter().all(|&b| b == b'#'))
+    while let Some(offset) = memchr::memchr(b'"', &bytes[i..]) {
+        i += offset;
+        if bytes
+            .get(i + 1..i + 1 + hashes)
+            .is_some_and(|s| s.iter().all(|&b| b == b'#'))
         {
             return Some(i + 1 + hashes);
         }
@@ -434,11 +434,12 @@ impl Tokenizer {
         // simplest correct treatment is to remove block comments up front
         // while preserving each newline they contained — that keeps later
         // line/column reporting honest.
-        let (mut source, unclosed_comment) = if source.contains("/*") {
-            strip_block_comments(&source, preserve_offsets)
-        } else {
-            (source, None)
-        };
+        let (mut source, unclosed_comment) =
+            if memchr::memmem::find(source.as_bytes(), b"/*").is_some() {
+                strip_block_comments(&source, preserve_offsets)
+            } else {
+                (source, None)
+            };
         if preserve_offsets {
             // Mask the BOM so offsets still address the original bytes.
             if source.starts_with('\u{feff}') {
@@ -492,6 +493,14 @@ impl Tokenizer {
     fn find_logical_line_end(&self, start: usize) -> usize {
         let bytes = self.source.as_bytes();
         let len = bytes.len();
+        // memchr dispatches to SIMD on supported CPUs. A quote or an
+        // attribute can extend the physical line, so use the full scanner
+        // whenever either delimiter occurs before the first newline.
+        match memchr::memchr3(b'\n', b'"', b'#', &bytes[start..]) {
+            Some(n) if bytes[start + n] == b'\n' => return start + n + 1,
+            None => return len,
+            _ => {}
+        }
         let mut i = start;
         let mut in_string = false;
         let mut escape = false;
@@ -528,10 +537,7 @@ impl Tokenizer {
                 continue;
             }
             if b == b'/' && i + 1 < len && bytes[i + 1] == b'/' {
-                while i < len && bytes[i] != b'\n' {
-                    i += 1;
-                }
-                return if i < len { i + 1 } else { len };
+                return memchr::memchr(b'\n', &bytes[i..]).map_or(len, |n| i + n + 1);
             }
             if self.source_ranges.is_some() && b == b'#' {
                 if let Some(end) = attribute_end(bytes, i) {
@@ -588,7 +594,7 @@ impl Tokenizer {
         self.peek_cursor = (0, 0);
         self.newline_ends.clear();
         self.newline_ends
-            .extend(self.chunk.match_indices('\n').map(|(i, _)| i + 1));
+            .extend(memchr::memchr_iter(b'\n', self.chunk.as_bytes()).map(|i| i + 1));
         self.chunk_line += 1;
         self.chunk_column = 0;
         self.chunk_offset = self.index;
@@ -2259,8 +2265,8 @@ impl Tokenizer {
             );
         }
 
-        if self.source.contains('\r') {
-            for (i, _) in self.source.match_indices('\r') {
+        if memchr::memchr(b'\r', self.source.as_bytes()).is_some() {
+            for i in memchr::memchr_iter(b'\r', self.source.as_bytes()) {
                 let offset = prefix_offset + i;
                 self.location_data_compensations.resize(offset + 1, 0);
                 self.location_data_compensations[offset] = 1;
@@ -2344,6 +2350,24 @@ impl Tokenizer {
 #[cfg(test)]
 mod tests {
     use super::Tokenizer;
+
+    #[test]
+    fn logical_lines_preserve_utf8_raw_strings_attributes_and_comment_boundaries() {
+        let lines = [
+            "a".repeat(257) + "\r\n",
+            "  // a quote \" inside a comment\n".to_owned(),
+            "s = r#\"café\nβ\"#\n".to_owned(),
+            "#[needs(\n    io\n)]\n".to_owned(),
+            "return 42".to_owned(),
+        ];
+        let input = Tokenizer::new_inner(lines.concat(), true);
+        let mut start = 0;
+        for line in lines {
+            let end = start + line.len();
+            assert_eq!(input.find_logical_line_end(start), end);
+            start = end;
+        }
+    }
 
     #[test]
     fn cursor_advances_like_legacy_scan_at_every_utf8_byte() {

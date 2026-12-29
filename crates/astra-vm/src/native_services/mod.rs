@@ -5,6 +5,8 @@
 include!("../../../../std/host_process.rs");
 
 mod ai;
+#[path = "../../../../std/asm_wat.rs"]
+mod asm_wat;
 mod browser;
 mod buffer;
 mod c_ffi;
@@ -150,6 +152,34 @@ impl ServiceState {
             1250..=1261 => Ok(path::pathbuf_invoke(&mut self.paths, op, args, bank)),
             700..=735 | 745..=749 => self.system.invoke(op, args, bank),
             1400..=1431 | 1433..=1434 => self.system.invoke(op, args, bank),
+            1555 => {
+                let [offset, length, capacity, 0] = args else {
+                    return Ok(-1);
+                };
+                if !(1..=65536).contains(&length) || capacity != 65536 {
+                    return Ok(-1);
+                }
+                let Ok(start) = usize::try_from(offset) else {
+                    return Ok(-1);
+                };
+                let Some(region) = bank.get_mut(start..start.saturating_add(capacity as usize))
+                else {
+                    return Ok(-1);
+                };
+                let Ok(text) = std::str::from_utf8(&region[..length as usize]) else {
+                    return Ok(-2);
+                };
+                match asm_wat::assemble_wat(text) {
+                    Err(code) => Ok(-code),
+                    Ok(bytes) => {
+                        let n = bytes.len();
+                        for (dest, byte) in region.iter_mut().zip(bytes) {
+                            *dest = byte as u8;
+                        }
+                        Ok(n as i64)
+                    }
+                }
+            }
             1530..=1535 => Ok(kv::invoke(op, args, bank)),
             1500..=1512 => Ok(self.containers.invoke(op, args, bank)),
             1540 if args[2] != 0 || args[3] != 0 => {

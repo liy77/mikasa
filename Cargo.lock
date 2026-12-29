@@ -218,6 +218,7 @@ dependencies = [
  "url",
  "wasm-encoder 0.252.0",
  "wasmi",
+ "wasmparser 0.252.0",
  "wasmtime",
  "wat",
  "webpki-roots 1.0.8",
@@ -2560,6 +2561,7 @@ dependencies = [
 name = "mikasa-syntax"
 version = "0.0.1-pre-alpha"
 dependencies = [
+ "memchr",
  "once_cell",
  "regex",
  "serde",

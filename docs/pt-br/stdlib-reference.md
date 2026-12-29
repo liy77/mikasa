@@ -145,11 +145,15 @@ Aritmetica inteira portavel checada e saturada. Err(1) indica overflow, Err(2) d
 
 ## asm
 
-Monte funções inteiras diretamente em Mikasa. As três APIs devolvem bytes (0–255) em ordem de emissão, sem montador externo nem @js. A entrada aceita até 65.536 bytes UTF-8. Separe instruções com espaços, quebras de linha ou ponto e vírgula. Use # para comentários de linha, decimais com sinal ou hexadecimais com 0x.
+Monte código de máquina e WebAssembly em Mikasa sem @js ou montador externo. As sete APIs retornam bytes na ordem de emissão. O limite de entrada é 65.536 bytes UTF-8. Fora do WAT, separe instruções com espaços, quebras de linha ou ponto e vírgula e use decimais com sinal ou hexadecimais com 0x. O caractere # inicia um comentário de linha, exceto em imediatos ARM.
 
-- [`func Result<Vec<int>,int> assemble_x64(src: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L182)
-- [`func Result<Vec<int>,int> assemble_wasm_fn(src: &str, params: int, locals: int, bits: int)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L506)
-- [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L686)
+- [`func Result<Vec<int>,int> assemble_x64(src: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L287)
+- [`func Result<Vec<int>,int> assemble_wasm_fn(src: &str, params: int, locals: int, bits: int)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L641)
+- [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L821)
+- [`func Result<Vec<int>,int> assemble_wat(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_wat.mika#L3)
+- [`func Result<Vec<int>,int> assemble_arm64(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_targets.mika#L219)
+- [`func Result<Vec<int>,int> assemble_arm32(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_targets.mika#L222)
+- [`func Result<Vec<int>,int> assemble_riscv64(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm_targets.mika#L225)
 
 ### x86-64 · Intel
 
@@ -157,9 +161,35 @@ Escreva o destino primeiro. Teste `mov r8, 7; mov rax, 6; imul rax, r8; ret`. Os
 
 Instruções aceitas · `mov`, `add`, `or`, `adc`, `sbb`, `and`, `sub`, `xor`, `cmp`, `test`, `imul`, `lea`, `inc`, `dec`, `neg`, `not`, `push`, `pop`, `shl`, `shr`, `sar`, `rol`, `ror`, `ret`, `nop`, `cqo`, `cdq`, `idiv`, `div`, `mul`, `jmp`, `call`, `jo`, `jno`, `jb`, `jae`, `je`, `jne`, `jbe`, `ja`, `js`, `jns`, `jp`, `jnp`, `jl`, `jge`, `jle`, `jg`, `jz`, `jnz`, `sal`, `jc`, `jnc`.
 
-Termine com `ret`. Rótulos diferenciam maiúsculas e minúsculas e terminam com dois-pontos. Saltos usam rel32 com até 256 rótulos, 64 bytes por nome e 1.024 referências. A saída é código de máquina bruto. Quem chama responde pela convenção de chamada, pelos endereços válidos, pelo equilíbrio da pilha e pelo fluxo. Não há arquivos objeto, linkedição, SIMD ou execução automática.
+Termine com `ret`. Rótulos diferenciam maiúsculas e minúsculas e terminam com dois-pontos. Saltos usam rel32 com até 256 rótulos, 64 bytes por nome e 1.024 referências. A saída é código de máquina bruto. Quem chama responde pela convenção de chamada, pelos endereços válidos, pelo equilíbrio da pilha e pelo fluxo. Não há arquivos objeto, linkedição ou execução automática.
 
-### WebAssembly
+### SIMD · x86-64
+
+Use dois registradores XMM (0–15) para SSE. Os sufixos ps, pd, ss e sd selecionam vetores f32, vetores f64, escalares f32 e escalares f64. Teste `addps xmm0, xmm1` ou `sqrtsd xmm0, xmm1`. AVX usa três registradores da mesma largura, por exemplo `vaddps ymm0, ymm1, ymm2`. Sem operandos vetoriais de memória ou AVX-512.
+
+SSE · `add sub mul div min max sqrt` × `ps pd ss sd`, `and andn or xor` × `ps pd`, `movaps movups movapd movupd movss movsd movdqa movdqu paddb paddw paddd paddq psubb psubw psubd psubq pmullw pand por pxor pcmpeqd pcmpgtd`.
+
+AVX · `vadd vsub vmul vdiv vmin vmax vand vandn vor vxor` × `ps pd`.
+
+### ARM · RISC-V
+
+Os montadores de largura fixa retornam instruções em ordem little-endian. Use registradores em minúsculas. Todos aceitam nop e exigem ret ao final. Não resolvem símbolos nem fazem linkedição.
+
+**ARM64 (AArch64)** usa x0–x30 ou w0–w30. Use mov (registrador ou imediato de 16 bits sem sinal), add/sub (registrador ou imediato de 12 bits sem sinal), mul, and, orr e eor. Use fadd, fsub, fmul e fdiv com s0–s31, d0–d31 ou NEON v0.4s–v31.4s. NEON também aceita add e sub de inteiros.
+
+**ARM32 (A32)** usa r0–r14. Use mov, add, sub, and, orr ou eor com registrador ou imediato de 8 bits sem sinal, mul com registradores e bx lr ou ret para finalizar.
+
+**RISC-V (subconjunto RV64IM)** usa x0–x31, zero, ra e a0–a7. Aceita add, sub, mul, and, or, xor, sll, srl, sra, slt, sltu e imediatos com sinal de 12 bits em addi, andi, ori e xori.
+
+### WebAssembly Text · WAT
+
+Passe um módulo do núcleo WebAssembly a `assemble_wat`. O parser nativo wat 1.252 e o validador wasmparser 0.252 aceitam sintaxe linear e aninhada, múltiplas funções, tipos, importações, exportações, globais, tabelas, memória, dados, f32/f64 e SIMD v128. O módulo gerado deve caber em 65.536 bytes. As importações não são resolvidas durante a montagem. A API não cobre o Component Model nem propostas desativadas no validador.
+
+Teste `mikasa run --services examples/native/assembly_wat.mika` com a CLI atual para AOT nativo com serviços. A VM e o backend Rust também aceitam WAT. Apenas o playground executa automaticamente os módulos compatíveis. O editor aceita até 8 KiB.
+
+[assembly_wat.mika](https://github.com/liy77/mikasa/blob/main/examples/native/assembly_wat.mika) · [assembly_targets.mika](https://github.com/liy77/mikasa/blob/main/examples/native/assembly_targets.mika)
+
+### WebAssembly · sintaxe abreviada para inteiros
 
 `assemble_wasm` gera um módulo que exporta `run() -> i32`. Use `assemble_wasm_fn` com 0–16 parâmetros e 0–64 variáveis locais extras iniciadas em zero. Os parâmetros ocupam os primeiros índices locais. Todos têm a largura do retorno (32 ou 64). Por exemplo, `assemble_wasm_fn("local.get 0 local.get 1 i64.add", 2, 0, 64)` exporta uma soma de dois i64. Deixe exatamente um valor do tipo declarado na pilha.
 
@@ -174,6 +204,11 @@ Blocos não produzem valores. A pilha deve estar vazia nas fronteiras após cons
 `Err(1)` entrada vazia ou longa demais, `Err(2)` sintaxe ou operando, `Err(3)` número, índice ou assinatura, `Err(4)` pilha, fluxo ou retorno, `Err(5)` rótulo ausente, repetido ou inválido.
 
 ## bits
+
+Leia uma palavra de 32 bits sem sinal a partir de um deslocamento em bytes. Err(1) indica intervalo inválido de quatro bytes e Err(2) indica valor fora de 0–255 nesse intervalo.
+
+- [`func Result<int,int> read_u32_le(data: &Vec<int>, offset: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L148)
+- [`func Result<int,int> read_u32_be(data: &Vec<int>, offset: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L151)
 
 - [`func int reverse_bits(value: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L117)
 
@@ -888,6 +923,10 @@ Validação de escalar Unicode, comprimento UTF-8/UTF-16 e conversão de dígito
 - [`func Result<int,int> from_digit(digit: int, radix: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L27)
 
 ## str
+
+Encontre a última ocorrência, inclusive com sobreposição. Retorna o deslocamento em bytes UTF-8, -1 se ausente e o comprimento em bytes se o padrão estiver vazio.
+
+- [`func Result<int,int> find_last_text(text: &str, pattern: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L235)
 
 A busca começa em um deslocamento de bytes UTF-8 e retorna a posição absoluta ou -1. O padrão vazio retorna o início informado. `Err(2)` indica início fora de 0 até o tamanho em bytes, inclusive.
 
