@@ -89,6 +89,49 @@ fn hosted(source: &str) -> Vec<u8> {
 }
 
 #[test]
+fn standalone_stdin_ready_does_not_consume_or_wait_for_input() {
+    use std::io::Read;
+    let source = r#"
+func main() {
+    println(native_stdin_ready())
+    if native_read(0, 1) != 1 { native_exit(2) }
+    println(native_stdin_ready())
+    if native_read(1, 1) != 1 { native_exit(3) }
+    native_write(0, 2)
+    if native_read(0, 1) != 0 { native_exit(4) }
+    println(native_stdin_ready())
+}
+"#;
+    let scratch = Scratch::new();
+    let bytes = compile_owned(parse_program(source), Target::WindowsX64).unwrap();
+    let mut child = scratch
+        .command(&scratch.image("ready.exe", &bytes))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        let mut initial = [0; 2];
+        tx.send(stdout.read_exact(&mut initial).map(|_| initial))
+            .unwrap();
+        let mut rest = Vec::new();
+        stdout.read_to_end(&mut rest).unwrap();
+        rest
+    });
+    let initial = rx.recv_timeout(std::time::Duration::from_secs(10));
+    if initial.is_err() {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    assert_eq!(initial.unwrap().unwrap(), *b"0\n");
+    child.stdin.take().unwrap().write_all(b"ab").unwrap();
+    assert!(child.wait().unwrap().success());
+    assert_eq!(reader.join().unwrap(), b"1\nab-1\n");
+}
+
+#[test]
 fn private_windows_pe_uses_inherited_pipes_and_closes_cleanly() {
     let source = r#"
 func main() {

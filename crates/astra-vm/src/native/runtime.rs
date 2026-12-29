@@ -203,13 +203,17 @@ impl Runtime {
         }
         let stream = self.stream.get_or_insert_with(|| Stream::new(c));
         if (matches!(op, StreamOp::Service)
-            && (stream.uses(StreamOp::Read)
+            && (stream.uses(StreamOp::StdinReady)
+                || stream.uses(StreamOp::Read)
                 || stream.uses(StreamOp::OpenArg)
                 || stream.uses(StreamOp::ProcessRun)))
             || (stream.uses(StreamOp::Service)
                 && matches!(
                     op,
-                    StreamOp::Read | StreamOp::OpenArg | StreamOp::ProcessRun
+                    StreamOp::StdinReady
+                        | StreamOp::Read
+                        | StreamOp::OpenArg
+                        | StreamOp::ProcessRun
                 ))
         {
             return Err("native_service reserves stdin/stdout for the host; raw native_read/open_arg/process_run cannot coexist".into());

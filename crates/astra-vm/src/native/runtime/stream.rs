@@ -17,6 +17,7 @@ pub(crate) enum StreamOp {
     ArgLoad,
     OpenArg,
     Read,
+    StdinReady,
     ByteGet,
     ByteSet,
     Base64Pairs,
@@ -40,11 +41,12 @@ pub(crate) enum StreamOp {
 }
 
 impl StreamOp {
-    const ALL: [Self; 24] = [
+    const ALL: [Self; 25] = [
         Self::Argc,
         Self::ArgLoad,
         Self::OpenArg,
         Self::Read,
+        Self::StdinReady,
         Self::ByteGet,
         Self::ByteSet,
         Self::Base64Pairs,
@@ -75,6 +77,7 @@ impl StreamOp {
             "native_arg_load" => Self::ArgLoad,
             "native_open_arg" => Self::OpenArg,
             "native_read" => Self::Read,
+            "native_stdin_ready" => Self::StdinReady,
             "native_byte_get" => Self::ByteGet,
             "native_byte_set" => Self::ByteSet,
             "native_base64_pairs" => Self::Base64Pairs,
@@ -141,6 +144,7 @@ impl StreamOp {
             Self::ArgLoad => "native_arg_load",
             Self::OpenArg => "native_open_arg",
             Self::Read => "native_read",
+            Self::StdinReady => "native_stdin_ready",
             Self::ByteGet => "native_byte_get",
             Self::ByteSet => "native_byte_set",
             Self::Base64Pairs => "native_base64_pairs",
@@ -166,7 +170,7 @@ impl StreamOp {
 
     pub(crate) fn arity(self) -> usize {
         match self {
-            Self::Argc | Self::TcpClose | Self::UdpClose => 0,
+            Self::Argc | Self::StdinReady | Self::TcpClose | Self::UdpClose => 0,
             Self::OpenArg | Self::ByteGet | Self::Exit => 1,
             Self::Read
             | Self::ByteSet
@@ -189,6 +193,7 @@ impl StreamOp {
         use Capability::{Env, Fs, Io, Net, Process};
         match self {
             Self::Service => &[Io, Net, Fs, Env, Process],
+            Self::StdinReady => &[Io],
             Self::Argc | Self::ArgLoad => &[Env],
             Self::OpenArg => &[Fs, Env],
             Self::Exit => &[Process],
@@ -212,6 +217,7 @@ impl StreamOp {
         match self {
             Self::Argc
             | Self::ArgLoad
+            | Self::StdinReady
             | Self::Read
             | Self::ByteGet
             | Self::Base64Unpairs
@@ -299,6 +305,9 @@ impl Stream {
         };
         if self.uses(StreamOp::Service) {
             need(&[WIN_READ, WIN_PEEK_PIPE, WIN_SLEEP]);
+        }
+        if self.uses(StreamOp::StdinReady) {
+            need(&[WIN_PEEK_PIPE]);
         }
         if self.uses(StreamOp::Read) {
             need(&[WIN_READ, WIN_LAST_ERROR]);
@@ -435,6 +444,33 @@ impl Stream {
                 }
                 StreamOp::ArgLoad => self.emit_arg_load(c),
                 StreamOp::OpenArg => self.emit_open(c),
+                // A closed pipe must wake the caller so it can observe EOF.
+                StreamOp::StdinReady => match rt.target {
+                    Target::LinuxX64 => {
+                        // poll([{fd: 0, events: POLLIN}], 1, 0)
+                        c.emit(&[0x6a, 0, 0xc6, 0x44, 0x24, 4, 1]);
+                        c.emit(&[0x48, 0x89, 0xe7, 0xbe, 1, 0, 0, 0, 0x31, 0xd2]);
+                        c.emit(&[0xb8, 7, 0, 0, 0, 0x0f, 0x05, 0x48, 0x83, 0xc4, 8]);
+                    }
+                    Target::WindowsX64 => {
+                        // PeekNamedPipe(stdin, NULL, 0, NULL, &available, NULL).
+                        c.emit(&[0x48, 0x83, 0xec, 56, 0xb9, 0xf6, 0xff, 0xff, 0xff]);
+                        c.call_import(rt.imports[1]);
+                        c.emit(&[
+                            0x48, 0x89, 0xc1, 0x31, 0xd2, 0x45, 0x31, 0xc0, 0x45, 0x31, 0xc9,
+                        ]);
+                        c.emit(&[0x48, 0x8d, 0x44, 0x24, 48, 0x48, 0x89, 0x44, 0x24, 32]);
+                        c.emit(&[0x48, 0x89, 0x54, 0x24, 40]);
+                        c.call_import(rt.imports[super::WIN_PEEK_PIPE]);
+                        // -1 on broken or unsupported handle, 0/1 otherwise.
+                        c.emit(&[0x85, 0xc0, 0x48, 0xc7, 0xc0, 0xff, 0xff, 0xff, 0xff]);
+                        let done = c.label();
+                        c.branch(Cond::Equal, done);
+                        c.emit(&[0x31, 0xc0, 0x83, 0x7c, 0x24, 48, 0, 0x0f, 0x95, 0xc0]);
+                        c.bind(done);
+                        c.emit(&[0x48, 0x83, 0xc4, 56]);
+                    }
+                },
                 StreamOp::Read => match rt.target {
                     Target::LinuxX64 => self.emit_read(c),
                     Target::WindowsX64 => self.emit_windows_read(c, rt),
