@@ -1,0 +1,18 @@
+import { assemble_x64, assemble_wasm } from @asm
+
+func main() {
+    match assemble_x64("mov eax, 7; add eax, 35; ret") {
+        Ok(bytes) => {
+            n = bytes.len()
+            for i in 0..(n as i64) { println(bytes[i as usize]) }
+        }
+        Err(code) => { println(0 - code) }
+    }
+    match assemble_wasm("i32.const 7 i32.const 35 i32.add") {
+        Ok(module_bytes) => {
+            count = module_bytes.len()
+            for i in 0..(count as i64) { println(module_bytes[i as usize]) }
+        }
+        Err(code) => { println(0 - code) }
+    }
+}

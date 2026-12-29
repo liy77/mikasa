@@ -38,6 +38,7 @@ A transpilação Rust pode vincular crates do host. A VM comum do Astra pode cha
 - [sync](#sync)
 - [cmp](#cmp)
 - [num](#num)
+- [asm](#asm)
 - [bits](#bits)
 - [collections](#collections)
 - [generic_collections](#generic_collections)
@@ -142,7 +143,20 @@ Aritmetica inteira portavel checada e saturada. Err(1) indica overflow, Err(2) d
 
 [Guia numerico](https://github.com/liy77/mikasa/blob/main/docs/stdlib-numeric.md)
 
+## asm
+
+Monte uma função inteira a partir de até 65.536 bytes de texto. As duas rotinas devolvem bytes de 0 a 255 em ordem de emissão. Separe instruções com espaço, quebra de linha ou ponto e vírgula. Use minúsculas e constantes decimais i32 com sinal.
+
+- [`func Result<Vec<int>,int> assemble_x64(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L167)
+- [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L171)
+
+Para x86-64, comece com `mov eax, 7`, use `add`, `sub`, `and`, `or` ou `xor` com EAX e um imediato e termine com `ret`. A biblioteca nunca executa os bytes. Para WebAssembly, use `i32.const` e operações binárias `i32.add/sub/mul/and/or/xor`. A pilha deve terminar com um valor. O módulo gerado exporta `run() -> i32` sem importações. Os formatos de entrada são subconjuntos, sem rótulos, memória, chamadas ou módulos WAT completos.
+
+`Err(1)` indica texto vazio ou grande demais, `Err(2)` sintaxe não aceita, `Err(3)` imediato inválido e `Err(4)` pilha ou retorno inválido.
+
 ## bits
+
+- [`func int reverse_bits(value: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L117)
 
 Operações de bits de 64 bits em complemento de dois, com índices verificados.
 
@@ -855,6 +869,11 @@ Validação de escalar Unicode, comprimento UTF-8/UTF-16 e conversão de dígito
 - [`func Result<int,int> from_digit(digit: int, radix: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L27)
 
 ## str
+
+A busca começa em um deslocamento de bytes UTF-8 e retorna a posição absoluta ou -1. O padrão vazio retorna o início informado. `Err(2)` indica início fora de 0 até o tamanho em bytes, inclusive.
+
+- [`func Result<int,int> find_text(text: &str, pattern: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L119)
+- [`func Result<int,int> find_text_from(text: &str, pattern: &str, start: int)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L124)
 
 Operações UTF-8 limitadas de bytes/escalares e leitura decimal. @string é alias de @str, não String mutável Rust.
 

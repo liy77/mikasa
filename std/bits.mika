@@ -112,3 +112,20 @@ func int swap_bytes(value: int) {
     }
     return out
 }
+
+// Read the sign separately so both accumulators stay in range.
+func int reverse_bits(value: int) {
+    mut rest = value
+    if value < 0 { rest -= (-9223372036854775807 - 1) }
+    high = rest % 2
+    rest /= 2
+    mut out = 0
+    for i in 0..62 {
+        out = out * 2 + rest % 2
+        rest /= 2
+    }
+    out *= 2
+    if value < 0 { out += 1 }
+    if high == 1 { out += (-9223372036854775807 - 1) }
+    return out
+}

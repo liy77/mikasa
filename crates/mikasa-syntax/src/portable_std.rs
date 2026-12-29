@@ -8,6 +8,13 @@ pub struct Library {
 }
 pub const LIBRARIES: &[Library] = &[
     Library {
+        name: "asm",
+        label: "bundled std/asm.mika",
+        source: include_str!("../../../std/asm.mika"),
+        exports: &["assemble_x64", "assemble_wasm"],
+        private_helpers: &["asm_space", "asm_skip", "asm_has", "asm_compile"],
+    },
+    Library {
         name: "mem",
         label: "bundled std/mem.mika",
         source: include_str!("../../../std/mem.mika"),
@@ -113,6 +120,7 @@ pub const LIBRARIES: &[Library] = &[
             "compare_bytes",
             "parse_int",
             "find_text",
+            "find_text_from",
             "count_text",
             "uppercase_ascii_bytes",
             "lowercase_ascii_bytes",
@@ -182,6 +190,7 @@ pub const LIBRARIES: &[Library] = &[
             "set_bit",
             "clear_bit",
             "toggle_bit",
+            "reverse_bits",
             "leading_zeros",
             "trailing_zeros",
             "rotate_left",

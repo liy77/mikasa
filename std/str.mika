@@ -117,14 +117,20 @@ func Vec<int> str_prefix_table(pattern: &str) {
     return table
 }
 func Result<int,int> find_text(text: &str, pattern: &str) {
+    return find_text_from(text, pattern, 0)
+}
+
+// Absolute UTF-8 byte offset. Do not allocate a substring to resume a search.
+func Result<int,int> find_text_from(text: &str, pattern: &str, start: int) {
     size = text.byte_len()
     n = pattern.byte_len()
     if size > 65536 || n > 65536 { return Err(1) }
-    if n == 0 { return Ok(0) }
-    if n > size { return Ok(-1) }
+    if start < 0 || start > size { return Err(2) }
+    if n == 0 { return Ok(start) }
+    if n > size - start { return Ok(-1) }
     table = str_prefix_table(pattern)
     mut matched = 0
-    for i in 0..size {
+    for i in start..size {
         b = text.byte_at(i)
         while matched > 0 && b != pattern.byte_at(matched) {
             matched = table[(matched - 1) as usize]

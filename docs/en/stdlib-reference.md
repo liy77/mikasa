@@ -38,6 +38,7 @@ Rust transpilation can link host crates. The ordinary Astra VM can dispatch host
 - [sync](#sync)
 - [cmp](#cmp)
 - [num](#num)
+- [asm](#asm)
 - [bits](#bits)
 - [collections](#collections)
 - [generic_collections](#generic_collections)
@@ -140,7 +141,20 @@ Portable checked and saturating integer arithmetic. Err(1) is signed overflow, E
 
 [Numeric library guide](https://github.com/liy77/mikasa/blob/main/docs/stdlib-numeric.md)
 
+## asm
+
+Assemble an integer function from up to 65,536 bytes of text. Both functions return bytes from 0 to 255 in emission order. Separate instructions with whitespace or semicolons. Use lowercase mnemonics and signed decimal i32 constants.
+
+- [`func Result<Vec<int>,int> assemble_x64(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L167)
+- [`func Result<Vec<int>,int> assemble_wasm(source: &str)`](https://github.com/liy77/mikasa/blob/main/std/asm.mika#L171)
+
+For x86-64 start with `mov eax, 7`, use `add`, `sub`, `and`, `or` or `xor` with EAX and an immediate, and finish with `ret`. The library never executes the bytes. For WebAssembly use `i32.const` and binary `i32.add/sub/mul/and/or/xor` instructions. Leave one value on the stack. The module exports `run() -> i32` with no imports. These are subsets without labels, memory, calls or full WAT modules.
+
+`Err(1)` means empty or oversized input, `Err(2)` unsupported syntax, `Err(3)` invalid immediate and `Err(4)` invalid stack or return.
+
 ## bits
+
+- [`func int reverse_bits(value: int)`](https://github.com/liy77/mikasa/blob/main/std/bits.mika#L117)
 
 64-bit two's-complement bit operations with checked indices.
 
@@ -852,6 +866,11 @@ Unicode scalar validation, UTF-8/UTF-16 lengths and radix digit conversion.
 - [`func Result<int,int> from_digit(digit: int, radix: int)`](https://github.com/liy77/mikasa/blob/main/std/char.mika#L27)
 
 ## str
+
+Search starts at a UTF-8 byte offset and returns the absolute position or -1. An empty pattern returns the supplied start. `Err(2)` indicates a start outside zero through the byte length inclusive.
+
+- [`func Result<int,int> find_text(text: &str, pattern: &str)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L119)
+- [`func Result<int,int> find_text_from(text: &str, pattern: &str, start: int)`](https://github.com/liy77/mikasa/blob/main/std/str.mika#L124)
 
 Bounded UTF-8 byte/scalar operations and decimal parsing. @string is an alias of @str, not a mutable Rust String.
 

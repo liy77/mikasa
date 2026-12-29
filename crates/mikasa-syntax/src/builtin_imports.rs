@@ -157,25 +157,30 @@ pub fn suggest<'a>(name: &str, choices: impl IntoIterator<Item = &'a str>) -> Op
         }
         let a = name.as_bytes();
         let b = choice.as_bytes();
-        let mut rows = vec![vec![0usize; b.len() + 1]; a.len() + 1];
-        for (i, row) in rows.iter_mut().enumerate() {
-            row[0] = i;
-        }
-        for (j, v) in rows[0].iter_mut().enumerate() {
-            *v = j;
+        // Adjacent transpositions need only two preceding rows. The bounds
+        // above cap candidate length at 128 + 2. Avoid a matrix per symbol
+        // on editor and CLI diagnostics for libraries with many exports.
+        let mut older = [0usize; 131];
+        let mut prev = [0usize; 131];
+        let mut row = [0usize; 131];
+        for (j, value) in prev[..=b.len()].iter_mut().enumerate() {
+            *value = j;
         }
         for i in 1..=a.len() {
+            row[0] = i;
             for j in 1..=b.len() {
-                let mut d = (rows[i - 1][j] + 1)
-                    .min(rows[i][j - 1] + 1)
-                    .min(rows[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1]));
+                let mut d = (prev[j] + 1)
+                    .min(row[j - 1] + 1)
+                    .min(prev[j - 1] + usize::from(a[i - 1] != b[j - 1]));
                 if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                    d = d.min(rows[i - 2][j - 2] + 1);
+                    d = d.min(older[j - 2] + 1);
                 }
-                rows[i][j] = d;
+                row[j] = d;
             }
+            std::mem::swap(&mut older, &mut prev);
+            std::mem::swap(&mut prev, &mut row);
         }
-        let d = rows[a.len()][b.len()];
+        let d = prev[b.len()];
         if d < score {
             score = d;
             best = Some(choice);
@@ -252,6 +257,18 @@ pub fn is_service(module: &str) -> bool {
 mod tests {
     use super::*;
     use crate::program::{parse_program, Item};
+    #[test]
+    fn suggestions_handle_long_candidates_swaps_and_ties() {
+        let max_name = "a".repeat(128);
+        let longer = "a".repeat(130);
+        assert_eq!(suggest(&max_name, [longer.as_str()]), Some(longer));
+        assert_eq!(
+            suggest("MenuItme", ["MenuItem"]).as_deref(),
+            Some("MenuItem")
+        );
+        assert_eq!(suggest("NavBar", ["NaxBar", "NagBar"]), None);
+    }
+
     #[test]
     fn reserved_paths_are_canonical_and_spans_remain_source_based() {
         for (name, expected) in [
