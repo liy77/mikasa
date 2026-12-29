@@ -166,3 +166,19 @@ fn a_linux_object_runs_with_c() {
     // The last line divides by zero.
     assert!(!out.status.success());
 }
+
+#[test]
+fn arm64_unix_objects_use_aarch64_elf() {
+    for target in [
+        "android-arm64",
+        "freebsd-arm64",
+        "netbsd-arm64",
+        "openbsd-arm64",
+    ] {
+        let dir = Scratch::new(target);
+        success(&dir.build(target, "app.o"));
+        let bytes = fs::read(dir.file("app.o")).unwrap();
+        assert_eq!(&bytes[..6], b"\x7fELF\x02\x01");
+        assert_eq!(&bytes[16..20], &[1, 0, 183, 0]);
+    }
+}

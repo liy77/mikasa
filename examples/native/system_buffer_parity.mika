@@ -1,0 +1,20 @@
+import { System } from @system
+import { Buffer } from @buffer
+
+func main() {
+    println(System::platform().byte_len() > 0)
+    println(System::architecture().byte_len() > 0)
+    println(System::pointer_bits() >= 32)
+    println(System::wall_millis() > 0)
+    bytes = Buffer::from("ação")
+    println(bytes.length() == 6)
+    println(bytes.is_utf8())
+    println(bytes.to_string() == "ação")
+    bytes.free()
+    println(!bytes.valid())
+    out = Buffer::alloc(32768)
+    count = System::snapshot_into(out)
+    println(count > 0)
+    println(out.get(0) == 123)
+    out.free()
+}

@@ -2,14 +2,43 @@
 
 [English](en/native_services_system.md) · [Português (Brasil)](pt-br/native_services_system.md)
 
-The `@system` library provides wall time, monotonic clocks, sleep, actual host process information and paths. It runs in the interpreter, ownership-checked VM, Cranelift JIT and hosted Windows PE/Linux ELF AOT. It does not change the freestanding AOT clock implementation. See the [service guide](native-services.md). JIT requires the jit feature. Arguments and return values are int (i64); text is written to the checked 1 MiB byte bank.
+The `@system` module provides clocks, process information, paths and permission requests. Enable host services for trusted Native programs. Generated Rust uses Cargo and JIT requires a JIT-enabled installation.
 
 ```sh
+mikasa run --services main.mika
 astra run main.mika
-astra run --owned main.mika
+mikasa jit main.mika
 astra jit main.mika
-astra native-services main.mika
+mikasa run --backend rust main.mika
 ```
+
+## System permissions
+
+Query the status on startup. Call `System::request_permission(permission)` only after explaining the purpose and receiving a user action. The example only checks camera access.
+
+```mikasa
+import { System } from @system
+
+func main() {
+    permission = System::permission_camera()
+    status = System::permission_status(permission)
+    println(status)
+}
+```
+
+The corresponding low-level functions are `system_permission_status(permission_id: int)` (1435) and `system_request_permission(permission_id: int)` (1436). Use the identifiers on `System`.
+
+| System identifier | Windows | macOS |
+| --- | --- | --- |
+| `permission_admin()` | Checks the token or requests a new instance using UAC | Checks whether the process is root |
+| `permission_firewall()` | Opens network protection | Opens firewall settings |
+| `permission_camera()`, `permission_microphone()`, `permission_location()` | Opens privacy settings | Opens privacy settings |
+| `permission_notifications()`, `permission_full_disk()` | Opens notification or file system settings | Opens notifications or full disk access |
+| `permission_screen_capture()`, `permission_accessibility()`, `permission_input_monitoring()` | Unavailable | Checks and requests access via macOS APIs |
+
+A result of `1` confirms access and `0` means absent or denied. `2` means a settings or UAC launch was requested. `3` means a macOS request without confirmed access. Check again after the user acts or restart if needed. `-11` means the query or operation is unavailable, including settings-only queries. `-1` means invalid ID and `-5` means an OS error. Other Unix systems only check root status.
+
+Windows launches a new instance of the host with the original arguments. The existing process keeps its token. Avoid repeating startup side effects and run only trusted programs. The user retains control of firewall rules. macOS permissions apply to the host application. Panels can vary by OS version and packaged apps still need usage declarations.
 
 ## Core API (opcodes 700–712)
 

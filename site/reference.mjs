@@ -42,6 +42,7 @@ export const guides=[
   {key:'result', file:'astra-result.md', en:'Result', pt:'Result'},
   {key:'capabilities', file:'blood-inspiracao.md', en:'Capabilities', pt:'Capacidades'},
   {key:'safety', file:'astra-safety.md', en:'Backend safety', pt:'Segurança dos backends'},
+  {key:'astra', file:'astra-vm.md', en:'Astra VM', pt:'Astra VM', after:'safety'},
   {key:'jit', file:'astra-jit.md', en:'JIT', pt:'JIT'},
   {key:'c-interop', file:'mikasa-c-interop.md', en:'C and C++', pt:'C e C++'},
   {key:'project', file:'project-cli.md', en:'Project commands', pt:'Comandos de projeto'},
@@ -191,7 +192,8 @@ function articleFor(md, locale, key, label){
   const homeLabel=locale==='en'?'Home':'Início';
   const body=markdown(md, locale).replace(/^<h1 id="[^"]+">[\s\S]*?<\/h1>\n?/,'');
   return '<nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="'+home+'">'+homeLabel+'</a></li><li><a href="'+docs+'">'+docsLabel+'</a></li><li aria-current="page">'+esc(label)+'</li></ol></nav>'
-    +'<p class="eyebrow">'+(locale==='en'?'Reference':'Referência')+'</p>'
+    +(key==='astra'?'<img class="astra-mark" width="160" height="160" alt="" src="'+home+'assets/astra-logo.svg">':'')
+    +'<p class="eyebrow">' +(locale==='en'?'Reference':'Referência')+'</p>'
     +'<h1 id="'+esc(key)+'">'+esc(label)+'</h1>'
     +renderLibraryComparison(key,locale)+body;
 }

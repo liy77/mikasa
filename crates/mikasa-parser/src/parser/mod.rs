@@ -5839,6 +5839,8 @@ impl Parser {
                 | "csv_text"
                 | "native_tasks"
                 | "native_image"
+                | "native_buffer"
+                | "native_system"
                 | "native_math"
                 | "native_pdf"
                 | "native_uikit"
@@ -5872,6 +5874,20 @@ impl Parser {
             }
             "sync" => Some(("", SYNC_NATIVE)),
             "native_tasks" => Some(("", include_str!("../../../../std/native_tasks.rs"))),
+            "native_buffer" => Some((
+                concat!(include_str!("../../../../std/native_buffer.mika"),"\n",include_str!("../../../../std/buffer.mika")),
+                concat!("\nmod buffer {\n",include_str!("../../../../crates/astra-vm/src/native_services/buffer.rs"),"\n}\n",
+                include_str!("../../../../std/native_buffer_host.rs")),
+            )),
+            "native_system" => Some((
+                concat!(include_str!("../../../../std/native_system.mika"),"\n",include_str!("../../../../std/native_easy_system.mika")),
+                concat!("\nmod system_permissions {\n",include_str!("../../../../crates/astra-vm/src/system_permissions.rs"),"\n}\n",
+"\nmod system_gallery {\n",include_str!("../../../../crates/astra-vm/src/system_gallery.rs"),"\n}\n",
+"\nmod system_platform {\n",include_str!("../../../../crates/astra-vm/src/system_platform.rs"),"\n}\n",
+"\nmod system_advanced {\n",include_str!("../../../../crates/astra-vm/src/native_services/system_advanced.rs"),"\n}\n",
+"\nmod system {\n",include_str!("../../../../crates/astra-vm/src/native_services/system.rs"),"\n}\n",
+                include_str!("../../../../std/native_system_host.rs")),
+            )),
             "native_schema" => Some(("", include_str!("../../../../std/native_schema.rs"))),
             "native_effect" => Some((
                 "",
@@ -6009,7 +6025,20 @@ impl Parser {
         // vector return type, while the direct-native path needs the explicit
         // type when combined with the sealed text_data library. Keep the
         // same implementation, adapt only these return type spellings.
-        let source = if mod_name == "fmt" {
+        // The Rust compatibility parser distinguishes owned strings from
+        // borrowed &str and uses usize for Vec indices and lengths.
+        let source = if mod_name == "native_system" {
+            crs_source
+                .replace("func str ", "func String ")
+                .replace("static str ", "static String ")
+        } else if mod_name == "native_buffer" {
+            crs_source
+                .replace("str to_string(", "String to_string(")
+                .replace("size = values.len()", "size = __mika_count(values.len())")
+                .replace("values[i]", "values[__mika_index(i)]")
+                .replace("size = words.len()*8", "size = __mika_count(words.len())*8")
+                .replace("at+i*8+j", "at+__mika_count(i)*8+j")
+        } else if mod_name == "fmt" {
             crs_source
                 .replace(
                     "class Fmt {",
@@ -6135,6 +6164,7 @@ impl Parser {
                 "wat@=1.252.0",
                 "wasmparser@!=0.252.0+std+validate+features+simd+component-model",
             ],
+            "native_system" => &["sysinfo@!=0.37.2+system+disk+network+apple-app-store","serde_json@1","libc@0.2","windows-sys@0.61.2+Win32_Foundation+Win32_System_Threading+Win32_System_SystemInformation+Win32_System_Performance"],
             "http" => &["ureq@2", "serde_json@1"],
             "json" => &["serde_json@1"],
             "crypto" => &["sha2@0.10", "hmac@0.12"],
@@ -6207,7 +6237,8 @@ impl Parser {
             // import was rewritten to `mika` before it reached here.
             targets.push(("mika".to_string(), CSTD_SOURCE, CSTD_NATIVE));
         }
-        for name in self.result.used_std_modules() {
+        let direct = self.result.used_std_modules();
+        for name in direct.iter().cloned() {
             if let Some((crs, native)) = Self::std_module_sources(&name) {
                 targets.push((name, crs, native));
             }
@@ -6219,11 +6250,20 @@ impl Parser {
                 targets.push(("native_tasks".to_string(), crs, native));
             }
         }
+        if targets.iter().any(|(name, _, _)| name == "native_system")
+            && !targets.iter().any(|(name, _, _)| name == "native_buffer")
+        {
+            if let Some((crs, native)) = Self::std_module_sources("native_buffer") {
+                targets.push(("native_buffer".to_string(), crs, native));
+            }
+        }
         let mut aliases = String::new();
         for (name, crs, native) in &targets {
             let lib = Self::transpile_std_module_lib(name, crs, native);
             self.result.add_std_lib_crate(name, &lib);
-            aliases.push_str(&format!("use mikasa_{name} as {name};\n"));
+            if name != "native_buffer" || direct.contains(name) {
+                aliases.push_str(&format!("use mikasa_{name} as {name};\n"));
+            }
         }
         if !aliases.is_empty() {
             self.result.prepend_value(&aliases);

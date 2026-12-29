@@ -122,6 +122,18 @@ func FilesystemUsage __mika_filesystem_usage(path: &str) {
 
 class System {
     reserved: int
+    static int permission_admin() { return 1 }
+    static int permission_firewall() { return 2 }
+    static int permission_camera() { return 3 }
+    static int permission_microphone() { return 4 }
+    static int permission_location() { return 5 }
+    static int permission_notifications() { return 6 }
+    static int permission_full_disk() { return 7 }
+    static int permission_screen_capture() { return 8 }
+    static int permission_accessibility() { return 9 }
+    static int permission_input_monitoring() { return 10 }
+    static int permission_status(permission_id: int) { return native_service(1435,permission_id,0,0,0) }
+    static int request_permission(permission_id: int) { return native_service(1436,permission_id,0,0,0) }
     static bool has_image_picker() { return native_service(1434,0,0,0,0) == 1 }
     static int pick_image_into(output: Buffer) {
         capacity = __mika_buffer_size(output)

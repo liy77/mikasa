@@ -2,14 +2,43 @@
 
 [English](../en/native_services_system.md) · [Referência do repositório](../native_services_system.md)
 
-A biblioteca `@system` fornece horário civil, relógio monotônico, espera, informações do processo e caminhos reais do hospedeiro. Funciona no interpretador, VM com verificação de ownership, JIT Cranelift e AOT hospedado Windows PE/Linux ELF. Não modifica o mecanismo de tempo do AOT independente. Veja o [guia de serviços](native-services.md). O JIT exige a feature jit. Argumentos e retornos são int (i64); os textos são gravados no banco binário verificado de 1 MiB.
+O módulo `@system` oferece relógios, informações do processo, caminhos e solicitações de acesso. Para acessar o sistema pelo Native, habilite os serviços do host em um programa de confiança. O Rust gerado usa Cargo e o JIT requer uma instalação com JIT.
 
 ```sh
+mikasa run --services main.mika
 astra run main.mika
-astra run --owned main.mika
+mikasa jit main.mika
 astra jit main.mika
-astra native-services main.mika
+mikasa run --backend rust main.mika
 ```
+
+## Permissões do sistema
+
+Consulte o estado ao iniciar. Chame `System::request_permission(permission)` só depois de explicar a necessidade e receber uma ação do usuário. O exemplo apenas consulta a câmera.
+
+```mikasa
+import { System } from @system
+
+func main() {
+    permission = System::permission_camera()
+    status = System::permission_status(permission)
+    println(status)
+}
+```
+
+As funções equivalentes de baixo nível são `system_permission_status(permission_id: int)` (1435) e `system_request_permission(permission_id: int)` (1436). Use os identificadores da classe `System`.
+
+| Identificador em System | Windows | macOS |
+| --- | --- | --- |
+| `permission_admin()` | Consulta o token ou pede outra instância via UAC | Consulta se o processo é root |
+| `permission_firewall()` | Abre a proteção de rede | Abre os ajustes de firewall |
+| `permission_camera()`, `permission_microphone()`, `permission_location()` | Abre os ajustes de privacidade | Abre os ajustes de privacidade |
+| `permission_notifications()`, `permission_full_disk()` | Abre notificações ou acesso ao sistema de arquivos | Abre notificações ou acesso total ao disco |
+| `permission_screen_capture()`, `permission_accessibility()`, `permission_input_monitoring()` | Indisponível | Consulta e pede acesso pelas APIs do macOS |
+
+O retorno `1` confirma o acesso e `0` indica ausência de acesso ou recusa. `2` indica abertura solicitada aos ajustes ou ao UAC e `3` indica pedido ao macOS sem confirmação. Consulte de novo após a ação do usuário ou reinicie o aplicativo se necessário. `-11` indica consulta ou operação indisponível, inclusive quando só há um painel de ajustes. `-1` significa identificador inválido e `-5` indica erro do sistema. Em outros Unix há só consulta de root.
+
+O Windows inicia outra instância do hospedeiro com os mesmos argumentos. O processo original mantém o token anterior. Evite repetir efeitos durante a inicialização e execute apenas programas confiáveis. O firewall permanece sob controle do usuário. No macOS, o acesso se aplica ao aplicativo hospedeiro. O painel pode variar entre versões e apps empacotados ainda precisam declarar o uso dos recursos.
 
 ## API básica (operações 700–712)
 

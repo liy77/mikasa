@@ -63,6 +63,9 @@ impl SystemState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
+        if matches!(op, 1435 | 1436) {
+            return Ok(crate::system_permissions::invoke(op == 1436, args));
+        }
         if op == 1433 {
             if args[2..] != [0, 0] || args[1] <= 0 || output(bank, args[0], args[1], &[]).is_err() {
                 return Ok(INVALID);

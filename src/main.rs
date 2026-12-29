@@ -368,7 +368,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("web").long("web")
                 .action(clap::ArgAction::SetTrue)
                 .help("Build browser package <name>_web/ for a MocidaUI file"))
-            .arg(target_flag("Native windows-x86_64/linux-x86_64, or an object for ios-arm64/ios-simulator-arm64/macos-arm64/linux-arm64; napi addon; Rust target with --backend rust"))
+            .arg(target_flag("Native windows-x86_64/linux-x86_64, or an object for ios-arm64/ios-simulator-arm64/macos-arm64/linux-arm64/android-arm64/freebsd-arm64/netbsd-arm64/openbsd-arm64; napi addon; Rust target with --backend rust"))
             .arg(Arg::new("max-bytes").long("max-bytes").value_name("BYTES").value_parser(clap::value_parser!(u64).range(1..)).help("Refuse native executable exceeding this size"))
             .arg(Arg::new("locked").long("locked").action(clap::ArgAction::SetTrue).help("Verify native source lock"))
             .arg(Arg::new("lockfile").long("lockfile").requires("locked").value_name("FILE").value_parser(clap::value_parser!(path::PathBuf)))

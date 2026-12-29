@@ -151,7 +151,7 @@ impl ServiceState {
             736..=744 => Ok(path::invoke(op, args, bank)),
             1250..=1261 => Ok(path::pathbuf_invoke(&mut self.paths, op, args, bank)),
             700..=735 | 745..=749 => self.system.invoke(op, args, bank),
-            1400..=1431 | 1433..=1434 => self.system.invoke(op, args, bank),
+            1400..=1431 | 1433..=1436 => self.system.invoke(op, args, bank),
             1555 => {
                 let [offset, length, capacity, mode] = args;
                 if !(1..=capacity).contains(&length) || capacity > (BANK_SIZE - BANK_FLOOR) as i64 {

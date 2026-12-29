@@ -1,0 +1,10 @@
+import { System } from @system
+
+func main() {
+    admin = System::permission_admin()
+    status = System::permission_status(admin)
+    println(status == 1 || status == 0 || status == -11)
+    println(System::permission_status(0) == -1)
+    println(System::request_permission(999) == -1)
+    println(System::permission_camera() != System::permission_microphone())
+}

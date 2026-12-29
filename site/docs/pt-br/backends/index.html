@@ -107,6 +107,10 @@ mikasa run main.mika</code></pre>
       <pre><code data-lang="shell">mikasa build --target windows-x86_64 main.mika -o ola.exe
 .\ola.exe</code></pre>
       <p>Execute ELF no Linux e PE no Windows. Emitir um binário para outra plataforma não testa sua execução. A compilação nativa não sobrescreve a saída existente. Compilar o próprio SDK a partir dos fontes ainda usa Rust/Cargo.</p>
+      <p><a href="../astra/">Astra VM · Quando usar a VM e como criar um pacote .ast</a></p>
+      <h2 id="arm64">Objetos ARM64</h2>
+      <p>Para gerar um objeto ELF, use <code>mikasa build --target android-arm64 main.mika -o main.o</code>. Também há <code>linux-arm64</code>, <code>freebsd-arm64</code>, <code>netbsd-arm64</code> e <code>openbsd-arm64</code>. Os novos alvos Android e BSD são experimentais. No ecossistema Apple use <code>macos-arm64</code>, <code>ios-arm64</code> ou <code>ios-simulator-arm64</code> para um objeto Mach-O.</p>
+      <p>Vincule o objeto a <code>crates/astra-vm/runtime/mikasa_aot_rt.c</code> usando o SDK do destino e chame <code>mikasa_run()</code>. O objeto isolado não fornece serviços de host. Verificar o formato do arquivo é só o primeiro passo antes do teste no dispositivo.</p>
       <h2 id="comparison">Perfis nativos e backends opcionais</h2>
       <div class="table-scroll"><table>
         <thead><tr><th scope="col">Caminho</th><th scope="col">Uso</th><th scope="col">Comando e runtime</th></tr></thead>

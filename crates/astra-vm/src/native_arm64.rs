@@ -34,11 +34,15 @@ use mikasa_syntax::{
 /// The support library every object of this backend is linked with.
 pub const RUNTIME: &str = include_str!("../runtime/mikasa_aot_rt.c");
 
-pub const TARGETS: [&str; 4] = [
+pub const TARGETS: [&str; 8] = [
     "ios-arm64",
     "ios-simulator-arm64",
     "macos-arm64",
     "linux-arm64",
+    "android-arm64",
+    "freebsd-arm64",
+    "netbsd-arm64",
+    "openbsd-arm64",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -47,6 +51,10 @@ pub enum Target {
     IosSimulator,
     Macos,
     Linux,
+    Android,
+    FreeBsd,
+    NetBsd,
+    OpenBsd,
 }
 
 impl Target {
@@ -56,6 +64,10 @@ impl Target {
             "ios-simulator-arm64" | "ios-simulator" => Self::IosSimulator,
             "macos-arm64" => Self::Macos,
             "linux-arm64" => Self::Linux,
+            "android-arm64" => Self::Android,
+            "freebsd-arm64" => Self::FreeBsd,
+            "netbsd-arm64" => Self::NetBsd,
+            "openbsd-arm64" => Self::OpenBsd,
             _ => return None,
         })
     }
@@ -65,6 +77,10 @@ impl Target {
             Self::Ios | Self::IosSimulator => "ios",
             Self::Macos => "macos",
             Self::Linux => "linux",
+            Self::Android => "android",
+            Self::FreeBsd => "freebsd",
+            Self::NetBsd => "netbsd",
+            Self::OpenBsd => "openbsd",
         };
         ConfigTarget::new(system, "aarch64", "unix", "native")
     }
@@ -89,7 +105,9 @@ pub(crate) fn compile(program: &mikasa_syntax::program::Program, target: Target)
     }
     let module = Compiler::new(&layout, &checked).build(&checked)?;
     Ok(match target {
-        Target::Linux => object::elf(&module),
+        Target::Linux | Target::Android | Target::FreeBsd | Target::NetBsd | Target::OpenBsd => {
+            object::elf(&module)
+        }
         Target::Ios | Target::IosSimulator | Target::Macos => object::mach_o(
             &module,
             match target {

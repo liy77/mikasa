@@ -13,6 +13,10 @@ view Page() {
           Link(href: "./docs/") {
             Text("Docs")
           }
+          Link(class: "astra-link", href: "./docs/astra/") {
+            Image(class: "astra-mark", src: "./assets/astra-logo.svg", width: "23", height: "23", alt: "")
+            Text("Astra")
+          }
           Link(href: "\x23uikit") {
             Text("@uikit")
           }
@@ -60,7 +64,7 @@ view Page() {
             }
           }
           Paragraph(class: "hero-lead") {
-            Text("Build command-line tools and desktop apps in Mikasa. Compile directly to machine code with Astra AOT for Windows and Linux.")
+            Text("Build command-line tools and desktop apps in Mikasa. Compile directly to machine code with Mikasa Native for Windows and Linux.")
           }
           HStack(class: "hero-actions") {
             Link(href: "\x23start") {
@@ -291,7 +295,7 @@ view Page() {
           List(class: "benchmark-rows", role: "list") {
             ListItem(class: "benchmark-astra", style: "--build-ms: 4.18") {
               Span() {
-                Text("Astra native")
+                Text("Mikasa Native")
               }
               Strong() {
                 Text("4.18 ms")
@@ -352,7 +356,7 @@ view Page() {
             }
             VStack(class: "backend-title") {
               Subtitle() {
-                Text("Astra native")
+                Text("Mikasa Native")
               }
               Span(class: "mode") {
                 Text("native · default")
@@ -370,7 +374,7 @@ view Page() {
             }
             VStack(class: "backend-title") {
               Subtitle() {
-                Text("Astra VM")
+                Link(href: "./docs/astra/") { Text("Astra VM") }
               }
               Span(class: "mode") {
                 Text("interpreted")
@@ -384,7 +388,7 @@ view Page() {
               Text(" artifact.")
             }
             Code() {
-              Text("mikasa run --backend vm main.mika")
+              Text("astra run main.mika")
             }
           }
           ListItem() {
@@ -572,7 +576,7 @@ view Page() {
             }
             Span() {
               Code() {
-                Text("mikasa run --backend vm")
+                Text("astra run")
               }
               Text(" is an optional interpreter route. A packaged ")
               Code() {
@@ -806,7 +810,7 @@ view Page() {
               Text("Agents")
             }
             Paragraph() {
-              Text("Install local skills for Mikasa syntax, Astra native builds, the toolchain, and MocidaUI. No API key is needed.")
+              Text("Install local skills for Mikasa syntax, Mikasa Native builds, the toolchain, and MocidaUI. No API key is needed.")
             }
           }
           VStack() {

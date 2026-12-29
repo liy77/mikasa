@@ -115,6 +115,10 @@ mikasa run main.mika</code></pre>
       <pre><code data-lang="shell">mikasa build --target windows-x86_64 main.mika -o hello.exe
 .\hello.exe</code></pre>
       <p>Run the Linux binary on Linux and the PE on Windows. Emitting the other target does not test its execution. Native builds do not overwrite an existing output. The SDK itself still uses Rust/Cargo when built from source.</p>
+      <p><a href="../astra/">Astra VM · When to use the VM and how to create an .ast package</a></p>
+      <h2 id="arm64">ARM64 objects</h2>
+      <p>To emit an ELF object, use <code>mikasa build --target android-arm64 main.mika -o main.o</code>. Other targets include <code>linux-arm64</code>, <code>freebsd-arm64</code>, <code>netbsd-arm64</code> and <code>openbsd-arm64</code>. The new Android and BSD targets are experimental. Apple targets <code>macos-arm64</code>, <code>ios-arm64</code> and <code>ios-simulator-arm64</code> emit Mach-O objects.</p>
+      <p>Link the object with <code>crates/astra-vm/runtime/mikasa_aot_rt.c</code> using the target SDK and call <code>mikasa_run()</code>. The object alone does not provide host services. Check the file format, then test the linked app on the device.</p>
       <h2 id="comparison">Native profiles and optional backends</h2>
       <div class="table-scroll"><table>
         <thead><tr><th scope="col">Path</th><th scope="col">Use it for</th><th scope="col">Command and runtime</th></tr></thead>

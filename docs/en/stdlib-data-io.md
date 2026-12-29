@@ -405,3 +405,7 @@ not executed in this Linux verification.
 | Guarded HTTP · `http_guarded` | Hosted Windows PE and Linux ELF; `mikasa aot-guarded` only | Only `astra run-guarded` with an origin grant | Feature-enabled `mikasa jit-guarded` only | Restricted `mikasa run-guarded-rust` only |
 | ML-KEM-768 · `pqc` | Not supported | Ordinary source VM only | Not supported | Supported via the provider |
 | Hosted ML-KEM-768, closed profile | Windows PE and Linux ELF; authorized `native-hosted-pqc` | Not this profile | Explicitly authorized `astra jit-pqc` only | Not this profile |
+
+## System services and memory
+
+Use [@system](native_services_system.md) to query the environment or request a permission. Use `@buffer` to share bytes between calls. Use `mikasa run --services main.mika` for Native host access. Permission queries share the host implementation with VM, JIT and generated Rust.

@@ -19,13 +19,17 @@ use std::path::{Path, PathBuf};
 /// Targets that produce an executable without any other tool.
 pub const TARGETS: [&str; 2] = ["linux-x86_64", "windows-x86_64"];
 /// Every target of `build` and `check`: executables, then arm64 objects for a platform linker.
-pub const BUILD_TARGETS: [&str; 6] = [
+pub const BUILD_TARGETS: [&str; 10] = [
     TARGETS[0],
     TARGETS[1],
     object::TARGETS[0],
     object::TARGETS[1],
     object::TARGETS[2],
     object::TARGETS[3],
+    object::TARGETS[4],
+    object::TARGETS[5],
+    object::TARGETS[6],
+    object::TARGETS[7],
 ];
 
 #[derive(Clone, Copy)]

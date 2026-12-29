@@ -2090,3 +2090,19 @@ body.landing{--frame:color-mix(in srgb,var(--ink) 13%,transparent);--red:#ea2644
   .bench-metric button { padding:.55rem .63rem; }
   .bench-filters :is(select,button) { min-height:2.5rem; }
 }
+
+.docs-page .prose>h1#astra::after { content:none; }
+.prose img.astra-mark {
+  float: right;
+  width: clamp(4.5rem, 9vw, 6.1rem);
+  margin: -.45rem 0 0 1.25rem;
+  height: auto;
+  border: none;
+  background: transparent;
+  filter: drop-shadow(0 8px 28px rgba(129, 165, 229, .22));
+}
+:root[data-theme="light"] .astra-mark { filter: brightness(.22); }
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .astra-mark { filter: brightness(.22); }
+}
+.astra-link { display: inline-flex; gap: .4rem; align-items: center; }

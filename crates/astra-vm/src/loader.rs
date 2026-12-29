@@ -2076,6 +2076,8 @@ const SERVICE_MODULES: &[SourceModule] = &[
             "system_refresh",
             "system_process_resident_memory",
             "system_process_virtual_memory",
+            "system_permission_status",
+            "system_request_permission",
             "system_process_usage_into",
             "system_filesystem_usage_into",
             "system_abi_id",

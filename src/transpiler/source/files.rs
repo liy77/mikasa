@@ -178,6 +178,9 @@ pub fn compile(
             // with `+feature` segments and `!` before the version to select
             // only explicit features.
             let mut deps_section = String::new();
+            if name == "native_system" {
+                deps_section.push_str("mikasa_native_buffer = { path = \"../native_buffer\" }\n");
+            }
             if name == "native_effect" {
                 deps_section.push_str("mikasa_native_tasks = { path = \"../native_tasks\" }\n");
             }

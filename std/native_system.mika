@@ -156,3 +156,6 @@ func int system_process_usage_into(offset: int, capacity: int) {
 func int system_filesystem_usage_into(path_offset: int, path_length: int, offset: int, capacity: int) {
     return native_service(1431,path_offset,path_length,offset,capacity)
 }
+
+func int system_permission_status(permission_id: int) { return native_service(1435,permission_id,0,0,0) }
+func int system_request_permission(permission_id: int) { return native_service(1436,permission_id,0,0,0) }
