@@ -37,6 +37,7 @@ pub struct Dependency {
     pub name: String,
     pub version: String,
     pub features: Vec<String>,
+    pub default_features: bool,
     pub kind: DepKind,
     pub git: Option<String>,
     pub branch: Option<String>,
@@ -140,6 +141,7 @@ async fn map_deps<'a>(
                     name: name.to_string(),
                     version: "0.1.0".to_string(),
                     features: Vec::new(),
+                    default_features: true,
                     kind: kind.0,
                     git: None,
                     branch: None,
@@ -155,6 +157,7 @@ async fn map_deps<'a>(
                     name: name.to_string(),
                     version: version.clone(),
                     features: Vec::new(),
+                    default_features: true,
                     kind: kind.0,
                     git: None,
                     branch: None,
@@ -201,6 +204,7 @@ async fn map_deps<'a>(
                 name: name.to_string(),
                 version: if valid { v } else { version },
                 features: Vec::new(),
+                default_features: true,
                 kind: kind.0,
                 git: None,
                 branch: None,
@@ -210,6 +214,11 @@ async fn map_deps<'a>(
         } else if value.is_object() {
             let dep_obj = value.as_object().unwrap();
 
+            let default_features = dep_obj
+                .get("default-features")
+                .or_else(|| dep_obj.get("default_features"))
+                .and_then(|value| value.as_bool())
+                .unwrap_or(true);
             let features: Vec<String> = dep_obj
                 .get("features")
                 .and_then(|v| v.as_array())
@@ -227,6 +236,7 @@ async fn map_deps<'a>(
                     name: name.to_string(),
                     version: "0.1.0".to_string(),
                     features,
+                    default_features,
                     kind: kind.1,
                     git: None,
                     branch: None,
@@ -241,6 +251,7 @@ async fn map_deps<'a>(
                     name: name.to_string(),
                     version: "0.1.0".to_string(),
                     features,
+                    default_features,
                     kind: kind.1,
                     git: Some(git_url.to_string()),
                     branch: dep_obj
@@ -269,6 +280,7 @@ async fn map_deps<'a>(
                     name: name.to_string(),
                     version: resolved_ver.clone(),
                     features,
+                    default_features,
                     kind: kind.1,
                     git: None,
                     branch: None,
@@ -453,6 +465,7 @@ impl<'a> Properties<'a> {
             name: name.to_string(),
             version: actual_version.clone(),
             features,
+            default_features: true,
             kind: DepKind::NormalOnlyVersion,
             git: None,
             branch: None,
@@ -485,6 +498,7 @@ impl<'a> Properties<'a> {
             name: name.to_string(),
             version: "0.1.0".to_string(),
             features: Vec::new(),
+            default_features: true,
             kind: DepKind::NormalOnlyVersion,
             git: None,
             branch: None,
@@ -499,13 +513,14 @@ impl<'a> Properties<'a> {
         let mut deps_str = String::new();
 
         for dep in &self.dependencies {
+            let defaults = if dep.default_features { "" } else { ", default-features = false" };
             if let Some(p) = &dep.path {
                 let p = toml::Value::String(p.clone());
                 if dep.features.is_empty() {
-                    deps_str.push_str(&format!("{} = {{ path = {} }}\n", dep.name, p));
+                    deps_str.push_str(&format!("{} = {{ path = {}{defaults} }}\n", dep.name, p));
                 } else {
                     deps_str.push_str(&format!(
-                        "{} = {{ path = {}, features = [{}] }}\n",
+                        "{} = {{ path = {}{defaults}, features = [{}] }}\n",
                         dep.name,
                         p,
                         dep.features
@@ -516,7 +531,7 @@ impl<'a> Properties<'a> {
                     ));
                 }
             } else if let Some(git_url) = &dep.git {
-                deps_str.push_str(&format!("{} = {{ git = \"{}\"", dep.name, git_url));
+                deps_str.push_str(&format!("{} = {{ git = \"{}\"{defaults}", dep.name, git_url));
                 if let Some(branch) = &dep.branch {
                     deps_str.push_str(&format!(", branch = \"{}\"", branch));
                 }
@@ -534,20 +549,11 @@ impl<'a> Properties<'a> {
                     ));
                 }
                 deps_str.push_str(" }\n");
-            } else if dep.features.is_empty()
-                && matches!(
-                    dep.kind,
-                    DepKind::NormalOnlyVersion
-                        | DepKind::DevOnlyVersion
-                        | DepKind::BuildOnlyVersion
-                )
-            {
-                deps_str.push_str(&format!("{} = \"{}\"\n", dep.name, dep.version));
-            } else if dep.features.is_empty() {
+            } else if dep.features.is_empty() && dep.default_features {
                 deps_str.push_str(&format!("{} = \"{}\"\n", dep.name, dep.version));
             } else {
                 deps_str.push_str(&format!(
-                    "{} = {{ version = \"{}\", features = [{}] }}\n",
+                    "{} = {{ version = \"{}\"{defaults}, features = [{}] }}\n",
                     dep.name,
                     dep.version,
                     dep.features

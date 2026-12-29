@@ -620,6 +620,8 @@ impl<'a> Translator<'a> {
                 "mikasa_http",
                 Some(&["HttpRequest", "HttpResponse", "HttpStream"]),
             ),
+            // Optional authenticated P2P transport for precise projects.
+            "quic" => ("mikasa_quic", Some(&["QuicPeer", "PeerEvent"])),
             // The engine of @ai (crates/mikasa-ai), likewise.
             "ai" => (
                 "mikasa_ai",

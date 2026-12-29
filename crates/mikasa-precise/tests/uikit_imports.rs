@@ -51,3 +51,10 @@ fn precise_ai_imports_use_the_engine_of_the_library() {
     );
     assert!(to_rust("import {AiSecret} from @ai\n").is_err());
 }
+
+#[test]
+fn precise_quic_peer_imports_are_explicit() {
+    let generated = to_rust("import {QuicPeer, PeerEvent} from @quic\n").unwrap();
+    assert!(generated.contains("use ::mikasa_quic:: {QuicPeer, PeerEvent}"));
+    assert!(to_rust("import {Unverified} from @quic\n").is_err());
+}
