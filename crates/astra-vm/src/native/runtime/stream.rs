@@ -350,7 +350,11 @@ impl Stream {
         };
         // Then the mailbox of a Windows guest. The last sixteen bytes are where the mailbox is and
         // how much of the bank the next service call sends.
-        let mailbox = if self.uses(StreamOp::Service) { MAILBOX_BYTES } else { 128 };
+        let mailbox = if self.uses(StreamOp::Service) {
+            MAILBOX_BYTES
+        } else {
+            128
+        };
         (
             self.data,
             u32::from(BANK) + StreamOp::CAPACITY + extra + mailbox + 16,

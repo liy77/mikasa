@@ -6,6 +6,9 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- `@db` opens SQLite files and Postgres URLs, binds `$1`, `$2`, … and returns query rows as JSON. `mikasa-lsp` highlights SQL in strings and completes keywords, tables and columns. See [SQLite and Postgres](docs/en/mikasa-db.md).
+- Built-in `cat!` joins any number of strings. See [declarative macros](docs/en/macros.md).
+- `mikasa check` and `mikasa-lsp` discover built-in libraries from hosted `std/native_*.mika` modules and the Astra service table, so a new `@name` does not need a second editor list.
 - `mikasa build APP.mika --target ios-arm64` compiles to an arm64 object for the linker of the platform, as do `ios-simulator-arm64`, `macos-arm64` and `linux-arm64`. Its small C library, `mikasa_aot_rt.c`, is written next to it and starts the program with `mikasa_run`. `#[link(name = "host", kind = "static")] extern "C" { … }` calls the C, Objective-C or Swift it is linked with, with numbers, booleans and text. See [arm64 objects](docs/en/native-cli.md#arm64-objects-for-ios-macos-and-linux).
 - `mikasa build --backend native APP.mika` makes a Windows program from a MocidaUI app: the native host with the interface, icon and version inside, and the background programs of `<app>.sidecar` compiled ahead of time into `runtime/`. The new `mikasa-rt` runs them, so the app needs neither the compiler nor the sources.
 - VM, JIT and AOT: a file is a module with a name. `import { self, Kind } from crate::llm` gives `llm.ask()` and `Kind`, `import { * } from` brings every export, and `import name from "./file.mika"` uses the name given. Two files may export the same name, and files may import each other.

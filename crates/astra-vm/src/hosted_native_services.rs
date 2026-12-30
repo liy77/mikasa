@@ -167,6 +167,7 @@ fn broker<R: Read>(
                     && !(1470..=1476).contains(&op)
                     && !(1480..=1488).contains(&op)
                     && !(1550..=1555).contains(&op)
+                    && !(1560..=1565).contains(&op)
                     && !(1490..=1499).contains(&op)
                 {
                     return Err(format!("unknown native service opcode {op}"));

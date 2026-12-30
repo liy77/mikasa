@@ -68,6 +68,8 @@ bytes = "1"
 rumqttc = { version = "=0.25.1", default-features = false, features = ["use-rustls-no-provider"] }
 tungstenite = { version = "=0.30.0", default-features = false, features = ["handshake"] }
 curve25519-dalek = { version = "4", default-features = false, features = ["digest", "zeroize"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+postgres = { version = "0.19", default-features = false }
 
 [target.'cfg(any(target_os = "linux", target_os = "android", target_os = "macos", target_os = "ios"))'.dependencies]
 libc = "0.2"

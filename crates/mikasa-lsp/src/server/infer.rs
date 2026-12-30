@@ -2029,8 +2029,8 @@ impl<'a> Engine<'a> {
                 let t = match elem {
                     Some(e) if self.rust_numbers => format!(
                         "[{e}; {}]",
-                        if semi.is_some() {
-                            v.text(semi.unwrap() + 1, c)
+                        if let Some(semi) = semi {
+                            v.text(semi + 1, c)
                         } else {
                             items.len().to_string()
                         }
@@ -2636,8 +2636,8 @@ impl<'a> Engine<'a> {
         turbofish: &[String],
     ) -> (String, String) {
         let h = head(recv);
-        let elem = if h.starts_with("Atomic") {
-            match &h[6..] {
+        let elem = if let Some(rest) = h.strip_prefix("Atomic") {
+            match rest {
                 "Bool" => "bool".to_owned(),
                 "Usize" => "usize".into(),
                 "Isize" => "isize".into(),
@@ -2944,8 +2944,8 @@ pub fn receiver_before(doc: &Document, byte: usize) -> Option<String> {
     }
     if i > 0 && v.ident(i - 1) && o.toks[i - 1].end == byte {
         i -= 1;
-    } else if v.ident(i) && o.toks[i].start < byte {
-    } else if i > 0 && matches!(v.t(i - 1), "." | "?.") {
+    } else if (v.ident(i) && o.toks[i].start < byte) || (i > 0 && matches!(v.t(i - 1), "." | "?."))
+    {
     } else {
         return None;
     }

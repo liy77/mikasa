@@ -106,9 +106,14 @@ pub fn sources(module: &str) -> Vec<String> {
             "json_checked.rs",
         ],
         "kv" => &["native_kv.mika"],
+        "db" => &["native_db.mika"],
         "sync" => &["astra_native_sync.mika"],
         _ => &[],
     };
+    let hosted = format!("native_{module}.mika");
+    if source(&hosted).is_some() {
+        push(hosted);
+    }
     for extra in extras {
         push((*extra).to_owned());
     }
@@ -462,6 +467,11 @@ fn build(module: &str) -> Library {
             Some(&["KvStore"]),
             "Hosted native KV class",
         )],
+        "db" => &[(
+            "native_db.mika",
+            Some(&["Db"]),
+            "Hosted native SQLite and Postgres class",
+        )],
         "sync" => &[(
             "astra_native_sync.mika",
             None,
@@ -471,6 +481,16 @@ fn build(module: &str) -> Library {
     };
     if let Some(code) = source(&format!("{primary}.mika")) {
         add_mika(&mut lib, code, None, "Bundled Mikasa source");
+    }
+    // A new hosted module `native_foo.mika` is imported as `@foo`. Load that
+    // file when the catalogue has no handwritten extras entry yet.
+    if lib.symbols.is_empty() && lib.classes.is_empty() {
+        let hosted = format!("native_{module}.mika");
+        if hosted != format!("{primary}.mika") {
+            if let Some(code) = source(&hosted) {
+                add_mika(&mut lib, code, None, "Hosted native library");
+            }
+        }
     }
     if let Some(code) = source(&format!("{primary}.rs")) {
         add_rust(&mut lib, code, "Rust standard library");

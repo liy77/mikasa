@@ -528,6 +528,14 @@ Leia CSV em memória como linhas e campos, serialize a tabela ou normalize texto
 - Rust: [`pub fn stringify(records: &[Vec<String>]) -> Result<String, String>`](https://github.com/liy77/mikasa/blob/main/std/csv_text.rs#L104)
 - Rust: [`pub fn normalize(text: &str) -> Result<String, String>`](https://github.com/liy77/mikasa/blob/main/std/csv_text.rs#L148)
 
+## db
+
+Conectores SQLite e Postgres no Native AOT com serviços. Abra um handle, vincule parâmetros JSON, execute um comando e leia as linhas em JSON. O editor destaca SQL dentro de textos.
+
+[Guia e limitações](https://github.com/liy77/mikasa/blob/main/docs/pt-br/mikasa-db.md)
+
+- Mikasa: [`Db::open_sqlite`, `Db::open_postgres`, `Db::exec`, `Db::query_into`](https://github.com/liy77/mikasa/blob/main/std/native_db.mika)
+
 ## kv
 
 Banco persistente local de chaves e valores UTF-8, sem SQL. get retorna None se a chave não existe. put_many reúne alterações em um snapshot. Funções antigas: Rust gerado e VM comum. AOT com serviços: importação separada da classe `KvStore`.

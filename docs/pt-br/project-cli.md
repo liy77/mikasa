@@ -184,3 +184,4 @@ O `mikasa-lsp` oferece autocompletar, hover, ajuda de assinatura e ir para defin
 - **Membros** são inferidos para `Vec`, texto e valores de bibliotecas, inclusive dentro de condicionais e laços. Texto inclui `byte_len` e `byte_at`.
 - **Ir para definição** acompanha variáveis locais e importações até módulos locais ou até uma cópia do código da biblioteca embutida.
 - **Diagnósticos** acompanham variáveis criadas por closures tipadas, padrões, `if let`, genéricos e métodos, e reconhecem macros como `matches!` e nomes de tipos como `str`. Declarações `view` e `App` em arquivos `.mika` ficam a cargo do `mui-lsp`.
+- **Bibliotecas embutidas** são descobertas nos módulos hospedados `std/native_*.mika` e na tabela de serviços do Astra. Um `@nome` novo, como `@db`, passa a ser conhecido pelo `mikasa check` e pelo `mikasa-lsp` sem outra lista no editor. Apelidos diferentes do nome do arquivo continuam na tabela de aliases reservados.

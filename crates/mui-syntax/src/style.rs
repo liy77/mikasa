@@ -840,8 +840,13 @@ mod tests {
 
     #[test]
     fn floor_rounds_dimensions_down() {
-        let e = mikasa_syntax::expr::parse_expr("floor(Window.width / 3)").0.unwrap();
-        let env = DimEnv { window_w: Some(100.0), ..Default::default() };
+        let e = mikasa_syntax::expr::parse_expr("floor(Window.width / 3)")
+            .0
+            .unwrap();
+        let env = DimEnv {
+            window_w: Some(100.0),
+            ..Default::default()
+        };
         assert_eq!(eval_dim(&e, &env), Some(33.0));
     }
 

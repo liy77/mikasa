@@ -2,8 +2,11 @@
 //! module identities so bytecode, capability checks and native ABI names
 //! remain compatible. Source code must name a built-in library with `@`.
 
-/// The reserved spellings and their stable internal identities. New built-ins
-/// are registered here once; parser, check and editor completions read this table.
+include!(concat!(env!("OUT_DIR"), "/builtin_libraries.rs"));
+
+/// Alias spellings whose public name is not the bundled file or service name.
+/// New libraries are discovered from `std/` and the Astra service table, so the
+/// parser, `mikasa check` and `mikasa-lsp` see them without a second manual list.
 pub const RESERVED: &[(&str, &str)] = &[
     ("std", "mika"),
     ("mika", "mika"),
@@ -67,6 +70,7 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("crypto", "crypto"),
     ("reflect", "reflect"),
     ("kv", "kv"),
+    ("db", "db"),
     ("pqc", "pqc"),
     ("csv_text", "csv_text"),
     ("text_data", "text_data"),
@@ -107,6 +111,7 @@ pub fn resolve(name: &str) -> Option<&str> {
     let name = name.strip_prefix('@')?;
     RESERVED
         .iter()
+        .chain(GENERATED_LIBRARIES.iter())
         .find_map(|(alias, module)| (*alias == name).then_some(*module))
         .or_else(|| crate::portable_std::module(name).map(|lib| lib.name))
 }
@@ -116,6 +121,7 @@ pub fn resolve(name: &str) -> Option<&str> {
 pub fn reserved_names() -> impl Iterator<Item = String> {
     RESERVED
         .iter()
+        .chain(GENERATED_LIBRARIES.iter())
         .map(|(alias, _)| *alias)
         .chain(crate::portable_std::LIBRARIES.iter().map(|lib| lib.name))
         .map(|alias| format!("@{alias}"))
@@ -135,10 +141,12 @@ pub fn required_spelling(path: &str) -> Option<String> {
     let module = match root {
         "pubsub" => "native_pubsub",
         "native_kv" => "kv",
+        "native_db" => "db",
         _ => bundled_module(root)?,
     };
     let alias = RESERVED
         .iter()
+        .chain(GENERATED_LIBRARIES.iter())
         .find_map(|(alias, identity)| (*identity == module).then_some(*alias))
         .unwrap_or(module);
     Some(format!("@{alias}"))
@@ -175,6 +183,7 @@ pub fn bundled_module(name: &str) -> Option<&str> {
         "tls" => Some("native_tls"),
         _ => RESERVED
             .iter()
+            .chain(GENERATED_LIBRARIES.iter())
             .find_map(|(_, module)| (*module == name).then_some(*module))
             .or_else(|| crate::portable_std::module(name).map(|lib| lib.name)),
     }
@@ -354,6 +363,9 @@ mod tests {
             .any(|e| e.message.contains("unknown Mikasa built-in library")));
         assert_eq!(resolve("@unknown"), None);
         assert_eq!(resolve("std"), None);
+        assert_eq!(resolve("@db"), Some("db"));
+        assert!(reserved_names().any(|name| name == "@db"));
+        assert!(reserved_names().any(|name| name == "@kv"));
     }
 
     #[test]

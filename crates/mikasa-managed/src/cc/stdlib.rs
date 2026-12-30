@@ -35,6 +35,7 @@ pub fn sources(module: &str) -> Vec<Source> {
             exports: &["UiHost", "HostGlass"],
         }),
         "kv" => out.extend(builtin_catalog::service_sources("native_kv")),
+        "db" => out.extend(builtin_catalog::service_sources("native_db")),
         "json" => out.extend(builtin_catalog::service_sources("native_formats")),
         "time" => out.extend(file("time_native.mika", &[])),
         "url" => out.extend(file(
@@ -77,7 +78,7 @@ pub fn sources(module: &str) -> Vec<Source> {
 /// Sources a library needs internally.
 pub fn deps(module: &str) -> Vec<Source> {
     let mut out = Vec::new();
-    if module.starts_with("native_") || matches!(module, "fs" | "kv" | "json" | "crypto") {
+    if module.starts_with("native_") || matches!(module, "fs" | "kv" | "db" | "json" | "crypto") {
         out.extend(
             builtin_catalog::service_sources("native_buffer")
                 .into_iter()

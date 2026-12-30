@@ -17,6 +17,8 @@ Use the smallest fixture that reproduces the affected entry point. Check the che
 
 Preserve locations when masking source, resolve active targets before imports, and retain public command/format compatibility unless migration is in scope. Don't add a Cargo or VM fallback to the direct native path. Keep generated outputs out of source changes.
 
+Built-in library names come from hosted `std/native_*.mika` modules and the Astra `SERVICE_MODULES` table, generated in `crates/mikasa-syntax/build.rs`. Do not add a separate LSP allowlist for each new `@` library. Keep only alias spellings that differ from the file or service name in `builtin_imports.rs`. Format Mikasa sources with `mikasa format`. Project defaults belong in `mikasa.toml` and `properties.kson`; check them with `mikasa config`.
+
 ## Verify the affected route
 
 With Rust and the repository submodule initialized, use the focused test for the changed behavior and then the actual CLI. Examples:

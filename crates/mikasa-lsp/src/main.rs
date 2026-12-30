@@ -10,6 +10,7 @@ mod mui;
 mod outline;
 mod rust_prelude;
 mod server;
+mod sql;
 mod stdlib_methods;
 
 #[tokio::main]

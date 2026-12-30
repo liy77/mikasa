@@ -1,0 +1,91 @@
+// Checked bounded source facade for hosted SQLite and Postgres.
+// The host owns the connectors; Mikasa only packs UTF-8 arguments into the bank.
+
+// True when `url` names a Postgres connector.
+func bool __db_postgres_url(url: &str) {
+    n = url.byte_len()
+    if n >= 11 {
+        if url.byte_at(0) == 112 && url.byte_at(1) == 111 && url.byte_at(2) == 115 && url.byte_at(3) == 116 && url.byte_at(4) == 103 && url.byte_at(5) == 114 && url.byte_at(6) == 101 && url.byte_at(7) == 115 && url.byte_at(8) == 58 && url.byte_at(9) == 47 && url.byte_at(10) == 47 {
+            return true
+        }
+    }
+    if n >= 13 {
+        if url.byte_at(0) == 112 && url.byte_at(1) == 111 && url.byte_at(2) == 115 && url.byte_at(3) == 116 && url.byte_at(4) == 103 && url.byte_at(5) == 114 && url.byte_at(6) == 101 && url.byte_at(7) == 115 && url.byte_at(8) == 113 && url.byte_at(9) == 108 && url.byte_at(10) == 58 && url.byte_at(11) == 47 && url.byte_at(12) == 47 {
+            return true
+        }
+    }
+    return false
+}
+
+// Packs handle, SQL and JSON parameters into one descriptor and calls the host.
+func int __db_call(op: int, handle: int, sql: &str, params: &str, out: int, cap: int)
+    requires { op == 1560 || op == 1561 || op == 1563 || op == 1564 }
+    requires { cap >= 0 }
+    ghost { open = op == 1560 || op == 1561 }
+    ensures { !open || handle == 0 }
+{
+    sn = sql.byte_len()
+    pn = params.byte_len()
+    if sn < 0 || sn > 65536 || pn < 0 || pn > 65536 { return -3 }
+    if op == 1560 || op == 1561 {
+        if sn < 1 || sn > 4096 { return -3 }
+    }
+    total = 64 + sn + pn
+    record = Buffer::alloc(total)
+    if !record.valid() { return -11 }
+    base = __mika_buffer_base(record, total)
+    sat = 64
+    pat = sat + sn
+    record.write_int64_le(0, handle)
+    record.write_int64_le(8, base + sat)
+    record.write_int64_le(16, sn)
+    record.write_int64_le(24, base + pat)
+    record.write_int64_le(32, pn)
+    record.write_int64_le(40, 0)
+    record.write_int64_le(48, 0)
+    record.write_int64_le(56, 0)
+    if sn > 0 { record.write(sql, sat) }
+    if pn > 0 { record.write(params, pat) }
+    result = native_service(op, base, 64, out, cap)
+    record.free()
+    return result
+}
+
+class Db {
+    reserved: int
+    // Opens a SQLite file and returns a positive handle, or a negative error.
+    static int open_sqlite(path: &str) {
+        return __db_call(1560, 0, path, "", 0, 0)
+    }
+    // Opens a Postgres URL and returns a positive handle, or a negative error.
+    static int open_postgres(url: &str) {
+        return __db_call(1561, 0, url, "", 0, 0)
+    }
+    // Opens sqlite, sqlite:path, postgres:// or postgresql://.
+    static int open(url: &str) {
+        if __db_postgres_url(url) { return Db::open_postgres(url) }
+        return Db::open_sqlite(url)
+    }
+    // Closes a live handle.
+    static int close(handle: int) {
+        return native_service(1562, handle, 0, 0, 0)
+    }
+    // Runs one statement and returns the number of changed rows, or a negative error.
+    static int exec(handle: int, sql: &str, params: &str) {
+        return __db_call(1563, handle, sql, params, 0, 0)
+    }
+    // Writes a JSON array of row objects into `output`. Returns the byte length.
+    static int query_into(handle: int, sql: &str, params: &str, output: Buffer) {
+        cap = output.length()
+        if cap < 0 { return -3 }
+        at = __mika_buffer_base(output, cap)
+        return __db_call(1564, handle, sql, params, at, cap)
+    }
+    // Writes the last error of `handle` (0 for the last open) into `output`.
+    static int error_into(handle: int, output: Buffer) {
+        cap = output.length()
+        if cap < 0 { return -3 }
+        at = __mika_buffer_base(output, cap)
+        return native_service(1565, handle, 0, at, cap)
+    }
+}

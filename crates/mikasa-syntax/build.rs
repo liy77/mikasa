@@ -28,7 +28,7 @@ fn main() {
     collect(root, root, &mut files);
     files.sort();
     let mut generated = String::from("const SOURCES: &[(&str, &str)] = &[\n");
-    for file in files {
+    for file in &files {
         generated.push_str(&format!(
             "    ({file:?}, include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../../std/\", {file:?}))),\n"
         ));
@@ -69,9 +69,54 @@ fn main() {
         generated.push_str(&declaration);
         generated.push('\n');
     }
-    fs::write(
-        Path::new(&env::var_os("OUT_DIR").unwrap()).join("builtin_sources.rs"),
-        generated,
-    )
-    .expect("write embedded library source index");
+    let mut libraries = String::from("const GENERATED_LIBRARIES: &[(&str, &str)] = &[\n");
+    let mut generated_names = std::collections::BTreeSet::new();
+    for file in &files {
+        if file.contains('/') || !file.ends_with(".mika") {
+            continue;
+        }
+        let stem = file.trim_end_matches(".mika");
+        // Only hosted `native_*` modules become public `@` libraries. Helper
+        // files such as `bounded_map.mika` stay internal to the standard library.
+        if !stem.starts_with("native_")
+            || stem.starts_with("native_easy_")
+            || stem.ends_with("_native")
+            || stem.ends_with("_checked")
+            || stem.ends_with("_float")
+            || stem.ends_with("_field")
+        {
+            continue;
+        }
+        if let Some(short) = stem.strip_prefix("native_") {
+            generated_names.insert((short.to_owned(), short.to_owned()));
+        }
+        generated_names.insert((stem.to_owned(), stem.to_owned()));
+    }
+    if let Some(start) = loader.find("const SERVICE_MODULES:") {
+        let table = &loader[start..];
+        for line in table.lines() {
+            let line = line.trim();
+            if let Some(name) = line
+                .strip_prefix("name: \"")
+                .and_then(|rest| rest.strip_suffix("\","))
+            {
+                if let Some(short) = name.strip_prefix("native_") {
+                    generated_names.insert((short.to_owned(), short.to_owned()));
+                }
+                generated_names.insert((name.to_owned(), name.to_owned()));
+            }
+            if line == "];" {
+                break;
+            }
+        }
+    }
+    for (alias, identity) in generated_names {
+        libraries.push_str(&format!("    ({alias:?}, {identity:?}),\n"));
+    }
+    libraries.push_str("];\n");
+    let out_dir = env::var_os("OUT_DIR").unwrap();
+    let out = Path::new(&out_dir);
+    fs::write(out.join("builtin_sources.rs"), generated)
+        .expect("write embedded library source index");
+    fs::write(out.join("builtin_libraries.rs"), libraries).expect("write discovered library names");
 }

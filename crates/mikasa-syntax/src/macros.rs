@@ -807,7 +807,23 @@ impl Engine {
 /// Expand source-defined macros, leaving existing macro calls, comments and
 /// literal contents untouched. Must run after target filtering and before
 /// comptime/capability checking. Definitions are visible throughout one file.
+/// The built-in `cat!` macro is expanded afterwards unless the file defines `cat`.
 pub fn expand_source(source: &str) -> Result<Expansion<'_>, MacroError> {
+    let ruled = expand_rules(source)?;
+    if defines_cat(source)? {
+        return Ok(ruled);
+    }
+    expand_builtin_cat(ruled)
+}
+
+fn defines_cat(source: &str) -> Result<bool, MacroError> {
+    if !source.contains("macro") {
+        return Ok(false);
+    }
+    Ok(parse_rules(source)?.by_name.contains_key("cat"))
+}
+
+fn expand_rules(source: &str) -> Result<Expansion<'_>, MacroError> {
     if !source.contains("macro") {
         return Ok(Expansion {
             source: Cow::Borrowed(source),
@@ -856,6 +872,86 @@ pub fn expand_source(source: &str) -> Result<Expansion<'_>, MacroError> {
         source: Cow::Owned(output.source),
         segments: output.segments,
     })
+}
+
+fn expand_builtin_cat(input: Expansion<'_>) -> Result<Expansion<'_>, MacroError> {
+    if !input.source.contains("cat!") {
+        return Ok(input);
+    }
+    let mut calls = 0usize;
+    let output = expand_cat_text(&input.source, &mut calls, 0)?;
+    if output.source == input.source.as_ref() {
+        return Ok(input);
+    }
+    let segments = output
+        .segments
+        .into_iter()
+        .map(|segment| Segment {
+            out: segment.out,
+            original: input.original_span(segment.original),
+            generated: segment.generated,
+        })
+        .collect();
+    Ok(Expansion {
+        source: Cow::Owned(output.source),
+        segments,
+    })
+}
+
+fn expand_cat_text(text: &str, calls: &mut usize, depth: usize) -> Result<Output, MacroError> {
+    if depth > MAX_DEPTH {
+        return Err(error(
+            span(0..text.len()),
+            "macro recursion limit exceeded (32)",
+        ));
+    }
+    let ts = lex(text);
+    let mut out = Output::default();
+    let mut written = 0;
+    let mut i = 0;
+    while i < ts.len() {
+        let name = ts[i].raw;
+        if name != "cat"
+            || i > 0 && matches!(ts[i - 1].raw, "." | "::" | "?.")
+            || ts.get(i + 1).is_none_or(|t| t.raw != "!")
+            || ts.get(i + 2).is_none_or(|t| t.raw != "(")
+        {
+            i += 1;
+            continue;
+        }
+        let call_start = ts[i].r.start;
+        let marker = span(call_start..ts[i].r.end);
+        let close_at = close(&ts, i + 2, marker)?;
+        let call_end = ts[close_at].r.end;
+        let call = span(call_start..call_end);
+        *calls += 1;
+        if *calls > MAX_EXPANSIONS {
+            return Err(error(call, "macro invocation limit exceeded (1024)"));
+        }
+        let mut values = Vec::new();
+        for (arg, _) in args(text, &ts, i + 2, close_at, call)? {
+            let expanded = expand_cat_text(arg, calls, depth + 1)?;
+            values.push(expanded.source);
+        }
+        let rendered = fold_cat(&values);
+        out.push(&text[written..call_start], span(written..call_start), false)?;
+        out.push(&rendered, call, true)?;
+        written = call_end;
+        i = close_at + 1;
+    }
+    out.push(&text[written..], span(written..text.len()), false)?;
+    Ok(out)
+}
+
+fn fold_cat(values: &[String]) -> String {
+    let Some((first, rest)) = values.split_first() else {
+        return "\"\"".into();
+    };
+    let mut joined = format!("({})", first.trim());
+    for value in rest {
+        joined = format!("({joined} + ({}))", value.trim());
+    }
+    joined
 }
 
 #[cfg(test)]
@@ -1069,5 +1165,19 @@ declare!()
         assert!(expand_source(s).unwrap_err().message.contains("ambiguous"));
         let s = "macro f(a:expr...){repeat(a){repeat(a){println($a)}}}\nf!(1)";
         assert!(expand_source(s).unwrap_err().message.contains("nested"));
+    }
+
+    #[test]
+    fn builtin_cat_joins_any_number_of_parts() {
+        let out =
+            expand_source("func main() { println(cat!(\"a\", \"b\", \"c\", cat!(\"d\", \"e\"))) }")
+                .unwrap();
+        assert!(out.source.contains("(((\"a\") + (\"b\")) + (\"c\"))"));
+        assert!(out.source.contains("((\"d\") + (\"e\"))"));
+        assert!(!out.source.contains("cat!"));
+        let kept =
+            expand_source("macro cat(x: expr) { $x }\nfunc main() { println(cat!(1)) }").unwrap();
+        assert!(kept.source.contains("println((1))") || kept.source.contains("(1)"));
+        assert!(!kept.source.contains(" + "));
     }
 }

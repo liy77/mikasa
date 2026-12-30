@@ -2,6 +2,18 @@
 
 [Português (Brasil)](../pt-br/whats-new.md)
 
+## Built-in libraries in the editor
+
+`mikasa-lsp` and `mikasa check` discover built-in libraries from hosted `std/native_*.mika` modules and the Astra service table. Adding a library no longer requires a second manual list in the editor. See [project commands](project-cli.md).
+
+## Bound SQL and `cat!`
+
+`Db` accepts `$1`, `$2`, … on SQLite and Postgres, checks the bind count and keeps values out of the SQL text. The built-in `cat!` macro joins any number of strings. See [SQLite and Postgres](mikasa-db.md) and [declarative macros](macros.md).
+
+## SQLite and Postgres
+
+The hosted `Db` class in `@db` opens SQLite files and Postgres URLs, binds JSON parameters and returns query rows as JSON. `mikasa-lsp` highlights SQL inside strings and completes keywords, tables and columns. See [SQLite and Postgres](mikasa-db.md).
+
 ## Managed AOT backend
 
 `mikasa run`, `build` and `test` accept `--backend managed`, which compiles classes, closures, collections and `json` to x86-64 code with a garbage-collected runtime. See [Managed AOT backend](managed-aot.md).

@@ -55,6 +55,7 @@ AOT native is the primary path: direct ELF/PE machine code on supported x86-64 h
 - [Calling Mikasa from C or C++](mikasa-c-interop.md)
 - [Generic functions](mikasa-generics.md)
 - [Persistent key/value storage](mikasa-kv.md)
+- [SQLite and Postgres](mikasa-db.md)
 - [Freestanding Base64](mikasa-native-base64.md)
 - [MocidaUI guide](mui.md)
 - [Measuring Mikasa performance](performance-mikasa.md)

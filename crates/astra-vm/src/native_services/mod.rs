@@ -21,6 +21,7 @@ mod effect {
         include!("../../../../std/native_effect_runtime.rs");
     }
 }
+mod db;
 mod events;
 mod formats;
 mod gpu;
@@ -78,6 +79,7 @@ pub(crate) struct ServiceState {
     ai: std::sync::Arc<ai::AiState>,
     buffers: buffer::Buffers,
     schema: schema::SchemaState,
+    db: db::DbState,
     effects: effect::runtime::Sessions,
     shared_int: shared_int::SharedIntState,
     browsers: browser::BrowserState,
@@ -251,6 +253,7 @@ impl ServiceState {
                 }
             }
             1530..=1535 => Ok(kv::invoke(op, args, bank)),
+            1560..=1565 => Ok(db::invoke(&mut self.db, op, args, bank)),
             1500..=1512 => Ok(self.containers.invoke(op, args, bank)),
             1540 if args[2] != 0 || args[3] != 0 => {
                 let config = match self.tls.https_config(args[2]) {

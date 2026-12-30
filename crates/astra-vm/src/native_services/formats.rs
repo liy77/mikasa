@@ -63,7 +63,12 @@ impl Doc {
             .fold(&*self.tree, |v, &i| child(v, i).expect("snapshot path"))
     }
     fn snapshot(&self, path: Vec<usize>) -> Doc {
-        Doc { format: self.format, tree: self.tree.clone(), path, root: false }
+        Doc {
+            format: self.format,
+            tree: self.tree.clone(),
+            path,
+            root: false,
+        }
     }
 }
 #[derive(Default)]
@@ -719,7 +724,12 @@ fn scalar(v: &V) -> R<Vec<u8>> {
 impl FormatsState {
     fn insert(&mut self, format: Format, value: V, root: bool) -> R<i64> {
         check_depth(&value, 0)?;
-        self.keep(Doc { format, tree: Arc::new(value), path: Vec::new(), root })
+        self.keep(Doc {
+            format,
+            tree: Arc::new(value),
+            path: Vec::new(),
+            root,
+        })
     }
     fn keep(&mut self, doc: Doc) -> R<i64> {
         self.next = self.next.checked_add(1).ok_or(LIMIT)?;
@@ -737,7 +747,12 @@ impl FormatsState {
         if old.root {
             serialize(old.format, &value)?;
         }
-        let doc = Doc { format: old.format, tree: Arc::new(value), path: Vec::new(), root: old.root };
+        let doc = Doc {
+            format: old.format,
+            tree: Arc::new(value),
+            path: Vec::new(),
+            root: old.root,
+        };
         self.docs.insert(h, doc);
         Ok(0)
     }
@@ -892,7 +907,9 @@ impl FormatsState {
                     return Err(BAD);
                 }
                 let at = area.start;
-                let p = segments(std::str::from_utf8(&bank[at + 16..at + 16 + size]).map_err(|_| ENCODING)?)?;
+                let p = segments(
+                    std::str::from_utf8(&bank[at + 16..at + 16 + size]).map_err(|_| ENCODING)?,
+                )?;
                 let node = get(self.doc(a)?.value(), &p)?;
                 let (number, bytes) = match node {
                     V::Int(i) => (*i, i.to_string().into_bytes()),
@@ -929,9 +946,14 @@ mod tests {
     fn one_call_reads_kind_number_and_text() {
         let mut s = FormatsState::default();
         let mut bank = vec![0; 1024];
-        let n = put(&mut bank, 0, r#"{"name":"Ana","n":-7,"on":true,"list":[1,2,3]}"#);
+        let n = put(
+            &mut bank,
+            0,
+            r#"{"name":"Ana","n":-7,"on":true,"list":[1,2,3]}"#,
+        );
         let doc = call(&mut s, &mut bank, 880, [1, 0, n, 0]);
-        let word = |bank: &[u8], at: usize| i64::from_le_bytes(bank[at..at + 8].try_into().unwrap());
+        let word =
+            |bank: &[u8], at: usize| i64::from_le_bytes(bank[at..at + 8].try_into().unwrap());
         let mut read = |bank: &mut Vec<u8>, path: &str, cap: i64| {
             let len = put(bank, 528, path);
             call(&mut s, bank, 895, [doc, 512, len, cap])
@@ -991,7 +1013,10 @@ mod tests {
         let p = put(&mut bank, 128, "/items");
         let items = call(&mut s, &mut bank, 883, [doc, 128, p, 0]);
         let second = call(&mut s, &mut bank, 886, [items, 1, 0, 0]);
-        assert!(Arc::ptr_eq(&s.doc(doc).unwrap().tree, &s.doc(second).unwrap().tree));
+        assert!(Arc::ptr_eq(
+            &s.doc(doc).unwrap().tree,
+            &s.doc(second).unwrap().tree
+        ));
         assert_eq!(call(&mut s, &mut bank, 885, [items, 0, 0, 0]), 2);
         let q = put(&mut bank, 256, "/id");
         assert_eq!(call(&mut s, &mut bank, 890, [second, 256, q, 0]), 0);

@@ -2,6 +2,18 @@
 
 [English](../en/whats-new.md)
 
+## Bibliotecas embutidas no editor
+
+O `mikasa-lsp` e o `mikasa check` descobrem as bibliotecas embutidas nos módulos hospedados `std/native_*.mika` e na tabela de serviços do Astra. Uma lib nova não exige outra lista manual no editor. Veja [comandos de projeto](project-cli.md).
+
+## SQL vinculado e `cat!`
+
+O `Db` aceita `$1`, `$2`, … no SQLite e no Postgres, confere a quantidade de valores e mantém os dados fora do texto SQL. A macro embutida `cat!` junta qualquer quantidade de textos. Veja [SQLite e Postgres](mikasa-db.md) e [macros declarativas](macros.md).
+
+## SQLite e Postgres
+
+A classe hospedada `Db` em `@db` abre arquivos SQLite e URLs Postgres, vincula parâmetros JSON e devolve as linhas da consulta em JSON. O `mikasa-lsp` destaca SQL dentro de textos e completa palavras-chave, tabelas e colunas. Veja [SQLite e Postgres](mikasa-db.md).
+
 ## Backend AOT gerenciado
 
 `mikasa run`, `build` e `test` aceitam `--backend managed`, que compila classes, closures, coleções e `json` para código x86-64 com coletor de lixo. Veja [Backend AOT gerenciado](managed-aot.md).

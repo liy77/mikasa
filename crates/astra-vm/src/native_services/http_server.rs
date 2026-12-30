@@ -76,7 +76,9 @@ impl Listener {
                             tokio::time::sleep(Duration::from_millis(10)).await;
                             continue;
                         };
-                        let Ok(slot) = slots.clone().try_acquire_owned() else { continue };
+                        let Ok(slot) = slots.clone().try_acquire_owned() else {
+                            continue;
+                        };
                         let send = send.clone();
                         tokio::spawn(async move {
                             let _slot = slot;
@@ -87,16 +89,22 @@ impl Listener {
                                 Ok(Ok(n)) if n > 0 => {}
                                 _ => return,
                             }
-                            let Ok(stream) = stream.into_std() else { return };
+                            let Ok(stream) = stream.into_std() else {
+                                return;
+                            };
                             if stream.set_nonblocking(false).is_err() {
                                 return;
                             }
                             let _ = stream.set_nodelay(true);
-                            let read = tokio::task::spawn_blocking(move || read_request(stream, deadline)).await;
+                            let read =
+                                tokio::task::spawn_blocking(move || read_request(stream, deadline))
+                                    .await;
                             if let Ok(result) = read {
                                 // A full queue waits off the runtime thread.
-                                if let Err(mpsc::TrySendError::Full(result)) = send.try_send(result) {
-                                    let _ = tokio::task::spawn_blocking(move || send.send(result)).await;
+                                if let Err(mpsc::TrySendError::Full(result)) = send.try_send(result)
+                                {
+                                    let _ = tokio::task::spawn_blocking(move || send.send(result))
+                                        .await;
                                 }
                             }
                         });
@@ -105,7 +113,12 @@ impl Listener {
                 runtime.shutdown_background();
             })
             .map_err(timeout)?;
-        Ok(Self { address, ready, stop: Some(stop), worker: Some(worker) })
+        Ok(Self {
+            address,
+            ready,
+            stop: Some(stop),
+            worker: Some(worker),
+        })
     }
     fn accept(&self, deadline: Instant) -> Result<Request, i64> {
         match self.ready.recv_timeout(remaining(deadline)?) {
@@ -362,16 +375,19 @@ fn response_header(name: &[u8], value: &[u8]) -> Result<(String, String), i64> {
 }
 /// Weak validator of a file from its size and modification time.
 fn file_tag(meta: &std::fs::Metadata) -> Option<String> {
-    let at = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    let at = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
     Some(format!("W/\"{:x}-{:x}\"", meta.len(), at.as_nanos()))
 }
 /// Whether an If-None-Match list names `tag`.
 fn matches_tag(list: &[u8], tag: &str) -> bool {
     let bare = |t: &str| t.trim().trim_start_matches("W/").to_owned();
     let tag = bare(tag);
-    std::str::from_utf8(list).is_ok_and(|list| {
-        list.split(',').any(|t| t.trim() == "*" || bare(t) == tag)
-    })
+    std::str::from_utf8(list)
+        .is_ok_and(|list| list.split(',').any(|t| t.trim() == "*" || bare(t) == tag))
 }
 fn write_deadline(stream: &mut TcpStream, mut data: &[u8], deadline: Instant) -> Result<(), i64> {
     while !data.is_empty() {
@@ -549,9 +565,17 @@ impl HttpServerState {
                         return Err(INVALID);
                     }
                     let has = |name: &str| req.response_headers.iter().any(|(k, _)| k == name);
-                    if b == 200 && matches!(req.method.as_str(), "GET" | "HEAD") && has("cache-control") && !has("etag") {
+                    if b == 200
+                        && matches!(req.method.as_str(), "GET" | "HEAD")
+                        && has("cache-control")
+                        && !has("etag")
+                    {
                         if let Some(found) = file_tag(&meta) {
-                            if req.headers.iter().any(|(k, v)| k == "if-none-match" && matches_tag(v, &found)) {
+                            if req
+                                .headers
+                                .iter()
+                                .any(|(k, v)| k == "if-none-match" && matches_tag(v, &found))
+                            {
                                 status = 304;
                             }
                             tag = found;
@@ -767,7 +791,12 @@ mod tests {
             let mut stage = |op: i64, args: [i64; 4], first: &[u8], second: &[u8]| {
                 bank[256..256 + first.len()].copy_from_slice(first);
                 bank[1024..1024 + second.len()].copy_from_slice(second);
-                for (word, value) in bank[0..32].as_chunks_mut::<8>().0.iter_mut().zip([256i64, first.len() as i64, 1024, second.len() as i64]) {
+                for (word, value) in bank[0..32].as_chunks_mut::<8>().0.iter_mut().zip([
+                    256i64,
+                    first.len() as i64,
+                    1024,
+                    second.len() as i64,
+                ]) {
                     word.copy_from_slice(&value.to_le_bytes());
                 }
                 assert_eq!(state.invoke(op, args, &mut bank), 0);
@@ -780,7 +809,11 @@ mod tests {
         };
         let first = fetch("");
         assert!(first.starts_with("HTTP/1.1 200 ") && first.ends_with("hello"));
-        let tag = first.lines().find_map(|l| l.strip_prefix("etag: ")).unwrap().to_owned();
+        let tag = first
+            .lines()
+            .find_map(|l| l.strip_prefix("etag: "))
+            .unwrap()
+            .to_owned();
         let again = fetch(&format!("If-None-Match: {tag}\r\n"));
         assert!(again.starts_with("HTTP/1.1 304 ") && again.ends_with("\r\n\r\n"));
         let _ = std::fs::remove_file(&path);

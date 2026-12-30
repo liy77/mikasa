@@ -1330,6 +1330,12 @@ const SERVICE_MODULES: &[SourceModule] = &[
         exports: &["KvStore"],
     },
     SourceModule {
+        name: "native_db",
+        label: "bundled std/native_db.mika",
+        source: include_str!("../../../std/native_db.mika"),
+        exports: &["Db"],
+    },
+    SourceModule {
         name: "native_shared_int",
         label: "bundled std/native_shared_int.mika",
         source: include_str!("../../../std/native_shared_int.mika"),
@@ -3232,6 +3238,18 @@ fn collect(
                 merge_source_library(library, kind, out, visited)?;
                 continue;
             }
+            if module == "db" && matches!(kind, ImportKind::Items(names) if names == &["Db"]) {
+                if visited.owned_files.is_some() || visited.source_trace.is_some() {
+                    return Err("native DB class requires ordinary source execution".into());
+                }
+                merge_buffer_object(out, visited)?;
+                let library = SERVICE_MODULES
+                    .iter()
+                    .find(|library| library.name == "native_db")
+                    .unwrap();
+                merge_source_library(library, kind, out, visited)?;
+                continue;
+            }
             // Preserve typed json imports; new document symbols opt in to the
             // shared service. Split mixed named imports without changing the
             // older json identities or bare local file resolution.
@@ -3397,6 +3415,7 @@ fn collect(
                         | "native_browser"
                         | "native_shared_int"
                         | "native_kv"
+                        | "native_db"
                 ) {
                     merge_buffer_object(out, visited)?;
                 }

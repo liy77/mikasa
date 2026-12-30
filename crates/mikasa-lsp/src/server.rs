@@ -1574,6 +1574,9 @@ fn completion_items(
     if let Some(items) = wrapper_completions(doc, pos) {
         return Ok(Some(items));
     }
+    if let Some(items) = crate::sql::completions(doc, pos) {
+        return Ok(Some(items));
+    }
     if in_comment_or_string(doc, pos) {
         return Ok(None);
     }
@@ -4929,6 +4932,7 @@ fn semantic_tokens(doc: &Document) -> Vec<SemanticToken> {
         prev_line = line;
         prev_col = col;
     }
+    crate::sql::encode(source, &crate::sql::highlight(doc), &mut out);
     out
 }
 

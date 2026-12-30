@@ -374,13 +374,17 @@ fn linux_hello(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.branch(Cond::NotEqual, standard);
     // A long enough file also carries the bank, which replaces the guest's own pages.
     let short = c.label();
-    c.emit(&[0x8b, 0x7c, 0x24, 12, 0x31, 0xf6, 0xba, 2, 0, 0, 0, 0xb8, 8, 0, 0, 0, 0x0f, 0x05]); // lseek(fd,0,SEEK_END)
+    c.emit(&[
+        0x8b, 0x7c, 0x24, 12, 0x31, 0xf6, 0xba, 2, 0, 0, 0, 0xb8, 8, 0, 0, 0, 0x0f, 0x05,
+    ]); // lseek(fd,0,SEEK_END)
     c.emit(&[0x48, 0x3d]);
     c.emit(&(protocol::LINUX_MAIL_LEN + protocol::LINUX_BANK_LEN).to_le_bytes());
     c.branch(Cond::NotEqual, short);
     c.emit(&[0x44, 0x8b, 0x44, 0x24, 12, 0x31, 0xff, 0xbe]); // r8d=fd, edi=0, esi=len
     c.emit(&protocol::LINUX_MAIL_LEN.to_le_bytes());
-    c.emit(&[0xba, 3, 0, 0, 0, 0x41, 0xba, 1, 0, 0, 0, 0x45, 0x31, 0xc9, 0xb8, 9, 0, 0, 0, 0x0f, 0x05]);
+    c.emit(&[
+        0xba, 3, 0, 0, 0, 0x41, 0xba, 1, 0, 0, 0, 0x45, 0x31, 0xc9, 0xb8, 9, 0, 0, 0, 0x0f, 0x05,
+    ]);
     c.emit(&[0x48, 0x85, 0xc0]);
     c.branch(Cond::LessEqual, short);
     c.emit(&[0x48, 0x89, 0x44, 0x24, 16]); // keep the mailbox

@@ -119,6 +119,18 @@ func main() {
 
 Primeiro, o compilador seleciona declarações `#[config]`; macros de alvos desativados não são expandidas. Em seguida expande macros, seleciona configurações emitidas e avalia `comptime`. O exemplo retorna 1 no AOT nativo e 2 nos demais backends.
 
+## `cat!` embutido
+
+`cat!` junta qualquer quantidade de expressões de texto. Vale em todo arquivo e não precisa de declaração. Um arquivo que define o próprio `macro cat` mantém essa definição.
+
+```mika
+func main() {
+    println(cat!("Nexus", " ", "LLM"))
+}
+```
+
+Resultado: `Nexus LLM`. Zero argumentos produzem um texto vazio. Cada argumento é avaliado uma vez, em ordem. A expansão usa o `+` de texto, então a mesma chamada funciona no AOT nativo, na VM e no backend Rust.
+
 ## Diagnósticos e limites
 
 ```mika

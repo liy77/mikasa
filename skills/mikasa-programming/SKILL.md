@@ -26,6 +26,8 @@ Default to native AOT on supported hosts; select VM or Rust explicitly if requir
 
 Native is the source default, not a Cargo build. Use `mikasa run --services main.mika` for broker-backed native services; run trusted source only. Explain unsupported native features rather than switching backends silently. Use `mikasa init` only for new projects; preserve the existing configuration and module layout.
 
+Configure the project with `mikasa.toml` and, when services or packages are needed, `properties.kson`. `$runtime` in `properties.kson` overrides the same-root TOML; CLI flags override both. Run `mikasa config` to see which file was loaded. Format changed `.mika` files with `mikasa format` before finishing. Prefer Mikasa macros (`cat!` and file-local `macro`) over repeating the same expansion. Import built-ins as `@name`; the compiler and `mikasa-lsp` discover libraries from hosted `std/native_*.mika` modules and the service table.
+
 ## Write Mikasa, not Rust
 
 | Write | Not |

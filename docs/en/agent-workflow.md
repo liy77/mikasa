@@ -6,8 +6,12 @@
 
 Native is the default for ordinary Mikasa source. Select another backend explicitly. Validate output and target, not just exit codes. Managed services need --services and trusted source. Prefer built-in utilities for JSON and text.
 
+Configure the project with `mikasa.toml` and `properties.kson`. `$runtime` in `properties.kson` overrides the same-root TOML; CLI flags override both. Run `mikasa config` to see the loaded file. Format changed `.mika` files with `mikasa format`. Prefer `cat!` and file-local `macro` over repeating the same expansion. Import built-ins as `@name`; the compiler and `mikasa-lsp` discover libraries from hosted `std/native_*.mika` modules and the service table.
+
 ```sh
 mikasa --version
+mikasa config
+mikasa format src
 mikasa check main.mika
 mikasa check --backend native main.mika
 mikasa run main.mika

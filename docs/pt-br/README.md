@@ -55,6 +55,7 @@ O AOT nativo é o caminho principal: código de máquina ELF/PE direto em hosts 
 - [Chame funções Mikasa de C ou C++](mikasa-c-interop.md)
 - [Funções genéricas no Mikasa e no Astra](mikasa-generics.md)
 - [`kv`: armazenamento local chave/valor](mikasa-kv.md)
+- [`db`: SQLite e Postgres](mikasa-db.md)
 - [Base64 nativo freestanding](mikasa-native-base64.md)
 - [MocidaUI (MUI) — guia atualizado](mui.md)
 - [Medindo o desempenho do Mikasa](performance-mikasa.md)

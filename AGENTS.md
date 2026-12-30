@@ -28,6 +28,10 @@ or [PT-BR guide](docs/pt-br/agent-workflow.md) for focused examples.
   the affected Rust and Astra paths separately. Keep serialized versions
   and backward readers compatible. A backend that cannot enforce a check
   must reject the unsupported program rather than silently skip the check.
+- Configure a project with `mikasa.toml` and `properties.kson`, inspect it with
+  `mikasa config`, and format changed `.mika` files with `mikasa format`.
+  Prefer `cat!` and file-local macros. Built-in `@` libraries are discovered
+  from hosted `std/native_*.mika` modules and the Astra service table; do not keep a second LSP allowlist.
 - Use explicit files and the intended backend in smoke tests. `mikasa check`
   checks without rendering or running the program. Ordinary `mikasa run` selects native AOT; choose `--backend vm` or `--backend rust` explicitly. No silent fallback.
   Native AOT, optional JIT, owned artifacts, and MocidaUI hosts are separate

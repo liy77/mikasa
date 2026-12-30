@@ -6,8 +6,12 @@
 
 O nativo é o padrão de código Mikasa. Selecione outro backend explicitamente. Valide a saída e o alvo; não apenas o exit code. Serviços gerenciados exigem --services e código confiável. Consulte as ferramentas integradas para JSON e texto.
 
+Configure o projeto com `mikasa.toml` e `properties.kson`. `$runtime` em `properties.kson` prevalece sobre o TOML da mesma pasta; a linha de comando prevalece sobre os dois. Rode `mikasa config` para ver o arquivo carregado. Formate os `.mika` alterados com `mikasa format`. Prefira `cat!` e `macro` local ao arquivo a repetir a mesma expansão. Importe bibliotecas embutidas como `@nome`; o compilador e o `mikasa-lsp` descobrem as libs nos módulos hospedados `std/native_*.mika` e na tabela de serviços.
+
 ```sh
 mikasa --version
+mikasa config
+mikasa format src
 mikasa check main.mika
 mikasa check --backend native main.mika
 mikasa run main.mika

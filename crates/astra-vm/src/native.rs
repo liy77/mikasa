@@ -34,7 +34,6 @@ use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind, Literal, Pattern, Stmt, 
 use mikasa_syntax::program::{Param, Program};
 use runtime::Runtime;
 pub(crate) use runtime::StreamOp;
-#[cfg(windows)]
 pub(crate) use runtime::SERVICE_BANK;
 use x64::{Accumulate, Code, Cond, Label, Slot};
 

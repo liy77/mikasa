@@ -1548,7 +1548,11 @@ view Hello(name: string = "world") {
         };
         let want = mikasa_syntax::expr::parse_expr("12").0.unwrap();
         for prop in stack.props.iter().chain(&text.props) {
-            assert!(matches!(&prop.value, PropValue::Expr(e) if *e == want), "{:?}", prop.value);
+            assert!(
+                matches!(&prop.value, PropValue::Expr(e) if *e == want),
+                "{:?}",
+                prop.value
+            );
         }
     }
 

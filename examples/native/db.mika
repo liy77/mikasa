@@ -1,0 +1,15 @@
+// Opens a SQLite file, writes one bound row and prints the JSON query result.
+import { Buffer } from @buffer
+import { Db } from @db
+
+func void main() {
+    handle = Db::open_sqlite("mikasa-db-example.sqlite")
+    if handle < 1 { println("open failed"); return }
+    _c = Db::exec(handle, "CREATE TABLE IF NOT EXISTS records (k TEXT PRIMARY KEY, v TEXT NOT NULL)", "[]")
+    _i = Db::exec(handle, "INSERT INTO records(k, v) VALUES ($1, $2) ON CONFLICT (k) DO UPDATE SET v = excluded.v", "[\"city\",\"Lisbon\"]")
+    out = Buffer::alloc(4096)
+    n = Db::query_into(handle, "SELECT v FROM records WHERE k = $1", "[\"city\"]", out)
+    if n > 0 { println(out.text_range(0, n)) }
+    out.free()
+    _x = Db::close(handle)
+}

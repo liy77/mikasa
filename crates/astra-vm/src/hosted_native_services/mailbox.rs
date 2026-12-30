@@ -118,7 +118,12 @@ impl Mailbox {
         #[cfg(not(windows))]
         let base = self.words.as_ptr().cast::<AtomicU64>();
         #[cfg(windows)]
-        let base = self.words.get().expect("a connected mailbox").as_ptr().cast::<AtomicU64>();
+        let base = self
+            .words
+            .get()
+            .expect("a connected mailbox")
+            .as_ptr()
+            .cast::<AtomicU64>();
         // SAFETY: see above.
         unsafe { &*base.add(at / 8) }
     }

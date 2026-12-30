@@ -121,6 +121,7 @@ export const legacyLibraryGuides=[
  legacy('json','json — Legacy typed JSON','json — JSON tipado legado','data',example('examples/mikasa/stdlib-typed-json.mika',{related:['native-json-documents','native-formats']})),
  legacy('csv_text','csv_text — Text CSV','csv_text — CSV textual','data',example('examples/mikasa/csv_normalize.mika')),
  legacy('kv','kv — Local key/value store','kv — Armazenamento chave/valor','data',{manual:'mikasa-kv.md'}),
+ legacy('db','db — SQLite and Postgres','db — SQLite e Postgres','data',{manual:'mikasa-db.md'}),
  legacy('text_data','text_data — UTF-8 and bytes','text_data — UTF-8 e bytes','data',{manual:'text-data.md',example:'examples/mikasa/text_data.mika',related:['native-buffer','native-data']}),
  legacy('crypto','crypto — Hashes and cryptography','crypto — Hashes e criptografia','security',example('examples/mikasa/crypto.mika',{related:['native-data']})),
  legacy('pqc','pqc — Post-quantum keys','pqc — Chaves pós-quânticas','security',{manual:'pqc-quickstart.md'}),
