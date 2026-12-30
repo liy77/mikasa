@@ -1,80 +1,59 @@
-//! In-process MocidaUI host (`mui_host.dll`) behind `@uikit`'s `UiHost`.
+//! In-process MocidaUI host behind `@uikit`'s `UiHost`.
+//!
+//! A host executable links this runtime together with MocidaUI and registers its entry
+//! points with [`register_ui_host`] before running a program.
 
 use super::libs::Builtin;
 use super::*;
 use std::sync::OnceLock;
 
-type Start = unsafe extern "C" fn(*const u8, usize, i32) -> i32;
-type Next = unsafe extern "C" fn() -> i32;
-type GetI32 = unsafe extern "C" fn(*const u8, usize) -> i32;
-type SetI32 = unsafe extern "C" fn(*const u8, usize, i32);
-type Get = unsafe extern "C" fn(*const u8, usize, *mut usize) -> *const u8;
-type Set = unsafe extern "C" fn(*const u8, usize, *const u8, usize);
-type Animate = unsafe extern "C" fn();
-type Error = unsafe extern "C" fn(*mut usize) -> *const u8;
-
-struct Host {
-    start: Start,
-    next: Next,
-    get_i32: GetI32,
-    set_i32: SetI32,
-    get: Get,
-    set: Set,
-    animate: Animate,
-    error: Error,
+/// Entry points of an in-process MocidaUI host.
+#[derive(Clone, Copy)]
+pub struct UiHostTable {
+    /// Opens a document on the renderer thread. 0 on success.
+    pub start: unsafe extern "C" fn(*const u8, usize, i32) -> i32,
+    /// Ends the current tick and waits for the next. 1 while open.
+    pub next: unsafe extern "C" fn() -> i32,
+    pub get_i32: unsafe extern "C" fn(*const u8, usize) -> i32,
+    pub set_i32: unsafe extern "C" fn(*const u8, usize, i32),
+    pub get: unsafe extern "C" fn(*const u8, usize, *mut usize) -> *const u8,
+    pub set: unsafe extern "C" fn(*const u8, usize, *const u8, usize),
+    pub animate: unsafe extern "C" fn(),
+    pub error: unsafe extern "C" fn(*mut usize) -> *const u8,
+    /// Runs a callback on the renderer thread during a tick.
+    pub call: unsafe extern "C" fn(usize, i64) -> i64,
+    /// Desktop glass and ink operations, see [`glass`].
+    pub glass: unsafe extern "C" fn(i32, i64, i64, i64, i64) -> i64,
 }
 
-static HOST: OnceLock<Option<Host>> = OnceLock::new();
-
-#[cfg(windows)]
-fn load() -> Option<Host> {
-    use std::os::windows::ffi::OsStrExt;
-    extern "system" {
-        fn LoadLibraryW(name: *const u16) -> usize;
-        fn GetProcAddress(module: usize, name: *const u8) -> usize;
-    }
-    let path = match std::env::var_os("MUI_HOST_LIB") {
-        Some(p) => std::path::PathBuf::from(p),
-        None => std::env::current_exe().ok()?.parent()?.join("mui_host.dll"),
-    };
-    if !path.is_file() {
-        return None;
-    }
-    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-    unsafe {
-        let module = LoadLibraryW(wide.as_ptr());
-        if module == 0 {
-            return None;
-        }
-        macro_rules! sym {
-            ($name:literal, $ty:ty) => {{
-                let at = GetProcAddress(module, concat!($name, "\0").as_ptr());
-                if at == 0 {
-                    return None;
-                }
-                std::mem::transmute::<usize, $ty>(at)
-            }};
-        }
-        Some(Host {
-            start: sym!("mui_host_start", Start),
-            next: sym!("mui_host_next", Next),
-            get_i32: sym!("mui_host_get_i32", GetI32),
-            set_i32: sym!("mui_host_set_i32", SetI32),
-            get: sym!("mui_host_get", Get),
-            set: sym!("mui_host_set", Set),
-            animate: sym!("mui_host_animate", Animate),
-            error: sym!("mui_host_error", Error),
-        })
-    }
+/// Operations of [`UiHostTable::glass`].
+pub mod glass {
+    /// Follows the desktop behind window `a`, posting message `b` to it on changes.
+    pub const FOLLOW: i32 = 0;
+    pub const STOP: i32 = 1;
+    /// 1 light, 0 dark, -1 unknown.
+    pub const BEHIND: i32 = 2;
+    /// -1 off, 0 light ink, 1 dark ink.
+    pub const AUTO_INK: i32 = 3;
+    /// Paints the composed glass under layer `a` of size `b` (w | h << 32), scale `c` in
+    /// thousandths, with dark ink when `d` is 1.
+    pub const COMPOSE: i32 = 4;
+    /// Copies the desktop at `b` (x | y << 32) of size `c` into the pixels at `a`.
+    pub const CAPTURE: i32 = 5;
+    /// Paints glass under layer `a` inside the f32 distances at `b` over the desktop at `c`.
+    /// `d` packs w, h (16 bits each) and scale and bezel in hundredths (16 bits each).
+    pub const SHAPE: i32 = 6;
 }
 
-#[cfg(not(windows))]
-fn load() -> Option<Host> {
-    None
+static HOST: OnceLock<UiHostTable> = OnceLock::new();
+
+/// Installs the MocidaUI host of this executable.
+pub fn register_ui_host(table: UiHostTable) {
+    let _ = HOST.set(table);
 }
 
-fn host() -> Option<&'static Host> {
-    HOST.get_or_init(load).as_ref()
+fn host() -> Option<&'static UiHostTable> {
+    HOST.get()
 }
 
 fn arg(a: &[V], i: usize) -> V {
@@ -152,7 +131,31 @@ pub fn lookup(name: &str) -> Option<Builtin> {
                 let ptr = (h.error)(&mut len);
                 owned(ptr, len)
             },
-            None => string("mui_host.dll was not found"),
+            None => string("this executable has no MocidaUI host"),
+        },
+        "__uihost_available" => |_| int(host().is_some() as i64),
+        "__uihost_call" => |a| {
+            let at = want_int(arg(a, 0)) as usize;
+            let value = want_int(arg(a, 1));
+            match host() {
+                Some(h) => {
+                    let call = h.call;
+                    int(blocking(|| unsafe { call(at, value) }))
+                }
+                None => int(-1),
+            }
+        },
+        "__uihost_glass" => |a| {
+            let op = want_int(arg(a, 0)) as i32;
+            let n = |i| a.get(i).map_or(0, |v| want_int(*v));
+            let (w, x, y, z) = (n(1), n(2), n(3), n(4));
+            match host() {
+                Some(h) => {
+                    let glass = h.glass;
+                    int(blocking(|| unsafe { glass(op, w, x, y, z) }))
+                }
+                None => int(-1),
+            }
         },
         _ => return None,
     })

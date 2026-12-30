@@ -341,6 +341,7 @@ pub fn lookup(name: &str) -> Option<Builtin> {
     )
     .or_else(|| sync::lookup(name))
     .or_else(|| uihost::lookup(name))
+    .or_else(|| memory::lookup(name))
 }
 
 thread_local! { static C_ERROR: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }

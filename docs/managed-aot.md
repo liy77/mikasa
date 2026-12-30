@@ -52,9 +52,28 @@ func main() {
 
 `buffer.copy_to_address(address, index, count)` copies `count` bytes from `index` in the `Buffer` to a native address. `copy_from_address(address, index, count)` copies the other way. The address must point to at least `count` valid bytes.
 
+`@c` also reads and writes single values in native memory: `load_u8`, `load_i8`, `load_u16`, `load_i16`, `load_u32`, `load_i32`, `load_i64`, `load_f32` and `load_f64`, with matching `store_*` functions. `load_f32(address)` reads at `address` and `load_f32(address, index)` reads element `index`. `store_f32(address, value)` and `store_f32(address, index, value)` write the same way.
+
+## Kernels
+
+A `#[kernel]` function compiles to unboxed x86-64 code for numeric work such as pixels and audio. Its parameters, locals and result are `int`, `float` or `bool`. It can use arithmetic, bitwise operators, comparisons, `if`, `while`, `loop`, `for` over ranges, the ternary operator, `requires`, module constants, other kernels and the `@c` `load_*` and `store_*` functions. Ordinary functions call kernels directly.
+
+```mika
+import { load_u8, store_u8 } from @c
+
+#[kernel]
+func void brighten(pixels: int, count: int, gain: float) {
+    for i in 0..count {
+        v = ((load_u8(pixels, i) as f64) * gain).round().clamp(0.0, 255.0) as int
+        store_u8(pixels, i, v)
+    }
+}
+```
+
+Kernels support `abs`, `sqrt`, `min`, `max`, `clamp`, `signum` on integers, and `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `ln`, `log2`, `log10`, `pow`, `hypot`, `floor`, `ceil`, `round`, `trunc` and `rem` on floats. See the [kernel example](../examples/native/managed_kernel.mika).
 ## In-process windows
 
-`UiHost` from `@uikit` drives a MocidaUI document inside the same process. It loads `mui_host.dll` next to the executable, or the file named by `MUI_HOST_LIB`.
+`UiHost` from `@uikit` drives a MocidaUI document inside the same process. It comes from a host linked into the executable: a program that embeds `mikasa-managed` calls `register_ui_host` with a `UiHostTable` before `mikasa_managed::cli()`. `UiHost::available()` tells whether such a host is present.
 
 ```mika
 import { UiHost } from @uikit
@@ -68,6 +87,8 @@ func main() {
 }
 ```
 
-`next()` waits for the next tick and returns false once the window closes. `get` and `set` handle text signals, `get_i32` and `set_i32` integer signals, and `keep_animating()` asks for another tick. The library exports `mui_host_start`, `mui_host_next`, `mui_host_get_i32`, `mui_host_set_i32`, `mui_host_get`, `mui_host_set`, `mui_host_animate` and `mui_host_error`.
+`next()` waits for the next tick and returns false once the window closes. `get` and `set` handle text signals, `get_i32` and `set_i32` integer signals, and `keep_animating()` asks for another tick. `UiHost::on_renderer(address, value)` runs the callback at `address` on the renderer thread during a tick.
+
+`HostGlass` from `@uikit` paints Liquid Glass over the live desktop for see-through windows. `follow(window, message)` watches what is behind `window` and posts `message` when it changes, `stop()` ends that, `behind()` returns 1 for a light backdrop, 0 for a dark one and -1 while idle, and `auto_ink(mode)` picks the ink. `compose`, `capture` and `shape` work on native pixel memory.
 
 See the [runnable example](../examples/native/managed.mika).

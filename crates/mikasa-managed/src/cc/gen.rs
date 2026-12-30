@@ -19,6 +19,8 @@ pub struct Reach {
     classes: HashSet<usize>,
     thunks: HashMap<String, L>,
     tqueue: Vec<(String, L)>,
+    pub(super) kernels: HashMap<usize, L>,
+    pub(super) kqueue: Vec<usize>,
 }
 
 pub struct Lifted {
@@ -49,6 +51,8 @@ pub(super) fn program(c: &mut Compiler) -> Res<()> {
     loop {
         if let Some(f) = c.reach.queue.pop() {
             function(c, f)?;
+        } else if let Some(k) = c.reach.kqueue.pop() {
+            kernel_code::function(c, k)?;
         } else if let Some(g) = c.reach.gqueue.pop() {
             global(c, g)?;
         } else if let Some(l) = c.pending.pop() {
@@ -179,6 +183,9 @@ struct G<'a> {
 }
 
 fn function(c: &mut Compiler, i: usize) -> Res<()> {
+    if kernel_code::is_kernel(c, i) {
+        return kernel_code::wrapper(c, i);
+    }
     let f = &c.funcs[i];
     let (m, owner, ret, label, method, ctor) =
         (f.module, f.owner, f.ret.clone(), f.label, f.method, f.ctor);
@@ -2458,9 +2465,8 @@ impl<'a> G<'a> {
             "native_buffer_utf8" | "__mika_buffer_decode" | "__uihost_get" | "__uihost_error" => {
                 return Ty::Str
             }
-            "sync::callback" | "__uihost_start" | "__uihost_next" | "__uihost_get_i32" => {
-                return Ty::Int
-            }
+            "sync::callback" | "__uihost_start" | "__uihost_next" | "__uihost_get_i32"
+            | "__uihost_available" | "__uihost_call" | "__uihost_glass" => return Ty::Int,
             "__uihost_set" | "__uihost_set_i32" | "__uihost_animate" => return Ty::Unit,
             "sync::channel"
             | "sync::sync_channel"
@@ -3125,7 +3131,7 @@ fn signature_return(sig: &str, name: &str) -> Option<String> {
     Some(r.split(" where ").next().unwrap_or(r).to_owned())
 }
 
-fn numeric_const(t: &str, n: &str) -> Option<Literal> {
+pub(super) fn numeric_const(t: &str, n: &str) -> Option<Literal> {
     use Literal::*;
     Some(match (t, n) {
         ("int" | "i64" | "isize", "MAX") => Int(i64::MAX),

@@ -26,6 +26,39 @@ pub fn run_packed(image: &[u8]) -> Option<i32> {
     abi::unpack(image).map(|(code, meta)| rt::run(code, meta))
 }
 
+/// Runs the program packed into this executable, or the command line of the compiler.
+pub fn cli() -> Result<i32, Box<dyn std::error::Error>> {
+    use std::env;
+    if !supported() {
+        return Err("managed code currently requires Windows x64".into());
+    }
+    let exe = env::current_exe()?;
+    if let Some(status) = run_packed(&fs::read(&exe)?) {
+        return Ok(status);
+    }
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let usage = "usage: mikasa-managed (test|run) SOURCE or (build|build-gui|build-tests) SOURCE OUTPUT.exe";
+    let (cmd, source, rest) = match args.as_slice() {
+        [cmd, source, rest @ ..] => (cmd.to_string_lossy().into_owned(), source, rest),
+        _ => return Err(usage.into()),
+    };
+    let (mode, output, program) = match (cmd.as_str(), rest) {
+        ("test", []) => (Mode::Test, None, Vec::new()),
+        ("run", rest) => (
+            Mode::Run,
+            None,
+            rest.iter()
+                .map(|a| a.to_string_lossy().into_owned())
+                .collect(),
+        ),
+        ("build", [out]) => (Mode::Build, Some(Path::new(out)), Vec::new()),
+        ("build-gui", [out]) => (Mode::BuildGui, Some(Path::new(out)), Vec::new()),
+        ("build-tests", [out]) => (Mode::BuildTests, Some(Path::new(out)), Vec::new()),
+        _ => return Err(usage.into()),
+    };
+    Ok(drive(mode, Path::new(source), output, &exe, program)?)
+}
+
 /// Compiles `source` and runs it, or writes it to `output` on top of the `stub` executable.
 pub fn drive(
     mode: Mode,

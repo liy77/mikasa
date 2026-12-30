@@ -4,6 +4,8 @@ mod asm;
 mod entry;
 #[cfg(not(feature = "scalar"))]
 mod gen;
+#[cfg(not(feature = "scalar"))]
+mod kernel_code;
 mod prep;
 #[cfg(feature = "scalar")]
 mod scalar;
@@ -45,6 +47,7 @@ pub struct Module {
     pub source: String,
     pub items: Vec<Item>,
     pub scope: HashMap<String, Sym>,
+    pub kernels: HashSet<String>,
 }
 
 pub struct Func {
@@ -144,6 +147,10 @@ fn parse_source(path: &Path, raw: &str, backend: &str) -> Res<Module> {
         source: src,
         items: p.items,
         scope: HashMap::new(),
+        #[cfg(not(feature = "scalar"))]
+        kernels: kernel_code::marked(&lowered),
+        #[cfg(feature = "scalar")]
+        kernels: HashSet::new(),
     })
 }
 

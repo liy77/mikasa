@@ -44,6 +44,15 @@ impl Asm {
     pub fn at(&self, l: L) -> usize {
         self.labels[l.0].expect("unbound label")
     }
+    /// Drops the code emitted after `len`.
+    pub fn rewind(&mut self, len: usize) {
+        self.code.truncate(len);
+        self.fixups.retain(|f| f.0 < len);
+        self.offsets.retain(|f| f.0 < len);
+    }
+    pub fn raw(&mut self, x: &[u8]) {
+        self.b(x);
+    }
     fn b(&mut self, x: &[u8]) {
         self.code.extend_from_slice(x);
     }
@@ -57,7 +66,7 @@ impl Asm {
         self.rex(r.0, rm.0);
         self.b(&[op, 0xC0 | ((r.0 & 7) << 3) | (rm.0 & 7)]);
     }
-    fn mem(&mut self, op: u8, r: R, base: R, off: i32) {
+    pub fn mem(&mut self, op: u8, r: R, base: R, off: i32) {
         self.rex(r.0, base.0);
         self.b(&[op, 0x80 | ((r.0 & 7) << 3) | (base.0 & 7)]);
         if base.0 & 7 == 4 {

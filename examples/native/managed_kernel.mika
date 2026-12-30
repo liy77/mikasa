@@ -1,0 +1,48 @@
+import { CMemory, load_u8, store_u8, load_f32, store_f32, load_u32, store_u32, load_i16, store_i16 } from @c
+
+const HALF: float = 0.5
+
+#[kernel]
+func float mix(a: float, b: float) {
+    return (a + b) * HALF
+}
+
+#[kernel]
+func int fill(pixels: int, count: int, gain: float) {
+    mut total = 0
+    for i in 0..count {
+        v = ((i as f64) * gain).round().clamp(0.0, 255.0) as int
+        store_u8(pixels + i, v)
+        total += load_u8(pixels + i)
+    }
+    return total
+}
+
+#[kernel]
+func bool probe(p: int) {
+    store_f32(p, 1.5)
+    store_u32(p + 4, 0xFF0000AA)
+    store_i16(p + 8, -7)
+    return load_f32(p) == 1.5 && load_u32(p + 4) == 0xFF0000AA && load_i16(p + 8) == -7
+}
+
+#[kernel]
+func int pick(n: int) {
+    mut i = 0
+    while i < 100 {
+        i += 1
+        if i % 2 == 0 { continue }
+        if i > n { break }
+    }
+    return n < 0 ? -n : i / 2
+}
+
+test "kernels compute numbers over native memory" {
+    m = CMemory::alloc(64)
+    defer { m.free() }
+    assert mix(2.0, 4.0) == 3.0
+    assert fill(m.address(), 10, 1.5) == 70
+    assert probe(m.address())
+    assert pick(5) == 3 && pick(-4) == 4
+    assert load_i16(m.address() + 8) == -7
+}

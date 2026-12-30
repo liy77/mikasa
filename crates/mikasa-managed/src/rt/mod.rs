@@ -5,11 +5,13 @@ mod heap;
 mod host;
 mod json;
 mod libs;
+pub(crate) mod memory;
 mod methods;
 mod sync;
 mod uihost;
 
 pub use libs::set_args;
+pub use uihost::{glass as ui_glass, register_ui_host, UiHostTable};
 
 enum Entry {
     Direct(libs::Builtin),
@@ -1109,6 +1111,41 @@ extern "C" fn dispatch(o: u64, a: u64, b: u64, c: u64) -> V {
             NULL
         }
         op::DEFAULT => default_of(Default::from_code(a)),
+        op::UNBOX => match b {
+            kernel::FLOAT => want_float(a).to_bits(),
+            kernel::BOOL => truth(a) as u64,
+            _ => want_int(a) as u64,
+        },
+        op::BOX => match b {
+            kernel::FLOAT => float(f64::from_bits(a)),
+            kernel::BOOL => boolean(a != 0),
+            _ => int(a as i64),
+        },
+        op::MATH => {
+            let (x, y) = (f64::from_bits(b), f64::from_bits(c));
+            match kernel::MATH.get(a as usize).copied().unwrap_or("") {
+                "sin" => x.sin(),
+                "cos" => x.cos(),
+                "tan" => x.tan(),
+                "asin" => x.asin(),
+                "acos" => x.acos(),
+                "atan" => x.atan(),
+                "atan2" => x.atan2(y),
+                "exp" => x.exp(),
+                "ln" => x.ln(),
+                "log2" => x.log2(),
+                "log10" => x.log10(),
+                "pow" => x.powf(y),
+                "hypot" => x.hypot(y),
+                "floor" => x.floor(),
+                "ceil" => x.ceil(),
+                "round" => x.round(),
+                "trunc" => x.trunc(),
+                "rem" => x % y,
+                _ => fail("unknown kernel math function"),
+            }
+            .to_bits()
+        }
         op::CONCAT => string(args(a, b).iter().map(|v| show(*v)).collect::<String>()),
         op::FORMAT => format(args(a, b)),
         op::ERR => err(a),

@@ -1,5 +1,6 @@
-// A MocidaUI document rendered inside this process by `mui_host.dll`. Each `next` waits for
-// the renderer's tick; signals are read and written directly until the following `next`.
+// A MocidaUI document rendered inside this process by the host linked into the executable.
+// Each `next` waits for the renderer's tick; signals are read and written directly until the
+// following `next`.
 class UiHost {
     code: int
     static UiHost open(path: &str, hidden: bool) {
@@ -15,4 +16,37 @@ class UiHost {
     void set(name: &str, value: &str) { __uihost_set(name, value) }
     void keep_animating() { __uihost_animate() }
     str error() { return __uihost_error() }
+    static bool available() { return __uihost_available() == 1 }
+    // Runs the callback at `address` with `value` on the renderer thread during a tick.
+    static int on_renderer(address: int, value: int) { return __uihost_call(address, value) }
+}
+
+// Liquid Glass over the live desktop for see-through windows.
+class HostGlass {
+    static int pair(low: int, high: int) { return (low & 0xFFFFFFFF) | ((high & 0xFFFFFFFF) << 32) }
+    // Follows what is behind `window` and posts `message` to it whenever that changes.
+    static void follow(window: int, message: int) { _done = __uihost_glass(0, window, message, 0, 0) }
+    static void stop() { _done = __uihost_glass(1, 0, 0, 0, 0) }
+    // 1 when what is behind is light, 0 when dark, -1 while nothing is followed.
+    static int behind() { return __uihost_glass(2, 0, 0, 0, 0) }
+    // -1 keeps the document's ink, 0 light ink, 1 dark ink.
+    static void auto_ink(mode: int) { _done = __uihost_glass(3, mode, 0, 0, 0) }
+    // Paints the glass regions of the last frame under the premultiplied pixels at `layer`.
+    static bool compose(layer: int, w: int, h: int, scale: f64, dark_ink: bool) {
+        mut ink = 0
+        if dark_ink { ink = 1 }
+        milli = (scale * 1000.0).round() as int
+        return __uihost_glass(4, layer, HostGlass::pair(w, h), milli, ink) == 1
+    }
+    // Copies the desktop at a screen rectangle into the pixels at `out`.
+    static bool capture(out: int, x: int, y: int, w: int, h: int) {
+        return __uihost_glass(5, out, HostGlass::pair(x, y), HostGlass::pair(w, h), 0) == 1
+    }
+    // Paints glass under `layer` inside the 32-bit float distances at `shape`.
+    static bool shape(layer: int, distances: int, back: int, w: int, h: int, scale: f64, bezel: f64) {
+        s = (scale * 100.0).round() as int
+        b = (bezel * 100.0).round() as int
+        packed = (w & 0xFFFF) | ((h & 0xFFFF) << 16) | ((s & 0xFFFF) << 32) | ((b & 0xFFFF) << 48)
+        return __uihost_glass(6, layer, distances, back, packed) == 1
+    }
 }

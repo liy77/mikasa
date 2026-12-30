@@ -115,6 +115,20 @@ pub mod op {
     pub const SET_DEREF: u64 = 67;
     pub const RELEASE: u64 = 68;
     pub const DEFAULT: u64 = 69;
+    pub const UNBOX: u64 = 70; // value, kernel type
+    pub const BOX: u64 = 71; // raw bits, kernel type
+    pub const MATH: u64 = 72; // function, a bits, b bits
+}
+
+/// Scalar types of `#[kernel]` functions.
+pub mod kernel {
+    pub const INT: u64 = 0;
+    pub const FLOAT: u64 = 1;
+    pub const BOOL: u64 = 2;
+    pub const MATH: &[&str] = &[
+        "sin", "cos", "tan", "asin", "acos", "atan", "atan2", "exp", "ln", "log2", "log10", "pow",
+        "hypot", "floor", "ceil", "round", "trunc", "rem",
+    ];
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
