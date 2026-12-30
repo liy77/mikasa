@@ -6,7 +6,7 @@ Make input assumptions, state changes and safety checks visible in the code.
 
 ## Use a compiler that supports contracts
 
-The release `v0.26.6` predates this syntax. Build `mikasa` and `astra` from the [source instructions for contracts](INSTALL.md). From the current main checkout, run the commands below with the new binaries. If you used an earlier source checkout without the examples, copy the snippets here into separate `.mika` files first. A different installed binary can still be ahead of the new one on PATH.
+The official `v0.26.12` release includes this syntax. You can also build `mikasa` and `astra` from the [source instructions for contracts](INSTALL.md). From the current main checkout, run the commands below with the new binaries. If you used an earlier source checkout without the examples, copy the snippets here into separate `.mika` files first. A different installed binary can still be ahead of the new one on PATH.
 
 ## Function contracts: requires, ensures and ghost
 

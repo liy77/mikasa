@@ -100,9 +100,9 @@
   bash install-mikasa.sh</code></pre>
 <button class="copy-button" type="button" hidden data-copy="#install-commands">Copy install commands</button>
 <p>The installer puts <code>mikasa</code> and <code>astra</code> in <code>$HOME/.local/bin</code> without editing your PATH. Verify with <code>"$HOME/.local/bin/mikasa" --version</code>. Add <code>--with-lsp</code> for editor support or <code>--version REF</code> to build a specific tag or full commit.</p>
-<p>Prefer a binary or native Windows PowerShell? Check the <a href="#release">manual download</a>. The older v0.26.6 release uses the Copper toolchain and is not a substitute for current Mikasa/Astra. See the <a href="https://github.com/liy77/mikasa/blob/main/INSTALL.md">full installation guide</a>.</p>
+<p>Prefer a binary or native Windows PowerShell? Check the <a href="#release">manual download</a>. See the <a href="https://github.com/liy77/mikasa/blob/main/INSTALL.md">full installation guide</a>.</p>
 <h2 id="release">Use a release</h2>
-<p>The <a href="https://github.com/liy77/mikasa/releases/tag/nightly-2026-11-23">November 23 nightly</a> has platform binaries, but does not include all current CLI features.</p>
+<p>The current official release is <a href="https://github.com/liy77/mikasa/releases/tag/v0.26.12">v0.26.12</a>. Nightlies remain prereleases.</p>
       <p>Open <a href="https://github.com/liy77/mikasa/releases">GitHub Releases</a> and choose an asset for your operating system and CPU, if available. Rename the binary to the command name, for example <code>mikasa-linux-x86_64</code> to <code>mikasa</code> or <code>mikasa-windows-x86_64.exe</code> to <code>mikasa.exe</code>. Repeat for Astra and the language server as needed.</p>
       <p>On Linux or macOS, make the files executable and place them in a directory on <code>PATH</code>. On Windows, put the <code>.exe</code> files in a directory on your user <code>Path</code> and open a fresh PowerShell window.</p>
       <pre><code data-lang="shell">mikasa --version
@@ -119,7 +119,7 @@ cargo build --locked --release -p mikasa -p astra-vm -p mikasa-lsp</code></pre>
 cargo install --locked --path crates/astra-vm --bin astra
 cargo install --locked --path crates/mikasa-lsp --bin mikasa-lsp</code></pre>
       <h2 id="contract-tools">Build for the contract examples</h2>
-<p>Release <code>v0.26.6</code> predates <code>requires</code>, <code>ensures</code> and <code>ghost</code>. In the current <code>main</code> checkout above, build the binaries below. The <a href="https://github.com/liy77/mikasa/commit/ed694ebcf24d6b0d74ca4fb19953e396e0eca8c3"><code>ed694eb</code></a> revision already contains a compatible implementation; use current main to get the new guide examples as well.</p>
+<p>The official <code>v0.26.12</code> release includes <code>requires</code>, <code>ensures</code> and <code>ghost</code>. You can also build the binaries from the current <code>main</code> checkout above. The <a href="https://github.com/liy77/mikasa/commit/ed694ebcf24d6b0d74ca4fb19953e396e0eca8c3"><code>ed694eb</code></a> revision already contains a compatible implementation; use current main to get the new guide examples as well.</p>
 <pre><code data-lang="shell">cargo build --locked --release -p mikasa -p astra-vm</code></pre>
 <p>Use the binaries in <code>target/release</code> from this checkout; on Windows use the <code>.exe</code> files. If you use PATH, check <code>mikasa --version</code> and where both commands resolve (on PowerShell, <code>Get-Command mikasa,astra -All</code>). Copy the guide’s newer examples into a separate project if your pinned source checkout does not include them.</p>
 <h2 id="first-program">Run your first program</h2>

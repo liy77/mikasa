@@ -6,7 +6,7 @@ Deixe explícitas as condições de entrada, as mudanças de estado e as verific
 
 ## Use um compilador que entenda contratos
 
-A versão `v0.26.6` é anterior a essa sintaxe. Compile `mikasa` e `astra` seguindo as [instruções de build para contratos](INSTALL.md). No checkout atual da branch main, rode os comandos abaixo com os executáveis novos. Se você compilou a partir de uma revisão anterior sem os exemplos, copie os trechos daqui para arquivos `.mika` separados. Confira se o PATH não está puxando outro executável já instalado.
+A versão oficial `v0.26.12` inclui essa sintaxe. Também é possível compilar `mikasa` e `astra` seguindo as [instruções de build para contratos](INSTALL.md). No checkout atual da branch main, rode os comandos abaixo com os executáveis novos. Se você compilou a partir de uma revisão anterior sem os exemplos, copie os trechos daqui para arquivos `.mika` separados. Confira se o PATH não está puxando outro executável já instalado.
 
 ## Contratos de função: requires, ensures e ghost
 

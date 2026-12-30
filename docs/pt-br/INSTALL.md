@@ -21,7 +21,7 @@ Você pode abrir o script antes de executá-lo. Use `--with-lsp` para instalar t
 
 ## Instalar uma versão publicada manualmente
 
-Escolha a versão pelo recurso que você precisa. A versão estável `v0.26.6` é da época do Copper e não equivale à `main` atual. A [nightly de 23/11](https://github.com/liy77/mikasa/releases/tag/nightly-2026-11-23) oferece binários, mas não inclui todos os recursos recentes.
+A versão oficial atual é a [`v0.26.12`](https://github.com/liy77/mikasa/releases/tag/v0.26.12). As nightlies continuam como pré-lançamento.
 
 
 Baixe em [GitHub Releases](https://github.com/liy77/mikasa/releases) o binário para seu sistema operacional e CPU. Renomeie, por exemplo, `mikasa-linux-x86_64` para `mikasa`, ou `mikasa-windows-x86_64.exe` para `mikasa.exe`. Faça o mesmo com Astra e o servidor de linguagem, se precisar deles.

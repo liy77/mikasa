@@ -23,7 +23,7 @@ You can inspect the downloaded script before running it. Use `--with-lsp` to inc
 
 ## Manually install a published release
 
-Choose the version based on the features you need. The stable `v0.26.6` comes from the Copper era and is not equivalent to current `main`. The [November 23 nightly](https://github.com/liy77/mikasa/releases/tag/nightly-2026-11-23) provides prebuilt binaries but does not cover all new features.
+The current official release is [`v0.26.12`](https://github.com/liy77/mikasa/releases/tag/v0.26.12). Nightlies remain prereleases.
 
 
 Download the asset for your OS and CPU from [GitHub Releases](https://github.com/liy77/mikasa/releases).
