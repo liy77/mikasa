@@ -83,6 +83,16 @@ def invoke(executable, args, cwd, env, stdout, timeout):
     return elapsed
 
 
+def invoke_to_file(executable, args, cwd, env, sink, timeout, expected_size):
+    """Time one run that writes to a regular file and check that it wrote everything."""
+    with open(sink, "wb") as f:
+        elapsed = invoke(executable, args, cwd, env, f, timeout)
+        written = os.fstat(f.fileno()).st_size
+    if written != expected_size:
+        raise RuntimeError(f"timed run wrote {written} bytes; expected {expected_size}")
+    return elapsed
+
+
 def verify(executable, args, cwd, env, timeout, expected_sha, expected_size):
     with tempfile.TemporaryDirectory(prefix="verify-", dir=cwd) as check_dir:
         output = Path(check_dir) / "output.bin"
@@ -150,6 +160,12 @@ def options():
     parser = argparse.ArgumentParser(description=__doc__)
     for tool, default in TOOL_BINARIES.items():
         parser.add_argument("--" + tool, default=default, help=f"path/name of {TOOL_LABELS[tool]} executable")
+    parser.add_argument("--mikasa-tools", help="optional standalone mikasa-tools executable measured in the same rounds")
+    parser.add_argument("--grep", help="optional GNU grep executable for the literal search workload")
+    parser.add_argument("--sink", choices=("null", "file"),
+                        help="where timed runs write stdout (default: file with --grep, otherwise null)")
+    parser.add_argument("--build-flags", action="append", default=[], metavar="TOOL=FLAGS",
+                        help="record how a measured executable was built; repeat for several tools")
     parser.add_argument("--baseline-mikasa", help="optional prior Mikasa executable measured in the same randomized rounds")
     parser.add_argument("--baseline-revision", help="source commit of the prior binary (required with --baseline-mikasa)")
     parser.add_argument("--mikasa-grep-adaptive", action="store_true", help="record online worker-width adaptation in candidate metadata")
@@ -175,6 +191,18 @@ def options():
     args = parser.parse_args()
     if not (4 <= args.rows <= 2_000_000 and 1 <= args.samples <= 1000 and 0 <= args.warmup <= 100 and 0 < args.timeout <= 3600):
         parser.error("require 4..2000000 rows, 1..1000 samples, 0..100 warmups, and timeout 0..3600 seconds")
+    flags = {}
+    for item in args.build_flags:
+        tool, sep, value = item.partition("=")
+        tool = tool.replace("-", "_")
+        if not sep or not value or tool not in (*TOOL_BINARIES, "mikasa_tools", "grep", "baseline_mikasa"):
+            parser.error(f"--build-flags expects TOOL=FLAGS, got {item!r}")
+        flags[tool] = value
+    args.build_flags = flags
+    # GNU grep stops at the first match when stdout is /dev/null.
+    args.sink = args.sink or ("file" if args.grep else "null")
+    if args.grep and args.sink == "null":
+        parser.error("--grep needs --sink file: GNU grep exits early when stdout is the null device")
     if bool(args.baseline_mikasa) != bool(args.baseline_revision):
         parser.error("--baseline-mikasa and --baseline-revision must be supplied together")
     if args.mikasa_grep_redirected_stdin and not args.mikasa_grep_hybrid:
@@ -192,12 +220,31 @@ def options():
     return args
 
 
+def commands(wid, args):
+    """Commands of one workload, with the optional tools that were requested."""
+    specs = dict(WORKLOADS[wid][3])
+    if args.mikasa_tools:
+        specs["mikasa_tools"] = specs["mikasa"]
+    if args.grep and wid == "literal-search":
+        specs["grep"] = ["-F", "WARN"]
+    if args.baseline_mikasa:
+        specs["baseline_mikasa"] = specs["mikasa"]
+    return specs
+
+
 def main():
     args = options()
     tool_paths = {tool: shutil.which(getattr(args, tool)) for tool in TOOL_BINARIES}
     tool_paths = {tool: str(Path(path).resolve()) if path else None for tool, path in tool_paths.items()}
     if not tool_paths["mikasa"]:
         raise SystemExit("Mikasa executable not found; pass --mikasa /path/to/release/mikasa")
+    for tool in ("mikasa_tools", "grep"):
+        requested = getattr(args, tool)
+        if requested:
+            found = shutil.which(requested)
+            if not found:
+                raise SystemExit(f"{requested} not found")
+            tool_paths[tool] = str(Path(found).resolve())
     if args.baseline_mikasa:
         baseline = shutil.which(args.baseline_mikasa)
         if not baseline:
@@ -207,7 +254,8 @@ def main():
     env = dict(os.environ)
     env.pop("RIPGREP_CONFIG_PATH", None)
     env.update(LC_ALL="C", NO_COLOR="1", CLICOLOR="0", TERM="dumb")
-    labels = {**TOOL_LABELS, "mikasa": args.mikasa_label, "baseline_mikasa": "Mikasa baseline"}
+    labels = {**TOOL_LABELS, "mikasa": args.mikasa_label, "baseline_mikasa": "Mikasa baseline",
+              "mikasa_tools": "mikasa-tools", "grep": "GNU grep"}
     tools = {}
     for tool, path in tool_paths.items():
         if path is None:
@@ -218,12 +266,23 @@ def main():
             version = lines[0] if p.returncode == 0 and lines else "unavailable (--version not supported)"
         except (OSError, subprocess.TimeoutExpired):
             version = "unavailable (--version failed)"
+        if tool == "mikasa_tools" and version.startswith("unavailable"):
+            version = f"mikasa-tools {args.revision or git_revision()}"
         tools[tool] = {"version": version, "binary_sha256": digest(Path(path)), "binary_size_bytes": Path(path).stat().st_size}
+        if tool in args.build_flags:
+            tools[tool]["build_flags"] = args.build_flags[tool]
     report = {"schema_version": 1, "recorded_at": datetime.now(timezone.utc).isoformat(),
               "mikasa_revision": args.revision or git_revision(),
               "methodology": {"rows": args.rows, "samples": args.samples, "warmup": args.warmup,
                               "seed": args.seed, "description": "Wall time includes process startup, read, transform and stdout writes to the null device. Warm-cache, randomized interleaved sequential runs. Nearest-rank p95. Byte-identical expected stdout checked before and after each workload."},
               "workloads": []}
+    if args.sink == "file":
+        report["methodology"]["sink"] = "file"
+        report["methodology"]["description"] = report["methodology"]["description"].replace(
+            "stdout writes to the null device.",
+            "stdout writes to a regular file, emptied before each run; the byte count of every timed run is checked.")
+    if args.mikasa_tools:
+        report["methodology"]["mikasa_tools"] = "The standalone mikasa-tools runs the same commands with the same engine as mikasa; parallelism metadata applies to both."
     if args.baseline_mikasa:
         report["baseline_mikasa_revision"] = args.baseline_revision
         report["methodology"]["baseline_comparison"] = "Baseline binary uses the same fixture and is randomized within every warmup/measurement round alongside the candidate and rivals."
@@ -293,15 +352,14 @@ def main():
         report["environment"] = environment(cwd)
         fixture(cwd, args.rows)
         for wid in args.workload or WORKLOADS:
-            name, infile, outfile, specs = WORKLOADS[wid]
+            name, infile, outfile, _ = WORKLOADS[wid]
+            specs = commands(wid, args)
             expected_size, expected_sha = (cwd / outfile).stat().st_size, digest(cwd / outfile)
             nbytes = (cwd / infile).stat().st_size
             workload = {"id": wid, "name": name, "input_bytes": nbytes, "input_sha256": digest(cwd / infile),
                         "expected_output_bytes": expected_size, "expected_output_sha256": expected_sha, "results": []}
             report["workloads"].append(workload)
             active = {}
-            if args.baseline_mikasa:
-                specs = {**specs, "baseline_mikasa": specs["mikasa"]}
             for tool, command in specs.items():
                 argv = command + [infile]
                 result = {"tool": tool, "label": labels[tool], "version": "not installed", "argv": [Path(getattr(args, tool)).name, *argv]}
@@ -325,7 +383,10 @@ def main():
                 for tool in order:
                     executable, argv, result, samples = active[tool]
                     try:
-                        elapsed = invoke(executable, argv, cwd, env, subprocess.DEVNULL, args.timeout)
+                        if args.sink == "file":
+                            elapsed = invoke_to_file(executable, argv, cwd, env, cwd / "sink.bin", args.timeout, expected_size)
+                        else:
+                            elapsed = invoke(executable, argv, cwd, env, subprocess.DEVNULL, args.timeout)
                         if n >= args.warmup:
                             samples.append(elapsed)
                     except (OSError, RuntimeError, subprocess.TimeoutExpired) as e:
@@ -344,7 +405,7 @@ def main():
         args.output.write_text(output, encoding="utf-8")
     else:
         print(output, end="")
-    return int(any(r["tool"] == "mikasa" and r["status"] != "ok" for w in report["workloads"] for r in w["results"])
+    return int(any(r["tool"] in ("mikasa", "mikasa_tools") and r["status"] != "ok" for w in report["workloads"] for r in w["results"])
                or any(w.get("baseline_mikasa", {}).get("status", "ok") != "ok" for w in report["workloads"]))
 
 

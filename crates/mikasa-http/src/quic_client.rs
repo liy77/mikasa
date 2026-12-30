@@ -1,4 +1,5 @@
 //! HTTP/3 with an authenticated, multiplexed QUIC connection per reusable request.
+use super::socks_proxy_url as proxy_url;
 use super::*;
 use bytes::Buf;
 use http_body_util::BodyExt;
@@ -369,22 +370,6 @@ impl std::fmt::Display for BodyError {
     }
 }
 impl std::error::Error for BodyError {}
-
-pub(super) fn proxy_url(proxy: &str) -> Result<Url, i64> {
-    let proxy = Url::parse(proxy).map_err(|_| INVALID)?;
-    if !matches!(proxy.scheme(), "socks5" | "socks5h")
-        || proxy.host_str().is_none()
-        || proxy.port() == Some(0)
-        || !proxy.username().is_empty()
-        || proxy.password().is_some()
-        || !matches!(proxy.path(), "" | "/")
-        || proxy.query().is_some()
-        || proxy.fragment().is_some()
-    {
-        return Err(INVALID);
-    }
-    Ok(proxy)
-}
 
 // SOCKS5 UDP ASSOCIATE. The QUIC peer is a connected loopback relay. The
 // control connection and both UDP sockets live only as long as the session.

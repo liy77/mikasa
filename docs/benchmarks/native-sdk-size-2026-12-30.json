@@ -1,0 +1,524 @@
+{
+  "schema": "mikasa-sdk-size/1",
+  "date": "2026-12-30",
+  "revision": "321402247b20c919f434b2321c0b3a9f6ece2db1",
+  "dirty": true,
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "method": "Uncompressed bytes on disk of each executable. Build seconds are single wall-clock observations with whatever cache CARGO_TARGET_DIR held; they are not a benchmark. Up to four builds ran at the same time. \"strip\" is GNU strip on the built file. Smoke test: mikasa inspect and run --backend vm; astra run and astra native; mikasa-tools jq. \"emitted\" is the program astra native wrote.",
+  "source": "Working tree of revision 32140224 plus the optional-feature changes committed together with this receipt. The measured source differs from that commit only in rustfmt and Clippy cleanups, an unused Cargo profile and test files.",
+  "published_release": {
+    "tag": "v0.26.12",
+    "revision": "dc021be58c34921d4d75895a0aaff52373625d4c",
+    "published_at": "2026-12-30T17:55:36Z",
+    "reference_only": true,
+    "source": "GitHub release metadata; built by .github/workflows/release.yml on GitHub runners",
+    "assets": [
+      {
+        "name": "astra-apple-aarch64",
+        "bytes": 47476944,
+        "sha256": "69ca68a81b4878f6882502abb600286a4c0c6d58248681941d9e9e962b2c014d",
+        "url": "https://github.com/liy77/mikasa/releases/download/v0.26.12/astra-apple-aarch64"
+      },
+      {
+        "name": "astra-linux-x86_64",
+        "bytes": 59014136,
+        "sha256": "38136a13c4a14df83d215eedb88ffe8cb746c192a593c0acaa084836d9f7136c",
+        "url": "https://github.com/liy77/mikasa/releases/download/v0.26.12/astra-linux-x86_64"
+      },
+      {
+        "name": "astra-macos-arm64",
+        "bytes": 47476944,
+        "sha256": "23579b5ac15a14ab668b0e160ffc05d9a780b27d2c1c10bb18e582d0ba088967",
+        "url": "https://github.com/liy77/mikasa/releases/download/v0.26.12/astra-macos-arm64"
+      },
+      {
+        "name": "astra-macos-x86_64",
+        "bytes": 52613248,
+        "sha256": "1ba18d8cc1cae90934e986f5b769ef3fcb4ca2e5fc8a34f58a431515b980efd7",
+        "url": "https://github.com/liy77/mikasa/releases/download/v0.26.12/astra-macos-x86_64"
+      },
+      {
+        "name": "astra-windows-x86_64.exe",
+        "bytes": 60769280,
+        "sha256": "6a56c77e2e8d608eada097c98319bc7159e0049e54a78fedff962805f4bb15bc",
+        "url": "https://github.com/liy77/mikasa/releases/download/v0.26.12/astra-windows-x86_64.exe"
+      },
+      {
+        "name": "mikasa-apple-aarch64",
+        "bytes": 54982344,
+        "sha256": "17292f01546fa5e614adbd8c028cd1373474f12c4b1bed44b24ebd176b73d221",
+        "url": "https://github.com/liy77/mikasa/releases/download/v0.26.12/mikasa-apple-aarch64"
+      },
+      {
+        "name": "mikasa-linux-x86_64",
+        "bytes": 67146840,
+        "sha256": "a1397cdacd1390d00baf8ce9893daf331203463f98e95031849fa7b373d16de6",
+        "url": "https://github.com/liy77/mikasa/releases/download/v0.26.12/mikasa-linux-x86_64"
+      },
+      {
+        "name": "mikasa-macos-arm64",
+        "bytes": 54982336,
+        "sha256": "a4dc6617aff8637a5be45d90418d1d7d2c03a5f02102a0a41f702bedbc6980ca",
+        "url": "https://github.com/liy77/mikasa/releases/download/v0.26.12/mikasa-macos-arm64"
+      },
+      {
+        "name": "mikasa-macos-x86_64",
+        "bytes": 60523560,
+        "sha256": "17c121beaab3f944661015772c3b5cfe1c515ab549ff30f9662d869de7329bad",
+        "url": "https://github.com/liy77/mikasa/releases/download/v0.26.12/mikasa-macos-x86_64"
+      },
+      {
+        "name": "mikasa-windows-x86_64.exe",
+        "bytes": 71918592,
+        "sha256": "79366d5931905fe6df2c65f89e5b7461422595b440b6d145c4bfb86ae00a8c6d",
+        "url": "https://github.com/liy77/mikasa/releases/download/v0.26.12/mikasa-windows-x86_64.exe"
+      }
+    ]
+  },
+  "before": {
+    "revision": "321402247b20c919f434b2321c0b3a9f6ece2db1",
+    "reference_only": true,
+    "note": "Same machine and toolchain, before the optional features existed.",
+    "builds": [
+      {
+        "tool": "mikasa",
+        "profile": "release",
+        "features": "default",
+        "command": "cargo build --locked --release -p mikasa --bin mikasa",
+        "bytes": 85835112,
+        "sha256": "8f39d8c8df07fdd25b75dd326302110db532beeb706fc153ae30bb48b5935790",
+        "status": "ok",
+        "build_seconds": 264
+      },
+      {
+        "tool": "mikasa",
+        "profile": "strip",
+        "features": "default",
+        "command": "cargo build --locked --release -p mikasa --bin mikasa && strip",
+        "bytes": 66907216,
+        "sha256": "f235ff7b44e2298fd3abe1b7ee5f07bd18714865023a19ed3ebfdf18624a5abd",
+        "status": "ok"
+      },
+      {
+        "tool": "astra",
+        "profile": "release",
+        "features": "default",
+        "command": "cargo build --locked --release -p astra-vm --bin astra",
+        "bytes": 76463432,
+        "sha256": "01b7f613e8f11cd38b0f9558d7f760ffd74e45f86af237ae0fc4d84cb1bc1203",
+        "status": "ok",
+        "build_seconds": 107
+      },
+      {
+        "tool": "astra",
+        "profile": "strip",
+        "features": "default",
+        "command": "cargo build --locked --release -p astra-vm --bin astra && strip",
+        "bytes": 58760368,
+        "sha256": "7087f059a99e3a3d462aae60fc3c1d95db213241f8d92fcaa0dc18774e150ce4",
+        "status": "ok"
+      },
+      {
+        "tool": "mikasa-tools",
+        "profile": "release",
+        "features": "default",
+        "command": "cargo build --locked --release -p mikasa-tools --bin mikasa-tools",
+        "bytes": 7602264,
+        "sha256": "e0dcd6f7a044dd1f18f857744c1f384a14ec7ff7a9d4d145fb07c92e627cc8f0",
+        "status": "ok"
+      },
+      {
+        "tool": "mikasa-tools",
+        "profile": "strip",
+        "features": "default",
+        "command": "cargo build --locked --release -p mikasa-tools --bin mikasa-tools && strip",
+        "bytes": 5461080,
+        "sha256": "077477e794a17c53992911c61bcddb9705ad8e04df12a6509607438cbfd0456f",
+        "status": "ok"
+      }
+    ]
+  },
+  "builds": [
+    {
+      "tool": "mikasa",
+      "profile": "release",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa --bin mikasa",
+      "build_seconds": 173,
+      "bytes": 85837752,
+      "sha256": "f12e35e6e8c192eb254ec20e130eb1b659e6e01ade3cc11cbf5fe293415d02ef",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa",
+      "profile": "strip",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa --bin mikasa && strip",
+      "build_seconds": 20,
+      "bytes": 66911536,
+      "sha256": "159cacc0e95d8a5aaff5e1c3eeea02e49dfb00958d58c1e0d4d6f26fdde2b25f",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa",
+      "profile": "strip+cgu1",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa --bin mikasa --config profile.release.codegen-units=1 && strip",
+      "build_seconds": 378,
+      "bytes": 58523408,
+      "sha256": "efbd80e7959a87188a4deb20b04cd9a2f6f08079846d89d84d27516015616f98",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa",
+      "profile": "strip+thinlto",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa --bin mikasa --config profile.release.lto=\"thin\" && strip",
+      "build_seconds": 256,
+      "bytes": 67565048,
+      "sha256": "8ceafe483b403051a52b2c58bf67f76f01c004cfc16506f47a503c32dce1a1fd",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa",
+      "profile": "strip+fatlto",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa --bin mikasa --config profile.release.lto=\"fat\" && strip",
+      "build_seconds": 579,
+      "bytes": 56760184,
+      "sha256": "c34df80afd4aa6d8bf343b286cdc32e0c49043c3ee4525c7bcec996aa0e66040",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa",
+      "profile": "strip+abort",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa --bin mikasa --config profile.release.panic=\"abort\" && strip",
+      "build_seconds": 123,
+      "bytes": 58842368,
+      "sha256": "f83ff39584fb6bed9b9e9eb0be954a304cb963675cdeee1cd819e7bf69d1854e",
+      "status": "ok"
+    },
+    {
+      "tool": "astra",
+      "profile": "release",
+      "features": "default",
+      "command": "cargo build --locked --release -p astra-vm --bin astra",
+      "build_seconds": 469,
+      "bytes": 76466008,
+      "sha256": "40fb736443a83b0fd336cd44d39851341edb0db34fc9c23632ebc040ec386a90",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip",
+      "features": "default",
+      "command": "cargo build --locked --release -p astra-vm --bin astra && strip",
+      "build_seconds": 183,
+      "bytes": 58764336,
+      "sha256": "3c05e0230d6a7481416a4e26ef49141c63c49441ee9a7e582b9a873315d0e8da",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip+cgu1",
+      "features": "default",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --config profile.release.codegen-units=1 && strip",
+      "build_seconds": 604,
+      "bytes": 51881904,
+      "sha256": "b1b0d8742226fe143dee022e292219c0572ab23155f04f10de5fe1668d0b4bb3",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip+thinlto",
+      "features": "default",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --config profile.release.lto=\"thin\" && strip",
+      "build_seconds": 544,
+      "bytes": 59439256,
+      "sha256": "8212d77d2be578a85208da03ebc166da42159c3173cfb3f2ba2e85e5ecc86739",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip+fatlto",
+      "features": "default",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --config profile.release.lto=\"fat\" && strip",
+      "build_seconds": 991,
+      "bytes": 50275384,
+      "sha256": "0334b9c2f83977f39d7c94f34ce64309a51629f1495dd517d865851cb8760e48",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip+abort",
+      "features": "default",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --config profile.release.panic=\"abort\" && strip",
+      "build_seconds": 339,
+      "bytes": 51930456,
+      "sha256": "504a1c5ec5caa6ebefa8a42c4f4873d5152a19c5ed2b8db9924baf0f8accc579",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "mikasa-tools",
+      "profile": "release",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa-tools --bin mikasa-tools",
+      "build_seconds": 3,
+      "bytes": 7602264,
+      "sha256": "e0dcd6f7a044dd1f18f857744c1f384a14ec7ff7a9d4d145fb07c92e627cc8f0",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa-tools",
+      "profile": "strip",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa-tools --bin mikasa-tools && strip",
+      "build_seconds": 0,
+      "bytes": 5461080,
+      "sha256": "077477e794a17c53992911c61bcddb9705ad8e04df12a6509607438cbfd0456f",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa-tools",
+      "profile": "strip+cgu1",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa-tools --bin mikasa-tools --config profile.release.codegen-units=1 && strip",
+      "build_seconds": 70,
+      "bytes": 4679568,
+      "sha256": "d6add0e072748c1fdd668831de31b5f6c5abbf75349813aceb301a440dd6c3ba",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa-tools",
+      "profile": "strip+thinlto",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa-tools --bin mikasa-tools --config profile.release.lto=\"thin\" && strip",
+      "build_seconds": 38,
+      "bytes": 5478056,
+      "sha256": "01ec020a1b7d7a84bda010e2cb168acfd8b71c153bf87fbc990137c552e3f5c2",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa-tools",
+      "profile": "strip+fatlto",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa-tools --bin mikasa-tools --config profile.release.lto=\"fat\" && strip",
+      "build_seconds": 120,
+      "bytes": 4818064,
+      "sha256": "d287934b4faab83aa8e1c52ab774572ed6a5c6a88a68edb4bc394a4c364702b3",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa-tools",
+      "profile": "strip+abort",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa-tools --bin mikasa-tools --config profile.release.panic=\"abort\" && strip",
+      "build_seconds": 40,
+      "bytes": 4679144,
+      "sha256": "bdb4903531492845049bef35f1850bfac26214d3ef25692bd6c0dfc99945d2fc",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa-tools",
+      "profile": "strip+cgu1+fatlto",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa-tools --bin mikasa-tools --config profile.release.codegen-units=1 --config profile.release.lto=\"fat\" && strip",
+      "build_seconds": 98,
+      "bytes": 4563592,
+      "sha256": "bd6119c907c4c6d01b1c7a9b28afd954e5dd7ff53b92f1d9e803d7650820f5f0",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa-tools",
+      "profile": "strip+cgu1+fatlto+abort",
+      "features": "default",
+      "command": "cargo build --locked --release -p mikasa-tools --bin mikasa-tools --config profile.release.codegen-units=1 --config profile.release.lto=\"fat\" --config profile.release.panic=\"abort\" && strip",
+      "build_seconds": 63,
+      "bytes": 4130832,
+      "sha256": "a72e868da2138d0ede0e3122cac49d2a9338cce500c93ef291f407126d5c59dd",
+      "status": "ok"
+    },
+    {
+      "tool": "astra",
+      "profile": "strip",
+      "features": "none",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --no-default-features && strip",
+      "build_seconds": 149,
+      "bytes": 32938360,
+      "sha256": "1833363bbf6ba45573894c4154a2b11260fd4af70a9f76098f5e389c0e0a5cf2",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip",
+      "features": "services",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --no-default-features --features gpu,image,pdf,db,quic && strip",
+      "build_seconds": 121,
+      "bytes": 47233792,
+      "sha256": "8ba5d8c2046ab235a571ee3ba79dd8930c23b26fcc321b6091007bd22188981e",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip",
+      "features": "only-jit",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --no-default-features --features jit && strip",
+      "build_seconds": 246,
+      "bytes": 44452256,
+      "sha256": "044b3bf9493255b8020b5fc607c3df49e3383905508dad8a86a3a00aa84f4159",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip",
+      "features": "only-gpu",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --no-default-features --features gpu && strip",
+      "build_seconds": 122,
+      "bytes": 37692520,
+      "sha256": "6c296076af89e4a9efe9892c05671560347dc7366fc2e27d8011c1cc11b335d0",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip",
+      "features": "only-image",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --no-default-features --features image && strip",
+      "build_seconds": 98,
+      "bytes": 36744296,
+      "sha256": "4193914e77d26d096b21a9aaf1f1e9338dc565b156508553553a3c75033e3361",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip",
+      "features": "only-pdf",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --no-default-features --features pdf && strip",
+      "build_seconds": 144,
+      "bytes": 35694992,
+      "sha256": "2605ca1354e29b7e3549618a9e9668e1ec485c948341b5ba52702f20216d8741",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip",
+      "features": "only-db",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --no-default-features --features db && strip",
+      "build_seconds": 143,
+      "bytes": 35739872,
+      "sha256": "77e3014fb5d002f868fa04229f29b09e4164095d150fce47b11f039b2357b1ee",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "astra",
+      "profile": "strip",
+      "features": "only-quic",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --no-default-features --features quic && strip",
+      "build_seconds": 93,
+      "bytes": 34759256,
+      "sha256": "761ae4789895d06987c899a9b7d7ba79612f554691485e3a687e77ff97f6b2ba",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "mikasa",
+      "profile": "strip",
+      "features": "none",
+      "command": "cargo build --locked --release -p mikasa --bin mikasa --no-default-features && strip",
+      "build_seconds": 118,
+      "bytes": 41101248,
+      "sha256": "ebd9a29cd0e944b476c7f919a24c406999ce8d161fc69102109178bbe73710a6",
+      "status": "ok"
+    },
+    {
+      "tool": "mikasa",
+      "profile": "strip",
+      "features": "services",
+      "command": "cargo build --locked --release -p mikasa --bin mikasa --no-default-features --features gpu,image,pdf,db,quic && strip",
+      "build_seconds": 115,
+      "bytes": 55420288,
+      "sha256": "a15cc8566c80ad67a3dafe22d79958b4b53afa7e1f5480b0cdb0e05b3dc4a369",
+      "status": "ok"
+    },
+    {
+      "tool": "astra",
+      "profile": "strip+cgu1",
+      "features": "none",
+      "command": "cargo build --locked --release -p astra-vm --bin astra --config profile.release.codegen-units=1 --no-default-features && strip",
+      "build_seconds": 174,
+      "bytes": 29010096,
+      "sha256": "fff0fe2f5aa3de9a0e4d591718b5b1d0b8482db44026b91e26ccfa3884f2e840",
+      "status": "ok",
+      "emitted": {
+        "bytes": 668,
+        "sha256": "037e01f4f5668bb44ed8e5368a60533e6c5afb5dfd63f2a0fee1836580fbb962"
+      }
+    },
+    {
+      "tool": "mikasa",
+      "profile": "strip+cgu1",
+      "features": "none",
+      "command": "cargo build --locked --release -p mikasa --bin mikasa --config profile.release.codegen-units=1 --no-default-features && strip",
+      "build_seconds": 175,
+      "bytes": 35807480,
+      "sha256": "25f34b424bd5a2b74cf8030c93233b802600229138587703480346b8a60ae44c",
+      "status": "ok"
+    }
+  ]
+}

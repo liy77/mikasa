@@ -1405,17 +1405,18 @@ impl Lower {
                     *e = self.helper(helper, all, at);
                     return Ok(());
                 }
-                let renamed =
-                    match (name.as_str(), args.len()) {
-                        ("len" | "count", 0) => "len",
-                        ("is_empty", 0) => "is_empty",
-                        _ => return Err(error(
+                let renamed = match (name.as_str(), args.len()) {
+                    ("len" | "count", 0) => "len",
+                    ("is_empty", 0) => "is_empty",
+                    _ => {
+                        return Err(error(
                             at,
                             format!(
                                 "Vec<str> method `{name}` is not supported here in direct native"
                             ),
-                        )),
-                    };
+                        ))
+                    }
+                };
                 let source = match self.borrow(&base, out)?.kind {
                     E::Unary { expr, .. } => *expr,
                     other => Expr::new(other, at),

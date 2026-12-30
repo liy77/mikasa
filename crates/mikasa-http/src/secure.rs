@@ -1,5 +1,6 @@
 //! Authenticated HTTPS listeners used by the hosted service API.
 use super::*;
+#[cfg(feature = "quic")]
 use bytes::Buf;
 use http_body_util::{BodyExt, Full};
 use hyper::{service::service_fn, Request, Response};
@@ -188,6 +189,7 @@ async fn serve_tcp(
     }
 }
 
+#[cfg(feature = "quic")]
 async fn serve_udp(incoming: quinn::Incoming, tx: SyncSender<Exchange>) {
     let Ok(connection) = incoming.await else {
         return;
@@ -238,6 +240,51 @@ async fn serve_udp(incoming: quinn::Incoming, tx: SyncSender<Exchange>) {
     }
 }
 
+type Listening = (SocketAddr, tokio::task::JoinHandle<()>);
+
+#[cfg(feature = "quic")]
+fn listen_quic(
+    runtime: &tokio::runtime::Runtime,
+    addr: SocketAddr,
+    mut config: rustls::ServerConfig,
+    tx: SyncSender<Exchange>,
+    slots: Arc<Semaphore>,
+) -> Result<Listening, i64> {
+    config.alpn_protocols = vec![b"h3".to_vec()];
+    let tls = quinn::crypto::rustls::QuicServerConfig::try_from(config).map_err(|_| TLS_ERROR)?;
+    let mut server = quinn::ServerConfig::with_crypto(Arc::new(tls));
+    let mut transport = quinn::TransportConfig::default();
+    transport.max_concurrent_bidi_streams((STREAMS as u32).into());
+    server.transport_config(Arc::new(transport));
+    let endpoint = quinn::Endpoint::server(server, addr).map_err(|e| io_status(&e))?;
+    let address = endpoint.local_addr().map_err(|e| io_status(&e))?;
+    let listener = runtime.spawn(async move {
+        while let Some(incoming) = endpoint.accept().await {
+            let Ok(slot) = slots.clone().try_acquire_owned() else {
+                incoming.refuse();
+                continue;
+            };
+            let tx = tx.clone();
+            tokio::spawn(async move {
+                let _permit = slot;
+                let _ = tokio::time::timeout(DEADLINE, serve_udp(incoming, tx)).await;
+            });
+        }
+    });
+    Ok((address, listener))
+}
+
+#[cfg(not(feature = "quic"))]
+fn listen_quic(
+    _runtime: &tokio::runtime::Runtime,
+    _addr: SocketAddr,
+    _config: rustls::ServerConfig,
+    _tx: SyncSender<Exchange>,
+    _slots: Arc<Semaphore>,
+) -> Result<Listening, i64> {
+    Err(INVALID)
+}
+
 impl SecureServer {
     pub fn bind(
         addr: SocketAddr,
@@ -251,28 +298,7 @@ impl SecureServer {
         let listener;
         let address;
         if quic {
-            config.alpn_protocols = vec![b"h3".to_vec()];
-            let tls =
-                quinn::crypto::rustls::QuicServerConfig::try_from(config).map_err(|_| TLS_ERROR)?;
-            let mut server = quinn::ServerConfig::with_crypto(Arc::new(tls));
-            let mut transport = quinn::TransportConfig::default();
-            transport.max_concurrent_bidi_streams((STREAMS as u32).into());
-            server.transport_config(Arc::new(transport));
-            let endpoint = quinn::Endpoint::server(server, addr).map_err(|e| io_status(&e))?;
-            address = endpoint.local_addr().map_err(|e| io_status(&e))?;
-            listener = runtime.spawn(async move {
-                while let Some(incoming) = endpoint.accept().await {
-                    let Ok(slot) = slots.clone().try_acquire_owned() else {
-                        incoming.refuse();
-                        continue;
-                    };
-                    let tx = tx.clone();
-                    tokio::spawn(async move {
-                        let _permit = slot;
-                        let _ = tokio::time::timeout(DEADLINE, serve_udp(incoming, tx)).await;
-                    });
-                }
-            });
+            (address, listener) = listen_quic(runtime, addr, config, tx, slots)?;
         } else {
             config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
             let config = Arc::new(config);

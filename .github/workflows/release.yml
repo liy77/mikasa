@@ -63,13 +63,16 @@ jobs:
           restore-keys: |
             release-${{ matrix.target }}-
 
-      - name: Build mikasa + astra + mikasa-lsp
+      - name: Build mikasa + astra + mikasa-lsp + mikasa-tools
         shell: bash
         run: |
           set -euo pipefail
           cargo build --release --target "${{ matrix.target }}" -p mikasa --bin mikasa
           cargo build --release --target "${{ matrix.target }}" -p astra-vm --bin astra
           cargo build --release --target "${{ matrix.target }}" -p mikasa-lsp --bin mikasa-lsp
+          # Built alone so that it does not inherit features of the compiler.
+          # One codegen unit is cheap here and measured about 14% smaller.
+          cargo build --release --config profile.release.codegen-units=1 --target "${{ matrix.target }}" -p mikasa-tools --bin mikasa-tools
 
       - name: Build additional installer SDK tools (x86-64 native AOT)
         if: matrix.suffix == 'windows-x86_64' || matrix.suffix == 'linux-x86_64'
@@ -96,15 +99,26 @@ jobs:
             cp "$TDIR/mikasa${EXT}" "$OUT/cforge-apple-aarch64"
             cp "$TDIR/astra${EXT}"  "$OUT/astra-apple-aarch64"
             cp "$TDIR/mikasa-lsp${EXT}" "$OUT/mikasa-lsp-apple-aarch64"
+            cp "$TDIR/mikasa-tools${EXT}" "$OUT/mikasa-tools-apple-aarch64"
           fi
           cp "$TDIR/astra${EXT}"       "$OUT/astra-${SUF}${EXT}"
           cp "$TDIR/mikasa-lsp${EXT}"  "$OUT/mikasa-lsp-${SUF}${EXT}"
+          cp "$TDIR/mikasa-tools${EXT}" "$OUT/mikasa-tools-${SUF}${EXT}"
 
           if [ "${{ matrix.os }}" != "windows-latest" ]; then
             strip "$OUT"/* || true
             chmod +x "$OUT"/*
           fi
           ls -la "$OUT"
+
+      - name: Smoke test mikasa-tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOLS="dist-assets/mikasa-tools-${{ matrix.suffix }}${{ matrix.exe_ext }}"
+          test "$(printf '{"a":"ok"}\n' | "$TOOLS" jq -r .a | tr -d '\r')" = ok
+          test "$(printf 'x,ok\n' | "$TOOLS" awk -F, '{print $2}' | tr -d '\r')" = ok
+          test "$(printf 'no\nok\n' | "$TOOLS" grep -F ok | tr -d '\r')" = ok
 
       - uses: actions/setup-python@v5
         if: matrix.suffix == 'windows-x86_64' || matrix.suffix == 'linux-x86_64'
@@ -183,6 +197,7 @@ jobs:
             | `cforge-*` | Legacy alias of `mikasa` (same binary) |
             | `astra-*` | Astra interpreter (instant `.mika` run) |
             | `mikasa-lsp-*` | Language server |
+            | `mikasa-tools-*` | Standalone text tools (`grep`, `awk`, `sed`, `jq`, `fd`, `du`) without the compiler |
             | `mikasa-installer-*` | Windows/Linux x86-64 hosted AOT installer; requires compatible Mocida mui-dev for GUI; includes SDK payload |
 
             ### Platforms

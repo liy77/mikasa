@@ -27,6 +27,32 @@ Each measured run starts a fresh process, reads the same file, performs the same
 
 When the native fixed-string grep enters its parallel pipeline, it starts eligible large files (at least 16 MiB, with three or more worker slots available) with two reusable workers. Low-output chunks grow to 512 KiB; an observed chunk emitting at least half its input bytes widens the pipeline to the host cap (up to four), retaining ordered output. Ordinary blocks remain 256 KiB below 64 MiB and 512 KiB above. The hybrid release first scans reusable sequential blocks up to 128 KiB (4 KiB minimum). On a file at least 8 MiB, a chunk emitting at least one eighth of its input enters the worker pipeline; four consecutive chunks emitting less than one thirty-second drain it and return to sequential scanning. It allows at most two parallel sessions per file, shares the same descriptor and pending bytes, and avoids thread startup on small and sparse scans. Unambiguous single-path or stdin literal invocations can also bypass command-tree construction; all other forms go through the canonical parser. Record this policy with `--mikasa-grep-available-parallelism N --mikasa-grep-adaptive --mikasa-grep-hybrid` (metadata only). For a matched earlier revision, add `--baseline-mikasa /path/to/previous --baseline-revision COMMIT`; its samples share the same randomized rounds and input, with a separate baseline result.
 
+## Standalone mikasa-tools
+
+The [standalone receipt](../benchmarks/cli-tools-standalone-2026-12-30.json) measures `mikasa-tools` in the same randomized rounds as the full `mikasa` and the rivals. Ryzen 7 5700G under WSL2, 400,000 rows, 30 samples after 3 warmups, no concurrent builds. `mikasa` was built with `--release` and stripped; `mikasa-tools` also used `codegen-units=1`, as in the release workflow. This is a separate run from the receipt above.
+
+| Workload | Tool | Median (ms) | p95 (ms) | Bytes |
+|---|---|---:|---:|---:|
+| JSONL field projection | mikasa-tools | 72.14 | 78.96 | 4,679,568 |
+| JSONL field projection | Mikasa | 72.65 | 79.80 | 66,911,536 |
+| JSONL field projection | Blood bjq | 133.92 | 157.98 | 3,533,512 |
+| JSONL field projection | jq | 770.16 | 813.02 | 2,267,912 |
+| JSONL filter and projection | mikasa-tools | 47.96 | 53.06 | 4,679,568 |
+| JSONL filter and projection | Mikasa | 48.58 | 55.39 | 66,911,536 |
+| JSONL filter and projection | Blood bjq | 96.55 | 98.34 | 3,533,512 |
+| JSONL filter and projection | jq | 805.30 | 814.55 | 2,267,912 |
+| Literal search in one log file | mikasa-tools | 10.80 | 11.71 | 4,679,568 |
+| Literal search in one log file | Mikasa | 12.40 | 13.10 | 66,911,536 |
+| Literal search in one log file | Blood bgrep | 12.59 | 13.05 | 4,451,248 |
+| Literal search in one log file | ripgrep | 17.54 | 17.81 | 5,445,512 |
+| Literal search in one log file | GNU grep | 24.24 | 25.21 | 191,056 |
+| Simple delimiter field extraction | mikasa-tools | 6.67 | 7.17 | 4,679,568 |
+| Simple delimiter field extraction | Mikasa | 8.49 | 9.01 | 66,911,536 |
+| Simple delimiter field extraction | Blood bawk | 13.39 | 13.80 | 1,489,752 |
+| Simple delimiter field extraction | GNU awk | 62.22 | 63.07 | 901,712 |
+
+In this run every tool writes stdout to a regular file, and the harness checks the byte count of each timed run. GNU grep stops at the first match when stdout is `/dev/null`, so `--grep` selects `--sink file`. The [first attempt](../benchmarks/cli-tools-standalone-devnull-2026-12-30.json) used `/dev/null` and is kept for reference only. GNU grep and GNU awk link shared libraries, which their sizes exclude. Add `--mikasa-tools PATH`, `--grep PATH` and `--build-flags TOOL=FLAGS` to the command above to repeat it.
+
 ## Rival versions and official sources
 
 Use the versions recorded in the receipt; a new release is a new measurement, not a drop-in replacement for historical numbers. Stable rival binaries verified for the Dec 24 comparison include:

@@ -27,6 +27,32 @@ A versão híbrida é medida no [resultado pareado atual](../benchmarks/cli-tool
 
 Historicamente, no [teste pareado do grep adaptativo](../benchmarks/cli-tools-0c9fb6b.json) de 28,8 MB, a mediana caiu de 9,681 para 8,825 ms (Blood bgrep: 8,938 ms). A [confirmação independente de 40 amostras](../benchmarks/grep-adaptive-confirmation.json) deu 9,988 ms contra 10,901 ms da versão anterior e 9,776 ms do Blood; a pequena diferença entre concorrentes oscilou entre as rodadas. Os [testes adicionais históricos](../benchmarks/grep-adaptive-variants.json) e a [procedência histórica](../benchmarks/grep-adaptive-build.json) preservam os resultados.
 
+## mikasa-tools independente
+
+O [recibo do executável independente](../benchmarks/cli-tools-standalone-2026-12-30.json) mede `mikasa-tools` nas mesmas rodadas aleatórias que o `mikasa` completo e os concorrentes. Ryzen 7 5700G no WSL2, 400.000 linhas, 30 amostras após 3 aquecimentos, sem compilações simultâneas. `mikasa` foi compilado com `--release` e sem símbolos; `mikasa-tools` também usou `codegen-units=1`, como no workflow de release. Esta rodada é separada do recibo acima.
+
+| Carga | Ferramenta | Mediana (ms) | p95 (ms) | Bytes |
+|---|---|---:|---:|---:|
+| Projeção de campo JSONL | mikasa-tools | 72,14 | 78,96 | 4.679.568 |
+| Projeção de campo JSONL | Mikasa | 72,65 | 79,80 | 66.911.536 |
+| Projeção de campo JSONL | Blood bjq | 133,92 | 157,98 | 3.533.512 |
+| Projeção de campo JSONL | jq | 770,16 | 813,02 | 2.267.912 |
+| Filtro e projeção JSONL | mikasa-tools | 47,96 | 53,06 | 4.679.568 |
+| Filtro e projeção JSONL | Mikasa | 48,58 | 55,39 | 66.911.536 |
+| Filtro e projeção JSONL | Blood bjq | 96,55 | 98,34 | 3.533.512 |
+| Filtro e projeção JSONL | jq | 805,30 | 814,55 | 2.267.912 |
+| Busca literal em um arquivo de log | mikasa-tools | 10,80 | 11,71 | 4.679.568 |
+| Busca literal em um arquivo de log | Mikasa | 12,40 | 13,10 | 66.911.536 |
+| Busca literal em um arquivo de log | Blood bgrep | 12,59 | 13,05 | 4.451.248 |
+| Busca literal em um arquivo de log | ripgrep | 17,54 | 17,81 | 5.445.512 |
+| Busca literal em um arquivo de log | GNU grep | 24,24 | 25,21 | 191.056 |
+| Extração de campo por delimitador | mikasa-tools | 6,67 | 7,17 | 4.679.568 |
+| Extração de campo por delimitador | Mikasa | 8,49 | 9,01 | 66.911.536 |
+| Extração de campo por delimitador | Blood bawk | 13,39 | 13,80 | 1.489.752 |
+| Extração de campo por delimitador | GNU awk | 62,22 | 63,07 | 901.712 |
+
+Nesta rodada todas as ferramentas gravam a saída em um arquivo comum, e o script confere a quantidade de bytes de cada execução medida. O GNU grep para na primeira ocorrência quando a saída é `/dev/null`, por isso `--grep` seleciona `--sink file`. A [primeira tentativa](../benchmarks/cli-tools-standalone-devnull-2026-12-30.json) usou `/dev/null` e fica só como referência. GNU grep e GNU awk usam bibliotecas compartilhadas, que ficam fora do tamanho. Acrescente `--mikasa-tools CAMINHO`, `--grep CAMINHO` e `--build-flags FERRAMENTA=OPÇÕES` ao comando de `bench_native_cli.py` para repetir.
+
 ## Histórico: grep no SDK e executável convencional (WSL2)
 
 Na máquina WSL2 Ryzen 7 5700G registrada, o SDK completo da revisão `6c1281f`

@@ -21,11 +21,14 @@ mod effect {
         include!("../../../../std/native_effect_runtime.rs");
     }
 }
+#[cfg(feature = "db")]
 mod db;
 mod events;
 mod formats;
+#[cfg(feature = "gpu")]
 mod gpu;
 mod http_server;
+#[cfg(feature = "image")]
 mod image;
 mod io;
 mod js;
@@ -34,9 +37,11 @@ mod math;
 mod mqtt;
 mod net;
 mod path;
+#[cfg(feature = "pdf")]
 mod pdf;
 mod process;
 mod pubsub;
+#[cfg(feature = "quic")]
 mod quic;
 mod schema;
 mod shared_int;
@@ -47,6 +52,55 @@ mod tls;
 mod uikit;
 mod ws;
 mod zip;
+
+/// Error for a service that this build left out.
+#[cfg(not(all(
+    feature = "db",
+    feature = "gpu",
+    feature = "image",
+    feature = "pdf",
+    feature = "quic"
+)))]
+fn missing_feature(service: &str, feature: &str) -> String {
+    format!("native services: {service} is not included in this build; rebuild with --features {feature}")
+}
+
+/// Stands in for a service whose Cargo feature is off. Every call fails.
+#[cfg(not(all(
+    feature = "db",
+    feature = "gpu",
+    feature = "image",
+    feature = "pdf",
+    feature = "quic"
+)))]
+macro_rules! missing_service {
+    ($module:ident, $state:ident, $service:literal, $feature:literal) => {
+        mod $module {
+            #[derive(Default)]
+            pub(super) struct $state;
+            impl $state {
+                pub(super) fn invoke(
+                    &mut self,
+                    _op: i64,
+                    _args: [i64; 4],
+                    _bank: &mut [u8],
+                ) -> Result<i64, String> {
+                    Err(super::missing_feature($service, $feature))
+                }
+            }
+        }
+    };
+}
+#[cfg(not(feature = "db"))]
+missing_service!(db, DbState, "@db", "db");
+#[cfg(not(feature = "gpu"))]
+missing_service!(gpu, GpuState, "@gpu", "gpu");
+#[cfg(not(feature = "image"))]
+missing_service!(image, ImageState, "@image", "image");
+#[cfg(not(feature = "pdf"))]
+missing_service!(pdf, PdfState, "@pdf", "pdf");
+#[cfg(not(feature = "quic"))]
+missing_service!(quic, QuicState, "@quic", "quic");
 
 pub(crate) const BANK_SIZE: usize = 1 << 25;
 /// Low part of the bank addressed directly by the guest. Only bank-aware
@@ -202,6 +256,10 @@ impl ServiceState {
             return self.buffers.invoke(op, args, bank);
         }
         let bank = &mut bank[..self.bank_extent()];
+        #[cfg(not(feature = "quic"))]
+        if (op == 680 && args[1] == 3) || (op == 1540 && args[3] == 3) {
+            return Err(missing_feature("HTTP/3", "quic"));
+        }
         match op {
             100..=199 => self.net.invoke(op, args, bank),
             200..=299 => self.io.invoke(op, args, bank),
@@ -253,7 +311,10 @@ impl ServiceState {
                 }
             }
             1530..=1535 => Ok(kv::invoke(op, args, bank)),
+            #[cfg(feature = "db")]
             1560..=1565 => Ok(db::invoke(&mut self.db, op, args, bank)),
+            #[cfg(not(feature = "db"))]
+            1560..=1565 => self.db.invoke(op, args, bank),
             1500..=1512 => Ok(self.containers.invoke(op, args, bank)),
             1540 if args[2] != 0 || args[3] != 0 => {
                 let config = match self.tls.https_config(args[2]) {
@@ -359,6 +420,58 @@ mod tests {
         assert_eq!(ui.close(external), 0);
         assert!(ui.open_mui(path) > external);
         assert_eq!(ui.status(builder), 0);
+    }
+
+    #[test]
+    fn optional_services_run_or_name_their_missing_feature() {
+        let mut state = ServiceState::default();
+        let mut bank = vec![0; BANK_SIZE];
+        let cases: [(bool, &str, &[(i64, [i64; 4])]); 5] = [
+            (
+                cfg!(feature = "db"),
+                "db",
+                &[(1560, [0; 4]), (1565, [0; 4])],
+            ),
+            (
+                cfg!(feature = "gpu"),
+                "gpu",
+                &[(920, [0; 4]), (939, [0; 4])],
+            ),
+            (
+                cfg!(feature = "image"),
+                "image",
+                &[
+                    (1000, [0; 4]),
+                    (1210, [0; 4]),
+                    (1490, [0; 4]),
+                    (1553, [0; 4]),
+                ],
+            ),
+            (
+                cfg!(feature = "pdf"),
+                "pdf",
+                &[(1160, [0; 4]), (1554, [0; 4])],
+            ),
+            (
+                cfg!(feature = "quic"),
+                "quic",
+                &[(400, [0; 4]), (680, [0, 3, 0, 0]), (1540, [0, 0, 0, 3])],
+            ),
+        ];
+        for (enabled, feature, ops) in cases {
+            for &(op, args) in ops {
+                let error = state.invoke(op, args, &mut bank).err().unwrap_or_default();
+                assert_ne!(error, "native services: unknown operation", "{op}");
+                assert_eq!(
+                    error.contains(&format!("--features {feature}")),
+                    !enabled,
+                    "{op}: {error}"
+                );
+            }
+        }
+        // Services outside the optional set keep working in every build.
+        assert!(state.invoke(750, [16, 0, 0, 0], &mut bank).unwrap() > 0);
+        assert!(state.invoke(680, [0, 2, 0, 0], &mut bank).is_ok());
     }
 
     #[test]

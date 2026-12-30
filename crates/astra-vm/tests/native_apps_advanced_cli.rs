@@ -1,4 +1,5 @@
 //! Verify generated image pixels and real PDF vector geometry.
+#![cfg(all(feature = "image", feature = "pdf"))]
 use std::{fs, path::PathBuf, process::Command};
 
 struct Fixture(PathBuf);

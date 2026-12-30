@@ -10,7 +10,34 @@
 #![allow(non_snake_case)]
 
 mod direct;
+#[cfg(feature = "quic")]
 mod quic_client;
+/// Without the `quic` feature HTTP/3 is refused; it never falls back to TCP.
+#[cfg(not(feature = "quic"))]
+mod quic_client {
+    use super::*;
+    pub(super) type Cache = Arc<Mutex<Option<()>>>;
+    impl HttpRequest {
+        pub(super) async fn session(&self, _url: &Url) -> Result<(), i64> {
+            Err(INVALID)
+        }
+        pub(super) fn start_h3(
+            &self,
+            _stream: &mut HttpStream,
+            _tx: std::sync::mpsc::Sender<Part>,
+            _stall: Option<Duration>,
+        ) -> Result<(), i64> {
+            Err(INVALID)
+        }
+        pub(super) async fn run_h3(
+            &self,
+            _output: Option<(&std::sync::mpsc::Sender<Part>, &AtomicUsize)>,
+            _stall: Option<Duration>,
+        ) -> Result<HttpResponse, i64> {
+            Err(INVALID)
+        }
+    }
+}
 pub mod secure;
 
 use bytes::Bytes;
@@ -386,6 +413,10 @@ impl HttpRequest {
         {
             return INVALID;
         }
+        #[cfg(not(feature = "quic"))]
+        if version == 3 {
+            return INVALID;
+        }
         self.setup.protocol = version;
         0
     }
@@ -639,7 +670,7 @@ impl HttpRequest {
     /// HTTP/3 requires an explicit unauthenticated SOCKS5 UDP relay.
     pub fn proxy(&mut self, url: &str) -> i64 {
         let socks = url.starts_with("socks5://") || url.starts_with("socks5h://");
-        if socks && quic_client::proxy_url(url).is_err()
+        if socks && socks_proxy_url(url).is_err()
             || !socks && !url.is_empty() && reqwest::Proxy::all(url).is_err()
         {
             return INVALID;
@@ -1335,6 +1366,23 @@ impl HttpResponse {
     pub fn header_records(&self) -> Vec<u8> {
         self.head.records()
     }
+}
+
+/// The SOCKS5 relay accepted for HTTP/3.
+fn socks_proxy_url(proxy: &str) -> Result<Url, i64> {
+    let proxy = Url::parse(proxy).map_err(|_| INVALID)?;
+    if !matches!(proxy.scheme(), "socks5" | "socks5h")
+        || proxy.host_str().is_none()
+        || proxy.port() == Some(0)
+        || !proxy.username().is_empty()
+        || proxy.password().is_some()
+        || !matches!(proxy.path(), "" | "/")
+        || proxy.query().is_some()
+        || proxy.fragment().is_some()
+    {
+        return Err(INVALID);
+    }
+    Ok(proxy)
 }
 
 #[cfg(test)]

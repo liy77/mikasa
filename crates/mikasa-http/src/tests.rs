@@ -409,24 +409,41 @@ fn direct_driver_excludes_custom_policies_and_nested_runtimes() {
     assert!(!direct::eligible(&q));
 }
 
-#[test]
-fn secure_protocols_check_trust_and_report_the_negotiated_version() {
+fn test_server_config() -> rustls::ServerConfig {
     use rustls::pki_types::PrivateKeyDer;
     let cert = include_bytes!("../../astra-vm/src/native_services/test_tls/server.der");
     let key = include_bytes!("../../astra-vm/src/native_services/test_tls/test-only-key.der");
+    rustls::ServerConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+        .with_safe_default_protocol_versions()
+        .unwrap()
+        .with_no_client_auth()
+        .with_single_cert(
+            vec![CertificateDer::from(cert.to_vec())],
+            PrivateKeyDer::try_from(key.to_vec()).unwrap(),
+        )
+        .unwrap()
+}
+
+#[cfg(not(feature = "quic"))]
+#[test]
+fn http3_is_refused_without_the_quic_feature() {
+    let mut request = HttpRequest::get("https://127.0.0.1:9/");
+    assert_eq!(request.protocol(2), 0);
+    assert_eq!(request.protocol(3), INVALID);
+    assert_eq!(request.setup.protocol, 2);
+    let bound =
+        secure::SecureServer::bind("127.0.0.1:0".parse().unwrap(), test_server_config(), true);
+    assert_eq!(bound.err(), Some(INVALID));
+}
+
+#[test]
+fn secure_protocols_check_trust_and_report_the_negotiated_version() {
     let root = include_bytes!("../../astra-vm/src/native_services/test_tls/ca.der");
-    let config = rustls::ServerConfig::builder_with_provider(Arc::new(
-        rustls::crypto::ring::default_provider(),
-    ))
-    .with_safe_default_protocol_versions()
-    .unwrap()
-    .with_no_client_auth()
-    .with_single_cert(
-        vec![CertificateDer::from(cert.to_vec())],
-        PrivateKeyDer::try_from(key.to_vec()).unwrap(),
-    )
-    .unwrap();
+    let config = test_server_config();
     for protocol in [1, 2, 3] {
+        if protocol == 3 && !cfg!(feature = "quic") {
+            continue;
+        }
         let server = secure::SecureServer::bind(
             "127.0.0.1:0".parse().unwrap(),
             config.clone(),
@@ -461,12 +478,16 @@ fn protocol_validation_does_not_fall_back_to_plaintext() {
     let mut request = HttpRequest::query_request("http://127.0.0.1/");
     assert_eq!(request.protocol(3), INVALID);
     assert_eq!(request.protocol(4), INVALID);
-    let mut request = HttpRequest::get("https://127.0.0.1/");
-    assert_eq!(request.protocol(3), 0);
-    assert_eq!(request.proxy("http://127.0.0.1:1"), 0);
-    assert_eq!(request.send().status(), INVALID);
+    #[cfg(feature = "quic")]
+    {
+        let mut request = HttpRequest::get("https://127.0.0.1/");
+        assert_eq!(request.protocol(3), 0);
+        assert_eq!(request.proxy("http://127.0.0.1:1"), 0);
+        assert_eq!(request.send().status(), INVALID);
+    }
 }
 
+#[cfg(feature = "quic")]
 fn h3_fixture() -> (secure::SecureServer, HttpRequest) {
     let cert = include_bytes!("../../astra-vm/src/native_services/test_tls/server.der");
     let key = include_bytes!("../../astra-vm/src/native_services/test_tls/test-only-key.der");
@@ -489,6 +510,7 @@ fn h3_fixture() -> (secure::SecureServer, HttpRequest) {
     assert_eq!(request.protocol(3), 0);
     (server, request)
 }
+#[cfg(feature = "quic")]
 #[test]
 fn http3_redirect_gzip_and_reuse() {
     let (server, mut request) = h3_fixture();
@@ -568,6 +590,7 @@ fn http3_redirect_gzip_and_reuse() {
         assert_eq!(stream.finish().status(), REDIRECT_ERROR);
     }
 }
+#[cfg(feature = "quic")]
 #[test]
 fn http3_uses_the_socks_udp_association() {
     use std::net::UdpSocket;

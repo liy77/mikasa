@@ -360,7 +360,7 @@ fn method_fn(
             param.ty = Some(Type::Named(class.into(), vec![]));
         }
     }
-    let returns_self = takes_self && method_needs_writeback(&params, &body);
+    let returns_self = takes_self && method_needs_writeback(&params, body);
     Item::Function {
         name: format!("{class}_{method}"),
         params,

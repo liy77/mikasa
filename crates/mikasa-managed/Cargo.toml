@@ -13,7 +13,9 @@ name = "mikasa-managed"
 path = "src/main.rs"
 
 [features]
+default = ["services"]
 scalar = []
+services = ["astra-vm/services"]
 
 [dependencies]
 mikasa-syntax = { path = "../mikasa-syntax" }

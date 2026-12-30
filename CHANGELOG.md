@@ -6,6 +6,9 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- Releases ship `mikasa-tools`, the standalone `grep`, `awk`, `sed`, `jq`, `fd` and `du` executable. `scripts/bench_native_cli.py --mikasa-tools` measures it.
+- Cargo features `gpu`, `image`, `pdf`, `db` and `quic` (together `services`) for `astra` and `mikasa`. The default build stays complete. The optional `compact-sdk-cgu1` profile and `scripts/benchmarks/sdk_size.py` help build and measure smaller tools. See [smaller SDK](docs/en/compact-sdk.md).
+- Direct AOT accepts generic classes, `Vec<str>`, `Result` parameters, command-line arguments on Windows and standalone `@fs`, `@json`, `@url`, `@std` and utility libraries. See [AOT coverage](docs/en/aot-stdlib-coverage.md).
 - `mikasa sed -E` (or `-r`) is accepted, so GNU sed command lines run as written.
 - `mikasa fd -e json` (`--extension`, repeatable) keeps only names with that extension, ignoring ASCII case.
 - `@db` opens SQLite files and Postgres URLs, binds `$1`, `$2`, … and returns query rows as JSON. `mikasa-lsp` highlights SQL in strings and completes keywords, tables and columns. See [SQLite and Postgres](docs/en/mikasa-db.md).
@@ -26,6 +29,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - `@http`: connection reuse, HTTP/2, `start`/`wait`/`read_line` for streamed and side by side requests, `download`, `body_file`, `append_body`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connect_ahead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
 
 ### Changed
+- `--no-default-features` now also leaves out the optional services. Use `--no-default-features --features services` to leave out only the JIT.
 - Module aliases are read with a dot: `import fs from @fs` gives `fs.exists(path)`. `fs::exists` is an error, and `mikasa-lsp` offers the fix. See [module access](docs/en/module-visibility.md#module-access).
 - `func name(...) -> T` and `let name: T = value` are errors in `mikasa check`, the editor and every backend, and the message gives the line to write: `func T name(...)`, `name: T = value`. `fn` and the arrows inside types are as before.
 - The library is named in `snake_case`: `Fs::read_bytes`, `Buffer::from_bytes`, `text.to_bytes()`. The camelCase names still build; each prints one warning a file with the present name. A name the program declares itself is left alone.
@@ -42,6 +46,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - Removed checked-in generated Rust output. Rebuild it locally when needed.
 
 ### Fixed
+- The `mikasa rust bind` hint on Windows shows a path that can be pasted.
 - A floating-point literal after non-ASCII text on the same line, as in `f("você") >= 0.5`, stays one number.
 - A statement line that opens with `(` or `[` is a new statement instead of a call or an index on the line before.
 - VM: `return`, `break` and `continue` inside a `match` arm or another expression block reach the enclosing function or loop, and a trailing `if`/`else` gives that block its value.

@@ -45,6 +45,32 @@ The independent [size and density cases](benchmarks/grep-adaptive-variants.json)
 
 Regular files at least 4 MiB use up to four persistent workers for single-field projections (`$0` or `$N` with default whitespace or a single ASCII separator). Each worker reuses a 512 KiB input block and bounded output, validates the entire input as UTF-8, and returns complete records in original order, including the first invalid-record error. Standard input, small files, general projections, and multi-byte separators for `$N` stay sequential; an overlong record falls back without rereading earlier records. Record available parallelism using `--mikasa-awk-available-parallelism N` (metadata only). The reported workload is comma-delimited `$2`, not general AWK scripting.
 
+## Standalone mikasa-tools
+
+The [standalone receipt](benchmarks/cli-tools-standalone-2026-12-30.json) measures `mikasa-tools` in the same randomized rounds as the full `mikasa` and the rivals. Ryzen 7 5700G under WSL2, 400,000 rows, 30 samples after 3 warmups, no concurrent builds. `mikasa` was built with `--release` and stripped; `mikasa-tools` also used `codegen-units=1`, as in the release workflow. This is a separate run from the receipt above.
+
+| Workload | Tool | Median (ms) | p95 (ms) | Bytes |
+|---|---|---:|---:|---:|
+| JSONL field projection | mikasa-tools | 72.14 | 78.96 | 4,679,568 |
+| JSONL field projection | Mikasa | 72.65 | 79.80 | 66,911,536 |
+| JSONL field projection | Blood bjq | 133.92 | 157.98 | 3,533,512 |
+| JSONL field projection | jq | 770.16 | 813.02 | 2,267,912 |
+| JSONL filter and projection | mikasa-tools | 47.96 | 53.06 | 4,679,568 |
+| JSONL filter and projection | Mikasa | 48.58 | 55.39 | 66,911,536 |
+| JSONL filter and projection | Blood bjq | 96.55 | 98.34 | 3,533,512 |
+| JSONL filter and projection | jq | 805.30 | 814.55 | 2,267,912 |
+| Literal search in one log file | mikasa-tools | 10.80 | 11.71 | 4,679,568 |
+| Literal search in one log file | Mikasa | 12.40 | 13.10 | 66,911,536 |
+| Literal search in one log file | Blood bgrep | 12.59 | 13.05 | 4,451,248 |
+| Literal search in one log file | ripgrep | 17.54 | 17.81 | 5,445,512 |
+| Literal search in one log file | GNU grep | 24.24 | 25.21 | 191,056 |
+| Simple delimiter field extraction | mikasa-tools | 6.67 | 7.17 | 4,679,568 |
+| Simple delimiter field extraction | Mikasa | 8.49 | 9.01 | 66,911,536 |
+| Simple delimiter field extraction | Blood bawk | 13.39 | 13.80 | 1,489,752 |
+| Simple delimiter field extraction | GNU awk | 62.22 | 63.07 | 901,712 |
+
+In this run every tool writes stdout to a regular file, and the harness checks the byte count of each timed run. GNU grep stops at the first match when stdout is `/dev/null`, so `--grep` selects `--sink file`. The [first attempt](benchmarks/cli-tools-standalone-devnull-2026-12-30.json) used `/dev/null` and is kept for reference only. GNU grep and GNU awk link shared libraries, which their sizes exclude. Add `--mikasa-tools PATH`, `--grep PATH` and `--build-flags TOOL=FLAGS` to the command above to repeat it.
+
 ## Rival versions and official sources
 
 Use the versions recorded in the receipt; a new release is a new measurement, not a drop-in replacement for historical numbers. Stable rival binaries verified for the Dec 24 comparison include:

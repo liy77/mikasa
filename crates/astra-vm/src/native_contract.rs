@@ -353,6 +353,7 @@ fn prepare_backend(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn prepare_backend_inner(
     mut program: Program,
     mut cache: Option<&mut ProofCache>,

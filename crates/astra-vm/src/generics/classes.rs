@@ -59,11 +59,14 @@ struct Shape {
     methods: HashMap<String, (Vec<Option<Type>>, Option<Type>)>,
 }
 
+/// Template, instance name and the type bound to each parameter.
+type Pending = (String, String, Vec<(String, Type)>);
+
 #[derive(Default)]
 struct State {
     templates: HashMap<String, Template>,
     instances: HashMap<String, String>,
-    pending: Vec<(String, String, Vec<(String, Type)>)>,
+    pending: Vec<Pending>,
     done: Vec<Item>,
     shapes: HashMap<String, Shape>,
     functions: HashMap<String, (Vec<Option<Type>>, Option<Type>)>,

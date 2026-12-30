@@ -1,3 +1,4 @@
+#![cfg(feature = "pdf")]
 use std::{
     fs,
     path::{Path, PathBuf},

@@ -16,6 +16,8 @@ Nothing here requires downloading benchmark binaries from the website.
 | Four native compilers (Mikasa, Rust, C23, Blood) | [Fixtures and full instructions](native/README-four.md), [runner](native/runner_four.py) | [Current matched timings and executable sizes](../../docs/benchmarks/native-four-sized-3681fc9-2026-12-25.json), [historical timings](../../docs/benchmarks/native-four-2858a6b.json), [historical size pilot](../../docs/benchmarks/native-size-pilot-2026-12-25.json) |
 | Three-way native and JIT | [Native runner](native/runner.rs), [native shell harness](../bench_astra_rust_c.sh), [revision runner](../bench_astra_revisions.sh), [JIT harness](../bench_astra_jit.sh), [Rust comparison](../bench_astra_rust.sh) | [Historical native and JIT receipts](../../docs/benchmarks/) |
 | CLI JSON, grep and awk | [CLI runner](../bench_native_cli.py), [grep variations](../bench_native_grep_variants.py), [SDK delegation](../bench_frontend_delegation.py) | [CLI receipt](../../docs/benchmarks/cli-tools.json), [SDK primary](../../docs/benchmarks/grep-sdk-6c-primary.json), [SDK repeats](../../docs/benchmarks/grep-sdk-6c-repeat.json), [SDK build](../../docs/benchmarks/grep-scout-build.json) |
+| Standalone mikasa-tools | [CLI runner](../bench_native_cli.py) with `--mikasa-tools` and `--grep` | [Receipt](../../docs/benchmarks/cli-tools-standalone-2026-12-30.json), [reference-only /dev/null run](../../docs/benchmarks/cli-tools-standalone-devnull-2026-12-30.json) |
+| SDK size by profile and feature | [Size runner](sdk_size.py), [guide](../../docs/en/compact-sdk.md) | [Receipt](../../docs/benchmarks/native-sdk-size-2026-12-30.json) |
 | Current compact grep (static CRT; Linux x86-64) | [13-variation harness](../bench_native_grep_variants.py), [build and methodology](../../docs/en/native-cli-benchmarks.md#current-compact-grep-frontend-linux-tmpfs) | [First round](../../docs/benchmarks/grep-compact-local-scout-first-2026-12-25.json), [repeat](../../docs/benchmarks/grep-compact-local-scout-repeat-2026-12-25.json), [build and all experiments](../../docs/benchmarks/grep-compact-optimization-round3-provenance-2026-12-25.json) |
 | Base64, GNU and Blood | [Mikasa fixture](../../examples/native/base64.mika), [GNU A/B runner](base64_ab.py), [Blood runner](base64_blood.py), [Blood encode](base64_encode.blood), [Blood decode](base64_decode.blood) | [GNU receipt](../../docs/benchmarks/base64-pairs-2026-12-25.json), [Blood receipt](../../docs/benchmarks/base64-blood-first-2026-12-25.json), [repeat](../../docs/benchmarks/base64-blood-repeat-2026-12-25.json) |
 | FS bounded read and synced write | [Instructions and four-language fixtures](fs/README.md) | [Read](../../docs/benchmarks/fs-read-native-2026-12-25.json), [write](../../docs/benchmarks/fs-write-synced-2026-12-25.json) |
@@ -32,6 +34,9 @@ python3 scripts/benchmarks/native/runner_four.py --mikasa /path/to/mikasa \
   --blood /path/to/blood --out native-four.json
 python3 scripts/bench_native_cli.py --mikasa /path/to/mikasa \
   --samples 20 --output cli.json
+python3 scripts/bench_native_cli.py --mikasa /path/to/mikasa --mikasa-tools /path/to/mikasa-tools \
+  --grep /usr/bin/grep --build-flags "mikasa-tools=cargo build --release" --samples 30 --output tools.json
+python3 scripts/benchmarks/sdk_size.py --work /path/to/scratch --output sdk-size.json
 python3 scripts/benchmarks/base64_ab.py /path/to/old-base64 /path/to/new-base64 \
   --reference /usr/bin/base64 --runs 30 --output base64-gnu.json
 python3 scripts/benchmarks/base64_blood.py --mikasa /path/to/new-base64 \

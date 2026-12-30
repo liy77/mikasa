@@ -7147,7 +7147,21 @@ fn http_source() -> String {
         assert!(http.contains(&declared), "@http has no module {name}");
         http = http.replacen(&declared, &inline, 1);
     }
+    // Generated projects always carry the QUIC dependencies.
     http.replace("#[cfg(test)]\nmod tests;", "")
+        .replace(r#"cfg(feature = "quic")"#, "cfg(all())")
+        .replace(r#"cfg(not(feature = "quic"))"#, "cfg(any())")
+}
+
+#[cfg(test)]
+mod http_source_tests {
+    #[test]
+    fn generated_projects_keep_http3() {
+        let source = super::http_source();
+        assert!(!source.contains(r#"feature = "quic""#));
+        assert!(source.contains("#[cfg(all())]\nmod quic_client {"));
+        assert!(source.contains("#[cfg(any())]\nmod quic_client {"));
+    }
 }
 
 fn native_ai_source() -> &'static str {

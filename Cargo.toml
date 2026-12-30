@@ -14,8 +14,15 @@ build = "build.rs"
 authors = ["Liy", "Mikasa Authors"]
 
 [features]
-default = ["jit"]
+default = ["jit", "services"]
 jit = ["astra-vm/jit"]
+# Optional hosted services; see crates/astra-vm/Cargo.toml.
+services = ["gpu", "image", "pdf", "db", "quic"]
+gpu = ["astra-vm/gpu"]
+image = ["astra-vm/image"]
+pdf = ["astra-vm/pdf"]
+db = ["astra-vm/db"]
+quic = ["astra-vm/quic"]
 
 [[bin]]
 name = "mikasa"
@@ -24,8 +31,8 @@ path = "src/main.rs"
 [dependencies]
 mikasa-syntax = { path = "crates/mikasa-syntax" }
 mikasa-parser = { path = "crates/mikasa-parser" }
-astra-vm = { path = "crates/astra-vm" }
-mikasa-managed = { path = "crates/mikasa-managed" }
+astra-vm = { path = "crates/astra-vm", default-features = false }
+mikasa-managed = { path = "crates/mikasa-managed", default-features = false }
 mui-syntax = { path = "crates/mui-syntax" }
 mui-codegen = { path = "crates/mui-codegen" }
 clap = "4.6.1"
@@ -47,3 +54,10 @@ lson = { path = "lson-src" }
 [profile.compact-sdk]
 inherits = "release"
 strip = "symbols"
+
+# Slower to build than compact-sdk. One codegen unit measured about 12% smaller;
+# ThinLTO measured larger and panic = "abort" would disable catch_unwind.
+# See docs/en/compact-sdk.md.
+[profile.compact-sdk-cgu1]
+inherits = "compact-sdk"
+codegen-units = 1

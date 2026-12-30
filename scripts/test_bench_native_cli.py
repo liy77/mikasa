@@ -25,6 +25,39 @@ class BenchmarkHarness(unittest.TestCase):
             self.assertEqual(8, len(events))
             self.assertEqual(hashlib.sha256(warnings).hexdigest(), bench.digest(root / "warnings.txt"))
 
+    def parse(self, *argv):
+        from unittest import mock
+        with mock.patch.object(sys, "argv", ["bench", *argv]):
+            return bench.options()
+
+    def test_optional_tools_join_the_same_workloads(self):
+        plain = self.parse()
+        for wid, spec in bench.WORKLOADS.items():
+            self.assertEqual(spec[3], bench.commands(wid, plain))
+        args = self.parse("--mikasa-tools", "mikasa-tools", "--grep", "grep",
+                          "--build-flags", "mikasa-tools=cargo build --release")
+        self.assertEqual({"mikasa_tools": "cargo build --release"}, args.build_flags)
+        for wid, spec in bench.WORKLOADS.items():
+            commands = bench.commands(wid, args)
+            self.assertEqual(spec[3]["mikasa"], commands["mikasa_tools"])
+            self.assertEqual(wid == "literal-search", "grep" in commands)
+        self.assertEqual(["-F", "WARN"], bench.commands("literal-search", args)["grep"])
+        with self.assertRaises(SystemExit):
+            self.parse("--build-flags", "unknown=x")
+
+    def test_grep_is_timed_with_a_real_output_file(self):
+        self.assertEqual("null", self.parse().sink)
+        self.assertEqual("file", self.parse("--grep", "grep").sink)
+        with self.assertRaises(SystemExit):
+            self.parse("--grep", "grep", "--sink", "null")
+        with tempfile.TemporaryDirectory() as tmp:
+            sink = Path(tmp) / "sink.bin"
+            args = ["-c", "import sys; sys.stdout.buffer.write(b'yes')"]
+            for _ in range(2):
+                bench.invoke_to_file(sys.executable, args, Path(tmp), os.environ, sink, 10, 3)
+            with self.assertRaisesRegex(RuntimeError, "wrote 0 bytes"):
+                bench.invoke_to_file(sys.executable, ["-c", "pass"], Path(tmp), os.environ, sink, 10, 3)
+
     def test_nearest_rank(self):
         self.assertEqual(19, bench.finite_p95(list(range(1, 21))))
         self.assertEqual(2, bench.finite_p95([2, 1]))
