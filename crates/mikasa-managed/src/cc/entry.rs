@@ -83,6 +83,7 @@ mod tests {
             source: source.into(),
             items: p.items,
             scope: HashMap::new(),
+            kernels: std::collections::HashSet::new(),
         });
         c.declare(&HashMap::new()).unwrap();
         c

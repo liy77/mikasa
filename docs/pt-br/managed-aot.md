@@ -52,9 +52,29 @@ func main() {
 
 `buffer.copy_to_address(address, index, count)` copia `count` bytes a partir de `index` no `Buffer` para um endereço nativo. `copy_from_address(address, index, count)` faz a cópia no sentido contrário. O endereço precisa apontar para pelo menos `count` bytes válidos.
 
+`@c` também lê e escreve valores individuais na memória nativa: `load_u8`, `load_i8`, `load_u16`, `load_i16`, `load_u32`, `load_i32`, `load_i64`, `load_f32` e `load_f64`, com as funções `store_*` correspondentes. `load_f32(address)` lê em `address` e `load_f32(address, index)` lê o elemento `index`. `store_f32(address, value)` e `store_f32(address, index, value)` escrevem da mesma forma.
+
+## Kernels
+
+Uma função `#[kernel]` é compilada para código x86-64 sem boxing, para trabalho numérico como pixels e áudio. Parâmetros, variáveis locais e resultado são `int`, `float` ou `bool`. Ela aceita aritmética, operadores de bits, comparações, `if`, `while`, `loop`, `for` em intervalos, o operador ternário, `requires`, constantes do módulo, outros kernels e as funções `load_*` e `store_*` de `@c`. Funções comuns chamam kernels diretamente.
+
+```mika
+import { load_u8, store_u8 } from @c
+
+#[kernel]
+func void brighten(pixels: int, count: int, gain: float) {
+    for i in 0..count {
+        v = ((load_u8(pixels, i) as f64) * gain).round().clamp(0.0, 255.0) as int
+        store_u8(pixels, i, v)
+    }
+}
+```
+
+Kernels aceitam `abs`, `sqrt`, `min`, `max`, `clamp`, `signum` em inteiros, e `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `ln`, `log2`, `log10`, `pow`, `hypot`, `floor`, `ceil`, `round`, `trunc` e `rem` em floats. Veja o [exemplo de kernel](../../examples/native/managed_kernel.mika).
+
 ## Janelas no mesmo processo
 
-`UiHost`, de `@uikit`, controla um documento MocidaUI dentro do mesmo processo. Ele carrega `mui_host.dll` ao lado do executável ou o arquivo indicado por `MUI_HOST_LIB`.
+`UiHost`, de `@uikit`, controla um documento MocidaUI dentro do mesmo processo. Ele vem de um host ligado ao executável: um programa que embute `mikasa-managed` chama `register_ui_host` com uma `UiHostTable` antes de `mikasa_managed::cli()`. `UiHost::available()` informa se esse host está presente.
 
 ```mika
 import { UiHost } from @uikit
@@ -68,6 +88,8 @@ func main() {
 }
 ```
 
-`next()` espera o próximo ciclo e retorna false quando a janela fecha. `get` e `set` tratam sinais de texto, `get_i32` e `set_i32` sinais inteiros, e `keep_animating()` pede outro ciclo. A biblioteca exporta `mui_host_start`, `mui_host_next`, `mui_host_get_i32`, `mui_host_set_i32`, `mui_host_get`, `mui_host_set`, `mui_host_animate` e `mui_host_error`.
+`next()` espera o próximo ciclo e retorna false quando a janela fecha. `get` e `set` tratam sinais de texto, `get_i32` e `set_i32` sinais inteiros, e `keep_animating()` pede outro ciclo. `UiHost::on_renderer(address, value)` executa o callback em `address` na thread do renderizador durante um ciclo. Os primeiros 4 ms de cada ciclo mantêm a trava do runtime, e callbacks vindos de código nativo a obtêm antes das threads em segundo plano.
+
+`HostGlass`, de `@uikit`, pinta Liquid Glass sobre a área de trabalho em janelas transparentes. `follow(window, message)` acompanha o que está atrás de `window` e envia `message` quando muda, `stop()` encerra, `behind()` retorna 1 para fundo claro, 0 para escuro e -1 sem acompanhamento, e `auto_ink(mode)` escolhe a cor do texto. `compose`, `capture` e `shape` trabalham sobre memória nativa de pixels.
 
 Veja o [exemplo executável](../../examples/native/managed.mika).

@@ -31,7 +31,7 @@ fn me() -> u64 {
     TID.with(|t| *t)
 }
 fn wait() {
-    blocking(|| std::thread::sleep(std::time::Duration::from_micros(100)));
+    waiting(|| std::thread::sleep(std::time::Duration::from_micros(100)));
 }
 
 #[derive(Default)]

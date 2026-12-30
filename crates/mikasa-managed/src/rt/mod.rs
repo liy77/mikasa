@@ -5,11 +5,13 @@ mod heap;
 mod host;
 mod json;
 mod libs;
+pub(crate) mod memory;
 mod methods;
 mod sync;
 mod uihost;
 
 pub use libs::set_args;
+pub use uihost::{glass as ui_glass, register_ui_host, UiHostTable};
 
 enum Entry {
     Direct(libs::Builtin),
@@ -72,35 +74,108 @@ pub fn rt() -> &'static mut Rt {
 // ---- one managed thread at a time ----
 
 struct Gil {
-    held: Mutex<bool>,
+    state: Mutex<Turn>,
     free: Condvar,
 }
+struct Turn {
+    held: bool,
+    /// Interface threads waiting for the lock.
+    urgent: usize,
+    /// Until when the lock is kept for the interface thread in its tick, even while that
+    /// thread is inside a short system call.
+    kept: Option<std::time::Instant>,
+}
 static GIL: Gil = Gil {
-    held: Mutex::new(false),
+    state: Mutex::new(Turn {
+        held: false,
+        urgent: 0,
+        kept: None,
+    }),
     free: Condvar::new(),
 };
 
 static WAITING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
-pub fn acquire() {
-    HELD.with(|h| h.set(true));
-    use std::sync::atomic::Ordering::Relaxed;
-    let mut held = GIL.held.lock().unwrap();
-    if *held {
-        WAITING.fetch_add(1, Relaxed);
-        poll_on();
-        while *held {
-            held = GIL.free.wait(held).unwrap();
-        }
-        WAITING.fetch_sub(1, Relaxed);
+/// How long an interface tick goes ahead of other threads before sharing again.
+const TICK_SLICE: std::time::Duration = std::time::Duration::from_millis(4);
+
+impl Turn {
+    fn kept_for(&self) -> Option<std::time::Duration> {
+        self.kept
+            .and_then(|end| end.checked_duration_since(std::time::Instant::now()))
+            .filter(|left| !left.is_zero())
     }
-    *held = true;
+}
+
+pub fn acquire() {
+    use std::sync::atomic::Ordering::Relaxed;
+    HELD.with(|h| h.set(true));
+    let mut turn = GIL.state.lock().unwrap();
+    // Past its slice a tick shares like any other thread.
+    let front = FRONT.with(|f| f.get()) && (!TICK.with(|t| t.get()) || turn.kept_for().is_some());
+    if front {
+        if turn.held {
+            turn.urgent += 1;
+            WAITING.fetch_add(1, Relaxed);
+            poll_on();
+            while turn.held {
+                turn = GIL.free.wait(turn).unwrap();
+            }
+            turn.urgent -= 1;
+            WAITING.fetch_sub(1, Relaxed);
+        }
+    } else {
+        let mut counted = false;
+        loop {
+            let kept = turn.kept_for();
+            if !turn.held && turn.urgent == 0 && kept.is_none() {
+                break;
+            }
+            if let Some(left) = kept {
+                // The tick is left alone for its slice; afterwards it is asked to share.
+                turn = GIL.free.wait_timeout(turn, left).unwrap().0;
+                continue;
+            }
+            if !counted {
+                counted = true;
+                WAITING.fetch_add(1, Relaxed);
+            }
+            if turn.held {
+                poll_on();
+            }
+            turn = GIL.free.wait(turn).unwrap();
+        }
+        if counted {
+            WAITING.fetch_sub(1, Relaxed);
+        }
+    }
+    turn.held = true;
 }
 
 pub fn release() {
     HELD.with(|h| h.set(false));
-    *GIL.held.lock().unwrap() = false;
-    GIL.free.notify_one();
+    let mut turn = GIL.state.lock().unwrap();
+    turn.held = false;
+    if turn.urgent > 0 || turn.kept.is_some() {
+        GIL.free.notify_all();
+    } else {
+        GIL.free.notify_one();
+    }
+}
+
+/// Marks the calling thread as the one driving an interface, inside a tick or between ticks.
+pub(crate) fn in_tick(on: bool) {
+    FRONT.with(|f| f.set(true));
+    TICK.with(|t| t.set(on));
+    keep_for_tick(on);
+}
+
+fn keep_for_tick(on: bool) {
+    let mut turn = GIL.state.lock().unwrap();
+    turn.kept = on.then(|| std::time::Instant::now() + TICK_SLICE);
+    if !on {
+        GIL.free.notify_all();
+    }
 }
 
 thread_local! {
@@ -111,6 +186,9 @@ thread_local! {
     };
     static TOP: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The thread serves an interface and takes the lock ahead of the others.
+    static FRONT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static TICK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 pub fn enter_thread() {
@@ -145,11 +223,32 @@ pub fn blocking<T>(f: impl FnOnce() -> T) -> T {
     out
 }
 
+/// Waits for something another managed thread may bring about.
+pub(crate) fn waiting<T>(f: impl FnOnce() -> T) -> T {
+    if TICK.with(|t| t.get()) {
+        keep_for_tick(false);
+    }
+    blocking(f)
+}
+
 #[inline(never)]
 fn safepoint() {
-    POLL.store(0, std::sync::atomic::Ordering::Relaxed);
-    if WAITING.load(std::sync::atomic::Ordering::Relaxed) > 0 {
-        blocking(std::thread::yield_now);
+    use std::sync::atomic::Ordering::Relaxed;
+    POLL.store(0, Relaxed);
+    if WAITING.load(Relaxed) > 0 {
+        let (urgent, kept) = {
+            let turn = GIL.state.lock().unwrap();
+            (turn.urgent > 0, turn.kept_for().is_some())
+        };
+        let tick = TICK.with(|t| t.get());
+        if tick && kept && !urgent {
+            poll_on();
+        } else if urgent && !FRONT.with(|f| f.get()) {
+            // Taking the lock again waits until the interface has had it.
+            blocking(|| ());
+        } else {
+            blocking(std::thread::yield_now);
+        }
     }
     if WAITING.load(std::sync::atomic::Ordering::Relaxed) > 0 {
         poll_on();
@@ -198,6 +297,8 @@ pub fn enter_foreign(f: impl FnOnce() -> i64) -> i64 {
     if TOP.with(|t| t.get()) == 0 {
         enter_thread();
     }
+    // Callbacks answer windows and devices, which should not queue behind background work.
+    FRONT.with(|f| f.set(true));
     acquire();
     let out = f();
     release();
@@ -1109,6 +1210,41 @@ extern "C" fn dispatch(o: u64, a: u64, b: u64, c: u64) -> V {
             NULL
         }
         op::DEFAULT => default_of(Default::from_code(a)),
+        op::UNBOX => match b {
+            kernel::FLOAT => want_float(a).to_bits(),
+            kernel::BOOL => truth(a) as u64,
+            _ => want_int(a) as u64,
+        },
+        op::BOX => match b {
+            kernel::FLOAT => float(f64::from_bits(a)),
+            kernel::BOOL => boolean(a != 0),
+            _ => int(a as i64),
+        },
+        op::MATH => {
+            let (x, y) = (f64::from_bits(b), f64::from_bits(c));
+            match kernel::MATH.get(a as usize).copied().unwrap_or("") {
+                "sin" => x.sin(),
+                "cos" => x.cos(),
+                "tan" => x.tan(),
+                "asin" => x.asin(),
+                "acos" => x.acos(),
+                "atan" => x.atan(),
+                "atan2" => x.atan2(y),
+                "exp" => x.exp(),
+                "ln" => x.ln(),
+                "log2" => x.log2(),
+                "log10" => x.log10(),
+                "pow" => x.powf(y),
+                "hypot" => x.hypot(y),
+                "floor" => x.floor(),
+                "ceil" => x.ceil(),
+                "round" => x.round(),
+                "trunc" => x.trunc(),
+                "rem" => x % y,
+                _ => fail("unknown kernel math function"),
+            }
+            .to_bits()
+        }
         op::CONCAT => string(args(a, b).iter().map(|v| show(*v)).collect::<String>()),
         op::FORMAT => format(args(a, b)),
         op::ERR => err(a),

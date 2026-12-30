@@ -111,7 +111,7 @@ fn mono_nanos() -> i64 {
 }
 fn sleep(nanos: i64) -> V {
     if nanos > 0 {
-        blocking(|| std::thread::sleep(std::time::Duration::from_nanos(nanos as u64)));
+        waiting(|| std::thread::sleep(std::time::Duration::from_nanos(nanos as u64)));
     }
     NULL
 }
@@ -341,6 +341,7 @@ pub fn lookup(name: &str) -> Option<Builtin> {
     )
     .or_else(|| sync::lookup(name))
     .or_else(|| uihost::lookup(name))
+    .or_else(|| memory::lookup(name))
 }
 
 thread_local! { static C_ERROR: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }

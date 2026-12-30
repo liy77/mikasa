@@ -74,7 +74,7 @@ macro_rules! native_impl {
 }
 
 fn pause() {
-    blocking(|| std::thread::sleep(Duration::from_micros(200)));
+    waiting(|| std::thread::sleep(Duration::from_micros(200)));
 }
 
 pub fn lookup(name: &str) -> Option<Builtin> {
@@ -114,12 +114,12 @@ pub fn lookup(name: &str) -> Option<Builtin> {
             }
         },
         "sync::yield_now" | "sync::thread::yield_now" => |_| {
-            blocking(std::thread::yield_now);
+            waiting(std::thread::yield_now);
             NULL
         },
         "sync::thread::sleep" => |a| {
             let ns = nanos(arg(a, 0));
-            blocking(|| std::thread::sleep(Duration::from_nanos(ns)));
+            waiting(|| std::thread::sleep(Duration::from_nanos(ns)));
             NULL
         },
         "sync::current_thread_id" => |_| int(TID.with(|t| *t) as i64),
@@ -302,7 +302,7 @@ impl Native for Join {
             "is_finished" => boolean(self.done.load(SeqCst)),
             "join" => {
                 let d = self.done.clone();
-                blocking(|| {
+                waiting(|| {
                     while !d.load(SeqCst) {
                         std::thread::sleep(Duration::from_millis(1));
                     }

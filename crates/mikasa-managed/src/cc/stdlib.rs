@@ -32,7 +32,7 @@ pub fn sources(module: &str) -> Vec<Source> {
         "native_uikit" => out.push(Source {
             label: "bundled managed/uihost.mika",
             source: include_str!("uihost.mika"),
-            exports: &["UiHost"],
+            exports: &["UiHost", "HostGlass"],
         }),
         "kv" => out.extend(builtin_catalog::service_sources("native_kv")),
         "json" => out.extend(builtin_catalog::service_sources("native_formats")),
