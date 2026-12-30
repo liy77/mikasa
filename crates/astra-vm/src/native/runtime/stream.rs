@@ -118,10 +118,7 @@ impl StreamOp {
     }
 
     pub(crate) fn standalone_windows(self) -> bool {
-        !matches!(
-            self,
-            Self::Argc | Self::ArgLoad | Self::OpenArg | Self::WriteOutput
-        )
+        !matches!(self, Self::WriteOutput)
     }
 
     fn socket(self) -> bool {
@@ -291,6 +288,12 @@ impl Stream {
         self.op[op as usize].is_some()
     }
 
+    pub(super) fn uses_args(&self) -> bool {
+        [StreamOp::Argc, StreamOp::ArgLoad, StreamOp::OpenArg]
+            .into_iter()
+            .any(|op| self.uses(op))
+    }
+
     fn uses_sockets(&self) -> bool {
         StreamOp::ALL.iter().any(|op| op.socket() && self.uses(*op))
     }
@@ -334,6 +337,12 @@ impl Stream {
         if self.uses_sockets() {
             need(&[WIN_LOAD_LIBRARY, WIN_GET_PROC]);
         }
+        if self.uses_args() {
+            mask |= super::os_ext_code::ARGS_WINDOWS_IMPORTS;
+        }
+        if self.uses(StreamOp::OpenArg) {
+            mask |= super::os_ext_code::OPEN_WINDOWS_IMPORTS;
+        }
         mask
     }
 
@@ -369,8 +378,20 @@ impl Stream {
         self.data().1 - 8
     }
 
-    pub(super) fn emit_entry(&self, c: &mut Code, start: Label, target: Target) {
-        if target == Target::LinuxX64 {
+    pub(super) fn emit_entry(&self, c: &mut Code, start: Label, rt: &Runtime) {
+        if rt.target == Target::WindowsX64 && self.uses_args() {
+            // Windows passes one command line. Split it into the same table.
+            let built = c.label();
+            c.emit(&[0x48, 0x83, 0xec, 8]);
+            c.call(built);
+            c.emit(&[0x48, 0x83, 0xc4, 8]);
+            let resume = c.label();
+            c.jump(resume);
+            c.bind(built);
+            super::os_ext_code::args_windows(c, rt, self.data, self.long_arg);
+            c.bind(resume);
+        }
+        if rt.target == Target::LinuxX64 {
             // The Linux x86-64 process enters with RSP 16-byte aligned. Only the
             // runtime's CALL from entry moved it. argc and argv are still live
             // above the initial stack pointer; language frames grow below it.
@@ -448,7 +469,19 @@ impl Stream {
                     c.bind(done);
                 }
                 StreamOp::ArgLoad => self.emit_arg_load(c),
-                StreamOp::OpenArg => self.emit_open(c),
+                StreamOp::OpenArg => match rt.target {
+                    Target::LinuxX64 => self.emit_open(c),
+                    Target::WindowsX64 => {
+                        super::os_ext_code::open_windows(
+                            c,
+                            rt,
+                            self.data,
+                            self.bad_arg,
+                            self.open_error,
+                        );
+                        continue;
+                    }
+                },
                 // A closed pipe must wake the caller so it can observe EOF.
                 StreamOp::StdinReady => match rt.target {
                     Target::LinuxX64 => {
@@ -843,8 +876,14 @@ impl Stream {
         // fifth arg at 32, bytes-read DWORD at 40, pointer at 48, count at 56.
         c.emit(&[0x48, 0x83, 0xec, 72]);
         c.emit(&[0x48, 0x89, 0x74, 0x24, 48, 0x48, 0x89, 0x54, 0x24, 56]);
+        let chosen = c.label();
+        if self.uses(StreamOp::OpenArg) {
+            c.emit(&[0x49, 0x8b, 0x40, INPUT_FD, 0x48, 0x85, 0xc0]); // rax = opened file
+            c.branch(Cond::NotEqual, chosen);
+        }
         c.emit(&[0xb9, 0xf6, 0xff, 0xff, 0xff]); // ecx = STD_INPUT_HANDLE (-10)
         c.call_import(rt.imports[1]); // GetStdHandle
+        c.bind(chosen);
         c.emit(&[0x48, 0x85, 0xc0]); // NULL: no inherited handle
         c.branch(Cond::Equal, self.read_error);
         c.emit(&[0x48, 0x83, 0xf8, 0xff]); // INVALID_HANDLE_VALUE

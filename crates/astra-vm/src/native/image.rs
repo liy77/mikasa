@@ -2,8 +2,8 @@
 //! constants and the Windows import-address table all use RIP-relative fixups.
 use super::runtime::VECTOR_STATE_BYTES;
 use super::runtime::{
-    TimeImports, WIN_CREATE_THREAD, WIN_CURRENT_THREAD, WIN_IMPORT_COUNT, WIN_PEEK_PIPE, WIN_QPC,
-    WIN_QPF, WIN_SET_LAST_ERROR, WIN_SLEEP, WIN_SYSTEM_TIME, WIN_WAIT_THREAD,
+    TimeImports, WIN_CREATE_THREAD, WIN_CURRENT_THREAD, WIN_IMPORT_COUNT, WIN_QPC, WIN_QPF,
+    WIN_SET_LAST_ERROR, WIN_SLEEP, WIN_SYSTEM_TIME, WIN_WAIT_THREAD,
 };
 use super::x64::{Code, Label};
 
@@ -187,6 +187,11 @@ pub(super) fn pe(
         "LoadLibraryExA",
         "GetProcAddress",
         "PeekNamedPipe",
+        "GetCommandLineW",
+        "GetFileInformationByHandle",
+        "CreateDirectoryW",
+        "RemoveDirectoryW",
+        "CopyFileW",
     ];
     let needed = |index: usize| {
         stream_imports & (1u64 << index) != 0
@@ -199,7 +204,7 @@ pub(super) fn pe(
                 WIN_SLEEP => threads.is_some() || time.sleep,
                 WIN_SYSTEM_TIME => time.wall,
                 WIN_QPC | WIN_QPF => time.mono,
-                WIN_SET_LAST_ERROR..=WIN_PEEK_PIPE => false,
+                WIN_SET_LAST_ERROR.. => false,
                 _ => fs,
             }
     };

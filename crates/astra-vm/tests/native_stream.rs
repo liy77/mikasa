@@ -405,7 +405,7 @@ fn stream_bank_move_checks_and_preserves_overlapping_bytes() {
 }
 
 #[test]
-fn stream_operations_are_effectful_typed_and_linux_only() {
+fn stream_operations_are_effectful_and_typed() {
     let dir = Scratch::new();
     for (i, (text, target, diagnostic)) in [
         (
@@ -424,9 +424,14 @@ fn stream_operations_are_effectful_typed_and_linux_only() {
             "requires Int",
         ),
         (
-            "func main() { native_argc(); }",
+            "func Pure<int> secret() { return native_argc() }\nfunc main() {}",
             "windows-x86_64",
-            "requires native Linux x86-64",
+            "Pure function",
+        ),
+        (
+            "#[needs()]\nfunc main() { native_argc(); }",
+            "windows-x86_64",
+            "requires capability env",
         ),
         (
             "#[needs()]\nfunc main() { native_argc(); }",

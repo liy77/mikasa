@@ -865,7 +865,18 @@ impl<'ast> Compiler<'ast> {
                         return self.float_method(ty, field);
                     }
                     if field == "to_string" && args.is_empty() {
-                        self.expr(base)?.expect(Ty::Str, "to_string receiver")?;
+                        let ty = self.expr(base)?;
+                        let helper = match ty {
+                            Ty::Int => Some(crate::native_contract::NATIVE_INT_TEXT),
+                            Ty::Bool => Some(crate::native_contract::NATIVE_BOOL_TEXT),
+                            _ => None,
+                        };
+                        if let Some(id) = helper.and_then(|name| self.layout.get(name)) {
+                            // RAX already holds the only argument.
+                            self.code.call(self.entries[id.0]);
+                            return Ok(Ty::Str);
+                        }
+                        ty.expect(Ty::Str, "to_string receiver")?;
                         return Ok(Ty::Str);
                     }
                     if matches!(field.as_str(), "byte_len" | "byte_at") {
@@ -929,8 +940,16 @@ impl<'ast> Compiler<'ast> {
                             .string_from_bytes(&mut self.code, name == NATIVE_CSV_FROM_BYTES);
                         return self.call_fn(name, entry, 1, Ty::Str, args, |_, _| Ty::VecInt);
                     }
-                    NATIVE_TEXT_SLICE => {
-                        let entry = self.rt.string_slice(&mut self.code);
+                    crate::native_contract::NATIVE_TEXT_JOIN_BYTES => {
+                        let entry = self.rt.string_wide(&mut self.code, true);
+                        return self.call_fn(name, entry, 1, Ty::Str, args, |_, _| Ty::VecInt);
+                    }
+                    NATIVE_TEXT_SLICE | crate::native_contract::NATIVE_TEXT_CUT => {
+                        let entry = if name == NATIVE_TEXT_SLICE {
+                            self.rt.string_slice(&mut self.code)
+                        } else {
+                            self.rt.string_wide(&mut self.code, false)
+                        };
                         return self.call_fn(name, entry, 3, Ty::Str, args, |_, index| {
                             if index == 0 {
                                 Ty::Str
@@ -977,6 +996,16 @@ impl<'ast> Compiler<'ast> {
                     NATIVE_FS_NAMES_LEN => {
                         let entry = self.rt.fs_entry(&mut self.code, runtime::FsOp::NamesLen);
                         return self.call_fn(name, entry, 1, Ty::Int, args, |_, _| Ty::Int);
+                    }
+                    crate::native_contract::NATIVE_FS_OP => {
+                        let entry = self.rt.fs_entry(&mut self.code, runtime::FsOp::Classic);
+                        return self.call_fn(name, entry, 3, Ty::Int, args, |_, index| {
+                            if index == 0 {
+                                Ty::Int
+                            } else {
+                                Ty::Str
+                            }
+                        });
                     }
                     NATIVE_FS_NAMES_GET => {
                         let entry = self.rt.fs_entry(&mut self.code, runtime::FsOp::NamesGet);

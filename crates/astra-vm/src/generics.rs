@@ -2,6 +2,7 @@
 //! No type erasure, host-language fallback or implicit trait dispatch.
 #![forbid(unsafe_code)]
 
+pub(crate) mod classes;
 mod fx;
 pub(crate) use fx::{has_fx, FX_MARKER};
 pub(crate) mod phantom;
@@ -185,6 +186,7 @@ struct State {
 /// programs pay no cloning or specialization work.
 pub(crate) fn expand(program: &mut Program) -> Check<()> {
     crate::lifetimes::validate_and_lower(program)?;
+    classes::expand(program)?;
     let phantom = phantom::Records::new(&program.items)?;
     if !phantom.enabled()
         && !program

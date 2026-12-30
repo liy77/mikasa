@@ -826,12 +826,24 @@ fn url(name: &str, args: &[Value], span: Span) -> Result<Value, RuntimeError> {
         "join" => {
             let base = arg_str(args, 0, span)?;
             let path = arg_str(args, 1, span)?;
-            let joined = if base.ends_with('/') {
-                format!("{base}{}", path.trim_start_matches('/'))
-            } else {
-                format!("{base}/{}", path.trim_start_matches('/'))
-            };
+            let joined = format!(
+                "{}/{}",
+                base.trim_end_matches('/'),
+                path.trim_start_matches('/')
+            );
             Ok(Value::Str(joined))
+        }
+        "query2" if args.len() == 4 => {
+            // The documented form of std/url.mika; a blank key is skipped.
+            let mut pairs = Vec::new();
+            for at in [0, 2] {
+                let k = arg_str(args, at, span)?;
+                let v = arg_str(args, at + 1, span)?;
+                if !k.is_empty() {
+                    pairs.push(format!("{}={}", percent_encode(&k), percent_encode(&v)));
+                }
+            }
+            Ok(Value::Str(pairs.join("&")))
         }
         "query2" => {
             // query2(k1, v1) → "k1=v1" (minimal encoded form).
@@ -880,7 +892,7 @@ fn percent_decode(s: &str) -> String {
                 continue;
             }
         }
-        out.push(bytes[i]);
+        out.push(if bytes[i] == b'+' { b' ' } else { bytes[i] });
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()

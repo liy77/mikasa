@@ -36,9 +36,9 @@ fn is_json(item: &Item) -> bool {
         if !matches!(kind, ImportKind::File) && path.trim_matches(['\'', '"']) == "json")
 }
 
-pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> {
+pub(super) fn link(program: &mut Program, locked: bool, needed: bool) -> Result<bool, String> {
     let imports: Vec<_> = program.items.iter().filter(|item| is_json(item)).collect();
-    if imports.is_empty() {
+    if imports.is_empty() && !needed {
         return Ok(false);
     }
     if locked {
@@ -62,7 +62,7 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
             selected.insert(name.clone());
         }
     }
-    if selected.is_empty() {
+    if selected.is_empty() && !needed {
         return Err("json host library requires named imports in direct native".into());
     }
     let portable_source = PORTABLE.replace(
@@ -109,6 +109,18 @@ pub(super) fn link(program: &mut Program, locked: bool) -> Result<bool, String> 
     }
     if local.contains("JsonDocument") || local.contains("json_lookup_text") {
         return Err("json host library: cannot shadow bundled JSON names".into());
+    }
+    let mut probes = false;
+    for item in &mut program.items {
+        if let Item::Function { body, .. } = item {
+            crate::native_contract::ast_walk::rewrite_block(body, &mut |expr| {
+                probes |= rewrite_probe(expr);
+                Ok(())
+            })?;
+        }
+    }
+    if probes {
+        wrapper.items.extend(super::library::json_probes()?);
     }
     program.items.retain(|item| !is_json(item));
     program.items.append(&mut portable.items);
@@ -508,6 +520,58 @@ fn lookup_args(expr: &Expr) -> Option<(Expr, Expr)> {
         doc = (**inner).clone();
     }
     Some((doc, args[1].clone()))
+}
+
+/// `lookup(..).is_ok()`, `.is_err()` and `lookup(..).unwrap().is_some()` or `.is_none()`.
+fn rewrite_probe(expr: &mut Expr) -> bool {
+    use crate::native_contract::ast_walk::{call, method};
+    let ExprKind::Call {
+        callee,
+        args,
+        turbofish: None,
+    } = &expr.kind
+    else {
+        return false;
+    };
+    let ExprKind::Member {
+        base,
+        field,
+        optional: false,
+    } = &callee.kind
+    else {
+        return false;
+    };
+    if !args.is_empty() {
+        return false;
+    }
+    let at = expr.span;
+    match field.as_str() {
+        "is_ok" | "is_err" => {
+            let Some((doc, pointer)) = lookup_args(base) else {
+                return false;
+            };
+            *expr = method(
+                call("json_lookup_text", vec![doc, pointer], at),
+                field,
+                vec![],
+                at,
+            );
+            false
+        }
+        "is_some" | "is_none" => {
+            let Some((doc, pointer)) = unwrap_base(base).and_then(lookup_args) else {
+                return false;
+            };
+            let probe = if field == "is_some" {
+                "__mk_json_found"
+            } else {
+                "__mk_json_missing"
+            };
+            *expr = call(probe, vec![doc, pointer], at);
+            true
+        }
+        _ => false,
+    }
 }
 
 fn unwrap_base(expr: &Expr) -> Option<&Expr> {

@@ -57,6 +57,10 @@ struct Visited<'target> {
     bundled: HashMap<&'static str, BundledModule>,
     bundled_sources: Vec<&'static str>,
     bundled_walk: bool,
+    /// Leave the libraries `native_cli::library` implements for that linker.
+    direct_library: bool,
+    /// Also replace the codecs of `@crypto`, which otherwise need a host.
+    direct_codecs: bool,
     cstd: Option<Vec<Option<Item>>>,
     target: ConfigTarget<'target>,
     declarations: Vec<CapabilityDecl>,
@@ -102,6 +106,8 @@ impl<'target> Visited<'target> {
             bundled: HashMap::new(),
             bundled_sources: Vec::new(),
             bundled_walk: false,
+            direct_library: false,
+            direct_codecs: false,
             cstd: None,
             target,
             declarations: Vec::new(),
@@ -625,7 +631,7 @@ fn parse_checked_mapped(
         });
         let Some(names) = imported else {
             return Err(format!(
-                "{name}: {}..{}: await requires import {{ Task }} from @async",
+                "{name}: {}..{}: await requires import {{ Task }} from @async; implicit Tokio-style async needs --backend rust",
                 range.start, range.end
             ));
         };
@@ -2268,6 +2274,18 @@ fn merge_utility(
             "import named functions or * from {module}, not an alias"
         ));
     }
+    if visited.direct_library {
+        use crate::native_cli::library;
+        let names = match kind {
+            ImportKind::Items(names) => names.clone(),
+            _ => library::exports(module),
+        };
+        if let Some(n) = names.iter().find(|n| !library::provides(module, n)) {
+            return Err(format!("{module} does not export `{n}`"));
+        }
+        out.push(library::marker(module, &names, Default::default()));
+        return Ok(true);
+    }
     if matches!(module, "fd" | "du") && !visited.bundled_walk {
         let label = "bundled std/walk.mika";
         let src = configured(
@@ -2563,6 +2581,18 @@ pub(crate) fn resolve_native_source(
     resolve_native_source_with_trace(path, target, &mut Visited::new(path, target))
 }
 
+/// Source for the direct native linkers, which replace some bundled libraries.
+pub(crate) fn resolve_direct_source(
+    path: &Path,
+    target: ConfigTarget<'_>,
+    hosted: bool,
+) -> Result<Resolved, String> {
+    let mut visited = Visited::new(path, target);
+    visited.direct_library = true;
+    visited.direct_codecs = !hosted;
+    resolve_native_source_with_trace(path, target, &mut visited)
+}
+
 pub(crate) fn resolve_locked_native_source(
     path: &Path,
     target: ConfigTarget<'_>,
@@ -2581,24 +2611,28 @@ pub(crate) fn resolve_watched_native_source(
     path: &Path,
     target: ConfigTarget<'_>,
 ) -> Result<(Resolved, WatchFiles), String> {
-    resolve_recorded(path, target, false)
+    resolve_recorded(path, target, false, false)
 }
 
 /// For `mikasa run`: as without a record, and what was looked at besides.
 pub(crate) fn resolve_kept_native_source(
     path: &Path,
     target: ConfigTarget<'_>,
+    hosted: bool,
 ) -> Result<(Resolved, WatchFiles), String> {
-    resolve_recorded(path, target, true)
+    resolve_recorded(path, target, true, hosted)
 }
 
 fn resolve_recorded(
     path: &Path,
     target: ConfigTarget<'_>,
     single_run: bool,
+    hosted: bool,
 ) -> Result<(Resolved, WatchFiles), String> {
     let mut visited = Visited::new(path, target);
     visited.single_run = single_run;
+    visited.direct_library = single_run;
+    visited.direct_codecs = single_run && !hosted;
     visited.watched = Some(WatchFiles::default());
     let resolved = resolve_native_source_with_trace(path, target, &mut visited)?;
     Ok((
@@ -3401,6 +3435,16 @@ fn collect(
                         visited,
                     )?;
                 }
+                if visited.direct_codecs && library.name == "crypto" {
+                    use crate::native_cli::library as direct;
+                    if let ImportKind::Items(names) = kind {
+                        if !names.is_empty() && names.iter().all(|n| direct::provides("crypto", n))
+                        {
+                            out.push(direct::marker("crypto", names, Default::default()));
+                            continue;
+                        }
+                    }
+                }
                 if library.name == "native_js" {
                     merge_buffer_object(out, visited)?;
                     merge_source_library(library, kind, out, visited)?;
@@ -3594,6 +3638,23 @@ fn collect(
                 if mikasa_syntax::ext::is_stdlib(module) {
                     if let Item::Import { kind, .. } = &item {
                         merge_cstd(kind, out, visited)?;
+                        if let (true, ImportKind::Items(names)) = (visited.direct_library, kind) {
+                            let names: Vec<String> = names
+                                .iter()
+                                .filter(|n| {
+                                    CSTD_NATIVE.contains(&n.as_str())
+                                        && crate::native_cli::library::provides("std", n)
+                                })
+                                .cloned()
+                                .collect();
+                            if !names.is_empty() {
+                                out.push(crate::native_cli::library::marker(
+                                    "std",
+                                    &names,
+                                    Default::default(),
+                                ));
+                            }
+                        }
                     }
                 }
                 out.push(item);
@@ -4047,6 +4108,19 @@ fn merge_cstd(
                 .iter()
                 .any(|o| matches!(o, Item::Function { name: n, .. } if n == name))
             {
+                if visited.direct_library
+                    && wanted.is_some()
+                    && crate::native_cli::library::provides("std", name)
+                {
+                    let names = [name.clone()];
+                    out.push(crate::native_cli::library::marker(
+                        "std",
+                        &names,
+                        Default::default(),
+                    ));
+                    *slot = None;
+                    return false;
+                }
                 out.extend(slot.take());
             }
             false

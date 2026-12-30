@@ -1,5 +1,5 @@
 // Imports a sibling .mika — Astra merges the items and runs them instantly.
-import { dobro, quadrado } from math
+import { dobro, quadrado } from "./math.mika"
 
 func main() {
     println!("dobro(5)    = ${dobro(5)}")

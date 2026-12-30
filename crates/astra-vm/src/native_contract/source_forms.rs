@@ -8,7 +8,7 @@
 use super::{error, Check};
 use mikasa_syntax::{
     ast::Span,
-    expr::{AssignOp, BinOp, Block, Expr, ExprKind as E, Literal, Pattern, Stmt, Type, UnOp},
+    expr::{AssignOp, BinOp, Block, Expr, ExprKind as E, Literal, Pattern, Stmt, Type},
     program::{ClassMember, Field, Item, Param, Program},
 };
 use std::collections::{HashMap, HashSet};
@@ -360,49 +360,24 @@ fn method_fn(
             param.ty = Some(Type::Named(class.into(), vec![]));
         }
     }
-    let mut body = body.clone();
     let returns_self = takes_self && method_needs_writeback(&params, &body);
-    if returns_self {
-        rewrite_returns_with_self(&mut body, class, return_type.as_ref(), span);
-        if return_type.as_ref().is_none_or(is_unit) {
-            if let Some(tail) = body.tail.take() {
-                body.stmts.push(Stmt::Expr(*tail));
-            }
-        }
-        body.stmts.push(Stmt::Return {
-            value: Some(if return_type.as_ref().is_none_or(is_unit) {
-                ident("self", span)
-            } else {
-                pair_value(class, return_type.as_ref(), body.tail.clone(), span)
-            }),
-            span,
-        });
-        body.tail = None;
-    }
     Item::Function {
         name: format!("{class}_{method}"),
         params,
-        return_type: if returns_self {
-            Some(writeback_type(class, return_type.as_ref()))
+        // `lower_record_refs` adds the changed receiver to this result.
+        return_type: if returns_self && return_type.is_none() {
+            Some(Type::Unit)
         } else {
             return_type
         },
         is_unsafe: false,
-        body,
+        body: body.clone(),
         span,
     }
 }
 
 fn method_needs_writeback(params: &[Param], body: &Block) -> bool {
     method_mutates(params) || body_assigns_self(body)
-}
-
-fn writeback_type(class: &str, return_type: Option<&Type>) -> Type {
-    if return_type.is_none_or(is_unit) {
-        Type::Named(class.into(), vec![])
-    } else {
-        Type::Named(pair_name(class, return_type.unwrap()), vec![])
-    }
 }
 
 fn is_unit(ty: &Type) -> bool {
@@ -425,22 +400,17 @@ fn type_key(ty: &Type) -> String {
     }
 }
 
-fn pair_value(
-    class: &str,
-    return_type: Option<&Type>,
-    tail: Option<Box<Expr>>,
-    span: Span,
-) -> Expr {
-    let result = tail
-        .map(|expr| *expr)
-        .unwrap_or_else(|| ident("__method_result", span));
-    let result_ty = return_type.cloned().unwrap_or(Type::Int);
+/// Return the changed record, paired with the source result when there is one.
+fn writeback_value(record: &str, result: Option<(&Type, Expr)>, owner: &str, span: Span) -> Expr {
+    let Some((ty, value)) = result else {
+        return ident(owner, span);
+    };
     Expr::new(
         E::StructLit {
-            name: pair_name(class, &result_ty),
+            name: pair_name(record, ty),
             fields: vec![
-                ("result".into(), result),
-                ("owner".into(), ident("self", span)),
+                ("result".into(), value),
+                ("owner".into(), ident(owner, span)),
             ],
             spread: None,
         },
@@ -448,56 +418,46 @@ fn pair_value(
     )
 }
 
-fn rewrite_returns_with_self(
-    block: &mut Block,
-    class: &str,
-    return_type: Option<&Type>,
+fn rewrite_writeback_returns(
+    body: &mut Block,
+    record: &str,
+    result: Option<&Type>,
+    owner: &str,
     span: Span,
-) {
-    for stmt in &mut block.stmts {
-        rewrite_return_stmt(stmt, class, return_type, span);
-    }
-}
-
-fn rewrite_return_stmt(stmt: &mut Stmt, class: &str, return_type: Option<&Type>, span: Span) {
-    match stmt {
-        Stmt::Return { value, .. } => {
-            let result = value.take();
-            *value = Some(if return_type.is_none_or(is_unit) {
-                ident("self", span)
-            } else {
-                Expr::new(
-                    E::StructLit {
-                        name: pair_name(class, return_type.unwrap()),
-                        fields: vec![
-                            (
-                                "result".into(),
-                                result.unwrap_or_else(|| ident("__method_result", span)),
-                            ),
-                            ("owner".into(), ident("self", span)),
-                        ],
-                        spread: None,
-                    },
-                    span,
-                )
+) -> Check<()> {
+    let wrap = |value: Option<Expr>| match (result, value) {
+        (Some(ty), Some(value)) => writeback_value(record, Some((ty, value)), owner, span),
+        (Some(ty), None) => writeback_value(
+            record,
+            Some((ty, ident("__method_result", span))),
+            owner,
+            span,
+        ),
+        (None, _) => writeback_value(record, None, owner, span),
+    };
+    super::ast_walk::each_stmt_mut(body, &mut |stmt| {
+        if let Stmt::Return { value, .. } = stmt {
+            *value = Some(wrap(value.take()));
+        }
+        Ok(())
+    })?;
+    match (result, body.tail.take()) {
+        (Some(_), Some(tail)) => body.stmts.push(Stmt::Return {
+            value: Some(wrap(Some(*tail))),
+            span,
+        }),
+        (Some(_), None) => {}
+        (None, tail) => {
+            if let Some(tail) = tail {
+                body.stmts.push(Stmt::Expr(*tail));
+            }
+            body.stmts.push(Stmt::Return {
+                value: Some(wrap(None)),
+                span,
             });
         }
-        Stmt::If { then, els, .. } => {
-            rewrite_returns_with_self(then, class, return_type, span);
-            if let Some(els) = els {
-                rewrite_return_stmt(els, class, return_type, span);
-            }
-        }
-        Stmt::While { body, .. }
-        | Stmt::Loop { body, .. }
-        | Stmt::For { body, .. }
-        | Stmt::BlockStmt(body)
-        | Stmt::Defer { body, .. }
-        | Stmt::Guard { els: body, .. } => {
-            rewrite_returns_with_self(body, class, return_type, span)
-        }
-        _ => {}
     }
+    Ok(())
 }
 
 fn default_record(class: &str, fields: &[Field], span: Span) -> Expr {
@@ -1202,10 +1162,12 @@ fn literal_type(expr: &Expr) -> Option<Type> {
 
 pub(super) fn lower_record_refs(
     program: &mut Program,
-    mut mutating_functions: HashSet<String>,
+    mutating_functions: HashSet<String>,
 ) -> Check<()> {
+    use super::writeback::{self, Writeback};
     let records = struct_names(program);
-    let mut writebacks = Vec::new();
+    let mut pairs = Vec::new();
+    let mut calls = HashMap::new();
     for item in &mut program.items {
         let Item::Function {
             name,
@@ -1218,42 +1180,59 @@ pub(super) fn lower_record_refs(
         else {
             continue;
         };
-        let mut mut_record = None;
-        for param in params.iter_mut() {
+        let mut owner = None;
+        let mut shared = Vec::new();
+        for (index, param) in params.iter_mut().enumerate() {
+            if mutating_functions.contains(name.as_str()) && param.name == "self" {
+                if let Some(Type::Named(record, _)) = &param.ty {
+                    owner = Some((index, param.name.clone(), record.clone()));
+                }
+                continue;
+            }
             let Some(record) = borrowed_record(param.ty.as_ref(), &records) else {
                 continue;
             };
             if record.exclusive {
-                if mut_record.is_some() {
+                if owner.is_some() {
                     return Err(error(
                         param.span,
                         "native functions accept one mutable record parameter",
                     ));
                 }
-                mut_record = Some((param.name.clone(), record.name.clone()));
+                owner = Some((index, param.name.clone(), record.name.clone()));
                 param.ty = Some(Type::Named(record.name, vec![]));
-            }
-            // `named_adt` takes a shared record as its lanes, and refuses writes to it.
-        }
-        if let Some((param, record)) = mut_record {
-            mutating_functions.insert(name.clone());
-            let original = return_type.clone();
-            let pair = original.as_ref().filter(|ty| !is_unit(ty)).map(|ty| {
-                let pair = pair_name(&record, ty);
-                writebacks.push((pair.clone(), record.clone(), ty.clone()));
-                pair
-            });
-            if let Some(pair) = pair {
-                *return_type = Some(Type::Named(pair, vec![]));
-                rewrite_record_returns(body, &record, original.as_ref(), &param, *span);
             } else {
-                *return_type = Some(Type::Named(record.clone(), vec![]));
-                rewrite_record_returns(body, &record, None, &param, *span);
+                // `named_adt` takes a shared record as its lanes, and refuses writes to it.
+                shared.push(index);
             }
-            let _ = name;
         }
+        let Some((index, param, record)) = owner else {
+            continue;
+        };
+        let result = return_type.clone().filter(|ty| !is_unit(ty));
+        let returned = match &result {
+            Some(ty) => {
+                let pair = pair_name(&record, ty);
+                if !pairs.iter().any(|(known, _, _)| known == &pair) {
+                    pairs.push((pair.clone(), record.clone(), ty.clone()));
+                }
+                Type::Named(pair, vec![])
+            }
+            None => Type::Named(record.clone(), vec![]),
+        };
+        *return_type = Some(returned.clone());
+        rewrite_writeback_returns(body, &record, result.as_ref(), &param, *span)?;
+        calls.insert(
+            name.clone(),
+            Writeback {
+                owner: index,
+                shared,
+                returned,
+                result,
+            },
+        );
     }
-    for (pair, record, result) in writebacks {
+    for (pair, record, result) in pairs {
         program.items.insert(
             0,
             Item::Struct {
@@ -1275,7 +1254,15 @@ pub(super) fn lower_record_refs(
             },
         );
     }
-    rewrite_record_ref_calls(program, &mutating_functions)
+    if calls.is_empty() {
+        return Ok(());
+    }
+    for item in &mut program.items {
+        if let Item::Function { body, .. } = item {
+            writeback::lower(body, &calls)?;
+        }
+    }
+    Ok(())
 }
 
 struct BorrowedRecord {
@@ -1297,457 +1284,6 @@ fn borrowed_record(ty: Option<&Type>, records: &HashSet<String>) -> Option<Borro
         name: record.into(),
         exclusive,
     })
-}
-
-fn rewrite_record_returns(
-    block: &mut Block,
-    record: &str,
-    result: Option<&Type>,
-    param: &str,
-    span: Span,
-) {
-    for stmt in &mut block.stmts {
-        rewrite_record_return_stmt(stmt, record, result, param, span);
-    }
-    if result.is_none() {
-        if let Some(tail) = block.tail.take() {
-            block.stmts.push(Stmt::Expr(*tail));
-        }
-        block.stmts.push(Stmt::Return {
-            value: Some(ident(param, span)),
-            span,
-        });
-        return;
-    }
-    if block.tail.is_some() {
-        let result_ty = result.unwrap();
-        let value = Expr::new(
-            E::StructLit {
-                name: pair_name(record, result_ty),
-                fields: vec![
-                    (
-                        "result".into(),
-                        block
-                            .tail
-                            .take()
-                            .map(|expr| *expr)
-                            .unwrap_or_else(|| ident("__contract_result", span)),
-                    ),
-                    ("owner".into(), ident(param, span)),
-                ],
-                spread: None,
-            },
-            span,
-        );
-        block.stmts.push(Stmt::Return {
-            value: Some(value),
-            span,
-        });
-        block.tail = None;
-    }
-}
-
-fn rewrite_record_return_stmt(
-    stmt: &mut Stmt,
-    record: &str,
-    result: Option<&Type>,
-    param: &str,
-    span: Span,
-) {
-    match stmt {
-        Stmt::Return { value, .. } => {
-            let current = value.take();
-            *value = Some(if let Some(result_ty) = result {
-                Expr::new(
-                    E::StructLit {
-                        name: pair_name(record, result_ty),
-                        fields: vec![
-                            (
-                                "result".into(),
-                                current.unwrap_or_else(|| ident("__contract_result", span)),
-                            ),
-                            ("owner".into(), ident(param, span)),
-                        ],
-                        spread: None,
-                    },
-                    span,
-                )
-            } else {
-                ident(param, span)
-            });
-        }
-        Stmt::If { then, els, .. } => {
-            rewrite_record_returns(then, record, result, param, span);
-            if let Some(els) = els {
-                rewrite_record_return_stmt(els, record, result, param, span);
-            }
-        }
-        Stmt::While { body, .. }
-        | Stmt::Loop { body, .. }
-        | Stmt::For { body, .. }
-        | Stmt::BlockStmt(body)
-        | Stmt::Defer { body, .. }
-        | Stmt::Guard { els: body, .. } => {
-            rewrite_record_returns(body, record, result, param, span);
-        }
-        _ => {}
-    }
-}
-
-fn rewrite_record_ref_calls(
-    program: &mut Program,
-    mutating_functions: &HashSet<String>,
-) -> Check<()> {
-    let mut mut_fns = HashMap::new();
-    for item in &program.items {
-        if let Item::Function {
-            name, return_type, ..
-        } = item
-        {
-            if mutating_functions.contains(name) {
-                mut_fns.insert(name.clone(), return_type.clone());
-            }
-        }
-    }
-    for item in &mut program.items {
-        if let Item::Function { body, .. } = item {
-            strip_ref_args_block(body, &mut_fns)?;
-        }
-    }
-    Ok(())
-}
-
-fn strip_ref_args_block(block: &mut Block, mut_fns: &HashMap<String, Option<Type>>) -> Check<()> {
-    let mut stmts = Vec::new();
-    let mut next = 0usize;
-    for mut stmt in std::mem::take(&mut block.stmts) {
-        strip_ref_args_stmt(&mut stmt, mut_fns)?;
-        hoist_writeback_stmt(&mut stmt, mut_fns, &mut next, &mut stmts)?;
-        if let Stmt::Let {
-            value: Some(value),
-            name,
-            span,
-            ..
-        } = &stmt
-        {
-            if let Some(extra) = unpack_writeback(value, name, *span, mut_fns) {
-                stmts.push(stmt);
-                stmts.extend(extra);
-                continue;
-            }
-        }
-        if let Stmt::Expr(expr) = &stmt {
-            if let Some(extra) = unpack_writeback_expr(expr, mut_fns) {
-                stmts.extend(extra);
-                continue;
-            }
-        }
-        stmts.push(stmt);
-    }
-    block.stmts = stmts;
-    if let Some(tail) = &mut block.tail {
-        strip_ref_args_expr(tail, mut_fns);
-        let mut prefix = Vec::new();
-        hoist_writeback_expr(tail, mut_fns, &mut next, &mut prefix, false)?;
-        if !prefix.is_empty() {
-            block.stmts.extend(prefix);
-        }
-    }
-    Ok(())
-}
-
-fn hoist_writeback_stmt(
-    stmt: &mut Stmt,
-    mut_fns: &HashMap<String, Option<Type>>,
-    next: &mut usize,
-    prefix: &mut Vec<Stmt>,
-) -> Check<()> {
-    match stmt {
-        Stmt::Let {
-            value: Some(value), ..
-        } => {
-            hoist_writeback_expr(value, mut_fns, next, prefix, true)?;
-        }
-        Stmt::Expr(value)
-        | Stmt::Return {
-            value: Some(value), ..
-        } => hoist_writeback_expr(value, mut_fns, next, prefix, true)?,
-        Stmt::If {
-            cond, then, els, ..
-        } => {
-            hoist_writeback_expr(cond, mut_fns, next, prefix, false)?;
-            strip_ref_args_block(then, mut_fns)?;
-            if let Some(els) = els {
-                hoist_writeback_stmt(els, mut_fns, next, prefix)?;
-            }
-        }
-        Stmt::While { cond, body, .. } => {
-            hoist_writeback_expr(cond, mut_fns, next, prefix, false)?;
-            strip_ref_args_block(body, mut_fns)?;
-        }
-        Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
-            strip_ref_args_block(body, mut_fns)?;
-        }
-        Stmt::For { iter, body, .. } => {
-            hoist_writeback_expr(iter, mut_fns, next, prefix, false)?;
-            strip_ref_args_block(body, mut_fns)?;
-        }
-        Stmt::Guard { cond, els, .. } => {
-            hoist_writeback_expr(cond, mut_fns, next, prefix, false)?;
-            strip_ref_args_block(els, mut_fns)?;
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn hoist_writeback_expr(
-    expr: &mut Expr,
-    mut_fns: &HashMap<String, Option<Type>>,
-    next: &mut usize,
-    prefix: &mut Vec<Stmt>,
-    root: bool,
-) -> Check<()> {
-    match &mut expr.kind {
-        E::Call { callee, args, .. } => {
-            hoist_writeback_expr(callee, mut_fns, next, prefix, false)?;
-            for arg in args.iter_mut() {
-                hoist_writeback_expr(arg, mut_fns, next, prefix, false)?;
-            }
-            if root {
-                return Ok(());
-            }
-            let E::Ident(name) = &callee.kind else {
-                return Ok(());
-            };
-            let Some(ret) = mut_fns.get(name).and_then(|ty| ty.as_ref()) else {
-                return Ok(());
-            };
-            let owner = args
-                .first()
-                .and_then(ref_owner)
-                .ok_or_else(|| error(expr.span, "mutable record writeback needs a named owner"))?;
-            let span = expr.span;
-            if matches!(ret, Type::Named(n, _) if n.starts_with("__Writeback_")) {
-                let temp = format!("__hoist_writeback_{next}");
-                *next += 1;
-                prefix.push(Stmt::Let {
-                    name: temp.clone(),
-                    mutable: false,
-                    ty: Some(ret.clone()),
-                    value: Some(expr.clone()),
-                    span,
-                });
-                prefix.push(Stmt::Expr(Expr::new(
-                    E::Assign {
-                        target: Box::new(ident(&owner, span)),
-                        op: AssignOp::Plain,
-                        value: Box::new(member(&temp, "owner", span)),
-                    },
-                    span,
-                )));
-                *expr = member(&temp, "result", span);
-            } else if records_return(ret) {
-                prefix.push(Stmt::Expr(Expr::new(
-                    E::Assign {
-                        target: Box::new(ident(&owner, span)),
-                        op: AssignOp::Plain,
-                        value: Box::new(expr.clone()),
-                    },
-                    span,
-                )));
-                *expr = ident(&owner, span);
-            }
-        }
-        E::Member { base, .. } => hoist_writeback_expr(base, mut_fns, next, prefix, false)?,
-        E::Unary { expr, .. } | E::Cast { expr, .. } | E::Try { expr } => {
-            hoist_writeback_expr(expr, mut_fns, next, prefix, false)?
-        }
-        E::Binary { lhs, rhs, .. } => {
-            hoist_writeback_expr(lhs, mut_fns, next, prefix, false)?;
-            hoist_writeback_expr(rhs, mut_fns, next, prefix, false)?;
-        }
-        E::Assign { target, value, .. } => {
-            hoist_writeback_expr(target, mut_fns, next, prefix, false)?;
-            hoist_writeback_expr(value, mut_fns, next, prefix, false)?;
-        }
-        E::Match { scrutinee, arms } => {
-            hoist_writeback_expr(scrutinee, mut_fns, next, prefix, false)?;
-            for arm in arms {
-                hoist_writeback_expr(&mut arm.body, mut_fns, next, prefix, false)?;
-            }
-        }
-        E::Block(block) => {
-            strip_ref_args_block(block, mut_fns)?;
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn unpack_writeback(
-    value: &Expr,
-    result_name: &str,
-    span: Span,
-    mut_fns: &HashMap<String, Option<Type>>,
-) -> Option<Vec<Stmt>> {
-    let E::Call { callee, args, .. } = &value.kind else {
-        return None;
-    };
-    let E::Ident(name) = &callee.kind else {
-        return None;
-    };
-    let ret = mut_fns.get(name)?.as_ref()?;
-    let owner = ref_owner(args.first()?)?;
-    if matches!(ret, Type::Named(n, _) if n.starts_with("__Writeback_")) {
-        let temp = format!("__writeback_{result_name}");
-        Some(vec![
-            Stmt::Let {
-                name: temp.clone(),
-                mutable: false,
-                ty: Some(ret.clone()),
-                value: Some(value.clone()),
-                span,
-            },
-            Stmt::Let {
-                name: result_name.into(),
-                mutable: false,
-                ty: None,
-                value: Some(member(&temp, "result", span)),
-                span,
-            },
-            Stmt::Expr(Expr::new(
-                E::Assign {
-                    target: Box::new(ident(&owner, span)),
-                    op: AssignOp::Plain,
-                    value: Box::new(member(&temp, "owner", span)),
-                },
-                span,
-            )),
-        ])
-    } else {
-        None
-    }
-}
-
-fn unpack_writeback_expr(
-    expr: &Expr,
-    mut_fns: &HashMap<String, Option<Type>>,
-) -> Option<Vec<Stmt>> {
-    let E::Call { callee, args, .. } = &expr.kind else {
-        return None;
-    };
-    let E::Ident(name) = &callee.kind else {
-        return None;
-    };
-    let ret = mut_fns.get(name)?.as_ref()?;
-    let owner = ref_owner(args.first()?)?;
-    if records_return(ret) {
-        Some(vec![Stmt::Expr(Expr::new(
-            E::Assign {
-                target: Box::new(ident(&owner, expr.span)),
-                op: AssignOp::Plain,
-                value: Box::new(expr.clone()),
-            },
-            expr.span,
-        ))])
-    } else {
-        None
-    }
-}
-
-fn records_return(ty: &Type) -> bool {
-    matches!(ty, Type::Named(name, _) if !name.starts_with("__Writeback_"))
-}
-
-fn ref_owner(expr: &Expr) -> Option<String> {
-    match &expr.kind {
-        E::Unary {
-            op: UnOp::Ref | UnOp::RefMut,
-            expr,
-        } => match &expr.kind {
-            E::Ident(name) => Some(name.clone()),
-            _ => None,
-        },
-        E::Ident(name) => Some(name.clone()),
-        _ => None,
-    }
-}
-
-fn strip_ref_args_stmt(stmt: &mut Stmt, mut_fns: &HashMap<String, Option<Type>>) -> Check<()> {
-    match stmt {
-        Stmt::Let {
-            value: Some(value), ..
-        }
-        | Stmt::Expr(value)
-        | Stmt::Return {
-            value: Some(value), ..
-        } => strip_ref_args_expr(value, mut_fns),
-        Stmt::If {
-            cond, then, els, ..
-        } => {
-            strip_ref_args_expr(cond, mut_fns);
-            strip_ref_args_block(then, mut_fns)?;
-            if let Some(els) = els {
-                strip_ref_args_stmt(els, mut_fns)?;
-            }
-        }
-        Stmt::While { cond, body, .. } => {
-            strip_ref_args_expr(cond, mut_fns);
-            strip_ref_args_block(body, mut_fns)?;
-        }
-        Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
-            strip_ref_args_block(body, mut_fns)?;
-        }
-        Stmt::For { iter, body, .. } => {
-            strip_ref_args_expr(iter, mut_fns);
-            strip_ref_args_block(body, mut_fns)?;
-        }
-        Stmt::Guard { cond, els, .. } => {
-            strip_ref_args_expr(cond, mut_fns);
-            strip_ref_args_block(els, mut_fns)?;
-        }
-        _ => {}
-    }
-    Ok(())
-}
-
-fn strip_ref_args_expr(expr: &mut Expr, mut_fns: &HashMap<String, Option<Type>>) {
-    match &mut expr.kind {
-        E::Call { callee, args, .. } => {
-            strip_ref_args_expr(callee, mut_fns);
-            let strips = matches!(&callee.kind, E::Ident(name) if mut_fns.contains_key(name));
-            for arg in args {
-                if strips {
-                    if let E::Unary {
-                        op: UnOp::Ref | UnOp::RefMut,
-                        expr: inner,
-                    } = &arg.kind
-                    {
-                        *arg = (**inner).clone();
-                        continue;
-                    }
-                }
-                strip_ref_args_expr(arg, mut_fns);
-            }
-        }
-        E::Member { base, .. } => strip_ref_args_expr(base, mut_fns),
-        E::Unary { expr, .. } | E::Cast { expr, .. } => strip_ref_args_expr(expr, mut_fns),
-        E::Binary { lhs, rhs, .. } => {
-            strip_ref_args_expr(lhs, mut_fns);
-            strip_ref_args_expr(rhs, mut_fns);
-        }
-        E::Assign { target, value, .. } => {
-            strip_ref_args_expr(target, mut_fns);
-            strip_ref_args_expr(value, mut_fns);
-        }
-        E::Block(block) => {
-            for stmt in &mut block.stmts {
-                let _ = strip_ref_args_stmt(stmt, mut_fns);
-            }
-        }
-        _ => {}
-    }
 }
 
 #[derive(Default)]

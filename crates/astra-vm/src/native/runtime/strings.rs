@@ -16,6 +16,8 @@ pub(super) struct Strings {
     slice: Option<Label>,
     from_bytes: Option<Label>,
     csv_from_bytes: Option<Label>,
+    cut: Option<Label>,
+    wide_from_bytes: Option<Label>,
     compare: Option<Label>,
     capacity: u32,
 }
@@ -38,6 +40,17 @@ impl Strings {
             &mut self.csv_from_bytes
         } else {
             &mut self.from_bytes
+        };
+        *entry.get_or_insert_with(|| c.label())
+    }
+
+    /// Library text construction: the arena is the only bound.
+    pub fn wide(&mut self, c: &mut Code, from_bytes: bool) -> Label {
+        self.allow_file_text(c);
+        let entry = if from_bytes {
+            &mut self.wide_from_bytes
+        } else {
+            &mut self.cut
         };
         *entry.get_or_insert_with(|| c.label())
     }
@@ -88,7 +101,13 @@ impl Strings {
                 Self::emit_concat(c, entry, data, full, capacity);
             }
             if let Some(entry) = self.slice {
-                Self::emit_slice(c, rt, entry, data, full, capacity);
+                Self::emit_slice(c, rt, entry, data, full, 65_536, capacity);
+            }
+            if let Some(entry) = self.cut {
+                Self::emit_slice(c, rt, entry, data, full, capacity, capacity);
+            }
+            if let Some(entry) = self.wide_from_bytes {
+                Self::emit_from_bytes(c, rt, entry, data, full, capacity, capacity);
             }
             if let Some(entry) = self.from_bytes {
                 let cap = if capacity == SERVICE_CAPACITY {
@@ -156,6 +175,7 @@ impl Strings {
         entry: Label,
         data: Label,
         full: Label,
+        cap: u32,
         capacity: u32,
     ) {
         let invalid = c.label();
@@ -182,7 +202,8 @@ impl Strings {
         c.branch(Cond::Equal, invalid);
         c.bind(end_ok);
         c.emit(&[0x49, 0x8d, 0x74, 0x09, 4, 0x48, 0x29, 0xca]); // lea rsi,[r9+rcx+4]; sub rdx,rcx
-        c.emit(&[0x48, 0x81, 0xfa, 0x00, 0x00, 0x01, 0x00]); // cmp rdx,65536
+        c.emit(&[0x48, 0x81, 0xfa]); // cmp rdx,cap
+        c.emit(&cap.to_le_bytes());
         c.branch(Cond::Above, invalid);
         c.emit(&[0x49, 0x89, 0xd2]); // mov r10,rdx
         Self::reserve(c, data, full, capacity);

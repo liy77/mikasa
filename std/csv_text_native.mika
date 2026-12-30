@@ -89,3 +89,28 @@ func Vec<int> native_csv_replace(text: str, table: &Vec<int>, row: int, column: 
         },
     }
 }
+
+func bool native_csv_valid(input: &str) {
+    match portable_csv_parse_table(input) {
+        Ok(_) => { return true },
+        Err(_) => { return false },
+    }
+}
+
+func bool native_csv_same(left: &Vec<int>, right: &Vec<int>) {
+    if left.len() != right.len() { return false }
+    for i in 0..left.len() {
+        if left[i] != right[i] { return false }
+    }
+    return true
+}
+
+func bool native_csv_parsed_same(input: str, table: &Vec<int>) {
+    parsed = native_csv_parse(input).unwrap()
+    return native_csv_same(&parsed, table)
+}
+
+func bool native_csv_both_same(left: str, right: str) {
+    first = native_csv_parse(left).unwrap()
+    return native_csv_parsed_same(right, &first)
+}

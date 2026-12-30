@@ -35,3 +35,44 @@ are supported.
 
 Use the exact AOT examples linked above, and choose the target/profile explicitly.
 Do not substitute a Cargo build for a standalone or hosted AOT test.
+
+## Classic text, file and utility libraries
+
+These named imports compile into the standalone executable on Linux and Windows x86-64. The compiler links only the functions a program uses. They keep the `#[needs(...)]` and `Pure` effect checks, and a native source lock refuses them.
+
+| Module | Standalone functions and limits |
+| --- | --- |
+| @std | `trim`, `split`, `split_words`, `join`, `to_int`. |
+| @url | `encode`, `encode_component`, `decode`, `query2`, `join`, following `std/url.mika`. The VM follows the same rules. |
+| @crypto | `base64_encode`, `base64_decode`, `hex_encode`, `hex_decode` when an import names only these. Invalid input returns empty text. Hashes and HMAC still need the host services. |
+| @fs | `read`, `read_lines`, `write`, `append`, `exists`, `is_file`, `is_dir`, `mkdir`, `remove_file`, `remove_dir`, `copy`, `rename`, `size`, `list`. `read` accepts UTF-8 files up to 16 MiB and stops the program for larger files or links. A listing holds up to 4,096 entries. |
+| @json | `get`, `get_int`, `get_bool`, `has`, `len`, `minify`, `json_compact`, `json_raw` for documents up to 256 KiB. Compact output sorts keys and keeps the spelling of numbers. |
+| @grep, @awk, @jq, @fd, @du | The functions of the [utility modules](astra-utilities.md), with the JSON and listing limits above. |
+
+`Vec<str>` supports literals, indexing, `for`, `push`, `pop().unwrap()`, `clear`, `truncate`, `len`, `is_empty`, `join`, `sorted`, `reversed`, `take`, `skip`, equality and printing. Text supports `trim`, `trim_start`, `trim_end`, `to_lowercase`, `to_uppercase`, `contains`, `starts_with`, `ends_with`, `find`, `replace`, `slice`, `char_at`, `split`, `lines` and `chars`, and `int` and `bool` support `to_string()`. Other uses of `Vec<str>` are refused at compile time. Text created at run time shares a 16 MiB budget per process. Invalid JSON, invalid selectors and unreadable `@fd` or `@du` entries print the reason and stop the program.
+
+See also [generic classes](mikasa-generics.md#generic-classes), [Result parameters](astra-result.md#parameters-tests-and-values) and [command-line arguments on Windows](astra-native-streams.md).
+
+## Coverage of the examples
+
+[aot_coverage.py](../../scripts/benchmarks/aot_coverage.py) runs `mikasa build` on every `examples/**/*.mika` that declares `func main`, without running it, and groups the refusals.
+
+```sh
+python3 scripts/benchmarks/aot_coverage.py --mikasa target/release/mikasa --output coverage.json
+```
+
+On Windows x86-64, revision `4fad3236` built 238 of 269 examples and refused 31. With the support described above, 252 build and 17 are refused. A successful build includes programs that need host services at run time. The [tests](../../crates/astra-vm/tests/native_aot_coverage.rs) run the newly supported examples.
+
+## Intentional refusals
+
+These examples stay refused by ordinary `mikasa build`. Use the route named for each one.
+
+| Examples | Reason | Route |
+| --- | --- | --- |
+| `cli-reference/guarded.mika`, `mikasa/guarded-http.mika`, `mikasa/stdlib-http-guarded.mika` | `@http_guarded` needs an origin granted at launch. | `mikasa aot-guarded --allow-http-origin ORIGIN FILE` or [another guarded launcher](astra-guarded-http.md). |
+| `mikasa/ml-kem-768.mika`, `ml-kem-768-jit.mika`, `ml-kem-768-hosted-aot.mika` | `@pqc` keys stay in a host. | `--backend vm` or `--backend rust`; `astra jit-pqc` and `astra native-hosted-pqc` with `--allow-ml-kem768` for the closed examples. |
+| `native/rust-imports/*.mika`, `cli-reference/rust-main.mika`, `mikasa/rust-interop*/` | Building never compiles Rust without consent. | `mikasa rust bind PATH --trust`, as described in [native packages](native-packages.md). |
+| `native/cargo-libm/main.mika` | The `@cargo` adapter must be installed first. | `mikasa cargo bind @cargo/libm ... --trust`. |
+| `mikasa/atomic-sync.mika` | Rust concurrency types such as `AtomicInt` and `Ordering`. | `--backend rust`, or the [named native functions](concurrency.md). |
+| `mikasa/async.mika` | Implicit Tokio-style `async`, `spawn` and `join!`. | `--backend rust`, or `import { Task } from @async` as in `async_tokio_tasks.mika`. |
+| `native/managed.mika` | Demonstrates shared references and dynamic values of the managed backend. | `mikasa run --backend managed FILE`. |

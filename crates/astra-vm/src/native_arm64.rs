@@ -1097,13 +1097,17 @@ impl<'a> Compiler<'a> {
                         return Ok(());
                     }
                     NATIVE_TEXT_SLICE => "mikasa_rt_text_slice",
-                    NATIVE_TEXT_FROM_BYTES | NATIVE_CSV_FROM_BYTES => "mikasa_rt_text_from_bytes",
+                    NATIVE_TEXT_FROM_BYTES
+                    | NATIVE_CSV_FROM_BYTES
+                    | crate::native_contract::NATIVE_TEXT_JOIN_BYTES => "mikasa_rt_text_from_bytes",
+                    crate::native_contract::NATIVE_TEXT_CUT => "mikasa_rt_text_cut",
                     NATIVE_FS_STATUS => "mikasa_rt_fs_status",
                     NATIVE_FS_READ => "mikasa_rt_fs_read",
                     NATIVE_FS_WRITE => "mikasa_rt_fs_write",
                     NATIVE_FS_LIST => "mikasa_rt_fs_list",
                     NATIVE_FS_NAMES_LEN => "mikasa_rt_fs_names_len",
                     NATIVE_FS_NAMES_GET => "mikasa_rt_fs_names_get",
+                    crate::native_contract::NATIVE_FS_OP => "mikasa_rt_fs_op",
                     name => {
                         let Some(clock) = crate::native_time::TimeOp::from_private(name) else {
                             return Err(format!(

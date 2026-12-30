@@ -15,6 +15,7 @@
 
 #![forbid(unsafe_code)]
 
+pub(crate) mod ast_walk;
 mod checked_source;
 pub(crate) use checked_source::BROKEN_CONTRACT;
 mod liveness;
@@ -27,6 +28,7 @@ mod result;
 pub(crate) mod source_forms;
 pub(crate) use source_forms::link_sync;
 mod tuple_vector;
+mod writeback;
 use liveness::{Liveness, Point};
 
 use crate::native::StreamOp;
@@ -264,6 +266,13 @@ pub(crate) const NATIVE_FS_LIST: &str = "<native fs list>";
 pub(crate) const NATIVE_FS_WRITE: &str = "<native fs write>";
 pub(crate) const NATIVE_FS_NAMES_LEN: &str = "<native fs names len>";
 pub(crate) const NATIVE_FS_NAMES_GET: &str = "<native fs names get>";
+pub(crate) const NATIVE_FS_OP: &str = "<native fs op>";
+/// Text construction of the bundled library, bounded only by the arena.
+pub(crate) const NATIVE_TEXT_CUT: &str = "<native text cut>";
+pub(crate) const NATIVE_TEXT_JOIN_BYTES: &str = "<native text from valid bytes>";
+/// Bundled conversions the backends call for `to_string()` on a scalar.
+pub(crate) const NATIVE_INT_TEXT: &str = "__mk_int_text";
+pub(crate) const NATIVE_BOOL_TEXT: &str = "__mk_bool_text";
 
 // Only the standalone CLI reaches this after sealing the bundled text source.
 pub(crate) fn prepare_native_text(program: Program) -> Check<Program> {
@@ -274,6 +283,21 @@ pub(crate) fn prepare_native_text(program: Program) -> Check<Program> {
         false,
         false,
         true,
+    )
+}
+
+/// Direct text operations for a program without a linked library. Its
+/// `Result` values keep the rules of ordinary checked code.
+pub(crate) fn prepare_direct_text(program: Program) -> Check<Program> {
+    prepare_backend_inner(
+        program,
+        None,
+        &mut ProofStats::default(),
+        false,
+        false,
+        true,
+        false,
+        None,
     )
 }
 
@@ -296,6 +320,7 @@ pub fn explain_borrow(input: &Program) -> Result<Option<BorrowDiagnostic>, Strin
         input.clone(),
         None,
         &mut ProofStats::default(),
+        false,
         false,
         false,
         false,
@@ -323,6 +348,7 @@ fn prepare_backend(
         jit,
         collection_reads,
         native_text,
+        native_text,
         None,
     )
 }
@@ -334,6 +360,7 @@ fn prepare_backend_inner(
     jit: bool,
     collection_reads: bool,
     native_text: bool,
+    result_text: bool,
     sink: Option<&std::cell::RefCell<Option<BorrowDiagnostic>>>,
 ) -> Check<Program> {
     if let Some(e) = program.errors.first() {
@@ -351,13 +378,14 @@ fn prepare_backend_inner(
     if fx {
         crate::generics::expand(&mut program)?;
     }
+    crate::generics::classes::expand(&mut program)?;
     checked_source::prepare_early(&mut program, jit)?;
     if !fx {
         crate::generics::expand(&mut program)?;
     }
-    let checked_results = result::lower(&mut program, native_text)?;
+    let checked_results = result::lower(&mut program, result_text)?;
     resource_drop::lower(&mut program)?;
-    let named_adts = named_adt::lower(&mut program)?;
+    let named_adts = named_adt::lower(&mut program, native_text)?;
     let heap = owned_heap::lower(&mut program)?;
     reference_calls::lower(&mut program)?;
     checked_source::prepare_late(&mut program)?;
@@ -1202,10 +1230,13 @@ impl<'a> Checker<'a> {
                             | NATIVE_FS_WRITE
                             | NATIVE_FS_NAMES_LEN
                             | NATIVE_FS_NAMES_GET
+                            | NATIVE_FS_OP
+                            | NATIVE_TEXT_CUT
+                            | NATIVE_TEXT_JOIN_BYTES
                     )
                 {
                     let arity = match name.as_str() {
-                        NATIVE_TEXT_SLICE => 3,
+                        NATIVE_TEXT_SLICE | NATIVE_TEXT_CUT | NATIVE_FS_OP => 3,
                         NATIVE_FS_READ | NATIVE_FS_LIST | NATIVE_FS_WRITE | NATIVE_FS_NAMES_GET => {
                             2
                         }
@@ -1214,6 +1245,9 @@ impl<'a> Checker<'a> {
                     };
                     if args.len() != arity {
                         return Err(error(at, "invalid private native text operation arity"));
+                    }
+                    if name == NATIVE_FS_OP {
+                        self.output = true;
                     }
                     for arg in args {
                         self.expr(arg)?;

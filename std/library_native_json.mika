@@ -1,0 +1,303 @@
+// Direct native JSON queries over the bundled document locator.
+// Linked only with std/library_native.mika and std/json_native.mika.
+
+func void __mk_json_trap(reason: str, divisor: int) {
+    eprintln(reason)
+    unused = 1 / divisor
+}
+
+func bool __mk_json_found(doc: JsonDocument, pointer: str) {
+    return json_lookup_text(doc, pointer).unwrap().byte_len() > 0
+}
+
+func bool __mk_json_missing(doc: JsonDocument, pointer: str) {
+    return json_lookup_text(doc, pointer).unwrap().byte_len() == 0
+}
+
+func int __mk_json_root(text: str) {
+    match portable_json_locate(text, "") {
+        Ok(location) => { return location[1] },
+        Err(code) => {
+            __mk_json_trap("invalid json: " + json_code(code), 0)
+            return 0
+        },
+    }
+}
+
+// The start of the member named exactly `key`, or -1. The last duplicate wins.
+func int __mk_json_member(text: str, start: int, key: str) {
+    if text.byte_at(start) != 123 { return -1 }
+    mut found = -1
+    mut i = pj_doc_skip(text, start + 1)
+    while text.byte_at(i) != 125 {
+        key_end = pj_doc_string(text, i)
+        value = pj_doc_after_key(text, i)
+        if json_key_text(text, i, key_end) == key { found = value }
+        i = pj_doc_skip(text, pj_doc_value(text, value))
+        if text.byte_at(i) == 44 { i = pj_doc_skip(text, i + 1) }
+    }
+    return found
+}
+
+func int __mk_json_element(text: str, start: int, wanted: int) {
+    if text.byte_at(start) != 91 { return -1 }
+    mut index = 0
+    mut i = pj_doc_skip(text, start + 1)
+    while text.byte_at(i) != 93 {
+        if index == wanted { return i }
+        i = pj_doc_skip(text, pj_doc_value(text, i))
+        if text.byte_at(i) == 44 { i = pj_doc_skip(text, i + 1) }
+        index += 1
+    }
+    return -1
+}
+
+// An unsigned decimal segment, -1 for a name, or -2 beyond any array.
+func int __mk_json_index(path: str, first: int, after: int) {
+    mut at = first
+    if at < after && path.byte_at(at) == 43 { at += 1 }
+    if at == after { return -1 }
+    for i in at..after {
+        if !pj_doc_digit(path.byte_at(i)) { return -1 }
+    }
+    while at < after - 1 && path.byte_at(at) == 48 { at += 1 }
+    if json_digits_above(json_native_slice(path, at, after).unwrap(), 0, "18446744073709551615") { return -1 }
+    if after - at > 9 { return -2 }
+    mut value = 0
+    while at < after {
+        value = value * 10 + path.byte_at(at) - 48
+        at += 1
+    }
+    return value
+}
+
+func int __mk_json_path(text: str, path: str) {
+    mut node = __mk_json_root(text)
+    size = path.byte_len()
+    mut at = 0
+    while node >= 0 {
+        mut end = at
+        while end < size && path.byte_at(end) != 46 { end += 1 }
+        index = __mk_json_index(path, at, end)
+        if index == -2 { return -1 }
+        if index >= 0 {
+            node = __mk_json_element(text, node, index)
+        } else {
+            node = __mk_json_member(text, node, json_native_slice(path, at, end).unwrap())
+        }
+        if end == size { return node }
+        at = end + 1
+    }
+    return -1
+}
+
+func JsonDocument __mk_json_node(text: str, at: int) {
+    return JsonDocument { text: json_native_slice(text, at, pj_doc_value(text, at)).unwrap() }
+}
+
+func int __mk_json_get_int(text: str, path: str) {
+    at = __mk_json_path(text, path)
+    if at < 0 { return 0 }
+    match as_int(__mk_json_node(text, at)) {
+        Ok(value) => { return value },
+        Err(_) => { return 0 },
+    }
+}
+
+func bool __mk_json_get_bool(text: str, path: str) {
+    at = __mk_json_path(text, path)
+    if at < 0 { return false }
+    return text.byte_at(at) == 116
+}
+
+func bool __mk_json_has(text: str, path: str) {
+    return __mk_json_path(text, path) >= 0
+}
+
+func int __mk_json_len(text: str, path: str) {
+    at = __mk_json_path(text, path)
+    if at < 0 || text.byte_at(at) != 91 { return 0 }
+    return array_len(__mk_json_node(text, at)).unwrap()
+}
+
+// Compact JSON with sorted keys and escaped key text.
+func str __mk_json_compact(text: str, at: int) {
+    lead = text.byte_at(at)
+    if lead == 91 {
+        mut out = "["
+        mut i = pj_doc_skip(text, at + 1)
+        mut first = true
+        while text.byte_at(i) != 93 {
+            if !first { out = out + "," }
+            first = false
+            out = out + __mk_json_compact(text, i)
+            i = pj_doc_skip(text, pj_doc_value(text, i))
+            if text.byte_at(i) == 44 { i = pj_doc_skip(text, i + 1) }
+        }
+        return out + "]"
+    }
+    if lead == 123 {
+        keys = __mk_json_keys(text, at)
+        mut out = "{"
+        for n in 0..keys.len() {
+            key = __mk_host_unpack(keys[n])
+            if n > 0 { out = out + "," }
+            out = out + __mk_json_quote(key) + ":" + __mk_json_compact(text, __mk_json_member(text, at, key))
+        }
+        return out + "}"
+    }
+    end = pj_doc_value(text, at)
+    if lead == 34 { return json_encode_string(json_native_slice(text, at, end).unwrap()) }
+    token = json_native_slice(text, at, end).unwrap()
+    if token == "-0" { return "-0.0" }
+    return token
+}
+
+func str __mk_json_quote(key: str) {
+    mut out = "\""
+    mut i = 0
+    while i < key.byte_len() {
+        width = pj_doc_width(key.byte_at(i))
+        out = out + json_escape_char(pj_doc_scalar(key, i, width))
+        i += width
+    }
+    return out + "\""
+}
+
+func Vec<int> __mk_json_keys(text: str, at: int) {
+    mut keys: Vec<int> = []
+    mut i = pj_doc_skip(text, at + 1)
+    while text.byte_at(i) != 125 {
+        keys.push(__mk_host_pack(json_key_text(text, i, pj_doc_string(text, i))))
+        i = pj_doc_skip(text, pj_doc_value(text, pj_doc_after_key(text, i)))
+        if text.byte_at(i) == 44 { i = pj_doc_skip(text, i + 1) }
+    }
+    sorted = __mk_sorted(&keys)
+    mut unique: Vec<int> = []
+    for n in 0..sorted.len() {
+        if n == 0 || __mk_host_unpack(sorted[n]) != __mk_host_unpack(sorted[n - 1]) { unique.push(sorted[n]) }
+    }
+    return unique
+}
+
+func str __mk_json_raw(text: str, at: int) {
+    if text.byte_at(at) == 34 { return json_key_text(text, at, pj_doc_value(text, at)) }
+    return __mk_json_compact(text, at)
+}
+
+func str __mk_json_get(text: str, path: str) {
+    at = __mk_json_path(text, path)
+    if at < 0 { return "" }
+    return __mk_json_raw(text, at)
+}
+
+func str __mk_json_minify(text: str) { return __mk_json_compact(text, __mk_json_root(text)) }
+func str __mk_json_unquote(text: str) { return __mk_json_raw(text, __mk_json_root(text)) }
+
+func bool __mk_jq_name(byte: int) {
+    return (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) || byte == 95
+}
+
+// Each step is three lanes: kind (0 field, 1 index, 2 each), start and end.
+func Vec<int> __mk_jq_parse(query: str) {
+    mut steps: Vec<int> = []
+    size = query.byte_len()
+    if query == "." { return steps }
+    if size == 0 || query.byte_at(0) != 46 { __mk_fail("jq: selector must start with a dot") }
+    mut at = 0
+    while at < size {
+        byte = query.byte_at(at)
+        if byte == 46 {
+            at += 1
+            if at == size { __mk_fail("jq: missing field name") }
+            if at == 1 && query.byte_at(at) == 91 { continue }
+            start = at
+            while at < size && query.byte_at(at) != 46 && query.byte_at(at) != 91 {
+                if !__mk_jq_name(query.byte_at(at)) { __mk_fail("jq: unsupported field name") }
+                at += 1
+            }
+            if at == start { __mk_fail("jq: missing field name") }
+            steps.push(0)
+            steps.push(start)
+            steps.push(at)
+        } else if byte == 91 {
+            at += 1
+            start = at
+            while at < size && query.byte_at(at) != 93 {
+                if !pj_doc_digit(query.byte_at(at)) { __mk_fail("jq: invalid array index") }
+                at += 1
+            }
+            if at == size { __mk_fail("jq: missing closing bracket") }
+            if at == start {
+                steps.push(2)
+            } else {
+                if at - start > 1 && query.byte_at(start) == 48 { __mk_fail("jq: invalid array index") }
+                steps.push(1)
+            }
+            steps.push(start)
+            steps.push(at)
+            at += 1
+        } else {
+            __mk_fail("jq: expected dot or bracket")
+        }
+    }
+    return steps
+}
+
+func Vec<int> __mk_jq_select(doc: str, query: str, raw: bool) {
+    steps = __mk_jq_parse(query)
+    mut rows: Vec<int> = [__mk_json_root(doc)]
+    mut next: Vec<int> = []
+    mut step = 0
+    while step < steps.len() {
+        kind = steps[step]
+        first = steps[step + 1]
+        after = steps[step + 2]
+        step += 3
+        next.clear()
+        for r in 0..rows.len() {
+            node = rows[r]
+            mut lead = 110
+            if node >= 0 { lead = doc.byte_at(node) }
+            if kind == 2 {
+                if lead == 91 {
+                    mut i = pj_doc_skip(doc, node + 1)
+                    while doc.byte_at(i) != 93 {
+                        next.push(i)
+                        i = pj_doc_skip(doc, pj_doc_value(doc, i))
+                        if doc.byte_at(i) == 44 { i = pj_doc_skip(doc, i + 1) }
+                    }
+                } else if lead == 123 {
+                    keys = __mk_json_keys(doc, node)
+                    for k in 0..keys.len() { next.push(__mk_json_member(doc, node, __mk_host_unpack(keys[k]))) }
+                } else {
+                    __mk_fail("jq: [] expects an array or object")
+                }
+            } else if lead == 110 {
+                next.push(-1)
+            } else if kind == 0 && lead == 123 {
+                next.push(__mk_json_member(doc, node, __mk_cut(query, first, after)))
+            } else if kind == 1 && lead == 91 {
+                index = __mk_json_index(query, first, after)
+                if index < 0 { next.push(-1) } else { next.push(__mk_json_element(doc, node, index)) }
+            } else {
+                __mk_fail("jq: cannot apply selector to this JSON type")
+            }
+        }
+        __mk_refill(&mut rows, &next)
+    }
+    mut out: Vec<int> = []
+    for r in 0..rows.len() {
+        if rows[r] < 0 {
+            out.push(__mk_host_pack("null"))
+        } else if raw {
+            out.push(__mk_host_pack(__mk_json_raw(doc, rows[r])))
+        } else {
+            out.push(__mk_host_pack(__mk_json_compact(doc, rows[r])))
+        }
+    }
+    return out
+}
+
+func Vec<int> __mk_jq(doc: str, query: str) { return __mk_jq_select(doc, query, false) }
+func Vec<int> __mk_jq_raw(doc: str, query: str) { return __mk_jq_select(doc, query, true) }

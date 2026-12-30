@@ -1,0 +1,986 @@
+// Direct native counterparts of the text, URL, filesystem and utility
+// libraries. The linker seals the `__mk_host_*` functions to private runtime
+// operations and keeps only the functions a program reaches.
+// A vector of text is stored as a vector of pinned text handles.
+
+func str __mk_host_cut(input: str, first: int, after: int) { return "" }
+func str __mk_host_text(input: Vec<int>) { return "" }
+func int __mk_host_pack(input: str) { return 0 }
+func str __mk_host_unpack(input: int) { return "" }
+func int __mk_host_fs(code: int, path: str, other: str) { return 0 }
+func str __mk_host_read(path: str, max: int) { return "" }
+func int __mk_host_status() { return 0 }
+func int __mk_host_list(path: str, max: int) { return 0 }
+func int __mk_host_count(names: int) { return 0 }
+func str __mk_host_name(names: int, index: int) { return "" }
+func bool __mk_host_windows() { return false }
+
+func void __mk_trap(reason: str, divisor: int) {
+    eprintln(reason)
+    unused = 1 / divisor
+}
+
+func void __mk_fail(reason: str) {
+    __mk_trap(reason, 0)
+}
+
+// ---- scalars
+
+func str __mk_int_text(value: int) {
+    mut bytes: Vec<int> = []
+    mut rest = value
+    if rest > 0 { rest = 0 - rest }
+    mut digits: Vec<int> = []
+    digits.push(48 - rest % 10)
+    rest = rest / 10
+    while rest < 0 {
+        digits.push(48 - rest % 10)
+        rest = rest / 10
+    }
+    if value < 0 { bytes.push(45) }
+    mut i = digits.len() - 1
+    while i >= 0 {
+        bytes.push(digits[i])
+        i -= 1
+    }
+    return __mk_host_text(bytes)
+}
+
+func str __mk_bool_text(value: bool) {
+    if value { return "true" }
+    return "false"
+}
+
+// ---- text
+
+func int __mk_width(lead: int) {
+    if lead < 128 { return 1 }
+    if lead < 224 { return 2 }
+    if lead < 240 { return 3 }
+    return 4
+}
+
+func int __mk_scalar(text: str, at: int) {
+    lead = text.byte_at(at)
+    if lead < 128 { return lead }
+    width = __mk_width(lead)
+    mut code = lead % 32
+    if width == 3 { code = lead % 16 }
+    if width == 4 { code = lead % 8 }
+    for i in 1..width {
+        code = code * 64 + text.byte_at(at + i) % 64
+    }
+    return code
+}
+
+func void __mk_encode(out: &mut Vec<int>, code: int) {
+    if code < 128 {
+        out.push(code)
+    } else if code < 2048 {
+        out.push(192 + code / 64)
+        out.push(128 + code % 64)
+    } else if code < 65536 {
+        out.push(224 + code / 4096)
+        out.push(128 + (code / 64) % 64)
+        out.push(128 + code % 64)
+    } else {
+        out.push(240 + code / 262144)
+        out.push(128 + (code / 4096) % 64)
+        out.push(128 + (code / 64) % 64)
+        out.push(128 + code % 64)
+    }
+}
+
+func str __mk_cut(text: str, first: int, after: int) {
+    if first == 0 && after == text.byte_len() { return text }
+    if first == after { return "" }
+    return __mk_host_cut(text, first, after)
+}
+
+func bool __mk_blank(code: int) {
+    if code == 32 || (code >= 9 && code <= 13) { return true }
+    if code < 133 { return false }
+    if code == 133 || code == 160 || code == 5760 { return true }
+    if code >= 8192 && code <= 8202 { return true }
+    return code == 8232 || code == 8233 || code == 8239 || code == 8287 || code == 12288
+}
+
+func int __mk_lead(text: str) {
+    mut at = 0
+    size = text.byte_len()
+    while at < size {
+        if !__mk_blank(__mk_scalar(text, at)) { return at }
+        at += __mk_width(text.byte_at(at))
+    }
+    return at
+}
+
+func int __mk_tail(text: str, floor: int) {
+    mut at = text.byte_len()
+    while at > floor {
+        mut start = at - 1
+        while start > floor && text.byte_at(start) >= 128 && text.byte_at(start) < 192 { start -= 1 }
+        if !__mk_blank(__mk_scalar(text, start)) { return at }
+        at = start
+    }
+    return at
+}
+
+func str __mk_trim(text: str) {
+    first = __mk_lead(text)
+    return __mk_cut(text, first, __mk_tail(text, first))
+}
+
+func str __mk_trim_start(text: str) {
+    return __mk_cut(text, __mk_lead(text), text.byte_len())
+}
+
+func str __mk_trim_end(text: str) {
+    return __mk_cut(text, 0, __mk_tail(text, 0))
+}
+
+func bool __mk_at(text: str, at: int, needle: str) {
+    size = needle.byte_len()
+    if at < 0 || at + size > text.byte_len() { return false }
+    for i in 0..size {
+        if text.byte_at(at + i) != needle.byte_at(i) { return false }
+    }
+    return true
+}
+
+func int __mk_find_from(text: str, needle: str, from: int) {
+    size = needle.byte_len()
+    if size == 0 { return from }
+    last = text.byte_len() - size
+    head = needle.byte_at(0)
+    mut at = from
+    while at <= last {
+        if text.byte_at(at) == head && __mk_at(text, at, needle) { return at }
+        at += 1
+    }
+    return -1
+}
+
+func int __mk_find(text: str, needle: str) {
+    return __mk_find_from(text, needle, 0)
+}
+
+func bool __mk_contains(text: str, needle: str) {
+    return __mk_find_from(text, needle, 0) >= 0
+}
+
+func bool __mk_starts_with(text: str, needle: str) {
+    return __mk_at(text, 0, needle)
+}
+
+func bool __mk_ends_with(text: str, needle: str) {
+    return __mk_at(text, text.byte_len() - needle.byte_len(), needle)
+}
+
+func bool __mk_empty(text: str) {
+    return text.byte_len() == 0
+}
+
+func int __mk_count(text: str) {
+    mut count = 0
+    mut at = 0
+    size = text.byte_len()
+    while at < size {
+        at += __mk_width(text.byte_at(at))
+        count += 1
+    }
+    return count
+}
+
+func bool __mk_boundary(text: str, at: int) {
+    if at == text.byte_len() { return true }
+    byte = text.byte_at(at)
+    return byte < 128 || byte >= 192
+}
+
+func str __mk_slice(text: str, start: int, end: int) {
+    size = text.byte_len()
+    mut first = start
+    if first < 0 { first = 0 }
+    if first > size { first = size }
+    mut after = end
+    if after < 0 || after > size { after = size }
+    if after < first { after = first }
+    if !__mk_boundary(text, first) || !__mk_boundary(text, after) { return "" }
+    return __mk_cut(text, first, after)
+}
+
+func str __mk_char_at(text: str, index: int) {
+    mut at = 0
+    mut seen = 0
+    size = text.byte_len()
+    while at < size {
+        width = __mk_width(text.byte_at(at))
+        if seen == index { return __mk_cut(text, at, at + width) }
+        at += width
+        seen += 1
+    }
+    return ""
+}
+
+// Replaces the contents in place; whole-vector reassignment is unavailable
+// in programs that also use named ADTs.
+func void __mk_refill(target: &mut Vec<int>, source: &Vec<int>) {
+    target.clear()
+    for i in 0..source.len() { target.push(source[i]) }
+}
+
+// Joins pieces in pairs, so the arena grows with n log n.
+func str __mk_concat(pieces: &Vec<int>) {
+    mut count = pieces.len()
+    if count == 0 { return "" }
+    mut level: Vec<int> = []
+    for i in 0..count { level.push(pieces[i]) }
+    while count > 1 {
+        mut kept = 0
+        mut i = 0
+        while i < count {
+            if i + 1 < count {
+                level[kept] = __mk_host_pack(__mk_host_unpack(level[i]) + __mk_host_unpack(level[i + 1]))
+            } else {
+                level[kept] = level[i]
+            }
+            kept += 1
+            i += 2
+        }
+        count = kept
+    }
+    return __mk_host_unpack(level[0])
+}
+
+func str __mk_replace(text: str, from: str, to: str) {
+    mut pieces: Vec<int> = []
+    swap = __mk_host_pack(to)
+    size = text.byte_len()
+    step = from.byte_len()
+    mut at = 0
+    if step == 0 {
+        pieces.push(swap)
+        while at < size {
+            width = __mk_width(text.byte_at(at))
+            pieces.push(__mk_host_pack(__mk_cut(text, at, at + width)))
+            pieces.push(swap)
+            at += width
+        }
+        return __mk_concat(&pieces)
+    }
+    mut hit = __mk_find_from(text, from, 0)
+    if hit < 0 { return text }
+    while hit >= 0 {
+        pieces.push(__mk_host_pack(__mk_cut(text, at, hit)))
+        pieces.push(swap)
+        at = hit + step
+        hit = __mk_find_from(text, from, at)
+    }
+    pieces.push(__mk_host_pack(__mk_cut(text, at, size)))
+    return __mk_concat(&pieces)
+}
+
+func bool __mk_less(left: str, right: str) {
+    a = left.byte_len()
+    b = right.byte_len()
+    mut i = 0
+    while i < a && i < b {
+        x = left.byte_at(i)
+        y = right.byte_at(i)
+        if x != y { return x < y }
+        i += 1
+    }
+    return a < b
+}
+
+// ---- vectors of text
+
+func Vec<int> __mk_chars(text: str) {
+    mut out: Vec<int> = []
+    mut at = 0
+    size = text.byte_len()
+    while at < size {
+        width = __mk_width(text.byte_at(at))
+        out.push(__mk_host_pack(__mk_cut(text, at, at + width)))
+        at += width
+    }
+    return out
+}
+
+func Vec<int> __mk_split(text: str, separator: str) {
+    step = separator.byte_len()
+    if step == 0 { return __mk_chars(text) }
+    mut out: Vec<int> = []
+    mut at = 0
+    mut hit = __mk_find_from(text, separator, 0)
+    while hit >= 0 {
+        out.push(__mk_host_pack(__mk_cut(text, at, hit)))
+        at = hit + step
+        hit = __mk_find_from(text, separator, at)
+    }
+    out.push(__mk_host_pack(__mk_cut(text, at, text.byte_len())))
+    return out
+}
+
+func Vec<int> __mk_lines(text: str) {
+    mut out: Vec<int> = []
+    size = text.byte_len()
+    mut at = 0
+    while at < size {
+        mut end = at
+        while end < size && text.byte_at(end) != 10 { end += 1 }
+        mut stop = end
+        if end < size && stop > at && text.byte_at(stop - 1) == 13 { stop -= 1 }
+        out.push(__mk_host_pack(__mk_cut(text, at, stop)))
+        at = end + 1
+    }
+    return out
+}
+
+func Vec<int> __mk_words(text: str) {
+    mut out: Vec<int> = []
+    size = text.byte_len()
+    mut at = 0
+    mut start = -1
+    while at < size {
+        if __mk_blank(__mk_scalar(text, at)) {
+            if start >= 0 {
+                out.push(__mk_host_pack(__mk_cut(text, start, at)))
+                start = -1
+            }
+        } else if start < 0 {
+            start = at
+        }
+        at += __mk_width(text.byte_at(at))
+    }
+    if start >= 0 { out.push(__mk_host_pack(__mk_cut(text, start, size))) }
+    return out
+}
+
+func str __mk_join(items: &Vec<int>, separator: str) {
+    if separator.byte_len() == 0 { return __mk_concat(items) }
+    between = __mk_host_pack(separator)
+    mut pieces: Vec<int> = []
+    for i in 0..items.len() {
+        if i > 0 { pieces.push(between) }
+        pieces.push(items[i])
+    }
+    return __mk_concat(&pieces)
+}
+
+func str __mk_show(items: &Vec<int>) {
+    return "[" + __mk_join(items, ", ") + "]"
+}
+
+func Vec<int> __mk_sorted(items: &Vec<int>) {
+    count = items.len()
+    mut out: Vec<int> = []
+    for i in 0..count { out.push(items[i]) }
+    mut width = 1
+    mut next: Vec<int> = []
+    while width < count {
+        next.clear()
+        mut low = 0
+        while low < count {
+            mut middle = low + width
+            if middle > count { middle = count }
+            mut high = middle + width
+            if high > count { high = count }
+            mut left = low
+            mut right = middle
+            while left < middle || right < high {
+                mut take_left = right >= high
+                if !take_left && left < middle {
+                    take_left = !__mk_less(__mk_host_unpack(out[right]), __mk_host_unpack(out[left]))
+                }
+                if take_left {
+                    next.push(out[left])
+                    left += 1
+                } else {
+                    next.push(out[right])
+                    right += 1
+                }
+            }
+            low = high
+        }
+        __mk_refill(&mut out, &next)
+        width = width * 2
+    }
+    return out
+}
+
+func Vec<int> __mk_reversed(items: &Vec<int>) {
+    mut out: Vec<int> = []
+    mut i = items.len() - 1
+    while i >= 0 {
+        out.push(items[i])
+        i -= 1
+    }
+    return out
+}
+
+func Vec<int> __mk_take(items: &Vec<int>, limit: int) {
+    mut out: Vec<int> = []
+    mut i = 0
+    while i < items.len() && i < limit {
+        out.push(items[i])
+        i += 1
+    }
+    return out
+}
+
+func Vec<int> __mk_skip(items: &Vec<int>, limit: int) {
+    mut out: Vec<int> = []
+    mut i = limit
+    if i < 0 { i = 0 }
+    while i < items.len() {
+        out.push(items[i])
+        i += 1
+    }
+    return out
+}
+
+func bool __mk_same(left: &Vec<int>, right: &Vec<int>) {
+    if left.len() != right.len() { return false }
+    for i in 0..left.len() {
+        if __mk_host_unpack(left[i]) != __mk_host_unpack(right[i]) { return false }
+    }
+    return true
+}
+
+// ---- @std
+
+func Option<int> __mk_std_to_int(input: str) {
+    first = __mk_lead(input)
+    after = __mk_tail(input, first)
+    if first == after { return None }
+    mut at = first
+    mut negative = false
+    sign = input.byte_at(at)
+    if sign == 45 || sign == 43 {
+        negative = sign == 45
+        at += 1
+    }
+    if at == after { return None }
+    // Accumulate below zero so the minimum value fits.
+    mut value = 0
+    while at < after {
+        digit = input.byte_at(at) - 48
+        if digit < 0 || digit > 9 { return None }
+        if value < 0 - 922337203685477580 { return None }
+        value = value * 10
+        if value < 0 - 9223372036854775807 - 1 + digit { return None }
+        value -= digit
+        at += 1
+    }
+    if negative { return Some(value) }
+    if value < 0 - 9223372036854775807 { return None }
+    return Some(0 - value)
+}
+
+// ---- @url
+
+func bool __mk_unreserved(byte: int) {
+    if (byte >= 65 && byte <= 90) || (byte >= 97 && byte <= 122) || (byte >= 48 && byte <= 57) { return true }
+    return byte == 45 || byte == 95 || byte == 46 || byte == 126
+}
+
+func int __mk_hex_digit(value: int) {
+    if value < 10 { return 48 + value }
+    return 55 + value
+}
+
+func int __mk_hex_value(byte: int) {
+    if byte >= 48 && byte <= 57 { return byte - 48 }
+    if byte >= 97 && byte <= 102 { return byte - 87 }
+    if byte >= 65 && byte <= 70 { return byte - 55 }
+    return -1
+}
+
+func str __mk_url_encode(text: str) {
+    mut out: Vec<int> = []
+    for i in 0..text.byte_len() {
+        byte = text.byte_at(i)
+        if __mk_unreserved(byte) {
+            out.push(byte)
+        } else {
+            out.push(37)
+            out.push(__mk_hex_digit(byte / 16))
+            out.push(__mk_hex_digit(byte % 16))
+        }
+    }
+    return __mk_host_text(out)
+}
+
+// Copies valid sequences and replaces each maximal invalid prefix with U+FFFD.
+func str __mk_lossy(input: &Vec<int>) {
+    mut out: Vec<int> = []
+    size = input.len()
+    mut at = 0
+    while at < size {
+        lead = input[at]
+        if lead < 128 {
+            out.push(lead)
+            at += 1
+            continue
+        }
+        mut width = 0
+        mut low = 128
+        mut high = 191
+        if lead >= 194 && lead <= 223 { width = 2 }
+        if lead >= 224 && lead <= 239 { width = 3 }
+        if lead >= 240 && lead <= 244 { width = 4 }
+        if lead == 224 { low = 160 }
+        if lead == 237 { high = 159 }
+        if lead == 240 { low = 144 }
+        if lead == 244 { high = 143 }
+        mut seen = 1
+        while seen < width && at + seen < size && input[at + seen] >= low && input[at + seen] <= high {
+            seen += 1
+            low = 128
+            high = 191
+        }
+        if seen == width {
+            for i in 0..width { out.push(input[at + i]) }
+        } else {
+            out.push(239)
+            out.push(191)
+            out.push(189)
+        }
+        at += seen
+    }
+    return __mk_host_text(out)
+}
+
+func str __mk_url_decode(text: str) {
+    mut out: Vec<int> = []
+    size = text.byte_len()
+    mut at = 0
+    while at < size {
+        byte = text.byte_at(at)
+        if byte == 37 && at + 2 < size {
+            high = __mk_hex_value(text.byte_at(at + 1))
+            low = __mk_hex_value(text.byte_at(at + 2))
+            if high >= 0 && low >= 0 {
+                out.push(high * 16 + low)
+                at += 3
+                continue
+            }
+        }
+        if byte == 43 { out.push(32) } else { out.push(byte) }
+        at += 1
+    }
+    return __mk_lossy(&out)
+}
+
+func str __mk_url_pair(key: str, value: str) {
+    return __mk_url_encode(key) + "=" + __mk_url_encode(value)
+}
+
+func str __mk_url_query2(k1: str, v1: str, k2: str, v2: str) {
+    if k1.byte_len() == 0 {
+        if k2.byte_len() == 0 { return "" }
+        return __mk_url_pair(k2, v2)
+    }
+    if k2.byte_len() == 0 { return __mk_url_pair(k1, v1) }
+    return __mk_url_pair(k1, v1) + "&" + __mk_url_pair(k2, v2)
+}
+
+func str __mk_url_join(base: str, path: str) {
+    mut end = base.byte_len()
+    while end > 0 && base.byte_at(end - 1) == 47 { end -= 1 }
+    mut start = 0
+    while start < path.byte_len() && path.byte_at(start) == 47 { start += 1 }
+    return __mk_cut(base, 0, end) + "/" + __mk_cut(path, start, path.byte_len())
+}
+
+// ---- codecs of @crypto; invalid input decodes to empty text
+
+func int __mk_hex_lower(value: int) {
+    if value < 10 { return 48 + value }
+    return 87 + value
+}
+
+func str __mk_strict(input: Vec<int>) {
+    size = input.len()
+    mut at = 0
+    while at < size {
+        lead = input[at]
+        if lead < 128 {
+            at += 1
+            continue
+        }
+        mut width = 0
+        mut low = 128
+        mut high = 191
+        if lead >= 194 && lead <= 223 { width = 2 }
+        if lead >= 224 && lead <= 239 { width = 3 }
+        if lead >= 240 && lead <= 244 { width = 4 }
+        if lead == 224 { low = 160 }
+        if lead == 237 { high = 159 }
+        if lead == 240 { low = 144 }
+        if lead == 244 { high = 143 }
+        if width == 0 || at + width > size { return "" }
+        for i in 1..width {
+            byte = input[at + i]
+            if byte < low || byte > high { return "" }
+            low = 128
+            high = 191
+        }
+        at += width
+    }
+    return __mk_host_text(input)
+}
+
+func str __mk_hex_encode(text: str) {
+    mut out: Vec<int> = []
+    for i in 0..text.byte_len() {
+        byte = text.byte_at(i)
+        out.push(__mk_hex_lower(byte / 16))
+        out.push(__mk_hex_lower(byte % 16))
+    }
+    return __mk_host_text(out)
+}
+
+func str __mk_hex_decode(text: str) {
+    size = text.byte_len()
+    if size % 2 != 0 { return "" }
+    mut out: Vec<int> = []
+    mut at = 0
+    while at < size {
+        high = __mk_hex_value(text.byte_at(at))
+        low = __mk_hex_value(text.byte_at(at + 1))
+        if high < 0 || low < 0 { return "" }
+        out.push(high * 16 + low)
+        at += 2
+    }
+    return __mk_strict(out)
+}
+
+func int __mk_b64_digit(value: int) {
+    if value < 26 { return 65 + value }
+    if value < 52 { return 71 + value }
+    if value < 62 { return value - 4 }
+    if value == 62 { return 43 }
+    return 47
+}
+
+func int __mk_b64_value(byte: int) {
+    if byte >= 65 && byte <= 90 { return byte - 65 }
+    if byte >= 97 && byte <= 122 { return byte - 71 }
+    if byte >= 48 && byte <= 57 { return byte + 4 }
+    if byte == 43 { return 62 }
+    if byte == 47 { return 63 }
+    return -1
+}
+
+func str __mk_base64_encode(text: str) {
+    mut out: Vec<int> = []
+    size = text.byte_len()
+    mut at = 0
+    while at < size {
+        a = text.byte_at(at)
+        mut b = 0
+        mut c = 0
+        if at + 1 < size { b = text.byte_at(at + 1) }
+        if at + 2 < size { c = text.byte_at(at + 2) }
+        out.push(__mk_b64_digit(a / 4))
+        out.push(__mk_b64_digit((a % 4) * 16 + b / 16))
+        if at + 1 < size { out.push(__mk_b64_digit((b % 16) * 4 + c / 64)) } else { out.push(61) }
+        if at + 2 < size { out.push(__mk_b64_digit(c % 64)) } else { out.push(61) }
+        at += 3
+    }
+    return __mk_host_text(out)
+}
+
+func str __mk_base64_decode(text: str) {
+    size = text.byte_len()
+    if size % 4 != 0 { return "" }
+    mut out: Vec<int> = []
+    mut at = 0
+    while at < size {
+        a = __mk_b64_value(text.byte_at(at))
+        b = __mk_b64_value(text.byte_at(at + 1))
+        if a < 0 || b < 0 { return "" }
+        out.push(a * 4 + b / 16)
+        third = text.byte_at(at + 2)
+        fourth = text.byte_at(at + 3)
+        last = at + 4 == size
+        if third == 61 {
+            if !last || fourth != 61 || b % 16 != 0 { return "" }
+            at += 4
+            continue
+        }
+        c = __mk_b64_value(third)
+        if c < 0 { return "" }
+        out.push((b % 16) * 16 + c / 4)
+        if fourth == 61 {
+            if !last || c % 4 != 0 { return "" }
+            at += 4
+            continue
+        }
+        d = __mk_b64_value(fourth)
+        if d < 0 { return "" }
+        out.push((c % 4) * 64 + d)
+        at += 4
+    }
+    return __mk_strict(out)
+}
+
+
+// ---- classic @fs
+
+func bool __mk_separator(byte: int) {
+    if byte == 47 { return true }
+    return byte == 92 && __mk_host_windows()
+}
+
+func str __mk_child(base: str, name: str) {
+    size = base.byte_len()
+    if size == 0 || __mk_separator(base.byte_at(size - 1)) { return base + name }
+    if __mk_host_windows() {
+        if size == 2 && base.byte_at(1) == 58 { return base + name }
+        return base + "\\" + name
+    }
+    return base + "/" + name
+}
+
+// Operation 11 does nothing; it tells the effect checker that a read follows.
+func void __mk_fs_touch() {
+    unused = __mk_host_fs(11, "", "")
+}
+
+func str __mk_fs_read(path: str) {
+    __mk_fs_touch()
+    text = __mk_host_read(path, 16777216)
+    code = __mk_host_status()
+    if code == 0 { return text }
+    if code == 7 { __mk_fail("fs: file exceeds the 16 MiB native text limit: " + path) }
+    if code == 6 && __mk_host_fs(0, path, "") == 1 {
+        __mk_fail("fs: direct native does not read through a link: " + path)
+    }
+    return ""
+}
+
+func bool __mk_fs_write(path: str, content: str) { return __mk_host_fs(4, path, content) == 0 }
+func bool __mk_fs_append(path: str, content: str) { return __mk_host_fs(5, path, content) == 0 }
+func bool __mk_fs_exists(path: str) { return __mk_host_fs(0, path, "") > 0 }
+func bool __mk_fs_is_file(path: str) { return __mk_host_fs(0, path, "") == 1 }
+func bool __mk_fs_is_dir(path: str) { return __mk_host_fs(0, path, "") == 2 }
+func bool __mk_fs_remove_file(path: str) { return __mk_host_fs(7, path, "") == 0 }
+func bool __mk_fs_rename(from: str, to: str) { return __mk_host_fs(9, from, to) == 0 }
+func bool __mk_fs_copy(from: str, to: str) { return __mk_host_fs(10, from, to) == 0 }
+func int __mk_fs_size(path: str) { return __mk_host_fs(1, path, "") }
+
+func bool __mk_fs_mkdir(path: str) {
+    if path.byte_len() == 0 { return true }
+    if __mk_host_fs(6, path, "") == 0 { return true }
+    if __mk_host_fs(0, path, "") == 2 { return true }
+    mut end = path.byte_len()
+    while end > 0 && __mk_separator(path.byte_at(end - 1)) { end -= 1 }
+    while end > 0 && !__mk_separator(path.byte_at(end - 1)) { end -= 1 }
+    while end > 0 && __mk_separator(path.byte_at(end - 1)) { end -= 1 }
+    if end == 0 { return false }
+    if !__mk_fs_mkdir(__mk_cut(path, 0, end)) { return false }
+    if __mk_host_fs(6, path, "") == 0 { return true }
+    return __mk_host_fs(0, path, "") == 2
+}
+
+// A private copy of one listing; the runtime keeps only the latest one.
+func Vec<int> __mk_listing(names: int) {
+    mut out: Vec<int> = []
+    for i in 0..__mk_host_count(names) {
+        out.push(__mk_host_pack(__mk_host_cut(__mk_host_name(names, i), 0, __mk_host_name(names, i).byte_len())))
+    }
+    return out
+}
+
+func bool __mk_fs_remove_dir(path: str) {
+    kind = __mk_host_fs(2, path, "")
+    if kind == 3 { return __mk_host_fs(7, path, "") == 0 }
+    if kind != 2 { return false }
+    names = __mk_host_list(path, 4096)
+    if __mk_host_status() != 0 { return false }
+    entries = __mk_listing(names)
+    for i in 0..entries.len() {
+        child = __mk_child(path, __mk_host_unpack(entries[i]))
+        if __mk_host_fs(2, child, "") == 2 {
+            if !__mk_fs_remove_dir(child) { return false }
+        } else if __mk_host_fs(7, child, "") != 0 {
+            if !__mk_host_windows() || __mk_host_fs(8, child, "") != 0 { return false }
+        }
+    }
+    return __mk_host_fs(8, path, "") == 0
+}
+
+func Vec<int> __mk_fs_list(path: str) {
+    __mk_fs_touch()
+    names = __mk_host_list(path, 4096)
+    code = __mk_host_status()
+    if code == 11 || code == 12 { __mk_fail("fs: directory exceeds the native listing limit: " + path) }
+    if code == 13 { __mk_fail("fs: entry name is not UTF-8 in " + path) }
+    if code != 0 {
+        empty: Vec<int> = []
+        return empty
+    }
+    return __mk_listing(names)
+}
+
+// ---- @grep and @awk
+
+func Vec<int> __mk_grep_select(text: str, pattern: str, ignore_case: bool, invert: bool) {
+    mut needle = pattern
+    if ignore_case { needle = __mk_lower(pattern) }
+    rows = __mk_lines(text)
+    mut out: Vec<int> = []
+    for i in 0..rows.len() {
+        mut row = __mk_host_unpack(rows[i])
+        if ignore_case { row = __mk_lower(row) }
+        if __mk_contains(row, needle) != invert { out.push(rows[i]) }
+    }
+    return out
+}
+
+func Vec<int> __mk_grep(text: str, pattern: str) {
+    return __mk_grep_select(text, pattern, false, false)
+}
+
+func void __mk_awk_check(field: int, separator: str) {
+    if field < 0 { __mk_fail("awk: field must be non-negative") }
+    if separator.byte_len() == 0 { __mk_fail("awk: empty separator") }
+}
+
+func str __mk_awk_field(record: str, field: int, separator: str) {
+    __mk_awk_check(field, separator)
+    if field == 0 { return record }
+    if separator == " " {
+        size = record.byte_len()
+        mut at = 0
+        mut seen = 0
+        while at < size {
+            byte = record.byte_at(at)
+            if byte == 32 || byte == 9 {
+                at += 1
+                continue
+            }
+            start = at
+            while at < size && record.byte_at(at) != 32 && record.byte_at(at) != 9 { at += 1 }
+            seen += 1
+            if seen == field { return __mk_cut(record, start, at) }
+        }
+        return ""
+    }
+    mut at = 0
+    mut seen = 1
+    while true {
+        hit = __mk_find_from(record, separator, at)
+        if hit < 0 {
+            if seen == field { return __mk_cut(record, at, record.byte_len()) }
+            return ""
+        }
+        if seen == field { return __mk_cut(record, at, hit) }
+        at = hit + separator.byte_len()
+        seen += 1
+    }
+    return ""
+}
+
+func Vec<int> __mk_awk(text: str, field: int, separator: str) {
+    __mk_awk_check(field, separator)
+    rows = __mk_lines(text)
+    mut out: Vec<int> = []
+    for i in 0..rows.len() {
+        out.push(__mk_host_pack(__mk_awk_field(__mk_host_unpack(rows[i]), field, separator)))
+    }
+    return out
+}
+
+// ---- @fd and @du
+
+// Drops trailing separators and `.` components, as Rust's components() does.
+func str __mk_entry_path(path: str) {
+    mut end = path.byte_len()
+    while end > 1 {
+        if __mk_separator(path.byte_at(end - 1)) {
+            if end == 3 && __mk_host_windows() && path.byte_at(1) == 58 { break }
+            end -= 1
+        } else if end > 2 && path.byte_at(end - 1) == 46 && __mk_separator(path.byte_at(end - 2)) {
+            end -= 1
+        } else {
+            break
+        }
+    }
+    return __mk_cut(path, 0, end)
+}
+
+func str __mk_basename(path: str) {
+    end = path.byte_len()
+    mut start = end
+    while start > 0 && !__mk_separator(path.byte_at(start - 1)) {
+        if start == 2 && __mk_host_windows() && path.byte_at(1) == 58 { break }
+        start -= 1
+    }
+    name = __mk_cut(path, start, end)
+    if name == "." || name == ".." { return "" }
+    return name
+}
+
+func int __mk_entry(path: str) {
+    kind = __mk_host_fs(2, __mk_entry_path(path), "")
+    if kind < 0 { __mk_fail("fs_entry: " + path + ": cannot inspect entry") }
+    return kind
+}
+
+func Vec<int> __mk_children(path: str) {
+    names = __mk_host_list(path, 4096)
+    if __mk_host_status() != 0 { __mk_fail("fs_children: " + path + ": cannot list directory") }
+    mut out: Vec<int> = []
+    for i in 0..__mk_host_count(names) {
+        out.push(__mk_host_pack(__mk_child(path, __mk_host_name(names, i))))
+    }
+    return out
+}
+
+func Vec<int> __mk_walk(root: str, pattern: str, hidden: bool) {
+    mut queue: Vec<int> = [__mk_host_pack(root)]
+    mut found: Vec<int> = []
+    mut at = 0
+    while at < queue.len() {
+        path = __mk_host_unpack(queue[at])
+        at += 1
+        kind = __mk_entry(path)
+        name = __mk_basename(__mk_entry_path(path))
+        if !hidden && at != 1 && __mk_starts_with(name, ".") { continue }
+        if kind == 2 {
+            children = __mk_children(path)
+            for i in 0..children.len() { queue.push(children[i]) }
+        }
+        if kind == 1 && __mk_contains(name, pattern) { found.push(queue[at - 1]) }
+    }
+    return __mk_sorted(&found)
+}
+
+func Vec<int> __mk_fd(root: str, pattern: str) { return __mk_walk(root, pattern, false) }
+func Vec<int> __mk_fd_all(root: str, pattern: str) { return __mk_walk(root, pattern, true) }
+
+func int __mk_du(root: str) {
+    mut queue: Vec<int> = [__mk_host_pack(root)]
+    mut total = 0
+    mut at = 0
+    while at < queue.len() {
+        path = __mk_host_unpack(queue[at])
+        at += 1
+        kind = __mk_entry(path)
+        if kind == 2 {
+            children = __mk_children(path)
+            for i in 0..children.len() { queue.push(children[i]) }
+        }
+        if kind == 1 {
+            size = __mk_host_fs(3, __mk_entry_path(path), "")
+            if size < 0 { __mk_fail("fs_entry: " + path + ": cannot inspect entry") }
+            total += size
+        }
+    }
+    return total
+}

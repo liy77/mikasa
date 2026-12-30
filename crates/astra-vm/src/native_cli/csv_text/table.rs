@@ -66,6 +66,16 @@ fn bare(e: &Expr) -> Option<&str> {
 fn find_call(e: &Expr, name: &str) -> bool {
     matches!(&e.kind, E::Call { callee, args, turbofish: None } if bare(callee) == Some(name) && args.len() == 1)
 }
+/// The text given to `parse`, with or without a leading `&`.
+fn text_input(e: &Expr) -> Expr {
+    match &e.kind {
+        E::Unary {
+            op: UnOp::Ref,
+            expr,
+        } => (**expr).clone(),
+        _ => e.clone(),
+    }
+}
 fn unwrap(e: &Expr) -> Option<&Expr> {
     match &e.kind {
         E::Call {
@@ -252,11 +262,94 @@ impl Lower {
         );
         Ok(true)
     }
+    /// A parsed table operand: a bound table or `parse(..).unwrap()`.
+    fn operand(&self, e: &Expr, tables: &Tables) -> Option<Option<String>> {
+        if let Some((private, _)) = bare(e).and_then(|name| tables.get(name)) {
+            return Some(Some(private.clone()));
+        }
+        (self.parse && unwrap(e).is_some_and(|inner| find_call(inner, "parse"))).then_some(None)
+    }
+
+    fn compare(&mut self, expr: &mut Expr, tables: &Tables) -> Result<bool, String> {
+        use mikasa_syntax::expr::BinOp;
+        let at = expr.span;
+        let E::Binary {
+            op: op @ (BinOp::Eq | BinOp::Ne),
+            lhs,
+            rhs,
+        } = &expr.kind
+        else {
+            return Ok(false);
+        };
+        let (Some(left), Some(right)) = (self.operand(lhs, tables), self.operand(rhs, tables))
+        else {
+            return Ok(false);
+        };
+        let negate = *op == BinOp::Ne;
+        let mut operand = |known: Option<String>, e: &Expr| -> Result<Expr, String> {
+            if let Some(private) = known {
+                return Ok(share(&private, at));
+            }
+            let E::Call { args, .. } = &unwrap(e).expect("parsed operand").kind else {
+                unreachable!()
+            };
+            let mut input = text_input(&args[0]);
+            self.expr(&mut input, tables)?;
+            Ok(input)
+        };
+        let (a, b) = (operand(left.clone(), lhs)?, operand(right.clone(), rhs)?);
+        let same = match (left.is_some(), right.is_some()) {
+            (true, true) => call("native_csv_same", vec![a, b], at),
+            (false, true) => call("native_csv_parsed_same", vec![a, b], at),
+            (true, false) => call("native_csv_parsed_same", vec![b, a], at),
+            (false, false) => call("native_csv_both_same", vec![a, b], at),
+        };
+        *expr = if negate {
+            crate::native_contract::ast_walk::not(same, at)
+        } else {
+            same
+        };
+        Ok(true)
+    }
+
     fn expr(&mut self, expr: &mut Expr, tables: &Tables) -> Result<(), String> {
-        if self.assign(expr, tables)? {
+        if self.assign(expr, tables)? || self.compare(expr, tables)? {
             return Ok(());
         }
         let at = expr.span;
+        if self.parse {
+            if let E::Call {
+                callee,
+                args,
+                turbofish: None,
+            } = &expr.kind
+            {
+                if let E::Member {
+                    base,
+                    field,
+                    optional: false,
+                } = &callee.kind
+                {
+                    if args.is_empty()
+                        && matches!(field.as_str(), "is_ok" | "is_err")
+                        && find_call(base, "parse")
+                    {
+                        let E::Call { args, .. } = &base.kind else {
+                            unreachable!()
+                        };
+                        let mut input = text_input(&args[0]);
+                        self.expr(&mut input, tables)?;
+                        let valid = call("native_csv_valid", vec![input], at);
+                        *expr = if field == "is_ok" {
+                            valid
+                        } else {
+                            crate::native_contract::ast_walk::not(valid, at)
+                        };
+                        return Ok(());
+                    }
+                }
+            }
+        }
         if let Some((name, row, col)) = indexed_cell(expr) {
             if let Some((private, _)) = tables.get(name) {
                 let mut row = row.clone();

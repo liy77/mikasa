@@ -366,7 +366,44 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
             }
         }
     }
-    if sigs.is_empty() && !p.items.iter().any(|item|matches!(item,Item::Function{body,..} if body.stmts.iter().any(has_result_local))) {
+    // Source parameters accept the copyable Results. Each call passes fresh
+    // storage to a hidden name, so no unchecked call can forge one.
+    let mut inputs: HashMap<String, Vec<Option<Pair>>> = HashMap::new();
+    let mut returns = HashMap::new();
+    for item in &p.items {
+        if let Item::Function {
+            name,
+            params,
+            return_type,
+            ..
+        } = item
+        {
+            if let Some(ty) = return_type {
+                returns.insert(name.clone(), ty.clone());
+            }
+            if name.starts_with("@fx") {
+                continue;
+            }
+            let mut row = Vec::with_capacity(params.len());
+            for param in params {
+                let input = pair(&mut records, param.ty.as_ref(), param.span, native_text)?;
+                if input.is_some_and(Pair::owns_payload) {
+                    return Err(error(
+                        param.span,
+                        "a Result parameter cannot own a vector; match it in the caller",
+                    ));
+                }
+                row.push(input);
+            }
+            if row.iter().any(Option::is_some) {
+                if name == "main" {
+                    return Err(error(Span::default(), "main cannot take a Result"));
+                }
+                inputs.insert(name.clone(), row);
+            }
+        }
+    }
+    if sigs.is_empty() && inputs.is_empty() && !p.items.iter().any(|item|matches!(item,Item::Function{body,..} if body.stmts.iter().any(has_result_local))) {
         return Ok(false);
     }
     for item in &p.items {
@@ -400,18 +437,35 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
                     }
                 }
             }
+            if let Some(row) = inputs.get(name.as_str()) {
+                for (p, inner) in params.iter_mut().zip(row) {
+                    if let Some(inner) = *inner {
+                        input_results.insert(p.name.clone(), (p.name.clone(), inner));
+                        p.ty = Some(inner.storage_type());
+                    }
+                }
+            }
             let result = sigs.get(name).copied();
             if let Some(pair) = result {
                 *name = hidden(name);
                 *return_type = Some(pair.storage_type())
+            } else if inputs.contains_key(name.as_str()) {
+                *name = hidden(name);
             }
             let mut l = Lower {
                 records: &mut records,
                 sigs: &sigs,
                 result,
                 next: 0,
-                scalars: params.iter().map(|p| p.name.clone()).collect(),
-                results: HashSet::new(),
+                scalars: params
+                    .iter()
+                    .map(|p| p.name.clone())
+                    .filter(|p| !input_results.contains_key(p))
+                    .collect(),
+                results: input_results.keys().cloned().collect(),
+                inputs: &inputs,
+                returns: &returns,
+                lazy: false,
                 locals: vec![input_results],
                 texts: &mut texts,
                 native_text,
@@ -424,7 +478,10 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
             .nested
             .iter()
             .any(|(p, _)| p.err == Lane::LiteralText)
-        || sigs.values().any(|pair| pair.err == Lane::LiteralText)
+        || sigs
+            .values()
+            .chain(inputs.values().flatten().flatten())
+            .any(|pair| pair.err == Lane::LiteralText)
     {
         p.items.push(text_lookup(texts));
     }
@@ -488,6 +545,10 @@ struct Lower<'a> {
     results: HashSet<String>,
     texts: &'a mut Vec<mikasa_syntax::expr::StrTemplate>,
     native_text: bool,
+    inputs: &'a HashMap<String, Vec<Option<Pair>>>,
+    returns: &'a HashMap<String, Type>,
+    /// Inside an operand that may not run, or runs once per iteration.
+    lazy: bool,
 }
 impl Lower<'_> {
     fn scalar(&mut self, name: &str, at: Span) -> Check<()> {
@@ -695,6 +756,35 @@ impl Lower<'_> {
             *e = ident(&result, at);
             return Ok(());
         }
+        if matches!(field.as_str(), "is_ok" | "is_err") && args.is_empty() {
+            let op = if field == "is_ok" {
+                BinOp::Eq
+            } else {
+                BinOp::Ne
+            };
+            let at = e.span;
+            let test = |tag| super::ast_walk::binary(op, tag, int(0, at), at);
+            if let E::Ident(name) = &base.kind {
+                if let Some((slot, p)) = self.locals.iter().rev().find_map(|l| l.get(name)) {
+                    *e = test(tag(slot, *p, at));
+                }
+                return Ok(());
+            }
+            let mut value = *base.clone();
+            let Some(p) = self.value(&mut value) else {
+                return Ok(());
+            };
+            if self.lazy {
+                return Err(error(
+                    at,
+                    "bind this Result before testing it in a conditional or loop operand",
+                ));
+            }
+            let n = self.temp();
+            out.push(storage_bind(&n, p, value, at, false));
+            *e = test(tag(&n, p, at));
+            return Ok(());
+        }
         if field != "unwrap" || !args.is_empty() {
             return Ok(());
         }
@@ -882,6 +972,162 @@ impl Lower<'_> {
         }
         Ok(())
     }
+    fn hoist_lazy(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Check<()> {
+        let outer = std::mem::replace(&mut self.lazy, true);
+        let done = self.hoist_unwraps(e, out);
+        self.lazy = outer;
+        done
+    }
+
+    /// The type of a value produced by both arms of a Result match.
+    fn arm_type(&self, e: &Expr, bound: Option<(&str, Lane)>) -> Option<Type> {
+        let ty = match &e.kind {
+            E::Literal(Literal::Int(_)) => Type::Int,
+            E::Literal(Literal::Bool(_)) => Type::Bool,
+            E::Literal(Literal::Float(_)) => Type::Float,
+            E::Literal(Literal::Str(_)) => Type::Str,
+            E::Ident(name) => match bound {
+                Some((bound, lane)) if bound == name => self.records.ty(lane),
+                _ => return None,
+            },
+            E::Unary { op: UnOp::Not, .. } => Type::Bool,
+            E::Unary {
+                op: UnOp::Neg,
+                expr,
+            } => return self.arm_type(expr, bound),
+            E::Binary { op, lhs, rhs } => match op {
+                BinOp::Eq
+                | BinOp::Ne
+                | BinOp::Lt
+                | BinOp::Le
+                | BinOp::Gt
+                | BinOp::Ge
+                | BinOp::And
+                | BinOp::Or => Type::Bool,
+                _ => {
+                    return self
+                        .arm_type(lhs, bound)
+                        .or_else(|| self.arm_type(rhs, bound))
+                }
+            },
+            E::Call { callee, args, .. } => match &callee.kind {
+                E::Ident(name) => self.returns.get(name)?.clone(),
+                E::Member { field, .. } if field == "to_string" && args.is_empty() => Type::Str,
+                E::Member { field, .. } if matches!(field.as_str(), "len" | "byte_len") => {
+                    Type::Int
+                }
+                _ => return None,
+            },
+            E::Block(block) => return self.arm_type(block.tail.as_deref()?, bound),
+            _ => return None,
+        };
+        super::ast_walk::placeholder(&ty, e.span).map(|_| ty)
+    }
+
+    /// `f(match r { Ok(v) => a, Err(e) => b })` stores the chosen arm in a
+    /// slot before the statement. Each arm still runs only on its own path.
+    fn hoist_match(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Check<()> {
+        let E::Match { scrutinee, arms } = &e.kind else {
+            return Ok(());
+        };
+        let Some(p) = self.value(&mut scrutinee.clone()) else {
+            return Ok(());
+        };
+        let at = e.span;
+        if self.lazy {
+            return Err(error(
+                at,
+                "bind the value of this Result match before a conditional or loop operand",
+            ));
+        }
+        let mut found: Option<Type> = None;
+        for arm in arms {
+            let bound = match &arm.pattern {
+                Pattern::TupleStruct { name, elems } => match elems.as_slice() {
+                    [Pattern::Ident(v)] => {
+                        Some((v.as_str(), if name == "Err" { p.err } else { p.ok }))
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(ty) = self.arm_type(&arm.body, bound) {
+                if found.as_ref().is_some_and(|known| *known != ty) {
+                    return Err(error(arm.span, "Result match arms have different types"));
+                }
+                found = Some(ty);
+            }
+        }
+        let ty = found.ok_or_else(|| {
+            error(
+                at,
+                "cannot infer the value of this Result match; return it from a typed function",
+            )
+        })?;
+        let slot = self.temp();
+        let initial = super::ast_walk::placeholder(&ty, at).expect("scalar arm type");
+        out.push(Stmt::Let {
+            name: slot.clone(),
+            ty: Some(ty),
+            value: Some(initial),
+            mutable: true,
+            span: at,
+        });
+        let mut lowered = std::mem::replace(e, ident(&slot, at));
+        if let E::Match { arms, .. } = &mut lowered.kind {
+            for arm in arms {
+                let store = |v: Expr| super::ast_walk::assign(ident(&slot, at), v, at);
+                match &mut arm.body.kind {
+                    E::Block(body) => {
+                        if let Some(tail) = body.tail.take() {
+                            body.stmts.push(store(*tail));
+                        }
+                    }
+                    _ => {
+                        let value = std::mem::replace(&mut arm.body, int(0, at));
+                        arm.body = Expr::new(E::Block(block(vec![store(value)], at)), at);
+                    }
+                }
+            }
+        }
+        self.stmt(Stmt::Expr(lowered), out)
+    }
+
+    /// Check each Result argument against its parameter and pass storage.
+    fn pass_results(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Check<()> {
+        let Some(name) = callee(e) else {
+            return Ok(());
+        };
+        let Some(row) = self.inputs.get(name) else {
+            return Ok(());
+        };
+        let row = row.clone();
+        let renamed = (!self.sigs.contains_key(name)).then(|| hidden(name));
+        let E::Call { callee, args, .. } = &mut e.kind else {
+            return Ok(());
+        };
+        if let Some(renamed) = renamed {
+            callee.kind = E::Ident(renamed);
+        }
+        for (arg, expected) in args.iter_mut().zip(row) {
+            let Some(expected) = expected else { continue };
+            let at = arg.span;
+            if let Some(actual) = self.value(arg) {
+                if actual != expected {
+                    return Err(error(at, "Result type mismatch"));
+                }
+            } else if self.lazy {
+                return Err(error(
+                    at,
+                    "bind this Result before passing it in a conditional or loop operand",
+                ));
+            } else {
+                *arg = self.returning(arg.clone(), expected, out)?;
+            }
+        }
+        Ok(())
+    }
+
     fn hoist_unwraps(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Check<()> {
         match &mut e.kind {
             E::Literal(Literal::Str(template)) => {
@@ -898,14 +1144,27 @@ impl Lower<'_> {
                 self.hoist_unwraps(callee, out)?;
                 for arg in args {
                     self.hoist_unwraps(arg, out)?;
+                    self.hoist_match(arg, out)?;
                 }
+                self.pass_results(e, out)?;
             }
             E::Index { base, index } => {
                 self.hoist_unwraps(base, out)?;
                 self.hoist_unwraps(index, out)?;
             }
+            E::Binary {
+                op: BinOp::And | BinOp::Or,
+                lhs,
+                rhs,
+            } => {
+                self.hoist_unwraps(lhs, out)?;
+                self.hoist_lazy(rhs, out)?;
+            }
+            E::NullCoalesce { lhs, rhs } => {
+                self.hoist_unwraps(lhs, out)?;
+                self.hoist_lazy(rhs, out)?;
+            }
             E::Binary { lhs, rhs, .. }
-            | E::NullCoalesce { lhs, rhs }
             | E::Assign {
                 target: lhs,
                 value: rhs,
@@ -921,8 +1180,8 @@ impl Lower<'_> {
             }
             E::Ternary { cond, then, els } => {
                 self.hoist_unwraps(cond, out)?;
-                self.hoist_unwraps(then, out)?;
-                self.hoist_unwraps(els, out)?;
+                self.hoist_lazy(then, out)?;
+                self.hoist_lazy(els, out)?;
             }
             E::Array(items) | E::Tuple(items) => {
                 for item in items {
@@ -957,7 +1216,8 @@ impl Lower<'_> {
                 value: Some(value), ..
             } => self.hoist_unwraps(value, out),
             Stmt::IncDec { target, .. } => self.hoist_unwraps(target, out),
-            Stmt::If { cond, .. } | Stmt::While { cond, .. } => self.hoist_unwraps(cond, out),
+            Stmt::If { cond, .. } => self.hoist_unwraps(cond, out),
+            Stmt::While { cond, .. } => self.hoist_lazy(cond, out),
             Stmt::For { iter, .. } => self.hoist_unwraps(iter, out),
             _ => Ok(()),
         }
@@ -1086,6 +1346,7 @@ impl Lower<'_> {
                 ..
             } => {
                 let original = name.clone();
+                self.hoist_match(e, out)?;
                 self.unwrap_literal_result(e, out)?;
                 self.try_binding(e, out)?;
                 let decl = pair(self.records, ty.as_ref(), at, self.native_text)?;

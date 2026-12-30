@@ -22,5 +22,5 @@ func main() {
     app.end()
     app.show()
     app.wait(60000)
-    app.close()
+    _closed = app.close()
 }

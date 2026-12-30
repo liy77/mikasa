@@ -24,7 +24,7 @@ and exactly once. An error skips all remaining operands and performs
 ordinary lexical cleanup. With `&&` and `||`, a skipped operand makes no
 call and cannot propagate an error. See [operand evaluation](../../examples/mikasa/result-operands.mika)
 for an executable trace. Bind intermediate values explicitly for function
-arguments. Ordinary function parameters of type Result and implicit error conversions remain unsupported in checked code. Keep the built-in names for the type and its constructors.
+arguments. Implicit error conversions remain unsupported in checked code. Keep the built-in names for the type and its constructors.
 
 ## Nested results
 
@@ -40,3 +40,7 @@ Both branches accept records, including nested fields as in `Result<Receipt,Reje
 An integer vector may directly occupy either or both branches, as in `Result<Vec<int>,Vec<int>>`. The result owns the active vector. Extracting the vector with `match` or `?` transfers ownership. Use a fresh result for the next consumption.
 
 Try the [Fx reservation example](https://liy77.github.io/mikasa/docs/native-effect/?effect=fx.record#effect-playground).
+
+## Parameters, tests and values
+
+An ordinary function can take a Result parameter when neither branch owns a vector, as in `func str show(r: Result<int,str>)`. The argument must have exactly that type: another Result, `Ok(value)` or `Err(reason)`. `is_ok()` and `is_err()` test a Result. A `match` whose arms produce the same scalar type can initialize a local or be a call argument. Bind the value to a local first when it would be evaluated only on some paths, such as the right side of `&&`, or in a `while` condition. See [data_values.mika](../../examples/mikasa/data_values.mika).

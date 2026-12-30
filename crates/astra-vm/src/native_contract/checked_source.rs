@@ -411,6 +411,8 @@ fn rewrite_invariant_block(
                 span,
                 ..
             } => {
+                rewrite_try_set(value, specs, next, owners)?;
+                positional_construct(value, specs)?;
                 if let E::StructLit {
                     name: struct_name,
                     fields,
@@ -437,7 +439,10 @@ fn rewrite_invariant_block(
             Stmt::Return {
                 value: Some(expr), ..
             } => rewrite_try_set(expr, specs, next, owners)?,
-            Stmt::If { then, els, .. } => {
+            Stmt::If {
+                cond, then, els, ..
+            } => {
+                rewrite_try_set(cond, specs, next, owners)?;
                 rewrite_invariant_block(then, specs, next, &mut owners.clone())?;
                 if let Some(els) = els {
                     rewrite_invariant_stmt(els, specs, next, owners)?;
@@ -456,6 +461,45 @@ fn rewrite_invariant_block(
         out.push(stmt);
     }
     block.stmts = out;
+    Ok(())
+}
+
+/// `Name::new(a, b)` names the fields of an invariant struct in declaration
+/// order. The literal it becomes goes through the same checked construction.
+fn positional_construct(value: &mut Expr, specs: &HashMap<String, Spec>) -> Check<()> {
+    let E::Call {
+        callee,
+        args,
+        turbofish: None,
+    } = &value.kind
+    else {
+        return Ok(());
+    };
+    let E::Path { segments } = &callee.kind else {
+        return Ok(());
+    };
+    let [owner, method] = segments.as_slice() else {
+        return Ok(());
+    };
+    let Some(spec) = specs.get(owner).filter(|_| method == "new") else {
+        return Ok(());
+    };
+    if args.len() != spec.fields.len() {
+        return Err(error(
+            value.span,
+            format!("{owner}::new expects {} fields", spec.fields.len()),
+        ));
+    }
+    value.kind = E::StructLit {
+        name: spec.name.clone(),
+        fields: spec
+            .fields
+            .iter()
+            .map(|(name, _)| name.clone())
+            .zip(args.iter().cloned())
+            .collect(),
+        spread: None,
+    };
     Ok(())
 }
 

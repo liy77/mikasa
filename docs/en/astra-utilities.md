@@ -38,7 +38,7 @@ On Linux x86-64, `astra native examples/native/csv_filter.mika -o mika-csv` comp
 
 ## Modules embedded in the VM
 
-These Mikasa modules are built into Astra. They do not open a shell or invoke programs of the same names. Use named imports or `import *`. A local module of the same name takes precedence. The loader includes the code in the program tree and portable artifact. These are in-memory VM APIs, not complete Unix CLI implementations or native-backend support.
+These Mikasa modules are built into Astra. They do not open a shell or invoke programs of the same names. Use named imports or `import *`. A local module of the same name takes precedence. The loader includes the code in the program tree and portable artifact. These are in-memory APIs, not complete Unix CLI implementations. Native AOT compiles the same functions; see [AOT coverage](aot-stdlib-coverage.md) for its limits.
 
 ```sh
 astra run examples/mikasa/astra-utilities.mika

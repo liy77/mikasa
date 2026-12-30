@@ -65,8 +65,9 @@ nativo, sem VM ou comando externo.
 Estes módulos em Mikasa são incorporados ao Astra. Não abrem shell nem
 invocam os programas de mesmo nome. Use importações nomeadas ou `import *`.
 Um módulo local homônimo tem precedência. O carregador inclui o código na
-árvore do programa e no artefato portátil. São APIs em memória da VM, não
-implementações completas das CLIs Unix, nem suporte no backend nativo.
+árvore do programa e no artefato portátil. São APIs em memória, não
+implementações completas das CLIs Unix. O AOT nativo compila as mesmas
+funções; veja os limites na [cobertura do AOT](aot-stdlib-coverage.md).
 
 ```sh
 astra run examples/mikasa/astra-utilities.mika

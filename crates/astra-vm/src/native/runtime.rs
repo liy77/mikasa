@@ -8,6 +8,7 @@ use super::Target;
 
 mod files;
 mod float;
+mod os_ext_code;
 mod stream;
 mod strings;
 mod time;
@@ -46,7 +47,18 @@ pub(super) const WIN_GET_EXIT_CODE: usize = WIN_CREATE_PROCESS + 1;
 pub(super) const WIN_LOAD_LIBRARY: usize = WIN_GET_EXIT_CODE + 1;
 pub(super) const WIN_GET_PROC: usize = WIN_LOAD_LIBRARY + 1;
 pub(super) const WIN_PEEK_PIPE: usize = WIN_GET_PROC + 1;
-pub(super) const WIN_IMPORT_COUNT: usize = WIN_PEEK_PIPE + 1;
+pub(super) const WIN_COMMAND_LINE: usize = WIN_PEEK_PIPE + 1;
+pub(super) const WIN_HANDLE_INFO: usize = WIN_COMMAND_LINE + 1;
+pub(super) const WIN_CREATE_DIR: usize = WIN_HANDLE_INFO + 1;
+pub(super) const WIN_REMOVE_DIR: usize = WIN_CREATE_DIR + 1;
+pub(super) const WIN_COPY_FILE: usize = WIN_REMOVE_DIR + 1;
+pub(super) const WIN_IMPORT_COUNT: usize = WIN_COPY_FILE + 1;
+// Names the generated blocks of os_ext_code.rs use for earlier imports.
+const WIN_WRITE_FILE: usize = 2;
+const WIN_CREATE_FILE: usize = 7;
+const WIN_ATTRIBUTES: usize = 9;
+const WIN_DELETE_FILE: usize = 13;
+const WIN_MOVE_FILE: usize = 14;
 
 pub(super) struct Runtime {
     target: Target,
@@ -139,7 +151,7 @@ impl Runtime {
             .unwrap();
         self.files
             .get_or_insert_with(|| Files::new(c, strings))
-            .entry(op)
+            .entry(c, op)
     }
 
     pub fn fs_data(&self) -> Option<(Label, u32)> {
@@ -164,6 +176,12 @@ impl Runtime {
 
     pub fn string_slice(&mut self, c: &mut Code) -> Label {
         self.strings.get_or_insert_with(Strings::default).slice(c)
+    }
+
+    pub fn string_wide(&mut self, c: &mut Code, from_bytes: bool) -> Label {
+        self.strings
+            .get_or_insert_with(Strings::default)
+            .wide(c, from_bytes)
     }
 
     pub fn string_from_bytes(&mut self, c: &mut Code, csv: bool) -> Label {
@@ -238,9 +256,13 @@ impl Runtime {
         start_pos: usize,
     ) -> Option<(Label, u32)> {
         match &self.stream {
-            Some(stream) if self.target == Target::LinuxX64 || stream.uses(StreamOp::Service) => {
+            Some(stream)
+                if self.target == Target::LinuxX64
+                    || stream.uses(StreamOp::Service)
+                    || stream.uses_args() =>
+            {
                 c.bind(entry);
-                stream.emit_entry(c, start, self.target);
+                stream.emit_entry(c, start, self);
                 Some(stream.data())
             }
             stream => {
@@ -270,6 +292,7 @@ impl Runtime {
 
     pub fn stream_imports(&self) -> u64 {
         self.stream.as_ref().map_or(0, Stream::windows_imports)
+            | self.files.as_ref().map_or(0, Files::windows_imports)
     }
 
     pub fn entry(&self, c: &mut Code, start: Label) {

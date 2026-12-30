@@ -43,6 +43,8 @@ pub(crate) enum FsOp {
     Write,
     NamesLen,
     NamesGet,
+    /// One closed operation of the classic `fs` API; see os_ext_assembly.py.
+    Classic,
 }
 
 pub(super) struct Files {
@@ -55,6 +57,7 @@ pub(super) struct Files {
     write: Label,
     names_len: Label,
     names_get: Label,
+    classic: Option<Label>,
 }
 
 impl Files {
@@ -69,6 +72,7 @@ impl Files {
             write: c.label(),
             names_len: c.label(),
             names_get: c.label(),
+            classic: None,
         }
     }
 
@@ -76,8 +80,14 @@ impl Files {
         (self.data, DATA_SIZE)
     }
 
-    pub fn entry(&self, op: FsOp) -> Label {
+    pub fn windows_imports(&self) -> u64 {
+        self.classic
+            .map_or(0, |_| super::os_ext_code::FS_WINDOWS_IMPORTS)
+    }
+
+    pub fn entry(&mut self, c: &mut Code, op: FsOp) -> Label {
         match op {
+            FsOp::Classic => *self.classic.get_or_insert_with(|| c.label()),
             FsOp::HostWindows => self.host,
             FsOp::Status => self.status,
             FsOp::Read => self.read,
@@ -106,6 +116,13 @@ impl Files {
         self.emit_read(c, rt);
         self.emit_list(c, rt);
         self.emit_write(c, rt);
+        if let Some(entry) = self.classic {
+            c.bind(entry);
+            match rt.target {
+                Target::LinuxX64 => super::os_ext_code::fs_linux(c, self.data),
+                Target::WindowsX64 => super::os_ext_code::fs_windows(c, rt, self.data),
+            }
+        }
     }
 
     fn base(&self, c: &mut Code) {

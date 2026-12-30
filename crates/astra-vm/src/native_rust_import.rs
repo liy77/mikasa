@@ -112,6 +112,52 @@ pub fn fingerprint(paths: &[PathBuf]) -> Result<String, String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
+/// Render a canonical path for people. `canonicalize` returns verbatim
+/// `\\?\` paths on Windows; ordinary drive and UNC paths read better without
+/// that prefix. Paths that need the verbatim form keep it.
+fn display_path(path: &str) -> String {
+    let Some(rest) = path.strip_prefix(r"\\?\") else {
+        return path.to_owned();
+    };
+    let plain = if let Some(unc) = rest.strip_prefix(r"UNC\") {
+        format!(r"\\{unc}")
+    } else if matches!(rest.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic()) {
+        rest.to_owned()
+    } else {
+        return path.to_owned();
+    };
+    let needs_verbatim = plain.len() >= 260
+        || rest
+            .split('\\')
+            .any(|part| part.ends_with('.') || part.ends_with(' '));
+    if needs_verbatim {
+        path.to_owned()
+    } else {
+        plain
+    }
+}
+
+/// Quote a path as one shell argument without Debug-escaping backslashes.
+fn shell_path(path: &str, windows: bool) -> String {
+    if windows {
+        // Windows file names cannot contain double quotes.
+        format!("\"{path}\"")
+    } else if path.contains(['"', '\\', '$', '`']) {
+        format!("'{}'", path.replace('\'', r"'\''"))
+    } else {
+        format!("\"{path}\"")
+    }
+}
+
+fn bind_diagnostic(reason: &str, input: &Path, windows: bool) -> String {
+    let shown = input.display().to_string();
+    let shown = if windows { display_path(&shown) } else { shown };
+    format!(
+        "Rust native adapter {reason}: {shown}; run `mikasa rust bind {} --trust` from the project root",
+        shell_path(&shown, windows)
+    )
+}
+
 pub(crate) fn lookup(
     project: &Path,
     input: &Path,
@@ -121,9 +167,7 @@ pub(crate) fn lookup(
     let input = input
         .canonicalize()
         .map_err(|e| format!("Rust input: {e}"))?;
-    let diag = |reason: &str| {
-        format!("Rust native adapter {reason}: {}; run `mikasa rust bind {:?} --trust` from the project root",input.display(),input.display().to_string())
-    };
+    let diag = |reason: &str| bind_diagnostic(reason, &input, cfg!(windows));
     if !input.starts_with(project) {
         return Err("native Rust imports require project-local source".into());
     }
@@ -165,4 +209,44 @@ pub(crate) fn lookup(
         return Err(diag("stale (Rust source or lock changed)"));
     }
     Ok(wrapper)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_bind_hint_is_copyable() {
+        let hint = bind_diagnostic(
+            "not prepared",
+            Path::new(r"\\?\C:\my project\helper.rs"),
+            true,
+        );
+        assert_eq!(
+            hint,
+            r#"Rust native adapter not prepared: C:\my project\helper.rs; run `mikasa rust bind "C:\my project\helper.rs" --trust` from the project root"#
+        );
+    }
+
+    #[test]
+    fn verbatim_prefix_is_kept_only_when_needed() {
+        assert_eq!(
+            display_path(r"\\?\UNC\host\share\a.rs"),
+            r"\\host\share\a.rs"
+        );
+        assert_eq!(display_path(r"C:\a.rs"), r"C:\a.rs");
+        for kept in [
+            r"\\?\Volume{0}\a.rs".to_owned(),
+            r"\\?\C:\dir.\a.rs".to_owned(),
+            format!(r"\\?\C:\{}\a.rs", "d".repeat(300)),
+        ] {
+            assert_eq!(display_path(&kept), kept);
+        }
+    }
+
+    #[test]
+    fn unix_bind_hint_quotes_shell_metacharacters() {
+        assert_eq!(shell_path("/tmp/a b.rs", false), "\"/tmp/a b.rs\"");
+        assert_eq!(shell_path("/tmp/$x'y.rs", false), r"'/tmp/$x'\''y.rs'");
+    }
 }

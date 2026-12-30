@@ -81,3 +81,7 @@ dentro de outra função genérica.
 Veja o exemplo executável [generic_aliases.mika](../../examples/mikasa/generic_aliases.mika).
 Inferência geral, traits e structs genéricas arbitrárias continuam fora do subconjunto
 compartilhado; um alias transparente não é um novo tipo nominal.
+
+## Classes genéricas
+
+No Astra, `class Pair<A, B>` vira uma classe comum para cada combinação de argumentos de tipo. Os argumentos vêm de uma anotação (`pair: Pair<int, string>`), de `Pair::new::<int, string>(...)` ou dos argumentos do construtor. Podem ser `int`, `bool`, `string`, `float` ou um registro. Declare os métodos dentro do corpo da classe e use a instância como tipo direto ou referência a ele. Cada instância passa pelas mesmas verificações de uma classe escrita à mão. Veja [generic-class.mika](../../examples/mikasa/generic-class.mika).

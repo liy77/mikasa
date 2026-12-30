@@ -5,6 +5,7 @@ mod atomic;
 mod csv_text;
 mod fs;
 mod json;
+pub(crate) mod library;
 mod text_data;
 #[cfg(feature = "jit")]
 pub(crate) use text_data::link_jit_buffer;
@@ -104,10 +105,31 @@ fn artifact(
                 crate::loader::resolve_locked_native_source(file, config, trace)?;
             (resolved, Some(trace.finish(target)?))
         }
-        None => (crate::loader::resolve_native_source(file, config)?, None),
+        None => (
+            crate::loader::resolve_direct_source(file, config, require_service)?,
+            None,
+        ),
     };
-    let bytes = compile(resolved, target, manifest.is_some(), require_service)?;
+    let bytes = compile_direct(resolved, file, target, manifest.is_some(), require_service)?;
     Ok((bytes, manifest))
+}
+
+/// [`compile`], keeping the hosted `@crypto` when the standalone codecs do not fit.
+fn compile_direct(
+    resolved: crate::loader::Resolved,
+    file: &Path,
+    target: Target,
+    locked: bool,
+    require_service: bool,
+) -> Result<NativeArtifact, String> {
+    let codecs = library::has_codecs(&resolved.program);
+    match compile(resolved, target, locked, require_service) {
+        Err(refused) if codecs => {
+            let hosted = crate::loader::resolve_direct_source(file, config(file, target)?, true)?;
+            compile(hosted, target, locked, require_service).map_err(|_| refused)
+        }
+        done => done,
+    }
 }
 
 /// What `artifact` makes without a lock, from the kept image when nothing changed.
@@ -123,8 +145,9 @@ fn kept_artifact(
     let Some(place) = place else {
         return artifact(file, target, None, require_service).map(|(bytes, _)| bytes);
     };
-    let (resolved, seen) = crate::loader::resolve_kept_native_source(file, config(file, target)?)?;
-    let made = compile(resolved, target, false, require_service)?;
+    let (resolved, seen) =
+        crate::loader::resolve_kept_native_source(file, config(file, target)?, require_service)?;
+    let made = compile_direct(resolved, file, target, false, require_service)?;
     if let Some(inputs) = seen.inputs() {
         place.store(&inputs, &made);
     }
@@ -140,46 +163,116 @@ fn compile(
     if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
         return Err("Rust and WebAssembly imports are not supported by the native backend".into());
     }
+    let claimed = library::claim(&mut resolved.program, locked)?;
     let native_text = text_data::link(&mut resolved.program, locked)?;
     let native_csv = csv_text::link(&mut resolved.program, locked)?;
-    let native_json = json::link(&mut resolved.program, locked)?;
+    let native_json = json::link(&mut resolved.program, locked, claimed.json)?;
     let native_fs = fs::link(&mut resolved.program, locked, target)?;
     let native_atomic = atomic::link(&mut resolved.program, locked)?;
     let native_sync = crate::native_contract::link_sync(&mut resolved.program, locked)?;
     let native_time = time::link(&mut resolved.program, locked)?;
-    if native_text
+    let native_library = library::link(&mut resolved.program, claimed, target)?;
+    let linked = native_text
         || native_csv
         || native_json
         || native_fs
         || native_atomic
         || native_sync
-        || native_time
-    {
-        let checked = crate::native_contract::prepare_native_text(resolved.program)?;
+        || native_time;
+    let text = |program| {
+        let checked = crate::native_contract::prepare_native_text(program)?;
         native::compile_checked_requiring_service(&checked, target, require_service)
+    };
+    if native_library {
+        return text(resolved.program);
+    }
+    let direct = |program| {
+        let checked = crate::native_contract::prepare_direct_text(program)?;
+        native::compile_checked_requiring_service(&checked, target, require_service)
+    };
+    // Programs the established paths accept keep their exact output. Only a
+    // refused program is tried again with the text operations of direct codegen.
+    let retry =
+        (!locked && library::may_extend(&resolved.program)).then(|| resolved.program.clone());
+    let refused = if linked {
+        match text(resolved.program) {
+            Ok(image) => return Ok(image),
+            Err(refused) => refused,
+        }
     } else {
-        native::compile_owned_requiring_service(resolved.program, target, require_service)
+        let plain_retry = (!locked).then(|| resolved.program.clone());
+        match native::compile_owned_requiring_service(resolved.program, target, require_service) {
+            Ok(image) => return Ok(image),
+            Err(plain) if plain.contains("need direct native codegen") => match plain_retry {
+                Some(program) => match direct(program) {
+                    Ok(image) => return Ok(image),
+                    Err(refused) => refused,
+                },
+                None => plain,
+            },
+            Err(plain) => plain,
+        }
+    };
+    let Some(mut retry) = retry else {
+        return Err(refused);
+    };
+    let vectors = library::extend(&mut retry, target)?;
+    match if linked { text(retry) } else { direct(retry) } {
+        Ok(image) => Ok(image),
+        Err(extended) if vectors => Err(extended),
+        Err(_) => Err(refused),
     }
 }
 
 /// An arm64 object of one program, for the linker of the platform.
 fn object_file(file: &Path, target: object::Target) -> Result<Vec<u8>, String> {
     check_source_path(file)?;
-    let mut resolved = crate::loader::resolve_native_source(file, target.config())?;
+    let resolved = crate::loader::resolve_direct_source(file, target.config(), false)?;
+    let codecs = library::has_codecs(&resolved.program);
+    match object_of(resolved, target) {
+        Err(refused) if codecs => {
+            let hosted = crate::loader::resolve_direct_source(file, target.config(), true)?;
+            object_of(hosted, target).map_err(|_| refused)
+        }
+        done => done,
+    }
+}
+
+fn object_of(
+    mut resolved: crate::loader::Resolved,
+    target: object::Target,
+) -> Result<Vec<u8>, String> {
     if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
         return Err("Rust and WebAssembly imports are not supported by the native backend".into());
     }
     let program = &mut resolved.program;
+    let claimed = library::claim(program, false)?;
     text_data::link(program, false)?;
     csv_text::link(program, false)?;
-    json::link(program, false)?;
+    json::link(program, false, claimed.json)?;
     // Only the path separator depends on this target, and Apple's is the one of Linux.
     fs::link(program, false, Target::LinuxX64)?;
     atomic::link(program, false)?;
     crate::native_contract::link_sync(program, false)?;
     time::link(program, false)?;
-    let checked = crate::native_contract::prepare_native_text(resolved.program)?;
-    object::compile(&checked, target)
+    let compile = |program| {
+        let checked = crate::native_contract::prepare_native_text(program)?;
+        object::compile(&checked, target)
+    };
+    if library::link(program, claimed, Target::LinuxX64)? || !library::may_extend(program) {
+        return compile(resolved.program);
+    }
+    let mut retry = resolved.program.clone();
+    let refused = match compile(resolved.program) {
+        Ok(image) => return Ok(image),
+        Err(refused) => refused,
+    };
+    let vectors = library::extend(&mut retry, Target::LinuxX64)?;
+    match compile(retry) {
+        Ok(image) => Ok(image),
+        Err(extended) if vectors => Err(extended),
+        Err(_) => Err(refused),
+    }
 }
 
 fn verify(

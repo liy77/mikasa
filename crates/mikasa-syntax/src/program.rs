@@ -42,6 +42,11 @@ pub struct ProgramError {
 /// Internal receiver marker for the checked scalar resource subset.
 pub const DROP_SELF_MARKER: &str = "<checked Drop receiver>";
 
+/// Prefix of the reserved first field that carries the type parameters of
+/// `class Name<A, B>`. Keeping them in a field leaves the serialized layout
+/// of [`Item::Class`] unchanged, and loaders specialize the class before use.
+pub const CLASS_GENERICS_MARKER: &str = "@class generics ";
+
 /// A function / method parameter: `name: Type`. A `self` / `&self` / `&mut
 /// self` receiver is captured as a param named `self` with no type.
 #[derive(serde::Serialize, serde::Deserialize, Debug, Clone, PartialEq)]
@@ -1623,6 +1628,19 @@ impl ItemParser {
         self.bump(); // class
         let name = self.expect_ident("class name");
         let mut members = Vec::new();
+        if self.native_async
+            && !self.managed
+            && self.nested_items == 0
+            && self.peek_val() == Some("<")
+        {
+            let open = self.cur_span();
+            let generics = self.collect_balanced_angles();
+            members.push(ClassMember::Field(Field {
+                name: format!("{CLASS_GENERICS_MARKER}{generics}"),
+                ty: None,
+                span: Span::merge(open, self.prev_end_span()),
+            }));
+        }
         if self.eat("{") {
             while let Some(v) = self.peek_val() {
                 if v == "}" {

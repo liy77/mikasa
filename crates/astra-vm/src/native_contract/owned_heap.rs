@@ -1588,7 +1588,9 @@ impl<'a> Lower<'a> {
                     }
                     if matches!(
                         name.as_str(),
-                        super::NATIVE_TEXT_FROM_BYTES | super::NATIVE_CSV_FROM_BYTES
+                        super::NATIVE_TEXT_FROM_BYTES
+                            | super::NATIVE_CSV_FROM_BYTES
+                            | super::NATIVE_TEXT_JOIN_BYTES
                     ) {
                         let [input] = args.as_mut_slice() else {
                             return Err(error(at, "invalid private native byte conversion arity"));

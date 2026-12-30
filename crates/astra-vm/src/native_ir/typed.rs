@@ -868,7 +868,20 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     }
                     if self.native_text && field == "to_string" && args.is_empty() {
                         // Native text is already immutable and owned by the image.
-                        return self.expect(base, T::Str, "to_string receiver");
+                        let value = self.expr(base)?;
+                        let helper = match value.ty {
+                            T::Int => Some(crate::native_contract::NATIVE_INT_TEXT),
+                            T::Bool => Some(crate::native_contract::NATIVE_BOOL_TEXT),
+                            _ => None,
+                        };
+                        if let Some(id) = helper.and_then(|name| self.layout.get(name)) {
+                            return Ok(Expr {
+                                ty: T::Str,
+                                kind: N::Call(id, vec![value]),
+                            });
+                        }
+                        value.ty.expect(T::Str, "to_string receiver")?;
+                        return Ok(value);
                     }
                     if matches!(field.as_str(), "byte_len" | "byte_at") {
                         let text = self.expect(base, T::Str, "UTF-8 receiver")?;
@@ -917,8 +930,12 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     let operation: Option<(&[Scalar], Scalar)> = match name.as_str() {
                         NATIVE_TEXT_PACK => Some((&[T::Str], T::Int)),
                         NATIVE_TEXT_UNPACK => Some((&[T::Int], T::Str)),
-                        NATIVE_TEXT_SLICE => Some((&[T::Str, T::Int, T::Int], T::Str)),
-                        NATIVE_TEXT_FROM_BYTES | NATIVE_CSV_FROM_BYTES => {
+                        NATIVE_TEXT_SLICE | crate::native_contract::NATIVE_TEXT_CUT => {
+                            Some((&[T::Str, T::Int, T::Int], T::Str))
+                        }
+                        NATIVE_TEXT_FROM_BYTES
+                        | NATIVE_CSV_FROM_BYTES
+                        | crate::native_contract::NATIVE_TEXT_JOIN_BYTES => {
                             Some((&[T::VecInt], T::Str))
                         }
                         NATIVE_FS_HOST_WINDOWS | NATIVE_FS_STATUS => Some((&[], T::Int)),
@@ -927,6 +944,9 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         NATIVE_FS_WRITE => Some((&[T::Str, T::Str], T::Int)),
                         NATIVE_FS_NAMES_LEN => Some((&[T::Int], T::Int)),
                         NATIVE_FS_NAMES_GET => Some((&[T::Int, T::Int], T::Str)),
+                        crate::native_contract::NATIVE_FS_OP => {
+                            Some((&[T::Int, T::Str, T::Str], T::Int))
+                        }
                         _ => crate::native_time::signature(name)
                             .or_else(|| crate::native_sync::signature(name))
                             .or_else(|| {

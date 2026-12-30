@@ -127,14 +127,19 @@ static int text_boundary(const char *text, int64_t size, int64_t at) {
     return at == size || ((unsigned char)text[at] & 0xc0) != 0x80;
 }
 
-const char *mikasa_rt_text_slice(const char *from, int64_t start, int64_t end) {
+const char *mikasa_rt_text_cut(const char *from, int64_t start, int64_t end) {
     int64_t size = text_size(from);
-    if (start < 0 || end < start || end > size || end - start > 65536 ||
+    if (start < 0 || end < start || end > size ||
         !text_boundary(from, size, start) || !text_boundary(from, size, end))
         stop("invalid internal UTF-8 slice");
     char *text = text_new(end - start);
     memcpy(text, from + start, (size_t)(end - start));
     return text;
+}
+
+const char *mikasa_rt_text_slice(const char *from, int64_t start, int64_t end) {
+    if (start >= 0 && end >= start && end - start > 65536) stop("invalid internal UTF-8 slice");
+    return mikasa_rt_text_cut(from, start, end);
 }
 
 /* Length of the valid UTF-8 sequence at `s`, or zero. */
@@ -649,6 +654,58 @@ int64_t mikasa_rt_fs_names_len(int64_t names) { return names ? listing.count : 0
 
 const char *mikasa_rt_fs_names_get(int64_t names, int64_t index) {
     return names && index >= 0 && index < listing.count ? listing.names[index] : no_text.bytes;
+}
+
+static int64_t fs_put(int fd, const char *bytes, int64_t size) {
+    while (size > 0) {
+        ssize_t n = write(fd, bytes, (size_t)size);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) return -1;
+        bytes += n;
+        size -= n;
+    }
+    return 0;
+}
+
+/* The closed operations of the classic fs API; -1 reports a failure. */
+int64_t mikasa_rt_fs_op(int64_t op, const char *path, const char *other) {
+    struct stat info;
+    if (!fs_path_ok(path)) return -1;
+    switch (op) {
+    case 0: case 1: case 2: case 3:
+        if ((op < 2 ? stat(path, &info) : lstat(path, &info)) != 0) return -1;
+        if (op & 1) return (int64_t)info.st_size;
+        return S_ISREG(info.st_mode) ? 1 : S_ISDIR(info.st_mode) ? 2 : 3;
+    case 4: case 5: {
+        int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | (op == 4 ? O_TRUNC : O_APPEND), 0666);
+        if (fd < 0) return -1;
+        int64_t done = fs_put(fd, other, text_size(other));
+        return close(fd) == 0 ? done : -1;
+    }
+    case 6: return mkdir(path, 0777) == 0 ? 0 : -1;
+    case 7: return unlink(path) == 0 ? 0 : -1;
+    case 8: return rmdir(path) == 0 ? 0 : -1;
+    case 9: return fs_path_ok(other) && rename(path, other) == 0 ? 0 : -1;
+    case 10: {
+        if (!fs_path_ok(other)) return -1;
+        int from = open(path, O_RDONLY | O_CLOEXEC);
+        if (from < 0) return -1;
+        if (fstat(from, &info) != 0 || !S_ISREG(info.st_mode)) return close(from), -1;
+        int to = open(other, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, info.st_mode & 0777);
+        if (to < 0) return close(from), -1;
+        char chunk[16384];
+        int64_t done = 0;
+        for (;;) {
+            ssize_t n = read(from, chunk, sizeof chunk);
+            if (n < 0 && errno == EINTR) continue;
+            if (n == 0) break;
+            if (n < 0 || fs_put(to, chunk, n) != 0) { done = -1; break; }
+        }
+        close(from);
+        return close(to) == 0 ? done : -1;
+    }
+    default: return -1;
+    }
 }
 
 /* ---- clocks */

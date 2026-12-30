@@ -61,10 +61,11 @@ um fragmento se a linha atravessar a próxima leitura. Veja
 
 ## I/O direto do sistema operacional (Linux e Windows)
 
-O PE nativo independente Windows x86-64 agora também aceita native_read,
-native_write, native_byte_get, native_byte_set, native_move e native_exit.
-A leitura usa stdin herdado; a seleção de argumentos e arquivos ainda é
-exclusiva do Linux. As novas APIs usam o mesmo banco de bytes verificado,
+O PE nativo independente Windows x86-64 aceita todas as operações da tabela
+acima, inclusive native_argc, native_arg_load e native_open_arg. Na partida,
+ele separa a linha de comando do Windows com as regras usuais de aspas e
+guarda os argumentos em UTF-8. Sem arquivo selecionado, a leitura usa stdin
+herdado. As novas APIs usam o mesmo banco de bytes verificado,
 sem transpilador Rust e sem expor ponteiros ou handles do sistema.
 
 | Operação | Resultado |

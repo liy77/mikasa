@@ -47,3 +47,7 @@ Generic calls accept `Vec<int>`, `Vec<bool>`, `Vec<Vec<int>>`, `Vec<Vec<bool>>`,
 See [generic_pair_vectors.mika](../../examples/mikasa/generic_pair_vectors.mika) for all four combinations, including `relay::<Table<T>>` inside another generic function.
 
 See the runnable [generic_aliases.mika](../../examples/mikasa/generic_aliases.mika) example. General inference, traits and arbitrary generic structs remain outside the shared subset; [phantom records](types.md#phantom-types-compile-time-identity-without-a-marker-field) are a special nominal subset. A transparent alias is not a new nominal type.
+
+## Generic classes
+
+`class Pair<A, B>` becomes one ordinary class per combination of type arguments in Astra. The arguments come from an annotation (`pair: Pair<int, string>`), from `Pair::new::<int, string>(...)` or from the constructor's arguments. They may be `int`, `bool`, `string`, `float` or a record. Declare the methods inside the class body and use the instance as a direct type or a reference to one. Each instance goes through the same checks as a hand-written class. See [generic-class.mika](../../examples/mikasa/generic-class.mika).

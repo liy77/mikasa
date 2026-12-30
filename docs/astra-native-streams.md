@@ -24,9 +24,10 @@ All arguments are `int`. These names denote backend operations, not VM libraries
 
 ## Direct-native operating-system I/O (Linux and Windows)
 
-The standalone Windows x86-64 PE now also accepts native_read, native_write,
-native_byte_get, native_byte_set, native_move and native_exit; reads are from
-inherited stdin (the argument/file selection operations are Linux-only).
+The standalone Windows x86-64 PE accepts every operation in the table above,
+including native_argc, native_arg_load and native_open_arg. At startup it
+splits the Windows command line with the usual quoting rules and stores the
+arguments as UTF-8. Without a selected file, reads come from inherited stdin.
 The new APIs below are named built-in operations on the same checked byte bank,
 not Rust-transpiled functions. No raw pointers or file/socket handles escape.
 

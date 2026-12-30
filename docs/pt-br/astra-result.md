@@ -8,7 +8,7 @@ Execute [o exemplo](../../examples/mikasa/result-propagation.mika) com `astra ru
 
 Um Result pode ser associado a uma nova variável local imutável e examinado com um braço `Ok(nome)` e outro `Err(nome)`, sem guardas. Use `_` para ignorar um conteúdo. Use match como instrução ou no retorno da função. No inicializador de um local ou no conteúdo de um construtor retornado, `?` pode aparecer em expressões aritméticas, comparações e operações booleanas: `return Ok(base() + read(a)? * read(b)?)`. Os operandos são avaliados uma vez, da esquerda para a direita. O erro pula os operandos restantes e faz a limpeza normal do escopo. Em `&&` e `||`, um operando ignorado não faz chamada nem propaga erro. Veja [a execução passo a passo](../../examples/mikasa/result-operands.mika). Para argumentos de funções, associe os valores intermediários a variáveis explícitas.
 
-No código verificado, parâmetros Result de funções comuns e conversões implícitas de erro continuam fora do subconjunto. Preserve os nomes do tipo embutido e dos construtores.
+No código verificado, conversões implícitas de erro continuam fora do subconjunto. Preserve os nomes do tipo embutido e dos construtores.
 
 ## Resultados aninhados
 
@@ -24,3 +24,7 @@ Os dois ramos aceitam registros, inclusive registros aninhados, como em `Result<
 Um vetor de inteiros pode ocupar diretamente qualquer ramo, inclusive os dois, como em `Result<Vec<int>,Vec<int>>`. O resultado possui o vetor ativo. Ao extrair o vetor com `match` ou `?`, você transfere a posse. Use um novo resultado para o próximo consumo.
 
 Veja o [exemplo de reserva com Fx](https://liy77.github.io/mikasa/docs/pt-br/native-effect/?effect=fx.record#effect-playground).
+
+## Parâmetros, testes e valores
+
+Uma função comum pode receber um parâmetro Result quando nenhum ramo possui um vetor, como em `func str show(r: Result<int,str>)`. O argumento precisa ter exatamente esse tipo: outro Result, `Ok(value)` ou `Err(reason)`. `is_ok()` e `is_err()` testam um Result. Um `match` cujos ramos produzem o mesmo tipo escalar pode inicializar uma variável local ou servir de argumento. Guarde o valor numa variável antes quando ele só for avaliado em alguns caminhos, como o lado direito de `&&`, ou na condição de um `while`. Veja [data_values.mika](../../examples/mikasa/data_values.mika).
