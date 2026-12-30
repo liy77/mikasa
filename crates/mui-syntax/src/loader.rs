@@ -129,20 +129,23 @@ pub fn load_with(
         for e in &doc.errors {
             warnings.push(format!("{}: {}", imp.path, e.message));
         }
-        // Register the requested names that this file actually defines.
+        // Move the requested view trees into the registry. Reverse order
+        // preserves the first declaration when a file repeats a view name.
         for name in &imp.names {
-            match doc.views.iter().find(|v| &v.name == name) {
-                Some(v) => {
-                    components.insert(name.clone(), v.clone());
-                }
-                None => warnings.push(format!("`{}` not found in {:?}", name, imp.path)),
+            if !doc.views.iter().any(|v| &v.name == name) {
+                warnings.push(format!("`{}` not found in {:?}", name, imp.path));
+            }
+        }
+        for view in doc.views.into_iter().rev() {
+            if imp.names.contains(&view.name) {
+                components.insert(view.name.clone(), view);
             }
         }
         // Follow this file's own imports (transitive), relative to its dir.
         if !already {
             let this_dir = dir_of(&resolved);
-            for nested in &doc.imports {
-                queue.push((this_dir.clone(), nested.clone(), None));
+            for nested in doc.imports {
+                queue.push((this_dir.clone(), nested, None));
             }
         }
     }
@@ -263,6 +266,18 @@ view Main() { Card() }
         assert!(loaded.component("Badge").is_some());
         assert!(loaded.component("score").is_none());
         assert_eq!(loaded.sources.len(), 4);
+    }
+
+    #[test]
+    fn imported_views_keep_first_declaration_and_requested_names_only() {
+        let source = r#"import { Card, Badge } from "./widgets.mui"
+view Main() { Card() }"#;
+        let widgets = "view Card(first: int) {} view Other() {} view Card() {} view Badge() {}";
+        let loaded = load_with(source, Path::new("main.mui"), &mut |_| Ok(widgets.into()));
+        assert_eq!(loaded.components.len(), 2);
+        assert_eq!(loaded.component("Card").unwrap().params[0].name, "first");
+        assert!(loaded.component("Badge").is_some());
+        assert!(loaded.component("Other").is_none());
     }
 
     #[test]
