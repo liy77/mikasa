@@ -93,7 +93,8 @@ test('HTTP chart recomputes the medians and rejects missing samples and historic
 });
 
 test('secure HTTP tables verify the server, protocol and all per-run executables',()=>{
-  const data=[1,2,3].map(n=>JSON.parse(read('docs/benchmarks/http'+n+'-2026-12-27.json')));
+  const data=['http1-2026-12-27','http2-2026-12-30','http3-2026-12-27'].map(n=>JSON.parse(read('docs/benchmarks/'+n+'.json')));
+  for(const old of ['http2-2026-12-27','http2-repeat-2026-12-30'])assert.throws(()=>renderHttpBenchmark(JSON.parse(read('docs/benchmarks/'+old+'.json'))),/Invalid HTTP receipt/);
   for(const pt of [false,true]){
     const html=renderHttpBenchmark(data,pt);
     for(const anchor of ['http-loopback','http2-loopback','http3-loopback'])assert.ok(html.includes('id="'+anchor+'"'));

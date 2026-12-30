@@ -19,7 +19,7 @@ tokio = { version = "1.52.3", features = ["io-util", "rt", "rt-multi-thread", "n
 bytes = "1"
 http-body = "1"
 hyper = { version = "1", features = ["client", "http1", "http2", "server"] }
-hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "service", "tokio"] }
 http-body-util = "0.1"
 
 h3 = { version = "0.0.8", optional = true }

@@ -120,7 +120,9 @@ The whole request has 30 seconds by default, connection, redirects and body incl
 
 ## Connections, streaming and side by side requests
 
-For synchronous HTTP/1.1 GET and HEAD requests without a body and with default settings, the client can drive Hyper directly on the calling thread. This path caches up to eight idle connections. HTTPS (HTTP/1.1, HTTP/2), proxies, gzip, uploads and enabled redirects use reqwest. After streaming or preconnecting, reads from the same origin prefer the shared connection. The shared idle reuse window is 55 seconds.
+For synchronous HTTP/1.1 GET and HEAD requests without a body and with default settings, the client can drive Hyper directly on the calling thread. This path caches up to eight idle connections. HTTP/1.1 over HTTPS, proxies, gzip, uploads and enabled redirects use reqwest. After streaming or preconnecting, reads from the same origin prefer the shared connection. The shared idle reuse window is 55 seconds.
+
+For synchronous GET and HEAD requests without a body over HTTPS with HTTP/2 required (`protocol(2)`), the VM and hosted AOT also drive Hyper directly on the calling thread. Each thread keeps up to eight connections for one set of trust settings and drops them after 15 idle seconds or after an error. Before reuse, the client checks whether the server closed the connection. A request moves to a new connection only when Hyper returns it unwritten. The receive window is fixed at 8 MiB per stream, and when the previous exchange ended less than 1 ms ago the client polls for up to 175 µs before parking the thread. Cleartext HTTP/2, negotiated versions, HTTP/1.1 over HTTPS, proxies, gzip, uploads and enabled redirects use reqwest.
 
 During bursts of synchronous GET or HEAD requests, the direct transport can poll for up to 96 µs before parking the thread. This trades extra CPU time for latency. It only applies when the previous reply took less than 250 µs and the connection was used less than 1 ms ago. Native AOT with services sends only scalar arguments for operations that need no byte bank, including operation 679 for `HttpRequest.send_checked`.
 

@@ -1,0 +1,173 @@
+{
+  "reference_only": true,
+  "reference_reason": "Earlier revision, superseded by native-aot-coverage-2026-12-30.json.",
+  "schema": "mikasa-aot-coverage/1",
+  "date": "2026-12-30",
+  "revision": "4fad32366b0fb4ebebccf8a54602431cdaa8766d",
+  "platform": "Windows AMD64",
+  "command": "mikasa build <example> -o <tmp>",
+  "selection": "examples/**/*.mika declaring func main",
+  "compiler": {
+    "bytes": 139108352,
+    "sha256": "b8b301741717302309ddab112ab1dbcc1a8782cada10251d24875ad55c521944",
+    "flags": "cargo build -p mikasa (dev profile, unstripped)"
+  },
+  "total": 269,
+  "ok": 238,
+  "rejected": 31,
+  "groups": [
+    {
+      "error": "mikasa: Astra direct native, JIT and checked ownership do not support the `http_guarded` host library; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/cli-reference/guarded.mika",
+        "examples/mikasa/guarded-http.mika",
+        "examples/mikasa/stdlib-http-guarded.mika"
+      ]
+    },
+    {
+      "error": "mikasa: pqc is not supported by the direct native or JIT backend; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/ml-kem-768-hosted-aot.mika",
+        "examples/mikasa/ml-kem-768-jit.mika",
+        "examples/mikasa/ml-kem-768.mika"
+      ]
+    },
+    {
+      "error": "mikasa: Rust native adapter not prepared for this target: \\\\?\\C:\\Users\\hcsbr\\Projects\\mikasa\\examples\\native\\rust-imports\\helper.rs; run `mikasa rust bind \"\\\\\\\\?\\\\C:\\\\Users\\\\hcsbr\\\\Projects\\\\mikasa\\\\examples\\\\native\\\\rust-imports\\\\helper.rs\" --trust` from the project root; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/native/rust-imports/main.mika",
+        "examples/native/rust-imports/namespace.mika"
+      ]
+    },
+    {
+      "error": "mikasa: fs host library: direct native does not support `read`; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/dev-tools/services.mika",
+        "examples/mikasa/fs.mika"
+      ]
+    },
+    {
+      "error": "mikasa: native contract @ 0..6: named value requires a matching parameter, local or match; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/contracts-combined.mika",
+        "examples/mikasa/contracts-old-field.mika"
+      ]
+    },
+    {
+      "error": "mikasa: <file>: 431..436: await requires import { Task } from @async; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/async.mika"
+      ]
+    },
+    {
+      "error": "mikasa: <file>: needs @ 4065..4095: cannot verify `main` via `main`: unknown or opaque call `native_argc`; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/native/grep.mika"
+      ]
+    },
+    {
+      "error": "mikasa: <file>: needs @ 442..468: cannot verify `main` via `main`: unknown or opaque call `native_argc`; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/native/zlib_filter.mika"
+      ]
+    },
+    {
+      "error": "mikasa: <file>: needs @ 558..588: cannot verify `main` via `main`: unknown or opaque call `native_argc`; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/native/base64.mika"
+      ]
+    },
+    {
+      "error": "mikasa: <file>: sintaxe @ 104..105: unexpected token `<` in expression; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/generic-class.mika"
+      ]
+    },
+    {
+      "error": "mikasa: <file>: sintaxe @ 158..164: Mikasa built-in library `math` must be imported with `@`; use `from @math`; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/multifile/app.mika"
+      ]
+    },
+    {
+      "error": "mikasa: <file>: sintaxe @ 660..666: Mikasa built-in library `math` must be imported with `@`; use `from @math`; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/rust-interop/main.mika"
+      ]
+    },
+    {
+      "error": "mikasa: @cargo/libm: native adapter for windows-x86_64 not installed; explicitly build a trusted Cargo C-ABI adapter first; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/native/cargo-libm/main.mika"
+      ]
+    },
+    {
+      "error": "mikasa: Rust native adapter not prepared for this target: \\\\?\\C:\\Users\\hcsbr\\Projects\\mikasa\\examples\\cli-reference\\helper.rs; run `mikasa rust bind \"\\\\\\\\?\\\\C:\\\\Users\\\\hcsbr\\\\Projects\\\\mikasa\\\\examples\\\\cli-reference\\\\helper.rs\" --trust` from the project root; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/cli-reference/rust-main.mika"
+      ]
+    },
+    {
+      "error": "mikasa: Rust native adapter not prepared for this target: \\\\?\\C:\\Users\\hcsbr\\Projects\\mikasa\\examples\\mikasa\\rust-interop-cargo\\bridge\\Cargo.toml; run `mikasa rust bind \"\\\\\\\\?\\\\C:\\\\Users\\\\hcsbr\\\\Projects\\\\mikasa\\\\examples\\\\mikasa\\\\rust-interop-cargo\\\\bridge\\\\Cargo.toml\" --trust` from the project root; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/rust-interop-cargo/main.mika"
+      ]
+    },
+    {
+      "error": "mikasa: Rust native adapter not prepared for this target: \\\\?\\C:\\Users\\hcsbr\\Projects\\mikasa\\examples\\mikasa\\rust-interop-wasm\\mathwasm.rs; run `mikasa rust bind \"\\\\\\\\?\\\\C:\\\\Users\\\\hcsbr\\\\Projects\\\\mikasa\\\\examples\\\\mikasa\\\\rust-interop-wasm\\\\mathwasm.rs\" --trust` from the project root; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/rust-interop-wasm/main.mika"
+      ]
+    },
+    {
+      "error": "mikasa: Rust native adapter not prepared for this target: \\\\?\\C:\\Users\\hcsbr\\Projects\\mikasa\\examples\\mikasa\\rust-interop-wasm\\numbers.rs; run `mikasa rust bind \"\\\\\\\\?\\\\C:\\\\Users\\\\hcsbr\\\\Projects\\\\mikasa\\\\examples\\\\mikasa\\\\rust-interop-wasm\\\\numbers.rs\" --trust` from the project root; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/rust-interop-wasm/sieve.mika"
+      ]
+    },
+    {
+      "error": "mikasa: csv_text standalone @ 3170..3175: parse must be consumed by a local .unwrap() binding or an Ok/Err match; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/data_values.mika"
+      ]
+    },
+    {
+      "error": "mikasa: in `main`: function tail requires Unit, got Int; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/native/uikit_menu.mika"
+      ]
+    },
+    {
+      "error": "mikasa: json host library: direct native does not support `json_members`; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/astra-utilities.mika"
+      ]
+    },
+    {
+      "error": "mikasa: native contract @ 10964..10973: unsupported expression in checked named ADT program; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/stdlib-legacy.mika"
+      ]
+    },
+    {
+      "error": "mikasa: native contract @ 1100..1104: unsupported expression in checked named ADT program; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/native/managed.mika"
+      ]
+    },
+    {
+      "error": "mikasa: native contract @ 630..853: unsupported native expression; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/portable-fs.mika"
+      ]
+    },
+    {
+      "error": "mikasa: this `atomic` import requires the Mikasa Rust backend; Native, VM and JIT accept named atomic bank functions; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/atomic-sync.mika"
+      ]
+    }
+  ],
+  "executable_size": "not applicable",
+  "note": "Compile-only measurement. Executable size of the generated programs: not applicable. The compiler field identifies the host tool used. A successful build includes programs that need host services at run time."
+}

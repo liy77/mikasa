@@ -1,4 +1,4 @@
-//! Synchronous, bodyless HTTP/1 requests. Drive Hyper on the caller's thread:
+//! Synchronous, bodyless HTTP/1 and HTTP/2 requests. Drive Hyper on the caller's thread:
 //! no stream task, channel, or thread wakeup per response frame. A connection
 //! always stays with the runtime that owns its socket.
 use super::*;
@@ -312,13 +312,293 @@ pub(super) fn send(q: &HttpRequest, hosted: bool) -> Option<HttpResponse> {
 struct SecureDriver {
     setup: Setup,
     io: tokio::runtime::Runtime,
-    client: Option<reqwest::Client>,
+    h2: Option<H2Driver>,
     quic: super::quic_client::Cache,
     last: Instant,
 }
 thread_local! {
     static SECURE: std::cell::RefCell<Option<SecureDriver>> = const { std::cell::RefCell::new(None) };
 }
+
+type H2Sender = hyper::client::conn::http2::SendRequest<Empty<Bytes>>;
+type H2Task = Pin<Box<dyn Future<Output = ()> + Send>>;
+
+/// The tasks of one HTTP/2 connection, polled together with the exchange that uses it.
+#[derive(Clone, Default)]
+struct H2Tasks(Arc<Mutex<Vec<H2Task>>>);
+
+impl<F: Future<Output = ()> + Send + 'static> hyper::rt::Executor<F> for H2Tasks {
+    fn execute(&self, task: F) {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(Box::pin(task));
+    }
+}
+
+impl H2Tasks {
+    /// Polls every task once and tells whether any of them ended.
+    fn drive(&self, cx: &mut Context<'_>) -> bool {
+        let take = || std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()));
+        let mut tasks = take();
+        let before = tasks.len();
+        tasks.retain_mut(|task| task.as_mut().poll(cx).is_pending());
+        let ended = tasks.len() < before;
+        tasks.append(&mut take());
+        *self.0.lock().unwrap_or_else(|e| e.into_inner()) = tasks;
+        ended
+    }
+}
+
+struct H2Lane {
+    authority: Authority,
+    sender: H2Sender,
+    tasks: H2Tasks,
+}
+
+/// HTTP/2 connections that one synchronous thread drives through Hyper. It belongs to a
+/// single `Setup`, so connections never cross trust settings.
+struct H2Driver {
+    tcp: hyper_util::service::TowerToHyperService<HttpConnector>,
+    tls: tokio_rustls::TlsConnector,
+    /// The most recently used connection is the last one.
+    open: Vec<H2Lane>,
+}
+
+fn h2_error(error: hyper::Error) -> i64 {
+    nested_error(&error, 16).unwrap_or(HTTP_ERROR)
+}
+
+/// Lets the runtime collect what reached the sockets while it was not running.
+async fn refresh_io() {
+    let mut waited = false;
+    poll_fn(|cx| {
+        if std::mem::replace(&mut waited, true) {
+            Poll::Ready(())
+        } else {
+            cx.waker().wake_by_ref();
+            Poll::Pending
+        }
+    })
+    .await
+}
+
+impl H2Driver {
+    fn new(setup: &Setup) -> Result<Self, i64> {
+        // The same socket behavior as the shared reqwest client.
+        let mut tcp = HttpConnector::new();
+        tcp.enforce_http(false);
+        tcp.set_nodelay(true);
+        tcp.set_keepalive(Some(Duration::from_secs(15)));
+        tcp.set_keepalive_interval(Some(Duration::from_secs(15)));
+        tcp.set_keepalive_retries(Some(3));
+        #[cfg(any(target_os = "android", target_os = "fuchsia", target_os = "linux"))]
+        tcp.set_tcp_user_timeout(Some(Duration::from_secs(30)));
+        Ok(Self {
+            tcp: hyper_util::service::TowerToHyperService::new(tcp),
+            tls: tokio_rustls::TlsConnector::from(Arc::new(tls_config(setup)?)),
+            open: Vec::new(),
+        })
+    }
+
+    async fn connect(&self, uri: &Uri, authority: &Authority) -> Result<H2Lane, i64> {
+        use hyper::service::Service;
+        let host = uri.host().ok_or(INVALID)?.trim_matches(['[', ']']);
+        let name = rustls::pki_types::ServerName::try_from(host.to_owned()).map_err(|_| INVALID)?;
+        let opening = async {
+            let tcp = self
+                .tcp
+                .call(uri.clone())
+                .await
+                .map_err(|e| nested_error(&e, 16).unwrap_or(HTTP_ERROR))?
+                .into_inner();
+            // Only h2 is offered and only h2 is spoken, as with reqwest's prior knowledge.
+            let tls = self
+                .tls
+                .connect(name, tcp)
+                .await
+                .map_err(|e| nested_error(&e, 16).unwrap_or(TLS_ERROR))?;
+            let tasks = H2Tasks::default();
+            // Fixed windows: the adaptive one starts at 64 KiB and probes with pings.
+            // This path holds the whole body anyway, so a wide window costs no extra memory.
+            let (sender, connection) = hyper::client::conn::http2::Builder::new(tasks.clone())
+                .initial_stream_window_size(H2_WINDOW)
+                .initial_connection_window_size(H2_WINDOW * 2)
+                .handshake(hyper_util::rt::TokioIo::new(tls))
+                .await
+                .map_err(h2_error)?;
+            hyper::rt::Executor::execute(&tasks, async move {
+                let _ = connection.await;
+            });
+            Ok(H2Lane {
+                authority: authority.clone(),
+                sender,
+                tasks,
+            })
+        };
+        tokio::time::timeout(CONNECT, opening)
+            .await
+            .map_err(|_| TIMEOUT)?
+    }
+
+    /// Moves a live connection to `uri` to the end and tells whether it was reused.
+    async fn reach(&mut self, uri: &Uri) -> Result<bool, i64> {
+        let authority = uri.authority().ok_or(INVALID)?;
+        if let Some(i) = self.open.iter().position(|l| l.authority == *authority) {
+            // A server may have closed the connection since the last reply.
+            refresh_io().await;
+            let lane = &self.open[i];
+            let ended = poll_fn(|cx| Poll::Ready(lane.tasks.drive(cx))).await;
+            if ended || lane.sender.is_closed() {
+                self.open.remove(i);
+            } else {
+                self.open[i..].rotate_left(1);
+                return Ok(true);
+            }
+        }
+        let lane = self.connect(uri, authority).await?;
+        if self.open.len() == MAX_DRIVERS {
+            self.open.remove(0);
+        }
+        self.open.push(lane);
+        Ok(false)
+    }
+
+    async fn exchange(
+        &mut self,
+        q: &HttpRequest,
+        url: &Url,
+        uri: &Uri,
+    ) -> Result<HttpResponse, i64> {
+        let reused = self.reach(uri).await?;
+        let mut request = Request::new(Empty::new());
+        *request.uri_mut() = uri.clone();
+        *request.method_mut() = q.method.clone();
+        *request.version_mut() = hyper::Version::HTTP_2;
+        request.headers_mut().clone_from(&q.headers);
+        request
+            .headers_mut()
+            .entry("accept")
+            .or_insert(HeaderValue::from_static("*/*"));
+        let lane = self.open.last_mut().ok_or(FAIL)?;
+        match drive(
+            &lane.tasks,
+            receive(lane.sender.try_send_request(request), q, url),
+        )
+        .await
+        {
+            H2Outcome::Unsent(request) if reused => {
+                self.open.pop();
+                self.reach(uri).await?;
+                let lane = self.open.last_mut().ok_or(FAIL)?;
+                match drive(
+                    &lane.tasks,
+                    receive(lane.sender.try_send_request(request), q, url),
+                )
+                .await
+                {
+                    H2Outcome::Done(outcome) => outcome,
+                    H2Outcome::Unsent(_) => Err(HTTP_ERROR),
+                }
+            }
+            H2Outcome::Unsent(_) => Err(HTTP_ERROR),
+            H2Outcome::Done(outcome) => outcome,
+        }
+    }
+}
+
+/// Runs `work` and the tasks of its connection in the same poll.
+async fn drive<T>(tasks: &H2Tasks, work: impl Future<Output = T>) -> T {
+    let mut work = std::pin::pin!(work);
+    poll_fn(|cx| {
+        let value = work.as_mut().poll(cx);
+        if value.is_ready() {
+            return value;
+        }
+        tasks.drive(cx);
+        work.as_mut().poll(cx)
+    })
+    .await
+}
+
+enum H2Outcome {
+    Done(Result<HttpResponse, i64>),
+    /// A request that Hyper handed back without writing it.
+    Unsent(Request<Empty<Bytes>>),
+}
+
+async fn receive(
+    sent: impl Future<
+        Output = Result<
+            hyper::Response<hyper::body::Incoming>,
+            hyper::client::conn::TrySendError<Request<Empty<Bytes>>>,
+        >,
+    >,
+    q: &HttpRequest,
+    url: &Url,
+) -> H2Outcome {
+    let response = match sent.await {
+        Ok(response) => response,
+        // Only an unwritten request may go again. Anything else is final.
+        Err(mut error) => match error.take_message() {
+            Some(request) => return H2Outcome::Unsent(request),
+            None => return H2Outcome::Done(Err(h2_error(error.into_error()))),
+        },
+    };
+    H2Outcome::Done(collect(response, q, url).await)
+}
+
+async fn collect(
+    response: hyper::Response<hyper::body::Incoming>,
+    q: &HttpRequest,
+    url: &Url,
+) -> Result<HttpResponse, i64> {
+    let (parts, mut incoming) = response.into_parts();
+    if parts.version != hyper::Version::HTTP_2 {
+        return Err(HTTP_ERROR);
+    }
+    let length = incoming.size_hint().exact();
+    if length.is_some_and(|n| n > q.limit as u64) {
+        return Err(TOO_LARGE);
+    }
+    let mut body = Vec::with_capacity(length.unwrap_or(0).min(1 << 20) as usize);
+    while let Some(frame) = incoming.frame().await {
+        let Ok(chunk) = frame.map_err(h2_error)?.into_data() else {
+            continue;
+        };
+        if chunk.len() > q.limit.saturating_sub(body.len()) {
+            return Err(TOO_LARGE);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(HttpResponse {
+        head: Head {
+            protocol: 2,
+            status: i64::from(parts.status.as_u16()),
+            length,
+            url: url.as_str().to_owned(),
+            headers: parts.headers,
+        },
+        body: body.into(),
+        ..Default::default()
+    })
+}
+
+/// Bytes an HTTP/2 server may send ahead on one buffered exchange.
+const H2_WINDOW: u32 = 8 << 20;
+
+/// Whether a direct HTTP/2 connection to `authority` is open on this thread.
+#[cfg(test)]
+pub(super) fn h2_open(authority: &str) -> bool {
+    SECURE.with(|cache| {
+        cache
+            .borrow()
+            .as_ref()
+            .and_then(|d| d.h2.as_ref())
+            .is_some_and(|h| h.open.iter().any(|l| l.authority.as_str() == authority))
+    })
+}
+
 pub(super) fn buffered(q: &HttpRequest) -> Option<HttpResponse> {
     // A previous stream or preconnect already owns a live background driver.
     if q.setup.protocol == 3 && q.quic.lock().ok()?.is_some() {
@@ -337,6 +617,15 @@ pub(super) fn buffered(q: &HttpRequest) -> Option<HttpResponse> {
         return None;
     }
     let url = q.url.as_ref()?;
+    let target = if q.setup.protocol == 2 {
+        // Cleartext HTTP/2 keeps the shared client.
+        if url.scheme() != "https" {
+            return None;
+        }
+        Some(uri(q)?)
+    } else {
+        None
+    };
     SECURE.with(|cache| {
         let mut slot = cache.try_borrow_mut().ok()?;
         if slot
@@ -348,15 +637,15 @@ pub(super) fn buffered(q: &HttpRequest) -> Option<HttpResponse> {
                 .enable_all()
                 .build()
                 .ok()?;
-            let client = if q.setup.protocol == 2 {
-                Some(build_client(&q.setup).ok()?)
+            let h2 = if target.is_some() {
+                Some(H2Driver::new(&q.setup).ok()?)
             } else {
                 None
             };
             *slot = Some(SecureDriver {
                 setup: q.setup.clone(),
                 io,
-                client,
+                h2,
                 quic: Default::default(),
                 last: Instant::now(),
             });
@@ -366,40 +655,13 @@ pub(super) fn buffered(q: &HttpRequest) -> Option<HttpResponse> {
         let burst = driver.last.elapsed() < Duration::from_millis(1);
         let outcome = driver.io.block_on(async {
             let mut run = std::pin::pin!(async {
-                if let Some(client) = &driver.client {
-                    let mut request = client
-                        .request(q.method.clone(), url.clone())
-                        .headers(q.headers.clone());
-                    if let Some(most) = q.timeout {
-                        request = request.timeout(most);
+                if let (Some(h2), Some(target)) = (driver.h2.as_mut(), target) {
+                    match q.timeout {
+                        Some(most) => tokio::time::timeout(most, h2.exchange(q, url, target))
+                            .await
+                            .unwrap_or(Err(TIMEOUT)),
+                        None => h2.exchange(q, url, target).await,
                     }
-                    let mut response = request.send().await.map_err(reqwest_error)?;
-                    if response.version() != hyper::Version::HTTP_2 {
-                        return Err(HTTP_ERROR);
-                    }
-                    let length = response.content_length();
-                    if length.is_some_and(|n| n > q.limit as u64) {
-                        return Err(TOO_LARGE);
-                    }
-                    let head = Head {
-                        protocol: 2,
-                        status: i64::from(response.status().as_u16()),
-                        length,
-                        url: response.url().as_str().to_owned(),
-                        headers: std::mem::take(response.headers_mut()),
-                    };
-                    let mut body = Vec::with_capacity(length.unwrap_or(0).min(1 << 20) as usize);
-                    while let Some(chunk) = response.chunk().await.map_err(reqwest_error)? {
-                        if chunk.len() > q.limit.saturating_sub(body.len()) {
-                            return Err(TOO_LARGE);
-                        }
-                        body.extend_from_slice(&chunk);
-                    }
-                    Ok(HttpResponse {
-                        head,
-                        body: body.into(),
-                        ..Default::default()
-                    })
                 } else {
                     let mut request = q.clone();
                     request.quic = driver.quic.clone();

@@ -6320,7 +6320,7 @@ impl Parser {
                 "bytes@1",
                 "http-body@1",
                 "hyper@1+client+http1+http2+server",
-                "hyper-util@0.1+client-legacy+http1+tokio",
+                "hyper-util@0.1+client-legacy+http1+service+tokio",
                 "http-body-util@0.1",
                 "h3@0.0.8",
                 "h3-quinn@0.0.10",

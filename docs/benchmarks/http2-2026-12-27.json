@@ -1,4 +1,5 @@
 {
+  "reference_only": true,
   "protocol": 2,
   "revision": "fdaa78de38127a23024e41e0bd3c214c315a98a9",
   "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.43",

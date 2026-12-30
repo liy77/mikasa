@@ -29,6 +29,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - `@http`: connection reuse, HTTP/2, `start`/`wait`/`read_line` for streamed and side by side requests, `download`, `body_file`, `append_body`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connect_ahead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
 
 ### Changed
+- Buffered HTTP/2 GET and HEAD requests over HTTPS in the VM and hosted AOT go through Hyper directly on the calling thread. `scripts/benchmarks/http/profiler.py` and `compare.py` profile and compare builds. See [HTTP connections](docs/en/native_services_http.md).
 - `--no-default-features` now also leaves out the optional services. Use `--no-default-features --features services` to leave out only the JIT.
 - Module aliases are read with a dot: `import fs from @fs` gives `fs.exists(path)`. `fs::exists` is an error, and `mikasa-lsp` offers the fix. See [module access](docs/en/module-visibility.md#module-access).
 - `func name(...) -> T` and `let name: T = value` are errors in `mikasa check`, the editor and every backend, and the message gives the line to write: `func T name(...)`, `name: T = value`. `fn` and the arrows inside types are as before.

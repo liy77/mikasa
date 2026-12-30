@@ -647,3 +647,269 @@ fn http3_uses_the_socks_udp_association() {
         .unwrap();
     peer.join().unwrap();
 }
+
+/// Body of the HTTP/2 test server: pieces without a declared length, then an optional failure.
+struct Pieces {
+    left: usize,
+    fail: bool,
+    waited: bool,
+}
+
+impl http_body::Body for Pieces {
+    type Data = Bytes;
+    type Error = std::io::Error;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, std::io::Error>>> {
+        if self.left > 0 {
+            self.left -= 1;
+            return Poll::Ready(Some(Ok(Frame::data(Bytes::from_static(b"piece")))));
+        }
+        if !self.fail {
+            return Poll::Ready(None);
+        }
+        if !self.waited {
+            self.waited = true;
+            cx.waker().wake_by_ref();
+            return Poll::Pending;
+        }
+        Poll::Ready(Some(Err(std::io::Error::other("cut"))))
+    }
+}
+
+struct H2Server {
+    at: String,
+    connections: Arc<AtomicUsize>,
+    requests: Arc<AtomicUsize>,
+    close: Arc<tokio::sync::Notify>,
+}
+
+impl H2Server {
+    fn start() -> Self {
+        use http_body_util::{BodyExt, Full};
+        let mut config = test_server_config();
+        config.alpn_protocols = vec![b"h2".to_vec()];
+        let acceptor = tokio_rustls::TlsAcceptor::from(Arc::new(config));
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let server = Self {
+            at: listener.local_addr().unwrap().to_string(),
+            connections: Default::default(),
+            requests: Default::default(),
+            close: Default::default(),
+        };
+        let (connections, requests, close) = (
+            server.connections.clone(),
+            server.requests.clone(),
+            server.close.clone(),
+        );
+        let io = runtime().unwrap();
+        let _guard = io.enter();
+        let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+        io.spawn(async move {
+            while let Ok((socket, _)) = listener.accept().await {
+                let id = connections.fetch_add(1, Ordering::SeqCst) + 1;
+                let (acceptor, requests, close) =
+                    (acceptor.clone(), requests.clone(), close.clone());
+                tokio::spawn(async move {
+                    let Ok(tls) = acceptor.accept(socket).await else {
+                        return;
+                    };
+                    let service = hyper::service::service_fn(
+                        move |request: hyper::Request<hyper::body::Incoming>| {
+                            requests.fetch_add(1, Ordering::SeqCst);
+                            async move {
+                                let header = |name: &str| {
+                                    request
+                                        .headers()
+                                        .get(name)
+                                        .map_or("-".to_owned(), |v| v.to_str().unwrap().to_owned())
+                                };
+                                let whole = |data: Vec<u8>| {
+                                    Full::new(Bytes::from(data))
+                                        .map_err(|never| match never {})
+                                        .boxed()
+                                };
+                                let pieces = |fail| {
+                                    Pieces {
+                                        left: 4,
+                                        fail,
+                                        waited: false,
+                                    }
+                                    .boxed()
+                                };
+                                let reply = hyper::Response::builder().header("x-connection", id);
+                                let reply = match request.uri().path() {
+                                    "/echo" if request.method() == Method::HEAD => {
+                                        reply.header("content-length", 5).body(whole(Vec::new()))
+                                    }
+                                    "/echo" => reply.body(whole(
+                                        format!(
+                                            "{} {} {} {}",
+                                            request.method(),
+                                            request.uri(),
+                                            header("accept"),
+                                            header("x-key")
+                                        )
+                                        .into_bytes(),
+                                    )),
+                                    "/large" => reply.body(whole(vec![7; 3 << 20])),
+                                    "/pieces" => reply.body(pieces(false)),
+                                    "/cut" => reply.body(pieces(true)),
+                                    "/moved" => reply
+                                        .status(302)
+                                        .header("location", "/echo")
+                                        .body(whole(Vec::new())),
+                                    "/silent" => std::future::pending().await,
+                                    _ => reply.status(404).body(whole(b"none".to_vec())),
+                                };
+                                reply
+                            }
+                        },
+                    );
+                    let connection = hyper::server::conn::http2::Builder::new(
+                        hyper_util::rt::TokioExecutor::new(),
+                    )
+                    .serve_connection(hyper_util::rt::TokioIo::new(tls), service);
+                    let mut connection = std::pin::pin!(connection);
+                    tokio::select! {
+                        _ = &mut connection => {}
+                        _ = close.notified() => {
+                            connection.as_mut().graceful_shutdown();
+                            let _ = connection.await;
+                        }
+                    }
+                });
+            }
+        });
+        server
+    }
+
+    fn request(&self, method: &str, path: &str) -> HttpRequest {
+        let mut request = HttpRequest::create(method, &format!("https://{}{path}", self.at));
+        assert_eq!(request.protocol(2), 0);
+        assert_eq!(request.timeout(10_000), 0);
+        let root = include_bytes!("../../astra-vm/src/native_services/test_tls/ca.der");
+        assert_eq!(request.add_root(root), 0);
+        request
+    }
+}
+
+#[test]
+fn direct_http2_matches_the_shared_client() {
+    let server = H2Server::start();
+    for (method, path) in [
+        ("GET", "/echo?a=1"),
+        ("HEAD", "/echo"),
+        ("GET", "/large"),
+        ("GET", "/pieces"),
+        ("GET", "/moved"),
+        ("GET", "/missing"),
+    ] {
+        let mut q = server.request(method, path);
+        assert_eq!(q.header("x-key", "k"), 0);
+        let direct = direct::buffered(&q).expect("direct path");
+        assert!(direct.status() > 0, "{method} {path}: {}", direct.status());
+        assert!(direct::h2_open(&server.at));
+        let shared = q.send();
+        assert_eq!(direct.status(), shared.status(), "{path}");
+        assert_eq!(direct.protocol(), 2);
+        assert_eq!(direct.final_url(), shared.final_url());
+        assert_eq!(direct.head.length, shared.head.length, "{path}");
+        assert_eq!(direct.header("location"), shared.header("location"));
+        assert!(direct.bytes() == shared.bytes(), "{path}");
+    }
+    let mut q = server.request("GET", "/echo");
+    assert_eq!(q.header("accept", "text/plain"), 0);
+    assert_eq!(
+        q.send_hosted().text(),
+        format!("GET https://{}/echo text/plain -", server.at)
+    );
+}
+
+#[test]
+fn direct_http2_reuses_and_replaces_connections() {
+    let (one, two) = (H2Server::start(), H2Server::start());
+    let (a, b) = (one.request("GET", "/echo"), two.request("GET", "/echo"));
+    for _ in 0..3 {
+        assert_eq!(a.send_hosted().header("x-connection"), Some("1"));
+        assert_eq!(b.send_hosted().header("x-connection"), Some("1"));
+    }
+    assert_eq!(one.connections.load(Ordering::SeqCst), 1);
+    // The server says goodbye while the client is idle.
+    one.close.notify_one();
+    std::thread::sleep(Duration::from_millis(300));
+    let again = a.send_hosted();
+    assert_eq!(again.status(), 200);
+    assert_eq!(again.header("x-connection"), Some("2"));
+    assert_eq!(one.requests.load(Ordering::SeqCst), 4);
+}
+
+#[test]
+fn direct_http2_keeps_trust_limits_and_deadlines() {
+    let server = H2Server::start();
+    assert!(server.request("GET", "/echo").send_hosted().ok());
+    // An open connection is not lent to a request that trusts other roots.
+    let mut stranger = HttpRequest::get(&format!("https://{}/echo", server.at));
+    assert_eq!(stranger.protocol(2), 0);
+    assert_eq!(stranger.send_hosted().status(), TLS_ERROR);
+    assert_eq!(stranger.send().status(), TLS_ERROR);
+    assert_eq!(server.requests.load(Ordering::SeqCst), 1);
+
+    for (path, limit) in [("/large", 1000), ("/pieces", 12)] {
+        let mut q = server.request("GET", path);
+        q.limit(limit);
+        let failed = q.send_hosted();
+        assert_eq!(failed.status(), TOO_LARGE);
+        assert!(failed.bytes().is_empty());
+        assert!(!direct::h2_open(&server.at));
+    }
+    let mut q = server.request("GET", "/pieces");
+    q.limit(20);
+    assert_eq!(q.send_hosted().body_length(), 20);
+
+    let before = server.requests.load(Ordering::SeqCst);
+    let cut = server.request("GET", "/cut").send_hosted();
+    assert!(cut.status() < 0);
+    assert!(cut.bytes().is_empty());
+    assert_eq!(server.requests.load(Ordering::SeqCst), before + 1);
+
+    let mut q = server.request("GET", "/silent");
+    q.timeout(200);
+    assert_eq!(q.send_hosted().status(), TIMEOUT);
+    assert!(server.request("GET", "/echo").send_hosted().ok());
+
+    let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = closed.local_addr().unwrap();
+    drop(closed);
+    let mut q = server.request("GET", "/");
+    assert_eq!(q.address("GET", &format!("https://{at}/")), 0);
+    assert_eq!(q.send_hosted().status(), REFUSED);
+}
+
+#[test]
+fn direct_http2_leaves_other_requests_to_the_shared_client() {
+    let server = H2Server::start();
+    let q = server.request("GET", "/echo");
+    runtime().unwrap().block_on(async {
+        assert!(direct::buffered(&q).is_none());
+    });
+    let changes: [fn(&mut HttpRequest) -> i64; 6] = [
+        |q| q.redirects(1),
+        |q| q.compressed(),
+        |q| q.proxy(""),
+        |q| q.body_text("payload"),
+        |q| q.address("POST", "https://127.0.0.1:9/"),
+        |q| q.address("GET", "http://127.0.0.1:9/"),
+    ];
+    for change in changes {
+        let mut other = q.clone();
+        assert_eq!(change(&mut other), 0);
+        assert!(direct::buffered(&other).is_none());
+    }
+    let mut follow = server.request("GET", "/moved");
+    assert_eq!(follow.redirects(1), 0);
+    assert_eq!(follow.send_hosted().status(), 200);
+}

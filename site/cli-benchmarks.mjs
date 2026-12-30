@@ -275,7 +275,7 @@ export function validateGrepVerification(primary,confirmation,variants){
 const variantTitles={
  'small-mixed':['Small file · mixed','Arquivo pequeno · misto'],'small-sparse':['Small file · sparse','Arquivo pequeno · esparso'],'small-no-match':['Small file · no matches','Arquivo pequeno · sem correspondências'],'small-dense':['Small file · dense','Arquivo pequeno · denso'],'large-mixed':['Large file · mixed','Arquivo grande · misto'],'large-no-match':['Large file · no matches','Arquivo grande · sem correspondências'],dense:['Dense matches','Correspondências densas'],sparse:['Sparse matches','Correspondências esparsas'],'no-match':['No matches','Sem correspondências'],'shift-to-dense':['Sparse → dense','Esparso → denso'],'shift-to-sparse':['Dense → sparse','Denso → esparso'],'variable-length':['Variable record length','Registros de tamanho variável'],'stdin-mixed':['Standard input · mixed','Entrada padrão (stdin) · mista']
 };
-const httpReceipts=['http1-2026-12-27.json','http2-2026-12-27.json','http3-2026-12-27.json'];
+const httpReceipts=['http1-2026-12-27.json','http2-2026-12-30.json','http3-2026-12-27.json'];
 export function renderHttpBenchmark(data,pt=false){
  if(Array.isArray(data))return data.map((entry,i)=>{
   if(entry&&(entry.protocol??1)!==i+1)throw Error('Wrong HTTP protocol');
