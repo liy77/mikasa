@@ -4,7 +4,8 @@
 //! The request flag is 0 (pipes), 1 (broker listening), or 2 (submitted).
 //! The response flag is 0 (pending), 1 (complete), or 2 (reply via pipe).
 //! A compare/exchange on each transition prevents duplicate sends on timeout.
-//! Share only the frame and immutable buffered HTTP response metadata. A Linux guest's bank remains private.
+//! Newer guests also read a table of live buffers, and a newer Linux guest maps its bank from the
+//! same file. The host never relies on that table for validation.
 use std::sync::atomic::{
     AtomicU64,
     Ordering::{AcqRel, Acquire, Relaxed, Release},
@@ -14,6 +15,18 @@ use std::time::{Duration, Instant};
 /// How long the broker listens for the next call before it sleeps on the pipe. Calls come in runs:
 /// waking up costs more than this.
 const LISTEN: Duration = Duration::from_micros(40);
+
+/// Word the guest sets before its greeting when it reads the buffer table.
+pub(crate) const TABLE_MARK_AT: u32 = 112;
+pub(crate) const TABLE_MARK: [u8; 8] = *b"MKBUFT01";
+/// Direct-mapped table of live buffers: a handle, then its start and length as two halves.
+pub(crate) const TABLE_AT: u32 = 128;
+pub(crate) const TABLE_SLOTS: u32 = 4096;
+pub(crate) const MAILBOX_LEN: usize = (TABLE_AT + TABLE_SLOTS * 16) as usize;
+/// On Linux the mailbox takes the first pages of the shared file and the guest's bank follows.
+pub(crate) const LINUX_MAIL_LEN: u32 = (MAILBOX_LEN as u32).next_multiple_of(4096);
+/// The bank with the sixteen bytes before it, in whole pages.
+pub(crate) const LINUX_BANK_LEN: u32 = super::BANK_LEN as u32 + 4096;
 
 pub(super) struct Mailbox {
     #[cfg(target_os = "linux")]
@@ -25,6 +38,8 @@ pub(super) struct Mailbox {
     section: (std::ptr::NonNull<u8>, usize),
     #[cfg(windows)]
     words: std::cell::Cell<Option<std::ptr::NonNull<[AtomicU64; 13]>>>,
+    /// Whether this guest reads the buffer table.
+    table: std::cell::Cell<bool>,
 }
 
 // SAFETY: the unique owner moves into the broker thread. The only shared
@@ -50,7 +65,8 @@ impl Mailbox {
         if fd < 3 {
             return None;
         }
-        file.set_len(4096).ok()?;
+        let len = (LINUX_MAIL_LEN + LINUX_BANK_LEN) as usize;
+        file.set_len(len as u64).ok()?;
         // SAFETY: the file is live, sealed against resizing before either
         // process maps it, and initially all zeroes. No executable mappings.
         let ptr = unsafe {
@@ -64,7 +80,7 @@ impl Mailbox {
             }
             libc::mmap(
                 std::ptr::null_mut(),
-                4096,
+                len,
                 libc::PROT_READ | libc::PROT_WRITE,
                 libc::MAP_SHARED,
                 file.as_raw_fd(),
@@ -77,6 +93,7 @@ impl Mailbox {
         Some(Self {
             file,
             words: std::ptr::NonNull::new(ptr.cast())?,
+            table: std::cell::Cell::new(false),
         })
     }
     #[cfg(all(not(target_os = "linux"), not(windows)))]
@@ -90,11 +107,60 @@ impl Mailbox {
         Self {
             section: (start, size),
             words: std::cell::Cell::new(None),
+            table: std::cell::Cell::new(false),
+        }
+    }
+    /// The word at byte `at` of the mailbox, which the caller keeps inside MAILBOX_LEN.
+    fn word(&self, at: usize) -> &AtomicU64 {
+        debug_assert!(at % 8 == 0 && at + 8 <= MAILBOX_LEN);
+        // SAFETY: callers only reach past the thirteen words for a mailbox that holds the table,
+        // or for the mark, which lies in the first 128 bytes of every mailbox.
+        #[cfg(not(windows))]
+        let base = self.words.as_ptr().cast::<AtomicU64>();
+        #[cfg(windows)]
+        let base = self.words.get().expect("a connected mailbox").as_ptr().cast::<AtomicU64>();
+        // SAFETY: see above.
+        unsafe { &*base.add(at / 8) }
+    }
+    fn marked(&self) -> bool {
+        self.word(TABLE_MARK_AT as usize).load(Acquire) == u64::from_le_bytes(TABLE_MARK)
+    }
+    /// The guest's bank when a Linux guest mapped it from the shared file.
+    #[cfg(target_os = "linux")]
+    pub(super) fn bank(&self) -> Option<*mut u8> {
+        // SAFETY: the mapping holds LINUX_MAIL_LEN + LINUX_BANK_LEN bytes.
+        self.table.get().then(|| unsafe {
+            self.words
+                .as_ptr()
+                .cast::<u8>()
+                .add(LINUX_MAIL_LEN as usize + usize::from(crate::native::SERVICE_BANK))
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    pub(super) fn bank(&self) -> Option<*mut u8> {
+        None
+    }
+    /// Records a live buffer for the guest, or forgets it when `region` is None.
+    pub(super) fn publish_buffer(&self, id: i64, region: Option<(usize, usize)>) {
+        if !self.table.get() || id <= 0 {
+            return;
+        }
+        let at = TABLE_AT as usize + (id as usize % TABLE_SLOTS as usize) * 16;
+        let (key, value) = (self.word(at), self.word(at + 8));
+        match region {
+            Some((start, len)) => {
+                key.store(0, Relaxed);
+                value.store(start as u64 | (len as u64) << 32, Relaxed);
+                key.store(id as u64, Release);
+            }
+            None if key.load(Relaxed) == id as u64 => key.store(0, Release),
+            None => {}
         }
     }
     /// After the guest answered that it uses the mailbox: false when its place makes no sense.
     #[cfg(not(windows))]
     pub(super) fn connect(&self) -> bool {
+        self.table.set(self.marked());
         true
     }
     #[cfg(windows)]
@@ -109,6 +175,8 @@ impl Mailbox {
         }
         // SAFETY: just checked to be aligned and inside the section.
         self.words.set(Some(unsafe { start.add(at) }.cast()));
+        self.table
+            .set(at.checked_add(MAILBOX_LEN).is_some_and(|end| end <= size) && self.marked());
         true
     }
 
@@ -205,8 +273,35 @@ impl Drop for Mailbox {
     fn drop(&mut self) {
         // SAFETY: only this object owns the host mapping.
         unsafe {
-            libc::munmap(self.words.as_ptr().cast(), 4096);
+            libc::munmap(
+                self.words.as_ptr().cast(),
+                (LINUX_MAIL_LEN + LINUX_BANK_LEN) as usize,
+            );
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod table_tests {
+    use super::*;
+    #[test]
+    fn the_buffer_table_follows_live_buffers() {
+        let mut memory = vec![0u64; MAILBOX_LEN / 8 + 1];
+        memory[0] = 8;
+        memory[1 + TABLE_MARK_AT as usize / 8] = u64::from_le_bytes(TABLE_MARK);
+        let size = memory.len() * 8;
+        let start = std::ptr::NonNull::new(memory.as_mut_ptr().cast()).unwrap();
+        // SAFETY: `memory` outlives the mailbox and is only reached through it.
+        let mail = unsafe { Mailbox::in_section(start, size) };
+        assert!(mail.connect());
+        let slot = TABLE_AT as usize + 5 * 16;
+        mail.publish_buffer(5, Some((4096, 24)));
+        assert_eq!(mail.word(slot).load(Relaxed), 5);
+        assert_eq!(mail.word(slot + 8).load(Relaxed), 4096 | 24 << 32);
+        mail.publish_buffer(5 + i64::from(TABLE_SLOTS), None);
+        assert_eq!(mail.word(slot).load(Relaxed), 5);
+        mail.publish_buffer(5, None);
+        assert_eq!(mail.word(slot).load(Relaxed), 0);
     }
 }
 

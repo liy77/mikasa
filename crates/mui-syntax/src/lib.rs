@@ -30,8 +30,8 @@ pub fn parse(source: &str) -> Document {
     // a placeholder identifier (`__mui_color_RRGGBBAA`) that survives lexing
     // intact; `parse_arg_value` decodes it back into a `MuiValue::Color`.
     let source = rewrite_color_literals(source);
-    let toks: Vec<Token> = Tokenizer::new(source.clone())
-        .tokenize()
+    let toks: Vec<Token> = Tokenizer::new(source)
+        .into_tokens()
         .into_iter()
         .filter(|t| {
             let trivia = matches!(
@@ -49,6 +49,7 @@ pub fn parse(source: &str) -> Document {
         toks,
         pos: 0,
         errors: Vec::new(),
+        parsed: std::collections::HashMap::new(),
     };
     let mut views = Vec::new();
     let mut app = None;
@@ -105,6 +106,9 @@ struct Parser {
     toks: Vec<Token>,
     pos: usize,
     errors: Vec<MuiError>,
+    /// Property values already lowered in this document; the same value
+    /// text always lowers to the same expression.
+    parsed: std::collections::HashMap<String, Option<Expr>>,
 }
 
 /// Placeholder identifier prefix for a color literal, injected by
@@ -192,12 +196,18 @@ impl Parser {
     fn peek_kind(&self) -> Option<TokenKind> {
         self.toks.get(self.pos).map(|t| t.kind)
     }
-    fn bump(&mut self) -> Option<Token> {
-        let t = self.toks.get(self.pos).cloned();
-        if t.is_some() {
+    fn bump(&mut self) {
+        if self.pos < self.toks.len() {
             self.pos += 1;
         }
-        t
+    }
+
+    // This parser never backtracks. Move consumed text to its owner while
+    // retaining the token's location for prev_span and diagnostics.
+    fn take_text(&mut self) -> String {
+        let value = std::mem::take(&mut self.toks[self.pos].value);
+        self.pos += 1;
+        value
     }
     fn eat(&mut self, v: &str) -> bool {
         if self.peek_val() == Some(v) {
@@ -253,7 +263,7 @@ impl Parser {
             // Inside `import { ... }` the tokenizer tags names as ModuleVar
             // (not Identifier), so accept those too.
             if self.is_ident() || self.peek_kind() == Some(TokenKind::ModuleVar) {
-                names.push(self.bump().unwrap().value);
+                names.push(self.take_text());
             } else {
                 self.bump();
             }
@@ -317,7 +327,7 @@ impl Parser {
             }
             // `key :` pair.
             if self.is_ident() && self.peek2_val() == Some(":") {
-                let key = self.bump().unwrap().value;
+                let key = self.take_text();
                 self.bump(); // `:`
                 let value = self.parse_arg_value(false);
                 self.apply_app_field(&mut cfg, &key, value);
@@ -461,7 +471,7 @@ impl Parser {
                 if v == "," || v == ")" || v == "=" || self.is_newline() {
                     break;
                 }
-                parts.push(self.bump().unwrap().value);
+                parts.push(self.take_text());
             }
             if !parts.is_empty() {
                 ty = Some(parts.join(""));
@@ -633,7 +643,7 @@ impl Parser {
             let arg_start = span_of(self.toks.get(self.pos).unwrap());
             // A prop is `ident :` where `:` is the *next* token (not `::`).
             if self.is_ident() && self.peek2_val() == Some(":") {
-                let name = self.bump().unwrap().value; // ident
+                let name = self.take_text(); // ident
                 self.bump(); // `:`
                 let value = self.parse_arg_value(name == "anchor");
                 let end = self.prev_span(arg_start);
@@ -649,8 +659,8 @@ impl Parser {
                 // ones bind to later component params by index.
                 let value = self.parse_arg_value(false);
                 if !seen_positional {
-                    if let PropValue::Expr(e) = &value {
-                        *positional = Some(e.clone());
+                    if let PropValue::Expr(e) = value {
+                        *positional = Some(e);
                     }
                     seen_positional = true;
                 } else {
@@ -720,7 +730,15 @@ impl Parser {
             }
         }
         // Fall back to a lowered Mikasa expression.
-        match mikasa_syntax::expr::parse_expr(&raw).0 {
+        let lowered = match self.parsed.get(&raw) {
+            Some(known) => known.clone(),
+            None => {
+                let e = mikasa_syntax::expr::parse_expr(&raw).0;
+                self.parsed.insert(raw.clone(), e.clone());
+                e
+            }
+        };
+        match lowered {
             Some(e) => PropValue::Expr(e),
             None => PropValue::Expr(mikasa_syntax::expr::Expr::new(
                 mikasa_syntax::expr::ExprKind::Ident(raw),
@@ -747,7 +765,7 @@ impl Parser {
                     continue;
                 }
                 if self.is_ident() {
-                    params.push(self.bump().unwrap().value);
+                    params.push(self.take_text());
                 } else {
                     self.bump();
                 }
@@ -770,7 +788,7 @@ impl Parser {
                     break;
                 }
             }
-            let tok = self.bump().unwrap().value;
+            let tok = self.take_text();
             if !tok.trim().is_empty() {
                 parts.push(tok);
             }
@@ -791,7 +809,7 @@ impl Parser {
             .get(self.pos)
             .map(span_of)
             .unwrap_or(Span::new(0, 0));
-        let mut parts: Vec<String> = Vec::new();
+        let mut joined = String::new();
         let mut depth = 0i32;
         while let Some(v) = self.peek_val() {
             // A value ends at a top-level separator: a comma (element args), the
@@ -813,24 +831,18 @@ impl Parser {
                 ")" | "]" | "}" => depth -= 1,
                 _ => {}
             }
-            parts.push(self.bump().unwrap().value);
-        }
-        let end = self.prev_span(start);
-        // Join token text, inserting a space ONLY between two word-like tokens so
-        // keywords don't fuse: `if true` was joining to `iftrue`, which then
-        // misparsed as a struct literal `iftrue { ... }` (breaking conditional
-        // props/text like `if ok { "[ok]" } else { "[x]" }`). Symbols, quotes and
-        // braces still join tight, matching the source closely enough for Mikasa.
-        let mut joined = String::new();
-        for part in &parts {
-            if let (Some(l), Some(f)) = (joined.chars().last(), part.chars().next()) {
+            // Interpolated expressions still need the original token slice.
+            // Append borrowed text directly instead of cloning every token.
+            if let (Some(l), Some(f)) = (joined.chars().next_back(), v.chars().next()) {
                 let wordy = |c: char| c.is_alphanumeric() || c == '_';
                 if wordy(l) && wordy(f) {
                     joined.push(' ');
                 }
             }
-            joined.push_str(part);
+            joined.push_str(v);
+            self.bump();
         }
+        let end = self.prev_span(start);
         (joined, Span::merge(start, end))
     }
 
@@ -898,7 +910,7 @@ impl Parser {
                     ")" | "]" | "}" => depth -= 1,
                     _ => {}
                 }
-                parts.push(self.bump().unwrap().value);
+                parts.push(self.take_text());
             }
             let raw = parts.join("");
             if !raw.is_empty() {
@@ -942,7 +954,7 @@ impl Parser {
                         break;
                     }
                 }
-                let tok = self.bump().unwrap().value;
+                let tok = self.take_text();
                 if !tok.trim().is_empty() {
                     parts.push(tok);
                 }
@@ -971,7 +983,7 @@ impl Parser {
             if v == "{" {
                 break;
             }
-            let tok = self.bump().unwrap().value;
+            let tok = self.take_text();
             if tok.trim().is_empty() {
                 continue;
             }
@@ -1022,7 +1034,7 @@ impl Parser {
             if v == "{" {
                 break;
             }
-            let tok = self.bump().unwrap().value;
+            let tok = self.take_text();
             if !tok.trim().is_empty() {
                 iter_parts.push(tok);
             }
@@ -1054,7 +1066,7 @@ impl Parser {
             if v == "{" {
                 break;
             }
-            let tok = self.bump().unwrap().value;
+            let tok = self.take_text();
             if !tok.trim().is_empty() {
                 scrut_parts.push(tok);
             }
@@ -1089,7 +1101,7 @@ impl Parser {
                         self.bump();
                         continue;
                     }
-                    let tok = self.bump().unwrap().value;
+                    let tok = self.take_text();
                     if !tok.trim().is_empty() {
                         pat_parts.push(tok);
                     }
@@ -1131,7 +1143,7 @@ impl Parser {
 
     fn expect_ident(&mut self, what: &str) -> String {
         if self.is_ident() {
-            return self.bump().unwrap().value;
+            return self.take_text();
         }
         self.err(format!("expected {what}"));
         String::new()
@@ -1158,9 +1170,14 @@ fn empty_block() -> mikasa_syntax::expr::Block {
 /// Placeholder expression used where the structural pass records a node but
 /// the embedded Mikasa expression isn't lowered yet (next increment).
 fn raw_expr() -> mikasa_syntax::expr::Expr {
-    mikasa_syntax::expr::parse_expr("0")
-        .0
-        .expect("placeholder literal parses")
+    static PLACEHOLDER: std::sync::OnceLock<Expr> = std::sync::OnceLock::new();
+    PLACEHOLDER
+        .get_or_init(|| {
+            mikasa_syntax::expr::parse_expr("0")
+                .0
+                .expect("placeholder literal parses")
+        })
+        .clone()
 }
 
 /// Extract a string from a prop value (a string literal, lowered by Mikasa
@@ -1518,6 +1535,21 @@ view Hello(name: string = "world") {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn repeated_values_lower_alike() {
+        let doc = parse("view V() {\nStack(gap: 12, padding: 12) {\nText(width: 12)\n}\n}");
+        let Node::Element(stack) = &doc.views[0].body[0] else {
+            panic!("expected Stack");
+        };
+        let Node::Element(text) = &stack.children[0] else {
+            panic!("expected Text");
+        };
+        let want = mikasa_syntax::expr::parse_expr("12").0.unwrap();
+        for prop in stack.props.iter().chain(&text.props) {
+            assert!(matches!(&prop.value, PropValue::Expr(e) if *e == want), "{:?}", prop.value);
+        }
     }
 
     #[test]

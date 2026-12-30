@@ -151,7 +151,7 @@ when enabled; generated Rust does not implement these classes.
 | status() | int | Return 0 for an open listener or a negative bind or handle error. |
 | valid() | bool | Check that the listener is open before accepting connections. |
 | address() | str | Return the actual socket address, including the assigned port. |
-| accept(timeout_ms: int) | [ServerRequest](#serverrequest) | Wait for a complete request. The deadline includes connection, headers and body. Check status() for -4 on timeout. |
+| accept(timeout_ms: int) | [ServerRequest](#serverrequest) | Wait for the next complete request. Connections are read side by side in the background, so an idle client does not delay the others; each has 10 seconds to send its headers. Check status() for -4 on timeout. |
 | close() | int | Stop accepting connections and release the listener. Close accepted requests separately. |
 
 ## ServerRequest
@@ -169,7 +169,7 @@ when enabled; generated Rust does not implement these classes.
 | respond(status: int, content_type: &str, body: [Buffer](native_services_buffer.md), timeout_ms: int) | int | Send binary content and consume the exchange. Status must be 200–599. Use an empty body for 204, 205 and 304. HEAD omits the body. |
 | respond_text(status: int, content_type: &str, body: &str, timeout_ms: int) | int | Send UTF-8 text under the same rules as respond. The media type must contain 1–256 printable ASCII bytes. |
 | response_header(name: &str, value: &str) | int | Queue an extra header for the response. Up to 128 headers and 16 KiB. Framing and hop-by-hop headers are rejected with -3. |
-| respond_file(status: int, content_type: &str, path: &str, timeout_ms: int) | int | Send a regular file. A missing file returns -15 and leaves the request open. Never pass an unchecked request path. |
+| respond_file(status: int, content_type: &str, path: &str, timeout_ms: int) | int | Send a regular file. A missing file returns -15 and leaves the request open. Never pass an unchecked request path. With a Cache-Control header and no ETag of its own, a 200 answer to GET or HEAD carries a weak ETag, and a matching If-None-Match gets 304. |
 | close() | int | Discard an unanswered request and release the connection. A second close returns -2. |
 
 ### Server limits

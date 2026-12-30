@@ -166,6 +166,18 @@ class Document {
         return __mika_doc_path(893,self.handle,path)
     }
 
+    // Reads the node at `path` in one call. `scratch` then holds the kind at 0, a number
+    // at 8 and the scalar bytes from 16; the result is their length or a negative error.
+    int read_at(path: &str, scratch: Buffer) {
+        if self.handle <= 0 { return __mika_doc_invalid(self.handle) }
+        capacity = __mika_buffer_size(scratch)
+        size = path.byte_len()
+        if size + 16 > capacity { return -6 }
+        at = __mika_buffer_base(scratch,capacity)
+        for i in 0..size { native_byte_set(at+16+i,path.byte_at(i)) }
+        return native_service(895,self.handle,at,size,capacity)
+    }
+
     int kind() {
         if self.handle <= 0 { return __mika_doc_invalid(self.handle) }
         return native_service(884,self.handle,0,0,0)

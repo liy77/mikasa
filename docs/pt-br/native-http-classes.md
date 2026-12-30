@@ -150,7 +150,7 @@ habilitado; o Rust gerado não implementa essas classes.
 | status() | int | Retorna 0 se o servidor estiver aberto ou um erro negativo de abertura ou de identificador. |
 | valid() | bool | Verifica se o servidor está aberto antes de aceitar conexões. |
 | address() | str | Retorna o endereço efetivo, incluindo a porta atribuída. |
-| accept(timeout_ms: int) | [ServerRequest](#serverrequest) | Aguarda a requisição completa. O prazo inclui conexão, cabeçalhos e corpo. Verifique se status() retornou -4 por tempo esgotado. |
+| accept(timeout_ms: int) | [ServerRequest](#serverrequest) | Aguarda a próxima requisição completa. As conexões são lidas em paralelo em segundo plano, então um cliente ocioso não atrasa os outros; cada uma tem 10 segundos para enviar os cabeçalhos. Verifique se status() retornou -4 por tempo esgotado. |
 | close() | int | Para de aceitar conexões e libera o servidor. Feche separadamente as requisições aceitas. |
 
 ## ServerRequest
@@ -168,7 +168,7 @@ habilitado; o Rust gerado não implementa essas classes.
 | respond(status: int, content_type: &str, body: [Buffer](native_services_buffer.md), timeout_ms: int) | int | Envia bytes e encerra a troca. Aceita status de 200 a 599. Use corpo vazio para 204, 205 e 304. HEAD omite o corpo. |
 | respond_text(status: int, content_type: &str, body: &str, timeout_ms: int) | int | Envia texto UTF-8 com as mesmas regras de respond. O tipo de mídia deve conter de 1 a 256 bytes ASCII imprimíveis. |
 | response_header(name: &str, value: &str) | int | Acrescenta um cabeçalho à resposta. Até 128 cabeçalhos e 16 KiB. Cabeçalhos de enquadramento e de salto são recusados com -3. |
-| respond_file(status: int, content_type: &str, path: &str, timeout_ms: int) | int | Envia um arquivo comum. Arquivo ausente retorna -15 e mantém a requisição aberta. Nunca use um caminho da requisição sem validação. |
+| respond_file(status: int, content_type: &str, path: &str, timeout_ms: int) | int | Envia um arquivo comum. Arquivo ausente retorna -15 e mantém a requisição aberta. Nunca use um caminho da requisição sem validação. Com um cabeçalho Cache-Control e sem ETag próprio, uma resposta 200 a GET ou HEAD leva um ETag fraco, e um If-None-Match igual recebe 304. |
 | close() | int | Descarta uma requisição sem resposta e libera a conexão. Fechar de novo retorna -2. |
 
 ### Limites do servidor

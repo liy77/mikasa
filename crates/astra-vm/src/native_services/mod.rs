@@ -171,6 +171,11 @@ impl ServiceState {
         self.tls.http_summary(id)
     }
 
+    /// Start and length of a live managed buffer.
+    pub(crate) fn buffer_region(&self, id: i64) -> Option<(usize, usize)> {
+        self.buffers.region(id)
+    }
+
     pub(crate) fn bank_extent(&self) -> usize {
         self.buffers.extent()
     }

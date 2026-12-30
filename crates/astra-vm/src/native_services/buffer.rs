@@ -34,6 +34,11 @@ impl Buffers {
         self.touched
     }
 
+    /// Start and length of a live allocation.
+    pub(super) fn region(&self, id: i64) -> Option<(usize, usize)> {
+        self.ranges.get(&id).map(|r| (r.start, r.len()))
+    }
+
     pub(super) fn extent(&self) -> usize {
         self.frontier
     }

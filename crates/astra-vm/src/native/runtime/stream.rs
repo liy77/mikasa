@@ -241,8 +241,8 @@ impl StreamOp {
 // fd. 0 means inherited stdin; n>0 denotes the open file descriptor n-1.
 const INPUT_FD: u8 = 8;
 pub(crate) const BANK: u8 = 16;
-/// Thirteen words, see hosted_native_services/mailbox.rs.
-const MAILBOX_BYTES: u32 = 128;
+/// Thirteen words and the buffer table, see hosted_native_services/mailbox.rs.
+const MAILBOX_BYTES: u32 = crate::hosted_native_services::MAILBOX_LEN as u32;
 
 pub(super) struct Stream {
     data: Label,
@@ -350,9 +350,10 @@ impl Stream {
         };
         // Then the mailbox of a Windows guest. The last sixteen bytes are where the mailbox is and
         // how much of the bank the next service call sends.
+        let mailbox = if self.uses(StreamOp::Service) { MAILBOX_BYTES } else { 128 };
         (
             self.data,
-            u32::from(BANK) + StreamOp::CAPACITY + extra + MAILBOX_BYTES + 16,
+            u32::from(BANK) + StreamOp::CAPACITY + extra + mailbox + 16,
         )
     }
 

@@ -29,6 +29,52 @@ fn mailbox_ptr(stream: &Stream, c: &mut Code, missing: super::Label) {
     c.emit(&[0x4d, 0x85, 0xd2]);
     c.branch(Cond::Equal, missing);
 }
+// Answers the size, place and liveness of a buffer from the table the host keeps in the
+// mailbox. Anything missing or out of range goes to the host, which reports the error.
+fn buffer_lookup(c: &mut Code) {
+    let miss = c.label();
+    let length = c.label();
+    let live = c.label();
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 8]); // rax = op
+    c.emit(&[0x48, 0x2d]); // sub rax,751
+    c.emit(&751u32.to_le_bytes());
+    c.emit(&[0x48, 0x83, 0xf8, 4]); // 751..=755
+    c.branch(Cond::Above, miss);
+    c.emit(&[0x49, 0x89, 0xc3]); // r11 = op - 751
+    imm64(c, protocol::TABLE_MARK);
+    c.emit(&[0x49, 0x39, 0x42, protocol::TABLE_MARK_AT as u8]); // cmp [r10+mark],rax
+    c.branch(Cond::NotEqual, miss);
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 16, 0x48, 0x85, 0xc0]); // rax = handle
+    c.branch(Cond::LessEqual, miss);
+    c.emit(&[0x89, 0xc1, 0x81, 0xe1]); // ecx = handle & mask
+    c.emit(&(protocol::TABLE_SLOTS - 1).to_le_bytes());
+    c.emit(&[0xc1, 0xe1, 4]); // shl ecx,4
+    c.emit(&[0x49, 0x8d, 0x8c, 0x0a]); // lea rcx,[r10+rcx+table]
+    c.emit(&protocol::TABLE_AT.to_le_bytes());
+    c.emit(&[0x48, 0x3b, 0x01]); // cmp rax,[rcx]
+    c.branch(Cond::NotEqual, miss);
+    c.emit(&[0x4d, 0x85, 0xdb]);
+    c.branch(Cond::Equal, length);
+    c.emit(&[0x49, 0x83, 0xfb, 4]);
+    c.branch(Cond::Equal, live);
+    c.emit(&[0x49, 0x83, 0xfb, 1]);
+    c.branch(Cond::NotEqual, miss);
+    c.emit(&[0x8b, 0x51, 12]); // edx = length
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 24]); // rax = offset
+    c.emit(&[0x48, 0x39, 0xd0]); // cmp rax,rdx
+    c.branch(Cond::Above, miss);
+    c.emit(&[0x48, 0x29, 0xc2]); // rdx -= offset
+    c.emit(&[0x48, 0x39, 0x54, 0x24, 32]); // cmp [rsp+32],rdx
+    c.branch(Cond::Above, miss);
+    c.emit(&[0x8b, 0x51, 8, 0x48, 0x01, 0xd0]); // rax += start
+    c.emit(&[0x48, 0x83, 0xc4, 56, 0xc3]);
+    c.bind(length);
+    c.emit(&[0x8b, 0x41, 12, 0x48, 0x83, 0xc4, 56, 0xc3]);
+    c.bind(live);
+    c.emit(&[0xb8, 1, 0, 0, 0, 0x48, 0x83, 0xc4, 56, 0xc3]);
+    c.bind(miss);
+}
+
 fn try_submit(
     stream: &Stream,
     c: &mut Code,
@@ -38,6 +84,7 @@ fn try_submit(
     validate: super::Label,
 ) {
     mailbox_ptr(stream, c, pipe);
+    buffer_lookup(c);
     // The last buffered response has immutable metadata. Only a live,
     // matching handle and zero trailing arguments can use this shortcut.
     // Streams, stale handles, and other requests always use the host.
@@ -163,12 +210,17 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
     }
     let validate = c.label();
     let read_reply = c.label();
-    if rt.target == Target::WindowsX64 {
-        // The bank is in the same shared section, so no call has bytes to send.
-        let pipe = c.label();
-        try_submit(stream, c, rt.target, pipe, read_reply, validate);
-        c.bind(pipe);
+    // A bank shared with the launcher has no bytes to send.
+    let pipe = c.label();
+    if rt.target == Target::LinuxX64 {
+        data_ptr(stream, c);
+        c.emit(&[0x48, 0x83, 0xbe]); // cmp qword [rsi+length],0
+        c.emit(&stream.service_length_offset().to_le_bytes());
+        c.emit(&[0]);
+        c.branch(Cond::NotEqual, pipe);
     }
+    try_submit(stream, c, rt.target, pipe, read_reply, validate);
+    c.bind(pipe);
     // Scalar-only operations (see native_services::scalar_only) send no bank.
     let sent = c.label();
     c.emit(&[0x48, 0x8b, 0x44, 0x24, 8]); // rax = op
@@ -194,6 +246,11 @@ pub(super) fn invoke(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.bind(sent);
     if rt.target == Target::LinuxX64 {
         let pipe = c.label();
+        data_ptr(stream, c);
+        c.emit(&[0x48, 0x83, 0xbe]); // cmp qword [rsi+length],0
+        c.emit(&stream.service_length_offset().to_le_bytes());
+        c.emit(&[0]);
+        c.branch(Cond::Equal, pipe);
         try_submit(stream, c, rt.target, pipe, read_reply, validate);
         c.bind(pipe);
     }
@@ -315,6 +372,40 @@ fn linux_hello(stream: &Stream, c: &mut Code, rt: &Runtime) {
     let acknowledge = c.label();
     c.emit(&[0x81, 0x7c, 0x24, 8, b'M', b'K', b'M', b'1']);
     c.branch(Cond::NotEqual, standard);
+    // A long enough file also carries the bank, which replaces the guest's own pages.
+    let short = c.label();
+    c.emit(&[0x8b, 0x7c, 0x24, 12, 0x31, 0xf6, 0xba, 2, 0, 0, 0, 0xb8, 8, 0, 0, 0, 0x0f, 0x05]); // lseek(fd,0,SEEK_END)
+    c.emit(&[0x48, 0x3d]);
+    c.emit(&(protocol::LINUX_MAIL_LEN + protocol::LINUX_BANK_LEN).to_le_bytes());
+    c.branch(Cond::NotEqual, short);
+    c.emit(&[0x44, 0x8b, 0x44, 0x24, 12, 0x31, 0xff, 0xbe]); // r8d=fd, edi=0, esi=len
+    c.emit(&protocol::LINUX_MAIL_LEN.to_le_bytes());
+    c.emit(&[0xba, 3, 0, 0, 0, 0x41, 0xba, 1, 0, 0, 0, 0x45, 0x31, 0xc9, 0xb8, 9, 0, 0, 0, 0x0f, 0x05]);
+    c.emit(&[0x48, 0x85, 0xc0]);
+    c.branch(Cond::LessEqual, short);
+    c.emit(&[0x48, 0x89, 0x44, 0x24, 16]); // keep the mailbox
+    data_ptr(stream, c);
+    c.emit(&[0x48, 0x8b, 0x06, 0x48, 0x89, 0x04, 0x24]); // keep the initial stack pointer
+    c.emit(&[0x48, 0x89, 0xf7, 0xbe]); // rdi=data, esi=len
+    c.emit(&protocol::LINUX_BANK_LEN.to_le_bytes());
+    c.emit(&[0xba, 3, 0, 0, 0, 0x41, 0xba, 0x11, 0, 0, 0, 0x41, 0xb9]); // MAP_SHARED|MAP_FIXED
+    c.emit(&protocol::LINUX_MAIL_LEN.to_le_bytes());
+    c.emit(&[0xb8, 9, 0, 0, 0, 0x0f, 0x05]);
+    c.emit(&[0x48, 0x39, 0xf8]); // cmp rax,rdi
+    c.branch(Cond::NotEqual, stream.service_error);
+    c.emit(&[0x48, 0x8b, 0x04, 0x24, 0x48, 0x89, 0x07]); // restore the stack pointer
+    c.emit(&[0x48, 0x8b, 0x44, 0x24, 16, 0x48, 0x89, 0x87]); // [rdi+mailbox]=rax
+    c.emit(&(stream.service_length_offset() - 8).to_le_bytes());
+    c.emit(&[0x48, 0xc7, 0x87]); // mov qword [rdi+length],0
+    c.emit(&stream.service_length_offset().to_le_bytes());
+    c.emit(&[0, 0, 0, 0]);
+    c.emit(&[0x48, 0x89, 0xc2]); // rdx = mailbox
+    imm64(c, protocol::TABLE_MARK);
+    c.emit(&[0x48, 0x89, 0x42, protocol::TABLE_MARK_AT as u8]);
+    c.emit(&[0x44, 0x89, 0xc7, 0xb8, 3, 0, 0, 0, 0x0f, 0x05]); // close(fd)
+    imm64(c, protocol::ACK_MAIL);
+    c.jump(acknowledge);
+    c.bind(short);
     // mmap(NULL,4096,PROT_READ|PROT_WRITE,MAP_SHARED,fd,0).
     c.emit(&[
         0x44, 0x8b, 0x44, 0x24, 12, 0x31, 0xff, 0xbe, 0, 16, 0, 0, 0xba, 3, 0, 0, 0, 0x41, 0xba, 1,
@@ -393,6 +484,9 @@ fn windows_hello(stream: &Stream, c: &mut Code, rt: &Runtime) {
     c.emit(&stream.mailbox_offset().to_le_bytes());
     c.emit(&[0x48, 0x89, 0x86]); // mov [rsi+length-8],rax
     c.emit(&(stream.service_length_offset() - 8).to_le_bytes());
+    c.emit(&[0x48, 0x89, 0xc2]); // rdx = mailbox
+    imm64(c, protocol::TABLE_MARK);
+    c.emit(&[0x48, 0x89, 0x42, protocol::TABLE_MARK_AT as u8]);
     c.emit(&[0x48, 0xc7, 0x06]); // mov qword [rsi],mailbox
     c.emit(&stream.mailbox_offset().to_le_bytes());
     imm64(c, protocol::ACK_MAIL);

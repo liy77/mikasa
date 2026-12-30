@@ -206,6 +206,7 @@ pub fn eval_dim(e: &Expr, env: &DimEnv) -> Option<f32> {
                 ("min", [first, rest @ ..]) => Some(rest.iter().fold(*first, |m, v| m.min(*v))),
                 ("max", [first, rest @ ..]) => Some(rest.iter().fold(*first, |m, v| m.max(*v))),
                 ("clamp", [v, lo, hi]) => Some(v.max(*lo).min(*hi)),
+                ("floor", [v]) => Some(v.floor()),
                 _ => None,
             }
         }
@@ -762,15 +763,19 @@ pub fn anchor(el: &Element) -> Anchor {
     let Some(s) = enum_member(el, "anchor") else {
         return Anchor::default();
     };
-    parse_anchor(&s)
+    // enum_member has already normalized the value.
+    anchor_lowercase(&s)
 }
 
 /// Parse an anchor keyword into vertical/horizontal edges. Case-insensitive;
 /// `center` alone centers both axes. Combined forms join a vertical word
 /// (`top`/`bottom`/`center`) with a horizontal one (`left`/`right`/`center`).
 pub fn parse_anchor(s: &str) -> Anchor {
-    let s = s.to_lowercase();
-    match s.as_str() {
+    anchor_lowercase(&s.to_lowercase())
+}
+
+fn anchor_lowercase(s: &str) -> Anchor {
+    match s {
         "center" | "middle" => {
             return Anchor {
                 vertical: Some(VAnchor::Center),
@@ -832,6 +837,13 @@ pub fn parse_anchor(s: &str) -> Anchor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn floor_rounds_dimensions_down() {
+        let e = mikasa_syntax::expr::parse_expr("floor(Window.width / 3)").0.unwrap();
+        let env = DimEnv { window_w: Some(100.0), ..Default::default() };
+        assert_eq!(eval_dim(&e, &env), Some(33.0));
+    }
 
     #[test]
     fn anchors_parse() {

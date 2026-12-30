@@ -27,11 +27,14 @@ func main() {
 - `is_utf8()`: checks the complete UTF-8 sequence without throwing; true for a valid empty Buffer, false for invalid bytes or a stale handle.
 - `length()`, `get(index)`, `set(index,value)`: size and checked byte access.
 - `fill(value)`, `write(text,index)`: fill and write text.
+- `wipe(index,count)`: zero part of a Buffer.
+- `write_range(text,first,after,index)`: write part of a text.
 - `read_int64_le(index)`, `write_int64_le(index,value)`: signed 64-bit integer.
 - `to_string()`, `to_bytes()`: strict UTF-8 of any Buffer size or copied vector. Native service programs have a 128 MiB text arena.
+- `text_range(first,after)`: strict UTF-8 of part of a Buffer, without a new allocation.
 - `slice(first,after)`, `copy_to(target,target_index,source_index,count)`: independent slice and overlap-safe copy.
 - `truncate(size)`, `free()`: shrink, or release and zero; all aliases become invalid after release.
-The managed pool is 31 MiB total and up to 4,096 live allocations. IDs are never reused. Remaining allocations are discarded on exit. When mixing raw and managed calls, keep manually chosen offsets below 1,048,576. The raw API has a 32 MiB physical bank and freestanding AOT; service calls can access only the first MiB and the live managed extent; managed Buffer uses `astra native-services` in PE/ELF. The pool is not shared across threads.
+The managed pool is 31 MiB total and up to 4,096 live allocations. IDs are never reused. Remaining allocations are discarded on exit. When mixing raw and managed calls, keep manually chosen offsets below 1,048,576. The raw API has a 32 MiB physical bank and freestanding AOT; service calls can access only the first MiB and the live managed extent; managed Buffer uses `astra native-services` in PE/ELF. The pool is not shared across threads. Native service programs on Windows and Linux share the byte bank with the launcher and resolve the size, place and liveness of live buffers without a call to it.
 
 ## API reference
 

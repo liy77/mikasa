@@ -73,8 +73,8 @@ astra native-services examples/native/easy_documents.mika
 
 ## Tree model, paths and errors
 
-Document and node handles contain independent copies; a query is a snapshot,
-not a live pointer. The empty path addresses the root. Other paths use JSON
+Document and node handles behave as independent copies; a query is a snapshot,
+not a live pointer. Snapshots share the tree in memory and copy only on edit. The empty path addresses the root. Other paths use JSON
 Pointer syntax: `/server/port`, `/items/0`, `~0` for a literal tilde, `~1`
 for a literal slash. Indexes are zero-based decimal without leading zeros.
 A tagged KSON node exposes its payload at `/payload`. Keys are indexed in

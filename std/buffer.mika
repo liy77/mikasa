@@ -41,10 +41,23 @@ class Buffer {
         native_buffer_fill(at,size,value)
     }
 
+    // Zeroes `count` bytes from `index`.
+    void wipe(index: int, count: int) {
+        native_buffer_fill(native_service(752,self.handle,index,count,0),count,0)
+    }
+
     int write(text: &str, index: int) {
         size = text.byte_len()
         at = native_service(752,self.handle,index,size,0)
         for i in 0..size { native_byte_set(at+i,text.byte_at(i)) }
+        return size
+    }
+
+    // Writes the bytes of `text` from `first` to `after` at `index`.
+    int write_range(text: &str, first: int, after: int, index: int) {
+        size = after-first
+        at = native_service(752,self.handle,index,size,0)
+        for i in 0..size { native_byte_set(at+i,text.byte_at(first+i)) }
         return size
     }
 
@@ -95,6 +108,13 @@ class Buffer {
         size = native_service(751,self.handle,0,0,0)
         start = native_service(752,self.handle,0,size,0)
         return __mika_buffer_decode(start,size)
+    }
+
+    // Text of the bytes from `first` to `after`.
+    str text_range(first: int, after: int) {
+        size = after-first
+        at = native_service(752,self.handle,first,size,0)
+        return __mika_buffer_decode(at,size)
     }
 
     void truncate(size: int) {

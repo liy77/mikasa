@@ -5,6 +5,7 @@ use quick_xml::{
     Reader,
 };
 use std::collections::HashMap;
+use std::sync::Arc;
 
 const BAD: i64 = -1;
 const MISSING: i64 = -2;
@@ -38,11 +39,32 @@ impl Format {
         }
     }
 }
+/// A handle into a shared, immutable tree. Snapshots keep the tree and the
+/// child indexes that lead to their node; edits replace the tree.
 #[derive(Clone)]
 struct Doc {
     format: Format,
-    value: V,
+    tree: Arc<V>,
+    path: Vec<usize>,
     root: bool,
+}
+fn child(v: &V, i: usize) -> R<&V> {
+    match v {
+        V::Array(a) => a.get(i).ok_or(MISSING),
+        V::Object(a) => a.get(i).map(|(_, c)| c).ok_or(MISSING),
+        V::Tagged { payload, .. } if i == 0 => Ok(payload),
+        _ => Err(TYPE),
+    }
+}
+impl Doc {
+    fn value(&self) -> &V {
+        self.path
+            .iter()
+            .fold(&*self.tree, |v, &i| child(v, i).expect("snapshot path"))
+    }
+    fn snapshot(&self, path: Vec<usize>) -> Doc {
+        Doc { format: self.format, tree: self.tree.clone(), path, root: false }
+    }
 }
 #[derive(Default)]
 pub(crate) struct FormatsState {
@@ -593,6 +615,20 @@ fn get<'a>(mut v: &'a V, parts: &[String]) -> R<&'a V> {
     }
     Ok(v)
 }
+/// Appends the child indexes that lead from `v` to the node at `parts`.
+fn locate(mut v: &V, parts: &[String], path: &mut Vec<usize>) -> R<()> {
+    for s in parts {
+        let i = match v {
+            V::Object(a) => a.iter().position(|(k, _)| k == s).ok_or(MISSING)?,
+            V::Array(_) => index(s)?,
+            V::Tagged { .. } if s == "payload" => 0,
+            _ => return Err(TYPE),
+        };
+        v = child(v, i)?;
+        path.push(i);
+    }
+    Ok(())
+}
 fn get_mut<'a>(mut v: &'a mut V, parts: &[String]) -> R<&'a mut V> {
     for s in parts {
         v = match v {
@@ -683,15 +719,11 @@ fn scalar(v: &V) -> R<Vec<u8>> {
 impl FormatsState {
     fn insert(&mut self, format: Format, value: V, root: bool) -> R<i64> {
         check_depth(&value, 0)?;
+        self.keep(Doc { format, tree: Arc::new(value), path: Vec::new(), root })
+    }
+    fn keep(&mut self, doc: Doc) -> R<i64> {
         self.next = self.next.checked_add(1).ok_or(LIMIT)?;
-        self.docs.insert(
-            self.next,
-            Doc {
-                format,
-                value,
-                root,
-            },
-        );
+        self.docs.insert(self.next, doc);
         Ok(self.next)
     }
     fn doc(&self, h: i64) -> R<&Doc> {
@@ -699,12 +731,13 @@ impl FormatsState {
     }
     fn edit(&mut self, h: i64, edit: impl FnOnce(&mut V) -> R<()>) -> R<i64> {
         let old = self.doc(h)?;
-        let mut doc = old.clone();
-        edit(&mut doc.value)?;
-        check_depth(&doc.value, 0)?;
-        if doc.root {
-            serialize(doc.format, &doc.value)?;
+        let mut value = old.value().clone();
+        edit(&mut value)?;
+        check_depth(&value, 0)?;
+        if old.root {
+            serialize(old.format, &value)?;
         }
+        let doc = Doc { format: old.format, tree: Arc::new(value), path: Vec::new(), root: old.root };
         self.docs.insert(h, doc);
         Ok(0)
     }
@@ -714,7 +747,7 @@ impl FormatsState {
         args: [i64; 4],
         bank: &mut [u8],
     ) -> Result<i64, String> {
-        if !(880..=894).contains(&op) {
+        if !(880..=895).contains(&op) {
             return Err(format!("unknown document operation {op}"));
         }
         Ok(self.dispatch(op, args, bank).unwrap_or_else(|e| e))
@@ -734,7 +767,7 @@ impl FormatsState {
                     return Err(BAD);
                 }
                 let doc = self.doc(a)?;
-                output(bank, b, c, serialize(doc.format, &doc.value)?.as_bytes())
+                output(bank, b, c, serialize(doc.format, doc.value())?.as_bytes())
             }
             882 => {
                 if [b, c, d] != [0; 3] {
@@ -749,20 +782,22 @@ impl FormatsState {
                 }
                 let doc = self.doc(a)?;
                 let p = segments(text(bank, b, c)?)?;
-                let value = get(&doc.value, &p)?.clone();
-                self.insert(doc.format, value, false)
+                let mut path = doc.path.clone();
+                locate(doc.value(), &p, &mut path)?;
+                let snapshot = doc.snapshot(path);
+                self.keep(snapshot)
             }
             884 => {
                 if [b, c, d] != [0; 3] {
                     return Err(BAD);
                 }
-                Ok(kind(&self.doc(a)?.value))
+                Ok(kind(self.doc(a)?.value()))
             }
             885 => {
                 if [b, c, d] != [0; 3] {
                     return Err(BAD);
                 }
-                Ok(match &self.doc(a)?.value {
+                Ok(match self.doc(a)?.value() {
                     V::Array(a) => a.len(),
                     V::Object(a) => a.len(),
                     V::Tagged { .. } => 1,
@@ -775,19 +810,16 @@ impl FormatsState {
                 }
                 let i = usize::try_from(b).map_err(|_| BAD)?;
                 let doc = self.doc(a)?;
-                let v = match &doc.value {
-                    V::Array(a) => a.get(i).ok_or(MISSING)?,
-                    V::Object(a) => &a.get(i).ok_or(MISSING)?.1,
-                    V::Tagged { payload, .. } if i == 0 => payload,
-                    _ => return Err(TYPE),
-                }
-                .clone();
-                self.insert(doc.format, v, false)
+                child(doc.value(), i)?;
+                let mut path = doc.path.clone();
+                path.push(i);
+                let snapshot = doc.snapshot(path);
+                self.keep(snapshot)
             }
             887 => {
                 let doc = self.doc(a)?;
                 let i = usize::try_from(b).map_err(|_| BAD)?;
-                let key = match &doc.value {
+                let key = match doc.value() {
                     V::Object(a) => a.get(i).ok_or(MISSING)?.0.clone(),
                     V::Array(a) if i < a.len() => i.to_string(),
                     V::Array(_) => return Err(MISSING),
@@ -800,11 +832,11 @@ impl FormatsState {
                 if d != 0 {
                     return Err(BAD);
                 }
-                output(bank, b, c, &scalar(&self.doc(a)?.value)?)
+                output(bank, b, c, &scalar(self.doc(a)?.value())?)
             }
             889 => {
                 let p = segments(text(bank, b, c)?)?;
-                let v = self.doc(d)?.value.clone();
+                let v = self.doc(d)?.value().clone();
                 self.edit(a, |root| set(root, &p, v))
             }
             890 => {
@@ -816,7 +848,7 @@ impl FormatsState {
             }
             891 => {
                 let p = segments(text(bank, b, c)?)?;
-                let v = self.doc(d)?.value.clone();
+                let v = self.doc(d)?.value().clone();
                 self.edit(a, |root| match get_mut(root, &p)? {
                     V::Array(a) => {
                         a.push(v);
@@ -836,7 +868,7 @@ impl FormatsState {
                     return Err(BAD);
                 }
                 let p = segments(text(bank, b, c)?)?;
-                match get(&self.doc(a)?.value, &p) {
+                match get(self.doc(a)?.value(), &p) {
                     Ok(_) => Ok(1),
                     Err(MISSING) => Ok(0),
                     Err(e) => Err(e),
@@ -846,10 +878,37 @@ impl FormatsState {
                 if d != 0 {
                     return Err(BAD);
                 }
-                let V::Int(i) = self.doc(a)?.value else {
+                let V::Int(i) = self.doc(a)?.value() else {
                     return Err(TYPE);
                 };
                 output(bank, b, c, &i.to_le_bytes())
+            }
+            // One read of a node: the path arrives after a 16-byte head, which then holds
+            // the kind and a number, followed by the scalar bytes.
+            895 => {
+                let area = range(bank, b, d)?;
+                let size = usize::try_from(c).map_err(|_| BAD)?;
+                if area.len() < 16 || size > area.len() - 16 {
+                    return Err(BAD);
+                }
+                let at = area.start;
+                let p = segments(std::str::from_utf8(&bank[at + 16..at + 16 + size]).map_err(|_| ENCODING)?)?;
+                let node = get(self.doc(a)?.value(), &p)?;
+                let (number, bytes) = match node {
+                    V::Int(i) => (*i, i.to_string().into_bytes()),
+                    V::Bool(v) => (i64::from(*v), scalar(node)?),
+                    V::Array(v) => (v.len() as i64, Vec::new()),
+                    V::Object(v) => (v.len() as i64, Vec::new()),
+                    V::Tagged { .. } => (1, scalar(node)?),
+                    _ => (0, scalar(node)?),
+                };
+                bank[at..at + 8].copy_from_slice(&kind(node).to_le_bytes());
+                bank[at + 8..at + 16].copy_from_slice(&number.to_le_bytes());
+                if bytes.len() > area.len() - 16 {
+                    return Err(CAP);
+                }
+                bank[at + 16..at + 16 + bytes.len()].copy_from_slice(&bytes);
+                Ok(bytes.len() as i64)
             }
             _ => Err(BAD),
         }
@@ -865,6 +924,29 @@ mod tests {
     }
     fn call(s: &mut FormatsState, bank: &mut [u8], op: i64, args: [i64; 4]) -> i64 {
         s.invoke(op, args, bank).unwrap()
+    }
+    #[test]
+    fn one_call_reads_kind_number_and_text() {
+        let mut s = FormatsState::default();
+        let mut bank = vec![0; 1024];
+        let n = put(&mut bank, 0, r#"{"name":"Ana","n":-7,"on":true,"list":[1,2,3]}"#);
+        let doc = call(&mut s, &mut bank, 880, [1, 0, n, 0]);
+        let word = |bank: &[u8], at: usize| i64::from_le_bytes(bank[at..at + 8].try_into().unwrap());
+        let mut read = |bank: &mut Vec<u8>, path: &str, cap: i64| {
+            let len = put(bank, 528, path);
+            call(&mut s, bank, 895, [doc, 512, len, cap])
+        };
+        assert_eq!(read(&mut bank, "/name", 64), 3);
+        assert_eq!((word(&bank, 512), &bank[528..531]), (4, &b"Ana"[..]));
+        assert_eq!(read(&mut bank, "/n", 64), 2);
+        assert_eq!((word(&bank, 512), word(&bank, 520)), (2, -7));
+        assert_eq!(read(&mut bank, "/on", 64), 4);
+        assert_eq!((word(&bank, 512), word(&bank, 520)), (1, 1));
+        assert_eq!(read(&mut bank, "/list", 64), 0);
+        assert_eq!((word(&bank, 512), word(&bank, 520)), (5, 3));
+        assert_eq!(read(&mut bank, "/none", 64), MISSING);
+        assert_eq!(read(&mut bank, "/on", 19), CAP);
+        assert_eq!(call(&mut s, &mut bank, 895, [doc, 512, 100, 64]), BAD);
     }
     #[test]
     fn json_pointer_edit_snapshot_and_limits() {
@@ -898,6 +980,28 @@ mod tests {
         assert_eq!(call(&mut s, &mut bank, 884, [doc, 0, 0, 0]), HANDLE);
         assert_eq!(call(&mut s, &mut bank, 880, [1, -1, 1, 0]), BAD);
         assert!(s.invoke(899, [0; 4], &mut bank).is_err());
+    }
+
+    #[test]
+    fn snapshots_share_their_tree_until_edited() {
+        let mut s = FormatsState::default();
+        let mut bank = vec![0; 4096];
+        let n = put(&mut bank, 0, r#"{"items":[{"id":1},{"id":2}]}"#);
+        let doc = call(&mut s, &mut bank, 880, [1, 0, n, 0]);
+        let p = put(&mut bank, 128, "/items");
+        let items = call(&mut s, &mut bank, 883, [doc, 128, p, 0]);
+        let second = call(&mut s, &mut bank, 886, [items, 1, 0, 0]);
+        assert!(Arc::ptr_eq(&s.doc(doc).unwrap().tree, &s.doc(second).unwrap().tree));
+        assert_eq!(call(&mut s, &mut bank, 885, [items, 0, 0, 0]), 2);
+        let q = put(&mut bank, 256, "/id");
+        assert_eq!(call(&mut s, &mut bank, 890, [second, 256, q, 0]), 0);
+        assert_eq!(call(&mut s, &mut bank, 885, [second, 0, 0, 0]), 0);
+        let again = call(&mut s, &mut bank, 886, [items, 1, 0, 0]);
+        assert_eq!(call(&mut s, &mut bank, 885, [again, 0, 0, 0]), 1);
+        assert_eq!(call(&mut s, &mut bank, 882, [doc, 0, 0, 0]), 0);
+        assert_eq!(call(&mut s, &mut bank, 885, [items, 0, 0, 0]), 2);
+        let bad = put(&mut bank, 512, "/9");
+        assert_eq!(call(&mut s, &mut bank, 883, [items, 512, bad, 0]), MISSING);
     }
 
     #[test]
@@ -1011,7 +1115,7 @@ mod tests {
             Err(TYPE)
         );
         assert_eq!(
-            serialize(Format::Xml, &state.doc(doc).unwrap().value).unwrap(),
+            serialize(Format::Xml, state.doc(doc).unwrap().value()).unwrap(),
             "<root/>"
         );
     }

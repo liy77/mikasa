@@ -4,6 +4,7 @@ use std::{
     collections::BTreeMap,
     io::{self, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
+    sync::{mpsc, Arc},
     thread,
     time::{Duration, Instant},
 };
@@ -31,8 +32,103 @@ struct Request {
     body: Vec<u8>,
     response_headers: Vec<(String, String)>,
 }
+/// Accepts connections in the background and reads their requests side by side, so an idle
+/// or slow client never holds back the others.
+struct Listener {
+    address: SocketAddr,
+    ready: mpsc::Receiver<Result<Request, i64>>,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+/// Connections being read at once, and finished requests waiting for `accept`.
+const READING: usize = 256;
+const WAITING: usize = 64;
+/// How long a connection may stay silent before its request head arrives.
+const HEAD_WAIT: Duration = Duration::from_secs(10);
+
+impl Listener {
+    fn bind(address: SocketAddr) -> Result<Self, i64> {
+        let listener = TcpListener::bind(address).map_err(timeout)?;
+        let address = listener.local_addr().map_err(timeout)?;
+        listener.set_nonblocking(true).map_err(timeout)?;
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(READING)
+            .build()
+            .map_err(timeout)?;
+        let (send, ready) = mpsc::sync_channel(WAITING);
+        let (stop, mut stopped) = tokio::sync::oneshot::channel::<()>();
+        let worker = thread::Builder::new()
+            .name("mikasa-http-server".into())
+            .spawn(move || {
+                runtime.block_on(async move {
+                    let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {
+                        let _ = send.try_send(Err(IO));
+                        return;
+                    };
+                    let slots = Arc::new(tokio::sync::Semaphore::new(READING));
+                    loop {
+                        let accepted = tokio::select! {
+                            _ = &mut stopped => break,
+                            accepted = listener.accept() => accepted,
+                        };
+                        let Ok((stream, _)) = accepted else {
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                            continue;
+                        };
+                        let Ok(slot) = slots.clone().try_acquire_owned() else { continue };
+                        let send = send.clone();
+                        tokio::spawn(async move {
+                            let _slot = slot;
+                            let deadline = Instant::now() + HEAD_WAIT;
+                            // Idle preconnections wait here without a thread of their own.
+                            let mut probe = [0u8; 1];
+                            match tokio::time::timeout(HEAD_WAIT, stream.peek(&mut probe)).await {
+                                Ok(Ok(n)) if n > 0 => {}
+                                _ => return,
+                            }
+                            let Ok(stream) = stream.into_std() else { return };
+                            if stream.set_nonblocking(false).is_err() {
+                                return;
+                            }
+                            let _ = stream.set_nodelay(true);
+                            let read = tokio::task::spawn_blocking(move || read_request(stream, deadline)).await;
+                            if let Ok(result) = read {
+                                // A full queue waits off the runtime thread.
+                                if let Err(mpsc::TrySendError::Full(result)) = send.try_send(result) {
+                                    let _ = tokio::task::spawn_blocking(move || send.send(result)).await;
+                                }
+                            }
+                        });
+                    }
+                });
+                runtime.shutdown_background();
+            })
+            .map_err(timeout)?;
+        Ok(Self { address, ready, stop: Some(stop), worker: Some(worker) })
+    }
+    fn accept(&self, deadline: Instant) -> Result<Request, i64> {
+        match self.ready.recv_timeout(remaining(deadline)?) {
+            Ok(result) => result,
+            Err(mpsc::RecvTimeoutError::Timeout) => Err(TIMEOUT),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err(IO),
+        }
+    }
+}
+impl Drop for Listener {
+    fn drop(&mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        // Closing the listener frees its port before the handle is gone.
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
 enum Handle {
-    Listener(TcpListener),
+    Listener(Listener),
     Secure(SecureServer),
     Request(Request),
 }
@@ -264,6 +360,19 @@ fn response_header(name: &[u8], value: &[u8]) -> Result<(String, String), i64> {
     let value = String::from_utf8(value.to_vec()).map_err(|_| INVALID)?;
     Ok((name, value))
 }
+/// Weak validator of a file from its size and modification time.
+fn file_tag(meta: &std::fs::Metadata) -> Option<String> {
+    let at = meta.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?;
+    Some(format!("W/\"{:x}-{:x}\"", meta.len(), at.as_nanos()))
+}
+/// Whether an If-None-Match list names `tag`.
+fn matches_tag(list: &[u8], tag: &str) -> bool {
+    let bare = |t: &str| t.trim().trim_start_matches("W/").to_owned();
+    let tag = bare(tag);
+    std::str::from_utf8(list).is_ok_and(|list| {
+        list.split(',').any(|t| t.trim() == "*" || bare(t) == tag)
+    })
+}
 fn write_deadline(stream: &mut TcpStream, mut data: &[u8], deadline: Instant) -> Result<(), i64> {
     while !data.is_empty() {
         stream
@@ -309,7 +418,7 @@ impl HttpServerState {
         self.handles.insert(self.next, value);
         Ok(self.next)
     }
-    fn listener(&self, id: i64) -> Result<&TcpListener, i64> {
+    fn listener(&self, id: i64) -> Result<&Listener, i64> {
         match self.handles.get(&id) {
             Some(Handle::Listener(v)) => Ok(v),
             _ => Err(BAD_HANDLE),
@@ -335,14 +444,15 @@ impl HttpServerState {
                     .map_err(|_| INVALID)?
                     .parse::<SocketAddr>()
                     .map_err(|_| INVALID)?;
-                let listener = TcpListener::bind(addr).map_err(timeout)?;
-                listener.set_nonblocking(true).map_err(timeout)?;
-                self.insert(Handle::Listener(listener))
+                if self.handles.len() >= MAX_HANDLES {
+                    return Err(LIMIT);
+                }
+                self.insert(Handle::Listener(Listener::bind(addr)?))
             }
             1541 => {
                 let addr = match self.handles.get(&a) {
                     Some(Handle::Secure(s)) => s.address(),
-                    _ => self.listener(a)?.local_addr().map_err(timeout)?,
+                    _ => self.listener(a)?.address,
                 }
                 .to_string();
                 put(bank, b, c, addr.as_bytes())
@@ -364,18 +474,7 @@ impl HttpServerState {
                         response_headers: Vec::new(),
                     }));
                 }
-                let listener = self.listener(a)?;
-                let stream = loop {
-                    match listener.accept() {
-                        Ok((stream, _)) => break stream,
-                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                            thread::sleep(remaining(deadline)?.min(Duration::from_millis(2)))
-                        }
-                        Err(e) => return Err(timeout(e)),
-                    }
-                };
-                stream.set_nonblocking(false).map_err(timeout)?;
-                let request = read_request(stream, deadline)?;
+                let request = self.listener(a)?.accept(deadline)?;
                 self.insert(Handle::Request(request))
             }
             1543 => {
@@ -431,6 +530,8 @@ impl HttpServerState {
                 let head_only = req.method == "HEAD";
                 let content_type = std::str::from_utf8(content_type).map_err(|_| INVALID)?;
                 let file;
+                let mut status = b;
+                let mut tag = String::new();
                 let body = if op == 1537 {
                     let path = std::str::from_utf8(payload).map_err(|_| INVALID)?;
                     if path.is_empty() || path.len() > 4096 || path.contains('\0') {
@@ -447,14 +548,28 @@ impl HttpServerState {
                     if !meta.is_file() {
                         return Err(INVALID);
                     }
-                    let mut source = source;
-                    let mut bytes = Vec::new();
-                    source.read_to_end(&mut bytes).map_err(timeout)?;
-                    file = bytes;
-                    file.as_slice()
+                    let has = |name: &str| req.response_headers.iter().any(|(k, _)| k == name);
+                    if b == 200 && matches!(req.method.as_str(), "GET" | "HEAD") && has("cache-control") && !has("etag") {
+                        if let Some(found) = file_tag(&meta) {
+                            if req.headers.iter().any(|(k, v)| k == "if-none-match" && matches_tag(v, &found)) {
+                                status = 304;
+                            }
+                            tag = found;
+                        }
+                    }
+                    if status == 304 {
+                        &[][..]
+                    } else {
+                        let mut source = source;
+                        let mut bytes = Vec::with_capacity(meta.len().min(64 << 20) as usize);
+                        source.read_to_end(&mut bytes).map_err(timeout)?;
+                        file = bytes;
+                        file.as_slice()
+                    }
                 } else {
                     payload
                 };
+                let b = status;
                 if (b == 204 || b == 205 || b == 304) && !body.is_empty() {
                     return Err(INVALID);
                 }
@@ -467,17 +582,29 @@ impl HttpServerState {
                 for (name, value) in &req.response_headers {
                     extra.push_str(&format!("{name}: {value}\r\n"));
                 }
+                if !tag.is_empty() {
+                    extra.push_str(&format!("etag: {tag}\r\n"));
+                }
                 // Reason phrases are optional in HTTP/1.1.
-                let head = format!("HTTP/1.1 {b} \r\nContent-Type: {content_type}\r\n{length}{extra}Connection: close\r\n\r\n");
+                let mut head = format!("HTTP/1.1 {b} \r\nContent-Type: {content_type}\r\n{length}{extra}Connection: close\r\n\r\n").into_bytes();
                 // Response consumes the exchange even after partial network failure.
-                let Some(Handle::Request(req)) = self.handles.remove(&a) else {
+                let Some(Handle::Request(mut req)) = self.handles.remove(&a) else {
                     return Err(BAD_HANDLE);
                 };
+                if !tag.is_empty() {
+                    req.response_headers.push(("etag".into(), tag));
+                }
                 let deadline = Instant::now() + limit;
                 match req.stream {
                     Wire::Plain(mut stream) => {
-                        write_deadline(&mut stream, head.as_bytes(), deadline)?;
-                        if !head_only {
+                        // Head and a small body leave in one write.
+                        if head_only || body.is_empty() {
+                            write_deadline(&mut stream, &head, deadline)?;
+                        } else if body.len() <= 64 * 1024 {
+                            head.extend_from_slice(body);
+                            write_deadline(&mut stream, &head, deadline)?;
+                        } else {
+                            write_deadline(&mut stream, &head, deadline)?;
                             write_deadline(&mut stream, body, deadline)?;
                         }
                     }
@@ -617,6 +744,48 @@ mod tests {
         );
         assert!(response.starts_with(head.as_bytes()));
         assert_eq!(&response[head.len()..], payload.as_slice());
+    }
+    #[test]
+    fn idle_connections_wait_aside_and_files_revalidate() {
+        let mut state = HttpServerState::default();
+        let mut bank = vec![0; 4096];
+        let address = b"127.0.0.1:0";
+        bank[..address.len()].copy_from_slice(address);
+        let listener = state.invoke(1540, [0, address.len() as i64, 0, 0], &mut bank);
+        let n = state.invoke(1541, [listener, 0, 128, 0], &mut bank);
+        let address = std::str::from_utf8(&bank[..n as usize]).unwrap().to_owned();
+        let _idle = TcpStream::connect(&address).unwrap();
+        let path = std::env::temp_dir().join(format!("mikasa-http-tag-{}", std::process::id()));
+        std::fs::write(&path, b"hello").unwrap();
+        let file = path.to_str().unwrap().as_bytes().to_vec();
+        let mut fetch = |extra: &str| {
+            let mut peer = TcpStream::connect(&address).unwrap();
+            write!(peer, "GET / HTTP/1.1\r\nHost: localhost\r\n{extra}\r\n").unwrap();
+            let started = Instant::now();
+            let request = state.invoke(1542, [listener, 2000, 0, 0], &mut bank);
+            assert!(request > listener && started.elapsed() < Duration::from_secs(1));
+            let mut stage = |op: i64, args: [i64; 4], first: &[u8], second: &[u8]| {
+                bank[256..256 + first.len()].copy_from_slice(first);
+                bank[1024..1024 + second.len()].copy_from_slice(second);
+                for (word, value) in bank[0..32].as_chunks_mut::<8>().0.iter_mut().zip([256i64, first.len() as i64, 1024, second.len() as i64]) {
+                    word.copy_from_slice(&value.to_le_bytes());
+                }
+                assert_eq!(state.invoke(op, args, &mut bank), 0);
+            };
+            stage(1536, [request, 0, 0, 0], b"Cache-Control", b"no-cache");
+            stage(1537, [request, 200, 0, 2000], b"text/plain", &file);
+            let mut response = String::new();
+            peer.read_to_string(&mut response).unwrap();
+            response
+        };
+        let first = fetch("");
+        assert!(first.starts_with("HTTP/1.1 200 ") && first.ends_with("hello"));
+        let tag = first.lines().find_map(|l| l.strip_prefix("etag: ")).unwrap().to_owned();
+        let again = fetch(&format!("If-None-Match: {tag}\r\n"));
+        assert!(again.starts_with("HTTP/1.1 304 ") && again.ends_with("\r\n\r\n"));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(state.invoke(1546, [listener, 0, 0, 0], &mut bank), 0);
+        assert!(TcpListener::bind(&address).is_ok());
     }
     #[test]
     fn framing_rejects_ambiguous_and_unsupported_requests() {

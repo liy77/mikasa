@@ -19,6 +19,7 @@ for format rules, node kinds, errors, path syntax and resource limits.
 | valid() | true only for a currently live handle |
 | get(path) | Independent snapshot Document at JSON Pointer path |
 | exists(path) | 1 present, 0 missing, or negative error |
+| read_at(path, scratch: Buffer) | One call for a whole node. scratch holds the kind at 0, at 8 the integer, boolean or child count, and the scalar bytes from 16. Returns the byte count or a negative error; scratch keeps its size |
 | kind(), type_code() | Node kind code, or negative error |
 | format() | Format code, or negative error |
 | len() | Child count for object/array/tagged node, or negative error |

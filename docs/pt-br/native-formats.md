@@ -75,8 +75,9 @@ astra native-services examples/native/easy_documents.mika
 
 ## Modelo de árvore, caminhos e erros
 
-Identificadores de documento e nó contêm cópias independentes; uma consulta é
-uma cópia instantânea, não um ponteiro vivo. O caminho vazio acessa a raiz.
+Identificadores de documento e nó se comportam como cópias independentes; uma
+consulta é uma cópia instantânea, não um ponteiro vivo. As cópias compartilham
+a árvore na memória e só a duplicam ao editar. O caminho vazio acessa a raiz.
 Outros caminhos usam JSON Pointer: `/server/port`, `/items/0`, `~0` para
 til literal, `~1` para barra literal. Índices decimais começam em zero e não
 podem ter zeros à esquerda. Um nó KSON com tag expõe seu conteúdo em

@@ -56,6 +56,9 @@ fn send(w: &mut impl Write, bytes: &[u8]) -> Result<(), String> {
 
 mod mailbox;
 use mailbox::Mailbox;
+pub(crate) use mailbox::{
+    LINUX_BANK_LEN, LINUX_MAIL_LEN, MAILBOX_LEN, TABLE_AT, TABLE_MARK, TABLE_MARK_AT, TABLE_SLOTS,
+};
 pub(crate) const ACK_MAIL: [u8; 8] = *b"MKSVA004";
 
 fn broker<R: Read>(
@@ -67,7 +70,7 @@ fn broker<R: Read>(
     mut invoke: impl FnMut(i64, [i64; 4], &mut [u8]) -> Result<(i64, usize, (usize, usize)), String>,
 ) -> Result<(), String> {
     let mut from_guest = io::BufReader::with_capacity(1 << 16, from_guest);
-    let is_shared = shared.is_some();
+    let mut is_shared = shared.is_some();
     let hello = if is_shared {
         HELLO_SHARED
     } else {
@@ -82,9 +85,16 @@ fn broker<R: Read>(
         return Err("missing or incorrect native service guest handshake".into());
     }
     let mut private = Vec::new();
-    let bank = match shared {
-        Some(bank) => bank,
-        None => {
+    let mapped = mail.and_then(Mailbox::bank);
+    let bank = match (shared, mapped) {
+        (Some(bank), _) => bank,
+        (None, Some(at)) => {
+            is_shared = true;
+            // SAFETY: the mailbox mapping holds the whole bank and outlives the broker. The
+            // guest waits for the answer while a call runs.
+            unsafe { std::slice::from_raw_parts_mut(at, BANK_LEN) }
+        }
+        (None, None) => {
             private.resize(BANK_LEN, 0u8);
             &mut private[..]
         }
@@ -602,6 +612,8 @@ fn run_image_scoped(
                     match op {
                         655 => slot.publish_http(value, state.http_summary(value)),
                         659 => slot.publish_http(0, None),
+                        750 => slot.publish_buffer(value, state.buffer_region(value)),
+                        751..=756 => slot.publish_buffer(args[0], state.buffer_region(args[0])),
                         _ => {}
                     }
                 }

@@ -20,6 +20,7 @@ tipos de nó, erros, sintaxe dos caminhos e limites.
 | valid() | true somente enquanto o identificador estiver ativo |
 | get(path) | Document de cópia independente no caminho JSON Pointer |
 | exists(path) | 1 presente, 0 ausente ou erro negativo |
+| read_at(path, scratch: Buffer) | Uma chamada para o nó inteiro. scratch guarda o tipo em 0, em 8 o inteiro, o booleano ou o número de filhos, e os bytes do escalar a partir de 16. Retorna a quantidade de bytes ou um erro negativo; scratch mantém o tamanho |
 | kind(), type_code() | Código de tipo do nó ou erro negativo |
 | format() | Código de formato ou erro negativo |
 | len() | Quantidade de filhos de objeto/array/nó com tag, ou erro negativo |
