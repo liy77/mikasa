@@ -189,3 +189,16 @@ fn fd_ascii_fast_path_keeps_unicode_folding_and_literal_patterns() {
         "logs/notes[1].txt\n"
     );
 }
+
+#[test]
+fn sed_accepts_the_extended_regex_flags() {
+    let tree = Tree::new();
+    fs::write(tree.0.join("a.txt"), "aaa\n").unwrap();
+    for flag in ["-E", "-r", "--regexp-extended"] {
+        assert_eq!(
+            text(tree.run(&["sed", flag, "s/a+/x/", "a.txt"])),
+            "x\n",
+            "{flag}"
+        );
+    }
+}

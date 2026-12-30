@@ -11,6 +11,9 @@ pub struct Sed {
     /// Suppress automatic output.
     #[arg(short = 'n', long)]
     quiet: bool,
+    /// Accepted for GNU sed scripts; patterns are always extended regex.
+    #[arg(short = 'E', long, short_alias = 'r')]
+    regexp_extended: bool,
     /// Write the result back to each file instead of the output.
     #[arg(short = 'i', long, requires = "files")]
     in_place: bool,

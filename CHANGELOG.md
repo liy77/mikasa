@@ -6,6 +6,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- `mikasa sed -E` (or `-r`) is accepted, so GNU sed command lines run as written.
 - `mikasa fd -e json` (`--extension`, repeatable) keeps only names with that extension, ignoring ASCII case.
 - `@db` opens SQLite files and Postgres URLs, binds `$1`, `$2`, … and returns query rows as JSON. `mikasa-lsp` highlights SQL in strings and completes keywords, tables and columns. See [SQLite and Postgres](docs/en/mikasa-db.md).
 - Built-in `cat!` joins any number of strings. See [declarative macros](docs/en/macros.md).
