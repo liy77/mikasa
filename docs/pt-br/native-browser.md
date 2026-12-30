@@ -2,7 +2,9 @@
 
 [English](../en/native-browser.md)
 
-Controle um navegador Chromium instalado pelo Mikasa através de uma conexão nativa em Rust com o Chrome DevTools Protocol (CDP). Não depende de Node, de um processo Playwright, de download de navegador ou de perfis existentes. Chromium, Chrome e Edge são aceitos quando instalados e compatíveis com CDP. Firefox, WebKit, seletores específicos do Playwright e paridade completa de contextos ainda não estão disponíveis.
+Controle um navegador Chromium instalado pelo Mikasa através de uma conexão nativa em Rust com o Chrome DevTools Protocol (CDP). Não depende de Node, de um processo Playwright, de download de navegador ou de perfis existentes. Chromium, Chrome e Edge são aceitos quando instalados e compatíveis com CDP. Via CDP, Firefox, WebKit, seletores específicos do Playwright e paridade completa de contextos ainda não estão disponíveis.
+
+O host Rust de `@browser` também oferece `embedded_browser::Page::attach(tab, url, transport)` para aplicativos com navegador embutido. O aplicativo fornece um canal privado que valida a guia e o documento e implementa read, resolve e click. Cada clique exige uma função de aprovação. Esse adaptador não inicia o Firefox nem acessa perfis pessoais.
 
 ```mikasa
 import { Browser, Page, Locator, BrowserValue } from @browser

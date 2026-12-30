@@ -6079,6 +6079,8 @@ impl Parser {
                     "\n",
                     include_str!("../../../../std/browser_host.rs"),
                     "\n",
+                    include_str!("../../../../std/embedded_browser.rs"),
+                    "\n",
                     include_str!("../../../../std/native_browser.rs")
                 ),
             )),
