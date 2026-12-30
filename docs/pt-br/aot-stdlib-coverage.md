@@ -61,7 +61,7 @@ Veja também [classes genéricas](mikasa-generics.md), [parâmetros Result](astr
 python3 scripts/benchmarks/aot_coverage.py --mikasa target/release/mikasa --output coverage.json
 ```
 
-No Windows x86-64, a revisão `4fad3236` compilava 238 de 269 exemplos e recusava 31. Com o suporte descrito acima, 252 compilam e 17 são recusados ([antes](../benchmarks/native-aot-coverage-before-2026-12-30.json), [depois](../benchmarks/native-aot-coverage-2026-12-30.json)). Um build bem-sucedido inclui programas que precisam de serviços do host na execução. Os [testes](../../crates/astra-vm/tests/native_aot_coverage.rs) executam os exemplos recém-suportados.
+No Windows x86-64, a revisão `4fad3236` compilava 238 de 269 exemplos e recusava 31. Com o suporte descrito acima, 252 compilam e 17 são recusados ([antes](../benchmarks/native-aot-coverage-before-2026-12-30.json), [depois](../benchmarks/native-aot-coverage-2026-12-30.json)). Essa contagem deixou de fora seis exemplos cujo `main` declara tipo de retorno. Com eles, 256 de 275 compilam e 19 são recusados ([recibo](../benchmarks/native-aot-coverage-typed-main-2026-12-30.json)). Um build bem-sucedido inclui programas que precisam de serviços do host na execução. Os [testes](../../crates/astra-vm/tests/native_aot_coverage.rs) executam os exemplos recém-suportados.
 
 ## Recusas intencionais
 

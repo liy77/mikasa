@@ -1,0 +1,80 @@
+{
+  "schema": "mikasa-aot-coverage/1",
+  "date": "2026-12-30",
+  "revision": "7743d0600796e742327b9d7a75640241dd2bc7b2",
+  "platform": "Windows AMD64",
+  "command": "mikasa build <example> -o <tmp>",
+  "selection": "examples/**/*.mika declaring func main",
+  "compiler": {
+    "bytes": 140334080,
+    "sha256": "e9c40833946242e07d0c9522189d8ae6e6a78dea380da39472d6f5004b718b54",
+    "flags": "cargo build -p mikasa (dev profile, unstripped)"
+  },
+  "total": 275,
+  "ok": 256,
+  "rejected": 19,
+  "groups": [
+    {
+      "error": "mikasa: Rust native adapter not prepared for this target: <path>; run `mikasa rust bind \"<path>\" --trust` from the project root; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/cli-reference/rust-main.mika",
+        "examples/mikasa/rust-interop/main.mika",
+        "examples/mikasa/rust-interop-cargo/main.mika",
+        "examples/mikasa/rust-interop-wasm/main.mika",
+        "examples/mikasa/rust-interop-wasm/sieve.mika",
+        "examples/native/rust-imports/main.mika",
+        "examples/native/rust-imports/namespace.mika"
+      ]
+    },
+    {
+      "error": "mikasa: Astra direct native, JIT and checked ownership do not support the `http_guarded` host library; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/cli-reference/guarded.mika",
+        "examples/mikasa/guarded-http.mika",
+        "examples/mikasa/stdlib-http-guarded.mika"
+      ]
+    },
+    {
+      "error": "mikasa: pqc is not supported by the direct native or JIT backend; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/ml-kem-768-hosted-aot.mika",
+        "examples/mikasa/ml-kem-768-jit.mika",
+        "examples/mikasa/ml-kem-768.mika"
+      ]
+    },
+    {
+      "error": "mikasa: <file>: N..N: await requires import { Task } from @async; implicit Tokio-style async needs --backend rust; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/async.mika",
+        "examples/mikasa/async_tokio_concurrent.mika"
+      ]
+    },
+    {
+      "error": "mikasa: @cargo/libm: native adapter for windows-x86_64 not installed; explicitly build a trusted Cargo C-ABI adapter first; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/native/cargo-libm/main.mika"
+      ]
+    },
+    {
+      "error": "mikasa: native contract @ N..N: expected named value of type Task; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/async_tokio_tasks.mika"
+      ]
+    },
+    {
+      "error": "mikasa: native text @ N..N: Vec<str> method `map` is not supported here in direct native; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/native/managed.mika"
+      ]
+    },
+    {
+      "error": "mikasa: this `atomic` import requires the Mikasa Rust backend; Native, VM and JIT accept named atomic bank functions; explicit alternatives: --backend vm or --backend rust",
+      "examples": [
+        "examples/mikasa/atomic-sync.mika"
+      ]
+    }
+  ],
+  "source": "Measured on the working tree over 1a879177 that was committed as 7743d060.",
+  "executable_size": "not applicable",
+  "note": "Compile-only measurement. The selection now includes six examples with a typed main, so the total is not comparable with native-aot-coverage-2026-12-30.json. A successful build includes programs that need host services at run time."
+}

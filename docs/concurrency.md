@@ -195,6 +195,30 @@ the Linux x86-64 target. It checks two concurrent counter workers, reusable
 barriers, condition notifications, FIFO communication, reference lifetimes
 and post-join results.
 
+### Measured speedup
+
+[compare.py](../scripts/benchmarks/threads/compare.py) compares the code generated before and after worker reuse, sleeping waits and the accompanying code generation work. Each figure is the old median time divided by the new one over nine samples. These microbenchmarks isolate single operations, so whole programs gain less. Building text on every call barely changed. The Windows compilers were dev builds, which matters mainly for the hosted `@task` row.
+
+| Workload | Linux (WSL2) | Windows |
+| --- | ---: | ---: |
+| 2,000 sequential spawn and join | 523× | 411× |
+| 400 batches of four short workers | 50.5× | 76.3× |
+| Uncontended mutex | 36.3× | 4.68× |
+| Mutex contended by four threads | 19.5× | 2.36× |
+| Arc clone and read with RwLock read | 23.3× | 4.99× |
+| Channel round trips | 9.23× | 3.53× |
+| Condvar handoff | 14.2× | 6.20× |
+| Barrier with four threads | 3.01× | 2.52× |
+| 3,000 hosted `@task` jobs | 2.90× | 4.45× |
+| Recursive calls | 2.28× | 2.27× |
+| Integer loop | 2.97× | 2.98× |
+| Vector push | 2.11× | 1.72× |
+| Vector read and write | 1.47× | 1.46× |
+| Integer loop in a program that makes text | 1.59× | 1.84× |
+| Text built on every call | 1.09× | 1.00× |
+
+Raw receipts: [Linux](benchmarks/native-threads-linux-2026-12-30.json), [Linux repeat](benchmarks/native-threads-linux-repeat-2026-12-30.json), [Windows](benchmarks/native-threads-windows-2026-12-30.json) and [Windows repeat](benchmarks/native-threads-windows-repeat-2026-12-30.json).
+
 ## Checked scoped synchronization owners
 
 Direct AOT also accepts named imports mutex_guard, rwlock_read_guard,

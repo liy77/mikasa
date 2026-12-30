@@ -61,7 +61,7 @@ See also [generic classes](mikasa-generics.md#generic-classes), [Result paramete
 python3 scripts/benchmarks/aot_coverage.py --mikasa target/release/mikasa --output coverage.json
 ```
 
-On Windows x86-64, revision `4fad3236` built 238 of 269 examples and refused 31. With the support described above, 252 build and 17 are refused ([before](../benchmarks/native-aot-coverage-before-2026-12-30.json), [after](../benchmarks/native-aot-coverage-2026-12-30.json)). A successful build includes programs that need host services at run time. The [tests](../../crates/astra-vm/tests/native_aot_coverage.rs) run the newly supported examples.
+On Windows x86-64, revision `4fad3236` built 238 of 269 examples and refused 31. With the support described above, 252 build and 17 are refused ([before](../benchmarks/native-aot-coverage-before-2026-12-30.json), [after](../benchmarks/native-aot-coverage-2026-12-30.json)). That count left out six examples whose `main` declares a return type. Counting them, 256 of 275 build and 19 are refused ([receipt](../benchmarks/native-aot-coverage-typed-main-2026-12-30.json)). A successful build includes programs that need host services at run time. The [tests](../../crates/astra-vm/tests/native_aot_coverage.rs) run the newly supported examples.
 
 ## Intentional refusals
 

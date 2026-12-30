@@ -160,6 +160,30 @@ Execute [o exemplo nativo de sync](../../examples/native/sync.mika) com
 selecione o alvo Linux x86-64. Ele verifica dois workers concorrentes,
 barreiras, notificacoes, fila, referencias e resultados apos join.
 
+### Ganho medido
+
+O [compare.py](../../scripts/benchmarks/threads/compare.py) compara o código gerado antes e depois do reaproveitamento de workers, das esperas que dormem e das melhorias na geração de código. Cada valor é a mediana antiga dividida pela nova, em nove amostras. Esses microbenchmarks isolam operações, então programas inteiros ganham menos. Criar texto a cada chamada quase não mudou. No Windows os compiladores eram builds de desenvolvimento, o que pesa principalmente na linha de `@task` hospedado.
+
+| Carga | Linux (WSL2) | Windows |
+| --- | ---: | ---: |
+| 2.000 spawn e join em sequência | 523× | 411× |
+| 400 lotes de quatro workers curtos | 50,5× | 76,3× |
+| Mutex sem disputa | 36,3× | 4,68× |
+| Mutex disputado por quatro threads | 19,5× | 2,36× |
+| Clone e leitura de Arc com leitura de RwLock | 23,3× | 4,99× |
+| Ida e volta em canais | 9,23× | 3,53× |
+| Alternância com condvar | 14,2× | 6,20× |
+| Barreira com quatro threads | 3,01× | 2,52× |
+| 3.000 jobs hospedados de `@task` | 2,90× | 4,45× |
+| Chamadas recursivas | 2,28× | 2,27× |
+| Laço de inteiros | 2,97× | 2,98× |
+| push em vetor | 2,11× | 1,72× |
+| Leitura e escrita em vetor | 1,47× | 1,46× |
+| Laço de inteiros em programa que cria texto | 1,59× | 1,84× |
+| Texto criado a cada chamada | 1,09× | 1,00× |
+
+Dados brutos: [Linux](../benchmarks/native-threads-linux-2026-12-30.json), [repetição no Linux](../benchmarks/native-threads-linux-repeat-2026-12-30.json), [Windows](../benchmarks/native-threads-windows-2026-12-30.json) e [repetição no Windows](../benchmarks/native-threads-windows-repeat-2026-12-30.json).
+
 ## Guardas RAII e Arc tipado
 
 O AOT direto tambem aceita os imports mutex_guard, rwlock_read_guard,

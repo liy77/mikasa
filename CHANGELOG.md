@@ -6,7 +6,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
-- `scripts/benchmarks/threads/compare.py` compares two `astra` builds on thread, synchronization and code generation fixtures.
+- `scripts/benchmarks/threads/compare.py` compares two `astra` builds on thread, synchronization and code generation fixtures. See [measured speedup](docs/en/concurrency.md#measured-speedup).
 - Releases ship `mikasa-tools`, the standalone `grep`, `awk`, `sed`, `jq`, `fd` and `du` executable. `scripts/bench_native_cli.py --mikasa-tools` measures it.
 - Cargo features `gpu`, `image`, `pdf`, `db` and `quic` (together `services`) for `astra` and `mikasa`. The default build stays complete. The optional `compact-sdk-cgu1` profile and `scripts/benchmarks/sdk_size.py` help build and measure smaller tools. See [smaller SDK](docs/en/compact-sdk.md).
 - Direct AOT accepts generic classes, `Vec<str>`, `Result` parameters, command-line arguments on Windows and standalone `@fs`, `@json`, `@url`, `@std` and utility libraries. See [AOT coverage](docs/en/aot-stdlib-coverage.md).
