@@ -6,6 +6,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- `mikasa fd -e json` (`--extension`, repeatable) keeps only names with that extension, ignoring ASCII case.
 - `@db` opens SQLite files and Postgres URLs, binds `$1`, `$2`, … and returns query rows as JSON. `mikasa-lsp` highlights SQL in strings and completes keywords, tables and columns. See [SQLite and Postgres](docs/en/mikasa-db.md).
 - Built-in `cat!` joins any number of strings. See [declarative macros](docs/en/macros.md).
 - `mikasa check` and `mikasa-lsp` discover built-in libraries from hosted `std/native_*.mika` modules and the Astra service table, so a new `@name` does not need a second editor list.

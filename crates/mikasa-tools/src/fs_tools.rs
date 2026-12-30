@@ -32,6 +32,9 @@ pub struct Fd {
     /// Compare names using Unicode lowercase (ASCII folding for non-UTF-8 names).
     #[arg(short = 'i', long)]
     ignore_case: bool,
+    /// Keep names with this extension, ignoring ASCII case; repeat for more than one.
+    #[arg(short = 'e', long = "extension", value_name = "EXT")]
+    extensions: Vec<String>,
     /// Select regular files, directories, or both.
     #[arg(short = 't', long = "type", value_enum, default_value = "file")]
     selection: Selection,
@@ -195,6 +198,21 @@ fn matches(name: &OsStr, needle: &str, folded: Option<&str>) -> bool {
         .any(|window| window == needle.as_bytes())
 }
 
+/// `-e tar.gz` and `-e .gz` match the end of the name; a bare `.gz` file has no extension.
+fn has_extension(name: &OsStr, extensions: &[String]) -> bool {
+    if extensions.is_empty() {
+        return true;
+    }
+    let name = name.as_encoded_bytes();
+    extensions.iter().any(|extension| {
+        let extension = extension.strip_prefix('.').unwrap_or(extension).as_bytes();
+        name.len() > extension.len() + 1 && {
+            let (stem, end) = name.split_at(name.len() - extension.len());
+            stem.ends_with(b".") && end.eq_ignore_ascii_case(extension)
+        }
+    })
+}
+
 fn write_path(out: &mut impl Write, path: &Path, print0: bool) -> io::Result<()> {
     #[cfg(unix)]
     let bytes = {
@@ -247,9 +265,10 @@ impl Fd {
                 // The root directory is just the search scope, not a result.
                 if selected
                     && !(depth == 0 && kind.is_dir())
-                    && path
-                        .file_name()
-                        .is_some_and(|name| matches(name, &self.pattern, folded.as_deref()))
+                    && path.file_name().is_some_and(|name| {
+                        has_extension(name, &self.extensions)
+                            && matches(name, &self.pattern, folded.as_deref())
+                    })
                 {
                     write_path(out, &path, self.print0)?;
                 }

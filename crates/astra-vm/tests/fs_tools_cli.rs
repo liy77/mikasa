@@ -82,6 +82,30 @@ fn fd_uses_depth_type_hidden_and_literal_name_selection() {
 }
 
 #[test]
+fn fd_filters_by_extension() {
+    let tree = Tree::new();
+    tree.file("data/a.JSON", 0);
+    tree.file("data/b.tar.gz", 0);
+    tree.file("data/c.jsonl", 0);
+    tree.file("data/json", 0);
+    tree.file("data/sub/.json", 0);
+    assert_eq!(
+        text(tree.run(&["fd", "-H", "-e", "json", "", "data"])),
+        "data/a.JSON\n"
+    );
+    let mut both: Vec<String> = text(tree.run(&["fd", "-e", ".tar.gz", "-e", "jsonl", "", "data"]))
+        .lines()
+        .map(str::to_owned)
+        .collect();
+    both.sort();
+    assert_eq!(both, ["data/b.tar.gz", "data/c.jsonl"]);
+    assert_eq!(
+        text(tree.run(&["fd", "-e", "gz", "a", "data"])),
+        "data/b.tar.gz\n"
+    );
+}
+
+#[test]
 fn du_sums_large_logical_files_and_hidden_files_without_reading_contents() {
     let tree = Tree::new();
     let large = 64 * 1024 * 1024;
