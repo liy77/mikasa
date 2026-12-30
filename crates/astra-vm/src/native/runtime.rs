@@ -17,7 +17,6 @@ use files::Files;
 pub(crate) use files::FsOp;
 use stream::Stream;
 pub(crate) use stream::StreamOp;
-#[cfg(windows)]
 pub(crate) use stream::BANK as SERVICE_BANK;
 use strings::Strings;
 use time::Time;
