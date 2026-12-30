@@ -1,7 +1,7 @@
 # mikasa-lsp
 
 Language support for [Mikasa](https://github.com/liy77/mikasa) (`.mika`, and the
-legacy `.crs`). Mikasa was formerly called Mikasa.
+legacy `.crs`). Mikasa was formerly called Copper.
 
 ## Features
 
@@ -11,7 +11,7 @@ legacy `.crs`). Mikasa was formerly called Mikasa.
 - Document symbols, go to definition, hover, signature help.
 - Completion: keywords, file-local symbols, `cstd::*` helpers.
 - Semantic tokens, folding, and format document.
-- Run and debug the current file (Astra interprets it; `mikasa` transpiles it).
+- Run and debug the current file (`astra` interprets it; `mikasa` compiles it to native code).
 - File icons for `.mika`, `.kson`, `.kmodel`, `.lson` and `.ast`, with highlighting for the KSON family.
 
 ## Requirements
@@ -33,7 +33,7 @@ cargo build --release -p mikasa-lsp
 | `mikasa.trace.server` | `off` | LSP message tracing — `off` / `messages` / `verbose`. |
 | `mikasa.runtime` | `astra` | `astra` interprets; `mikasa` runs direct native AOT (Linux/Windows x86-64); `rust` explicitly uses the Rust transpiler. |
 | `mikasa.astraPath` | `astra` | Path to the Astra interpreter. |
-| `mikasa.mikasaPath` | `mikasa` | Path to the transpiler. |
+| `mikasa.mikasaPath` | `mikasa` | Path to the Mikasa CLI. |
 
 ## Building the extension
 

@@ -2,7 +2,7 @@
 
 [English](../en/INSTALL.md)
 
-O SDK inclui o transpilador Rust e CLI de projetos (`mikasa`), a VM e o compilador nativo (`astra`) e o servidor de linguagem (`mikasa-lsp`). A extensão principal é `.mika`. Não é necessário instalar Python.
+O SDK inclui a CLI de projetos, que compila para código nativo por padrão (`mikasa`), a VM e o compilador nativo (`astra`) e o servidor de linguagem (`mikasa-lsp`). A extensão principal é `.mika`. Não é necessário instalar Python.
 
 ## Instalar pelo terminal com curl
 

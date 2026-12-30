@@ -1,6 +1,6 @@
 # Installing Mikasa
 
-The SDK provides `mikasa` (the Rust transpiler and project CLI), `astra` (the
+The SDK provides `mikasa` (the native-first compiler and project CLI), `astra` (the
 VM and native compiler), and `mikasa-lsp` (the language server). The main source
 extension is `.mika`. The SDK can be installed without Python.
 
