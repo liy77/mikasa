@@ -46,7 +46,7 @@
 <div class="pq-grid pq-four">
 <div class="pq-tile"><strong>13×</strong><span>faster to compile than Rust (4.02 ms vs 52.85 ms)</span></div>
 <div class="pq-tile"><strong>723 B</strong><span>the whole executable. The same program in Rust: 4.39 MiB</span></div>
-<div class="pq-tile"><strong>14×</strong><span>faster than jq on a 54 MiB JSON projection</span></div>
+<div class="pq-tile"><strong>10.7×</strong><span>faster than jq on a 54 MiB JSON projection</span></div>
 <div class="pq-tile"><strong>13/13</strong><span>tests with the lowest median in compact grep, against ripgrep and Blood, over two rounds</span></div>
 </div>
 <p class="pq-fine">Workloads, machines and flags for every number are in the charts below.</p>
@@ -99,38 +99,46 @@
 <details><summary>Binary hashes (SHA-256)</summary><ul class="pq-hashes"><li>Mikasa: 91c5a17278ea1166f31f605e8a18e1684348481ee614cd22cd9432a25ac4b7e5</li><li>C23 · GCC: 5950201c0305fe7cb45cfc2c0ca94813584345100aae5233f003174461bb1b9e</li><li>Rust: 774e0a6824d1adc768e7c0cebae1dd3d39ce0ead9fd679321d2a46e95e9b49dc</li><li>Blood: d6d220dbe7837fdf875e9ea5038d4b9c74c4b5d542053b7eb703d2576461b584</li></ul></details>
 </figure>
 <figure class="pq-chart">
-<figcaption><h3>54 MiB of JSON</h3><p><strong class="pq-red">14× faster than jq</strong></p></figcaption>
+<figcaption><h3>54 MiB of JSON</h3><p><strong class="pq-red">10.7× faster than jq</strong></p></figcaption>
 <div class="pq-bar pq-me">
-  <span class="pq-name">mikasa jq</span><span class="pq-track"><span class="pq-fill" style="width:7.10%"></span></span><span class="pq-value">51.23 ms</span>
-  <span class="pq-size">binary: 41.83 MiB</span>
+  <span class="pq-name">mikasa-tools</span><span class="pq-track"><span class="pq-fill" style="width:9.37%"></span></span><span class="pq-value">72.14 ms</span>
+  <span class="pq-size">binary: 4.46 MiB</span>
+</div>
+<div class="pq-bar pq-me">
+  <span class="pq-name">mikasa (full)</span><span class="pq-track"><span class="pq-fill" style="width:9.43%"></span></span><span class="pq-value">72.65 ms</span>
+  <span class="pq-size">binary: 63.81 MiB</span>
 </div>
 <div class="pq-bar">
-  <span class="pq-name">Blood bjq</span><span class="pq-track"><span class="pq-fill" style="width:15.55%"></span></span><span class="pq-value">112.14 ms</span>
+  <span class="pq-name">Blood bjq</span><span class="pq-track"><span class="pq-fill" style="width:17.39%"></span></span><span class="pq-value">133.92 ms</span>
   <span class="pq-size">binary: 3.37 MiB</span>
 </div>
 <div class="pq-bar">
-  <span class="pq-name">jq 1.8.2</span><span class="pq-track"><span class="pq-fill" style="width:100.00%"></span></span><span class="pq-value">721.18 ms</span>
+  <span class="pq-name">jq 1.8.2</span><span class="pq-track"><span class="pq-fill" style="width:100.00%"></span></span><span class="pq-value">770.16 ms</span>
   <span class="pq-size">binary: 2.16 MiB</span>
 </div>
-<p class="pq-note">JSON projection, whole process, Ryzen 7 5700G (WSL2), 20 samples, release build, rev. 59c4c60ad4. Mikasa uses up to 8 workers; rivals use their defaults. <a href="https://github.com/liy77/mikasa/blob/dc021be5/docs/benchmarks/cli-tools.json">Raw data</a>.</p>
-<details><summary>Binary hashes (SHA-256)</summary><ul class="pq-hashes"><li>mikasa jq: ccf11ae2e7b1bd8c04a7b0b36a9e0c3003eb884412acee493d235f866b4c034e</li><li>Blood bjq: 5ffff90491ce96e8aaef9d7fb53c1aa35faae28c56c1b9dbdc2c4ea9ea8125b4</li><li>jq 1.8.2: b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f</li></ul></details>
+<p class="pq-note">JSON projection, whole process writing to a file, Ryzen 7 5700G (WSL2), 30 samples, rev. 32140224. mikasa-tools is the standalone tool (release, codegen-units=1, strip); mikasa is the full compiler (release, strip). Both use up to 8 workers; rivals use their defaults. With a filter added, mikasa-tools is 16.8× faster than jq. <a href="https://github.com/liy77/mikasa/blob/11d62f6f/docs/benchmarks/cli-tools-standalone-2026-12-30.json">Raw data</a>.</p>
+<details><summary>Binary hashes (SHA-256)</summary><ul class="pq-hashes"><li>mikasa-tools: d6add0e072748c1fdd668831de31b5f6c5abbf75349813aceb301a440dd6c3ba</li><li>mikasa (full): 159cacc0e95d8a5aaff5e1c3eeea02e49dfb00958d58c1e0d4d6f26fdde2b25f</li><li>Blood bjq: 5ffff90491ce96e8aaef9d7fb53c1aa35faae28c56c1b9dbdc2c4ea9ea8125b4</li><li>jq 1.8.2: b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f</li></ul></details>
 </figure>
 <figure class="pq-chart">
-<figcaption><h3>AWK-style fields</h3><p><strong class="pq-red">8.7× faster than GNU awk</strong></p></figcaption>
+<figcaption><h3>AWK-style fields</h3><p><strong class="pq-red">9.3× faster than GNU awk</strong></p></figcaption>
 <div class="pq-bar pq-me">
-  <span class="pq-name">mikasa awk</span><span class="pq-track"><span class="pq-fill" style="width:11.47%"></span></span><span class="pq-value">6.97 ms</span>
-  <span class="pq-size">binary: 41.83 MiB</span>
+  <span class="pq-name">mikasa-tools</span><span class="pq-track"><span class="pq-fill" style="width:10.71%"></span></span><span class="pq-value">6.67 ms</span>
+  <span class="pq-size">binary: 4.46 MiB</span>
+</div>
+<div class="pq-bar pq-me">
+  <span class="pq-name">mikasa (full)</span><span class="pq-track"><span class="pq-fill" style="width:13.64%"></span></span><span class="pq-value">8.49 ms</span>
+  <span class="pq-size">binary: 63.81 MiB</span>
 </div>
 <div class="pq-bar">
-  <span class="pq-name">Blood bawk</span><span class="pq-track"><span class="pq-fill" style="width:19.45%"></span></span><span class="pq-value">11.82 ms</span>
+  <span class="pq-name">Blood bawk</span><span class="pq-track"><span class="pq-fill" style="width:21.52%"></span></span><span class="pq-value">13.39 ms</span>
   <span class="pq-size">binary: 1.42 MiB</span>
 </div>
 <div class="pq-bar">
-  <span class="pq-name">GNU awk 5.3.2</span><span class="pq-track"><span class="pq-fill" style="width:100.00%"></span></span><span class="pq-value">60.76 ms</span>
-  <span class="pq-size">binary: 876.58 KiB</span>
+  <span class="pq-name">GNU awk 5.3.2</span><span class="pq-track"><span class="pq-fill" style="width:100.00%"></span></span><span class="pq-value">62.22 ms</span>
+  <span class="pq-size">binary: 880.58 KiB</span>
 </div>
-<p class="pq-note">Field projection over 10.56 MiB, same machine and method as the JSON test, up to 4 Mikasa workers. <a href="https://github.com/liy77/mikasa/blob/dc021be5/docs/benchmarks/cli-tools.json">Raw data</a>.</p>
-<details><summary>Binary hashes (SHA-256)</summary><ul class="pq-hashes"><li>mikasa awk: ccf11ae2e7b1bd8c04a7b0b36a9e0c3003eb884412acee493d235f866b4c034e</li><li>Blood bawk: 5e17e09b11d67029a5f41dbf3327ea3028f5aa372ffe0c680d02f11bf0411ea4</li><li>GNU awk 5.3.2: ae34a92caf83ac3f7e172d09138d5d049ec3781a0702101440788b46a160d56f</li></ul></details>
+<p class="pq-note">Field projection over 10.56 MiB, same machine and method as the JSON test, up to 4 Mikasa workers. GNU awk’s size excludes shared libraries. <a href="https://github.com/liy77/mikasa/blob/11d62f6f/docs/benchmarks/cli-tools-standalone-2026-12-30.json">Raw data</a>.</p>
+<details><summary>Binary hashes (SHA-256)</summary><ul class="pq-hashes"><li>mikasa-tools: d6add0e072748c1fdd668831de31b5f6c5abbf75349813aceb301a440dd6c3ba</li><li>mikasa (full): 159cacc0e95d8a5aaff5e1c3eeea02e49dfb00958d58c1e0d4d6f26fdde2b25f</li><li>Blood bawk: 5e17e09b11d67029a5f41dbf3327ea3028f5aa372ffe0c680d02f11bf0411ea4</li><li>GNU awk 5.3.2: a695aa25fdd3f207ece8b3628514c6506c45216ce5486f63d293a83e12dc9798</li></ul></details>
 </figure>
 <figure class="pq-chart">
 <figcaption><h3>Grep over a 79 MiB file</h3><p><strong class="pq-red">Lowest median in 13 of 13 tests</strong>, in both rounds</p></figcaption>
@@ -167,8 +175,54 @@
   <span class="pq-name">Python</span><span class="pq-track"><span class="pq-fill" style="width:100.00%"></span></span><span class="pq-value">147.60 µs</span>
   <span class="pq-size">binary: 7.13 MiB</span>
 </div>
-<p class="pq-note">Sequential GETs on one connection, median per request, 11 rounds. The Mikasa binary is the astra runtime that hosts the service, not the compiled program. On HTTP/2, libcurl was faster. <a href="https://github.com/liy77/mikasa/blob/dc021be5/docs/benchmarks/http1-2026-12-27.json">Raw data</a>.</p>
+<p class="pq-note">Sequential GETs on one connection, median per request, 11 rounds. The Mikasa binary is the astra runtime that hosts the service, not the compiled program. <a href="https://github.com/liy77/mikasa/blob/dc021be5/docs/benchmarks/http1-2026-12-27.json">Raw data</a>.</p>
 <details><summary>Binary hashes (SHA-256)</summary><ul class="pq-hashes"><li>Mikasa AOT: 81c694c859ab788070749eecb84950e4b2b47c737d9cbb0946c1a7ce3b349d06</li><li>C libcurl: 5226a46777265ff944cc75a347686c9f26aebc580ee596a29477670247b1b4e9</li><li>Blood: 58edb98d9e25ff495b6db7543e496ebd142bbb1fb9b7c586e3c05ceb5ab0633f</li><li>Python: fa9796cd3a30878e11a2f40372f773d3fcd913fff35e5bee8dd9a036e22e93ab</li></ul></details>
+</figure>
+<figure class="pq-chart">
+<figcaption><h3>Literal grep over 27 MiB</h3><p><strong class="pq-red">2.2× faster than GNU grep</strong>, 1.6× faster than ripgrep</p></figcaption>
+<div class="pq-bar pq-me">
+  <span class="pq-name">mikasa-tools</span><span class="pq-track"><span class="pq-fill" style="width:44.56%"></span></span><span class="pq-value">10.80 ms</span>
+  <span class="pq-size">binary: 4.46 MiB</span>
+</div>
+<div class="pq-bar pq-me">
+  <span class="pq-name">mikasa (full)</span><span class="pq-track"><span class="pq-fill" style="width:51.15%"></span></span><span class="pq-value">12.40 ms</span>
+  <span class="pq-size">binary: 63.81 MiB</span>
+</div>
+<div class="pq-bar">
+  <span class="pq-name">Blood bgrep</span><span class="pq-track"><span class="pq-fill" style="width:51.96%"></span></span><span class="pq-value">12.59 ms</span>
+  <span class="pq-size">binary: 4.25 MiB</span>
+</div>
+<div class="pq-bar">
+  <span class="pq-name">ripgrep 15.1</span><span class="pq-track"><span class="pq-fill" style="width:72.35%"></span></span><span class="pq-value">17.54 ms</span>
+  <span class="pq-size">binary: 5.19 MiB</span>
+</div>
+<div class="pq-bar">
+  <span class="pq-name">GNU grep 3.12</span><span class="pq-track"><span class="pq-fill" style="width:100.00%"></span></span><span class="pq-value">24.24 ms</span>
+  <span class="pq-size">binary: 186.58 KiB</span>
+</div>
+<p class="pq-note">One log file, same run as the JSON test, up to 4 Mikasa workers. GNU grep’s size excludes shared libraries. <a href="https://github.com/liy77/mikasa/blob/11d62f6f/docs/benchmarks/cli-tools-standalone-2026-12-30.json">Raw data</a>.</p>
+<details><summary>Binary hashes (SHA-256)</summary><ul class="pq-hashes"><li>mikasa-tools: d6add0e072748c1fdd668831de31b5f6c5abbf75349813aceb301a440dd6c3ba</li><li>mikasa (full): 159cacc0e95d8a5aaff5e1c3eeea02e49dfb00958d58c1e0d4d6f26fdde2b25f</li><li>Blood bgrep: 6136bd55dc6ff473388241ff0c4adbd2a6dc852f89e6a38fc9e0ce95c330359c</li><li>ripgrep 15.1: ebeaf56f8a25e102e9419933423738b3a2a613a444fd749d695e15eba53f71f2</li><li>GNU grep 3.12: 4874cbc734792ae29aa38cd7978aedf1e646563af9e8ee0d5dab59ecb6406417</li></ul></details>
+</figure>
+<figure class="pq-chart">
+<figcaption><h3>Local HTTP/2, 64 bytes</h3><p><strong class="pq-red">18% less latency than libcurl</strong></p></figcaption>
+<div class="pq-bar pq-me">
+  <span class="pq-name">Mikasa AOT</span><span class="pq-track"><span class="pq-fill" style="width:56.86%"></span></span><span class="pq-value">152.62 µs</span>
+  <span class="pq-size">binary: 73.14 MiB</span>
+</div>
+<div class="pq-bar pq-me">
+  <span class="pq-name">Mikasa VM</span><span class="pq-track"><span class="pq-fill" style="width:58.25%"></span></span><span class="pq-value">156.35 µs</span>
+  <span class="pq-size">binary: 73.14 MiB</span>
+</div>
+<div class="pq-bar">
+  <span class="pq-name">C libcurl</span><span class="pq-track"><span class="pq-fill" style="width:69.11%"></span></span><span class="pq-value">185.51 µs</span>
+  <span class="pq-size">binary: 16.26 KiB</span>
+</div>
+<div class="pq-bar pq-me">
+  <span class="pq-name">Mikasa Precise</span><span class="pq-track"><span class="pq-fill" style="width:100.00%"></span></span><span class="pq-value">268.43 µs</span>
+  <span class="pq-size">binary: 8.80 MiB</span>
+</div>
+<p class="pq-note">Sequential HTTPS GETs on one connection, median per request, 31 rounds, Ryzen 7 5700G (WSL2), unstripped release builds. At 64 KiB: AOT 205 µs, libcurl 243 µs. The AOT binary shown is the astra host; the compiled program is 52.88 KiB. Mikasa Precise is the older generated-Rust client. The C size excludes libcurl (976.61 KiB). Mikasa polls briefly while waiting, so AOT used 3.4× the CPU time of libcurl. <a href="https://github.com/liy77/mikasa/blob/11d62f6f/docs/benchmarks/http2-2026-12-30.json">Raw data</a>.</p>
+<details><summary>Binary hashes (SHA-256)</summary><ul class="pq-hashes"><li>Mikasa AOT: b172b0d4615bf2c649809b6c5f9b224fca99c1bf28ef94fe4ec3a195a7f74dea</li><li>Mikasa VM: b172b0d4615bf2c649809b6c5f9b224fca99c1bf28ef94fe4ec3a195a7f74dea</li><li>C libcurl: 5226a46777265ff944cc75a347686c9f26aebc580ee596a29477670247b1b4e9</li><li>Mikasa Precise: e901563474acffb9b3e54110ba60f9d3da7b93e32308fafff08571edb70b097f</li><li>AOT program (first round): 86406e9970e1647fecad95495bd5202b564aa688631a4ae36b9724da519fd278</li><li>libcurl: 889303928e50a9dbec4ea98267af02d2825f5c7fc568ed903d4a87ef5714f4d2</li></ul></details>
 </figure>
 </div>
 <div class="pq-grid pq-three"><div class="pq-card"><h3>Base64 · 1.9× GNU</h3><p>Decodes 16 MiB in 15.31 ms against 28.63 ms for coreutils 9.7. 11.01 KiB binary; the GNU size was not recorded. <a href="https://github.com/liy77/mikasa/blob/dc021be5/docs/benchmarks/library-recorded.json">Data</a>.</p></div>
@@ -206,7 +260,7 @@ func main() {
 </div>
 <div class="pq-grid pq-three"><div class="pq-card"><h3>Ownership and lifetimes</h3><p>Checked borrows, named lifetimes, slices and Drop, with diagnostics that explain the conflict.</p></div>
 <div class="pq-card"><h3>Classes and interfaces</h3><p>Constructors, implements, extends and override, with checked dispatch.</p></div>
-<div class="pq-card"><h3>Generics and macros</h3><p>Generic functions, comptime, macros, repr and reflection.</p></div>
+<div class="pq-card"><h3>Generics and macros</h3><p>Generic functions and classes, comptime, macros, repr and reflection.</p></div>
 <div class="pq-card"><h3>Concurrency</h3><p>Native threads, synchronization, async/await, tasks and promises.</p></div>
 <div class="pq-card"><h3>Real correctness tools</h3><p>Contracts, static verification, bounded proofs and named tests.</p></div>
 <div class="pq-card"><h3>Four ways to run</h3><p>Native AOT (default), a VM for scripts, an optional JIT and a Rust backend for Cargo.</p></div></div>
@@ -221,16 +275,16 @@ func main() {
 <div class="pq-card"><h3>System</h3><p>Files, processes, terminal, time, CPU, GPU and math.</p></div>
 <div class="pq-card"><h3>Apps</h3><p>Native interfaces with MocidaUI and @uikit, images and PDF.</p></div>
 <div class="pq-card"><h3>Interop</h3><p>C FFI, Node-API addons, JavaScript/TypeScript and Cargo crates.</p></div>
-<div class="pq-card"><h3>Tooling</h3><p><code>jq grep sed awk fd du</code> built in, formatter, packages, LSP, VS Code and skills for AI agents.</p></div></div>
+<div class="pq-card"><h3>Tooling</h3><p><code>jq grep sed awk fd du</code> built in or as the standalone mikasa-tools, formatter, packages, LSP, VS Code and skills for AI agents.</p></div></div>
 <img class="pq-shot" src="../../assets/uikit-dashboard.png" alt="A dashboard built with Mikasa UIKit: checkboxes, fields, slider, tabs and scrolling">
 </section>
 
 <section aria-labelledby="pq-limits">
 <p class="kicker">No hidden fine print</p>
 <h2 id="pq-limits">We show where we lose</h2>
-<div class="pq-grid pq-three"><div class="pq-card"><h3>Not always the smallest</h3><p>The full <code>mikasa</code> is 41.83 MiB, against 2.16 MiB for jq. In the 512-function test, C produces a smaller binary.</p></div>
-<div class="pq-card"><h3>Not always the fastest</h3><p>On local HTTP/2, libcurl won (237 µs vs 326 µs at 64 B). The numbers hold for the measured workloads.</p></div>
-<div class="pq-card"><h3>Still growing</h3><p>Native executables target Linux and Windows x86-64; arm64 targets produce objects for the platform linker. AOT covers a subset of the language and reports an error instead of silently switching backends.</p></div></div>
+<div class="pq-grid pq-three"><div class="pq-card"><h3>Not always the smallest</h3><p>The full <code>mikasa</code> is 63.81 MiB on Linux. Leaving out the JIT and optional services cuts 39%, to 39.20 MiB. mikasa-tools is 4.46 MiB, against 2.16 MiB for jq. In the 512-function test, C produces a smaller binary. <a href="https://github.com/liy77/mikasa/blob/11d62f6f/docs/benchmarks/native-sdk-size-2026-12-30.json">Data</a>.</p></div>
+<div class="pq-card"><h3>Not always the cheapest</h3><p>On local HTTP/2 at 64 B, AOT used 3.4× and the VM 1.9× the CPU time of libcurl, and Mikasa Precise was slower (268 µs vs 186 µs). The numbers hold for the measured workloads. <a href="https://github.com/liy77/mikasa/blob/11d62f6f/docs/benchmarks/http2-2026-12-30.json">Data</a>.</p></div>
+<div class="pq-card"><h3>Still growing</h3><p>Native executables target Linux and Windows x86-64; arm64 targets produce objects for the platform linker. AOT covers a subset of the language: it builds 252 of the 269 repository examples on Windows and reports an error for the rest instead of silently switching backends. <a href="/mikasa/docs/aot-stdlib-coverage/">Coverage</a>.</p></div></div>
 </section>
 
 <section class="pq-cta" id="install" aria-labelledby="pq-install">
@@ -246,7 +300,7 @@ mikasa run</code></pre>
 <div class="pq-actions"><a class="button button-primary" href="https://github.com/liy77/mikasa">Star it on GitHub ★</a><a class="button" href="/mikasa/docs/benchmarks/">All benchmarks</a></div>
 </section>
 
-<footer>Numbers from the measurements published in <a href="/mikasa/docs/benchmarks/">Performance measurements</a>, with receipts from commit dc021be5. Each holds for the workload and machine described; they are not a universal ranking.</footer>
+<footer>Numbers from the measurements published in <a href="/mikasa/docs/benchmarks/">Performance measurements</a>, with receipts from commits dc021be5 and 11d62f6f. Each holds for the workload and machine described; they are not a universal ranking.</footer>
 </main>
 </body>
 </html>
