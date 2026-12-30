@@ -250,10 +250,8 @@ fn bind_sql(sql: &str, sqlite: bool, params: usize) -> Result<String, String> {
             "statement expects {max} bound values, received {params}"
         ));
     }
-    for index in 1..=max {
-        if !seen[index] {
-            return Err(format!("placeholder ${index} is missing"));
-        }
+    if let Some(index) = (1..=max).find(|&index| !seen[index]) {
+        return Err(format!("placeholder ${index} is missing"));
     }
     Ok(out)
 }

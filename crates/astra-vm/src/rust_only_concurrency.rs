@@ -207,10 +207,15 @@ mod tests {
                     .message,
                 expected
             );
-            assert_eq!(
-                crate::native_contract::prepare(&program).err().unwrap(),
-                expected
-            );
+            let rejected = crate::native_contract::prepare(&program).err().unwrap();
+            if module.contains("::") {
+                // A bare built-in path is already a syntax error, which the
+                // native contract reports before looking at the imports.
+                let bare = mikasa_syntax::builtin_imports::bare_message(module).unwrap();
+                assert!(rejected.ends_with(&bare), "{rejected}");
+            } else {
+                assert_eq!(rejected, expected);
+            }
             assert_eq!(
                 crate::bytecode::check_portable_imports(&program.items).unwrap_err(),
                 expected

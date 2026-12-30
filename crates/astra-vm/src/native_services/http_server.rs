@@ -103,8 +103,11 @@ impl Listener {
                                 // A full queue waits off the runtime thread.
                                 if let Err(mpsc::TrySendError::Full(result)) = send.try_send(result)
                                 {
-                                    let _ = tokio::task::spawn_blocking(move || send.send(result))
-                                        .await;
+                                    // A send error only means the listener closed.
+                                    let _ = tokio::task::spawn_blocking(move || {
+                                        let _ = send.send(result);
+                                    })
+                                    .await;
                                 }
                             }
                         });

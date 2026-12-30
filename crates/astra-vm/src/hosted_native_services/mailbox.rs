@@ -112,7 +112,7 @@ impl Mailbox {
     }
     /// The word at byte `at` of the mailbox, which the caller keeps inside MAILBOX_LEN.
     fn word(&self, at: usize) -> &AtomicU64 {
-        debug_assert!(at % 8 == 0 && at + 8 <= MAILBOX_LEN);
+        debug_assert!(at.is_multiple_of(8) && at + 8 <= MAILBOX_LEN);
         // SAFETY: callers only reach past the thirteen words for a mailbox that holds the table,
         // or for the mark, which lies in the first 128 bytes of every mailbox.
         #[cfg(not(windows))]

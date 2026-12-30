@@ -881,7 +881,11 @@ pub fn run_csv(source: &Path, wsl: bool, trace: bool) -> Result<()> {
     let imported = tokens
         .find(|(token, _)| token.kind == TokenKind::From)
         .and_then(|_| tokens.find(|(token, _)| !matches!(token.kind, TokenKind::Whitespace)));
-    if imported.is_some_and(|(token, _)| token.value.trim_matches(['\'', '"']) == "csv_text") {
+    // The token keeps the `@` of a built-in library import.
+    let module = imported
+        .as_ref()
+        .map(|(token, _)| token.value.trim_matches(['\'', '"']));
+    if module.is_some_and(|name| name.trim_start_matches('@') == "csv_text") {
         return crate::hosted_json::run_csv_source(&text, target, wsl, trace);
     }
     let prepared = prepare(&text, Profile::Csv, target)?;

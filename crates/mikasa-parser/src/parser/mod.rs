@@ -6147,7 +6147,7 @@ impl Parser {
                 .replace("size = ids.len()", "size = __mika_count(ids.len())")
         } else if mod_name == "native_buffer" {
             crs_source
-                .replace("str to_string(", "String to_string(")
+                .replace("    str ", "    String ")
                 .replace("size = values.len()", "size = __mika_count(values.len())")
                 .replace("values[i]", "values[__mika_index(i)]")
                 .replace("size = words.len()*8", "size = __mika_count(words.len())*8")

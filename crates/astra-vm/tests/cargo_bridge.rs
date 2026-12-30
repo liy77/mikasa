@@ -243,10 +243,11 @@ func main() { println("no cargo") }
 fn standalone_wasm_fallback_explicitly_requests_rust_backend() {
     use std::os::unix::fs::PermissionsExt;
     let p = Project::new();
-    p.put("math.rs", "pub fn double(x: i64) -> i64 { x * 2 }");
+    // Not `math`: that name is a built-in library and needs `@`.
+    p.put("helpers.rs", "pub fn double(x: i64) -> i64 { x * 2 }");
     p.put(
         "main.mika",
-        "import { double } from math\nfunc main() { println(double(21)) }",
+        "import { double } from helpers\nfunc main() { println(double(21)) }",
     );
     // Isolate Astra from any real installation beside it or on PATH. Force
     // the standalone Wasm compiler error, then observe the delegation and

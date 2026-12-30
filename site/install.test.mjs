@@ -6,6 +6,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const installerUrl = 'https://raw.githubusercontent.com/liy77/mikasa/main/scripts/install-sdk.sh';
 
 test('both installation pages offer copyable curl instructions and an agent prompt', () => {
+  const releases = new Set();
   for (const path of ['./docs/install/index.html', './docs/pt-br/install/index.html']) {
     const html = read(path);
     assert.match(html, /<h2 id="agent">/);
@@ -17,8 +18,11 @@ test('both installation pages offer copyable curl instructions and an agent prom
     assert.match(block[1], /&amp;&amp;\s*\\?\s*bash install-mikasa\.sh/);
     assert.doesNotMatch(block[1], /\|\s*bash/);
     assert.match(html, /data-copy="#install-commands"/);
-    assert.match(html, /nightly-2026-11-23/);
+    const release = html.match(/github\.com\/liy77\/mikasa\/releases\/tag\/(v\d+\.\d+\.\d+)/);
+    assert.ok(release, path);
+    releases.add(release[1]);
   }
+  assert.equal(releases.size, 1, 'both locales name the same official release');
 });
 
 test('the SDK agent prompt is in English and stays identical across locales and INSTALL.md', () => {

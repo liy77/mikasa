@@ -226,7 +226,7 @@ impl Asm {
         self.code[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
     pub fn align(&mut self) {
-        while self.code.len() % 16 != 0 {
+        while !self.code.len().is_multiple_of(16) {
             self.b(&[0xCC]);
         }
     }

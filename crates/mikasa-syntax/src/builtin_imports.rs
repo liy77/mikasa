@@ -80,6 +80,9 @@ pub const RESERVED: &[(&str, &str)] = &[
     ("borrow", "native_shared_int"),
     ("rc", "native_shared_int"),
     ("cell", "native_shared_int"),
+    // Without this entry the generated short name resolves to a module
+    // that no loader implements.
+    ("shared_int", "native_shared_int"),
     ("sync", "sync"),
     ("thread", "sync"),
     ("mpsc", "sync"),
