@@ -43,6 +43,55 @@ pub mod embedded_browser {
                 .map(str::to_owned)
                 .ok_or("Missing text".into())
         }
+        /// Dispatch a bounded operation in the selected document. The host sees
+        /// the resolved label before allowing a mutation. Never retry a click.
+        pub fn interact(
+            &self,
+            op: &str,
+            name: &str,
+            value: &str,
+            approve: impl FnOnce(&str) -> bool,
+        ) -> Result<String, String> {
+            if op == "scroll"
+                && matches!(name, "up" | "down" | "top" | "bottom")
+                && value.is_empty()
+            {
+                return self.request("scroll", name, "", "")?["result"]
+                    .as_str()
+                    .map(str::to_owned)
+                    .ok_or("Scroll not acknowledged".into());
+            }
+            if !matches!(op, "press" | "fill")
+                || name.trim().is_empty()
+                || name.len() > 200
+                || value.len() > 1024
+                || (op == "fill") != !value.is_empty()
+                || name.chars().chain(value.chars()).any(char::is_control)
+            {
+                return Err("Invalid browser action".into());
+            }
+            let r = self.request("identify", name, op, "")?;
+            let doc = r["document"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or("Missing document")?;
+            let token = r["token"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .ok_or("Missing control")?;
+            let label = r["label"]
+                .as_str()
+                .filter(|s| !s.is_empty() && s.len() <= 240 && !s.chars().any(char::is_control))
+                .ok_or("Invalid label")?;
+            if !approve(label) {
+                return Err("Action declined".into());
+            }
+            let target = json!({"token":token,"value":value}).to_string();
+            self.request(op, name, &target, doc)?["result"]
+                .as_str()
+                .map(str::to_owned)
+                .ok_or("Action not acknowledged".into())
+        }
         pub fn click_link(
             &self,
             name: &str,
