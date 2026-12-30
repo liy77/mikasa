@@ -29,8 +29,8 @@ view Page() {
           Link(href: "./docs/agents/") {
             Text("Agents")
           }
-          Link(href: "./docs/pt-br/porque/", lang: "pt-BR", hreflang: "pt-BR") {
-            Text("Por que Mikasa?")
+          Link(href: "./docs/why/") {
+            Text("Why Mikasa?")
           }
           Link(href: "./docs/pt-br/", lang: "pt-BR", hreflang: "pt-BR") {
             Text("Português")

@@ -62,7 +62,7 @@ test('all social images are 1200×630 PNGs; shared English aliases are indexable
  await writeFile(join(dir,'index.html'),markup('en','Mikasa','Native machine code.',project));
  await writeFile(join(dir,'docs','index.html'),markup('en','Docs','Documentation.',project+'docs/'));
  await writeFile(join(dir,'docs','benchmarks','index.html'),markup('en','Benchmarks','Performance.',project+'docs/benchmarks/'));
- for(const card of ['home','docs-en','docs-pt-br','effect-en','effect-pt-br','benchmarks-en','benchmarks-pt-br','porque-pt-br']){
+ for(const card of ['home','docs-en','docs-pt-br','effect-en','effect-pt-br','benchmarks-en','benchmarks-pt-br','why-en','why-pt-br']){
   const asset='social-'+card+'.png';
   await cp(new URL('./assets/'+asset,import.meta.url),join(dir,'assets',asset));
   const image=await readFile(join(dir,'assets',asset));

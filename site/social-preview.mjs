@@ -3,7 +3,7 @@ import {mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {dirname,join,relative,sep} from 'node:path';
 
 const PROJECT='https://liy77.github.io/mikasa/';
-const CARDS=['home','docs-en','docs-pt-br','effect-en','effect-pt-br','benchmarks-en','benchmarks-pt-br','porque-pt-br'];
+const CARDS=['home','docs-en','docs-pt-br','effect-en','effect-pt-br','benchmarks-en','benchmarks-pt-br','why-en','why-pt-br'];
 const decode=value=>value.replace(/&(#x[0-9a-f]+|#\d+|amp|quot|apos|lt|gt|nbsp);/gi,(all,key)=>{
   const normalized=key.toLowerCase();
   if(normalized.startsWith('#')){
@@ -37,8 +37,8 @@ export function renderSocialMetadata(html,path,versions){
     const pt=locale==='pt-br', home=canonical===PROJECT;
     const benchmark=/\/docs\/(?:pt-br\/|en\/)?benchmarks\/$/.test(new URL(canonical).pathname);
     const effect=/\/docs\/(?:pt-br\/|en\/)?native-effect\/$/.test(new URL(canonical).pathname);
-    const why=/\/docs\/pt-br\/porque\/$/.test(new URL(canonical).pathname);
-    const card=why?'porque-pt-br':home?'home':effect?'effect-'+locale:benchmark?'benchmarks-'+locale:'docs-'+locale;
+    const why=/\/docs\/(?:pt-br\/)?why\/$/.test(new URL(canonical).pathname);
+    const card=why?'why-'+locale:home?'home':effect?'effect-'+locale:benchmark?'benchmarks-'+locale:'docs-'+locale;
     const title=effect?(pt?'Laboratório @effect | Mikasa':'@effect playground | Mikasa'):benchmark?(pt?'Medições de desempenho | Mikasa':'Mikasa benchmarks | Native AOT performance'):
       decode(/<title[^>]*>([\s\S]*?)<\/title>/i.exec(head)?.[1]??'Mikasa').trim();
     const descriptionTag=[...head.matchAll(/<meta\b[^>]*>/gi)].map(x=>x[0]).find(x=>attribute(x,'name').toLowerCase()==='description');
@@ -50,7 +50,7 @@ export function renderSocialMetadata(html,path,versions){
       (descriptionTag&&attribute(descriptionTag,'content'))||(pt?'Documentação da linguagem Mikasa e do compilador Astra.':'Mikasa language and Astra compiler documentation.');
     const image=new URL('assets/social-'+card+'.png',PROJECT);
     if(versions?.[card])image.searchParams.set('v',versions[card]);
-    const alt=why?'Mikasa: escreva pouco, rode no metal. Comparação de tempo de compilação com C, Rust e Blood.':effect?(pt?'@effect no Mikasa. Aprenda executando efeitos nativos.':'Mikasa @effect. Learn by running native effects.'):benchmark?(pt?'Mikasa: medições de desempenho, metodologia e testes reproduzíveis':'Mikasa: reproducible benchmarks, methodology and measured results'):
+    const alt=why?(pt?'Mikasa: escreva pouco, rode no metal. Comparação de tempo de compilação com C, Rust e Blood.':'Mikasa: write less, run on the metal. Compile time compared with C, Rust and Blood.'):effect?(pt?'@effect no Mikasa. Aprenda executando efeitos nativos.':'Mikasa @effect. Learn by running native effects.'):benchmark?(pt?'Mikasa: medições de desempenho, metodologia e testes reproduzíveis':'Mikasa: reproducible benchmarks, methodology and measured results'):
       home?'Mikasa. Small syntax. Native code. The white Mikasa bird with its red scarf.':
       pt?'Mikasa: documentação da linguagem, bibliotecas e Mikasa Native':'Mikasa: language documentation, libraries and Mikasa Native';
     // Normalize pre-existing OG/Twitter tags once, preserving other head metadata.
@@ -88,6 +88,8 @@ async function htmlPages(dir){
 export const englishAliases=[
   ['docs/en/index.html','docs/','Mikasa documentation'],
   ['docs/en/benchmarks/index.html','docs/benchmarks/','Mikasa benchmarks'],
+  // The page was first published under this Portuguese name; keep shared links alive.
+  ['docs/pt-br/porque/index.html','docs/pt-br/why/','Por que Mikasa?','pt-BR'],
 ];
 
 export async function renderSocialPreviews(stage){
@@ -101,11 +103,11 @@ export async function renderSocialPreviews(stage){
   }
   // Keep the shared English /docs/en/benchmarks URL working. The canonical
   // English route stays /docs/benchmarks/; do not create duplicate documents.
-  for(const [path,target,title] of englishAliases){
+  for(const [path,target,title,lang='en'] of englishAliases){
     const url=new URL(target,PROJECT).href;
     const file=join(stage,path);
     await mkdir(dirname(file),{recursive:true});
-    await writeFile(file,`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><link rel="canonical" href="${url}"><meta http-equiv="refresh" content="0;url=${url}"></head><body><main><h1>${title}</h1><p><a href="${url}">Continue to ${title}</a></p></main></body></html>\n`,{flag:'wx'});
+    await writeFile(file,`<!doctype html><html lang="${lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title><link rel="canonical" href="${url}"><meta http-equiv="refresh" content="0;url=${url}"></head><body><main><h1>${title}</h1><p><a href="${url}">${lang==='en'?'Continue to':'Continuar para'} ${title}</a></p></main></body></html>\n`,{flag:'wx'});
   }
   for(const file of await htmlPages(stage)){
     const path=relative(stage,file).split(sep).join('/');

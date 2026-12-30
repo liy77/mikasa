@@ -1,4 +1,4 @@
-/* Página "Por que Mikasa?" (docs/pt-br/porque). Cores e fontes vêm de mikasa.css. */
+/* Página "Why Mikasa?" (docs/why e docs/pt-br/why). Cores e fontes vêm de mikasa.css. */
 .pq { max-width: 66rem; margin-inline: auto; padding-inline: var(--gutter); }
 .pq section { padding-block: 3.5rem; border-top: 1px solid var(--line); }
 .pq h1, .pq h2, .pq h3, .pq p, .pq figure { margin: 0; }
@@ -21,7 +21,7 @@
 .pq-tile, .pq-card, .pq-chart { min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 1.25rem; }
 .pq-tile strong { display: block; font-size: 2.7rem; line-height: 1.1; letter-spacing: -.03em; color: var(--accent-strong); }
 .pq-tile span, .pq-card p, .pq-chart figcaption p { display: block; font-size: .9rem; color: var(--muted); }
-.pq-fine { margin-top: .6rem; font: 400 .78rem var(--mono); color: var(--muted); }
+.pq-fine { margin-top: 1rem; font: 400 .78rem var(--mono); color: var(--muted); }
 .pq-chart figcaption { margin-bottom: .8rem; }
 .pq-bar { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) 6.5rem; gap: .2rem .75rem; align-items: center; padding-block: .3rem; }
 .pq-name { font: 500 .85rem var(--mono); color: var(--muted); }
