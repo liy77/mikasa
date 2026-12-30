@@ -1,0 +1,26 @@
+import { mono_nanos } from @time
+import { spawn_with, join, channel_send, channel_recv } from @sync
+func int take(slot: int) {
+    match channel_recv(slot) {
+        Ok(value) => { return value },
+        Err(code) => { return 0 - code },
+    }
+    return 0
+}
+func int echo(n: int) {
+    for i in 0..n { channel_send(1, take(0) + 1) }
+    return n
+}
+func main() {
+    start = mono_nanos()
+    h = spawn_with(50000, echo)
+    mut total = 0
+    for i in 0..50000 {
+        channel_send(0, i)
+        total = total + take(1)
+    }
+    join(h)
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

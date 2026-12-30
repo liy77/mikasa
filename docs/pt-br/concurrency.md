@@ -101,8 +101,11 @@ aceitam esse banco. As operacoes sao efeitos, nao funcoes puras.
 ## Sincronizacao nativa direta (Mikasa Native x86-64)
 
 Importe funcoes nomeadas de sync. O Astra emite threads reais do sistema
-operacional: CreateThread/WaitForSingleObject/CloseHandle no Windows, clone/futex
-com uma pilha independente alocada no spawn e liberada no join no Linux. Nao ha transpilacao Rust nem interpretador.
+operacional: CreateThread/WaitOnAddress no Windows e clone/futex no Linux.
+Cada um dos 64 slots de worker cria uma thread do sistema, com pilha própria,
+na primeira vez em que é usado e a mantém em espera para os próximos spawns.
+Assim, um novo spawn apenas entrega o trabalho a uma thread existente.
+Nao ha transpilacao Rust nem interpretador.
 O banco atomic acima e compartilhado pelas threads. O estado de sync fica em
 um banco RW/NX separado e inacessivel ao usuario, com atomics SeqCst.
 
@@ -119,7 +122,9 @@ um banco RW/NX separado e inacessivel ao usuario, com atomics SeqCst.
 
 - Ate 64 workers simultaneos alem da thread principal. Um worker nomeado
   recebe um int copiado ou nenhum parametro, e retorna int. join retorna o
-  resultado e libera o slot/handle do sistema. Handles antigos ou invalidos
+  resultado e libera o slot. Cada spawn recebe um handle e um
+  `current_thread_id()` novos, mesmo quando a thread do sistema é reutilizada.
+  Handles antigos ou invalidos
   causam erro fatal. A saida do processo encerra workers nao aguardados.
 - Cada familia baseada em slots possui 16 slots (0 a 15), inicializados em
   zero. Mutex e escritor verificam o dono pelo ID da thread; leitores
@@ -145,8 +150,10 @@ um banco RW/NX separado e inacessivel ao usuario, com atomics SeqCst.
   emprestadas, ponteiros arbitrarios, guardas Rust genericos e o estado
   compartilhado de arquivos/streams ainda nao podem cruzar workers.
   Nao ha RAII generico nem modelo Rust de panic/poisoning. Locks de fonte nativos nao aceitam sync; todos esses imports sao
-  efeitos. As esperas cedem tempo ao escalonador, mas nao garantem
-  equidade ou ausencia de deadlocks.
+  efeitos. Uma thread bloqueada espera ativamente por pouco tempo, cede a vez
+  e depois dorme no kernel até o estado esperado mudar. Quem espera um lock
+  cede cedo, e quem espera um canal (no Linux, também uma barreira ou condvar) insiste um pouco mais. Leituras de Arc de int
+  ou bool não tomam lock. As esperas não garantem equidade nem ausência de deadlocks.
 
 Execute [o exemplo nativo de sync](../../examples/native/sync.mika) com
 `astra native examples/native/sync.mika -o sync.exe` no Windows ou

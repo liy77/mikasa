@@ -38,7 +38,8 @@ export function renderExample(cmd,pt) {
       return lines.join('\n');
     });
     const label=r.state==='expected-diagnostic'?(pt?'Diagnóstico esperado, verificado':'Expected diagnostic, verified'):(pt?'Saída real verificada':'Verified actual output');
-    result='**'+label+'** · Linux x86-64 · '+(pt?'código(s) de saída':'exit code(s)')+' '+r.steps.map(s=>s.exit).join(', ')+'\n\n```text\n'+parts.join('\n\n')+'\n```';
+    const host=r.host?r.host.replace(/ (AMD64|x86_64)$/,' x86-64'):'Linux x86-64';
+    result='**'+label+'** · '+host+' · '+(pt?'código(s) de saída':'exit code(s)')+' '+r.steps.map(s=>s.exit).join(', ')+'\n\n```text\n'+parts.join('\n\n')+'\n```';
     if(r.artifacts?.length)result+='\n\n'+(pt?'**Artefatos gerados:**':'**Generated artifacts:**')+' '+r.artifacts.map(a=>'`'+a.path+'` ('+sizeLabel(a.bytes,pt)+')').join(' · ')+'.';
     if(imageExamples.has(cmd)){
       const asset='cli-'+cmd.replaceAll(' ','-')+'.png';

@@ -321,13 +321,7 @@ fn transpile_selected(
             &json,
             &project_dir,
         );
-        let mut manifest = match tokio::runtime::Handle::try_current() {
-            Ok(handle) => tokio::task::block_in_place(|| handle.block_on(properties)),
-            Err(_) => {
-                let rt = tokio::runtime::Runtime::new().map_err(|e| e.to_string())?;
-                rt.block_on(properties)
-            }
-        };
+        let mut manifest = crate::transpiler::block_on(properties);
         for (name, path) in cargo_imports.paths() {
             manifest.try_add_path_dependency(name, &path)?;
         }

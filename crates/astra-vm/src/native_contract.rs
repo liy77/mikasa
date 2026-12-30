@@ -27,6 +27,7 @@ pub(crate) mod resource_drop;
 mod result;
 pub(crate) mod source_forms;
 pub(crate) use source_forms::link_sync;
+pub(crate) mod order;
 mod tuple_vector;
 mod writeback;
 use liveness::{Liveness, Point};
@@ -271,8 +272,8 @@ pub(crate) const NATIVE_FS_OP: &str = "<native fs op>";
 pub(crate) const NATIVE_TEXT_CUT: &str = "<native text cut>";
 pub(crate) const NATIVE_TEXT_JOIN_BYTES: &str = "<native text from valid bytes>";
 /// Bundled conversions the backends call for `to_string()` on a scalar.
-pub(crate) const NATIVE_INT_TEXT: &str = "__mk_int_text";
-pub(crate) const NATIVE_BOOL_TEXT: &str = "__mk_bool_text";
+pub(crate) const NATIVE_INT_TEXT: &str = "<native int text>";
+pub(crate) const NATIVE_BOOL_TEXT: &str = "<native bool text>";
 
 // Only the standalone CLI reaches this after sealing the bundled text source.
 pub(crate) fn prepare_native_text(program: Program) -> Check<Program> {

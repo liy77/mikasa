@@ -3,8 +3,11 @@
 //! The registry and the worker's terminal-state transition share one mutex.
 //! Waiting for one or many tasks uses a condition variable and an absolute
 //! monotonic deadline (no polling, lost wakeup or per-task timeout multiplication).
+//! Jobs run on a pool of reused threads. A job never queues behind another:
+//! admission guarantees a free thread, and a finished job frees its place in
+//! the same critical section that publishes its outcome.
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet, VecDeque},
     ops::Range,
     sync::{Arc, Condvar, Mutex, MutexGuard},
     thread::{self, JoinHandle},
@@ -43,13 +46,62 @@ impl Outcome {
 }
 
 #[derive(Default)]
+struct Registry {
+    states: BTreeMap<i64, Outcome>,
+    /// Jobs that hold a worker.
+    busy: BTreeSet<i64>,
+    queue: VecDeque<(i64, Job)>,
+    closed: bool,
+}
+impl std::ops::Deref for Registry {
+    type Target = BTreeMap<i64, Outcome>;
+    fn deref(&self) -> &Self::Target {
+        &self.states
+    }
+}
+impl std::ops::DerefMut for Registry {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.states
+    }
+}
+
+#[derive(Default)]
 struct Shared {
-    states: Mutex<BTreeMap<i64, Outcome>>,
+    states: Mutex<Registry>,
     changed: Condvar,
+    queued: Condvar,
 }
 impl Shared {
-    fn lock(&self) -> MutexGuard<'_, BTreeMap<i64, Outcome>> {
+    fn lock(&self) -> MutexGuard<'_, Registry> {
         self.states.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    /// Body of one pooled thread.
+    fn serve(&self) {
+        let mut registry = self.lock();
+        loop {
+            if let Some((id, job)) = registry.queue.pop_front() {
+                drop(registry);
+                // A panic is a terminal error, not a permanently pending future.
+                let result =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| job.run(id, self)))
+                        .unwrap_or(Some(Outcome::Rejected(WORKER_FAILURE)));
+                registry = self.lock();
+                registry.busy.remove(&id);
+                if let (Some(outcome), Some(state)) = (result, registry.states.get_mut(&id)) {
+                    if *state == Outcome::Pending {
+                        *state = outcome;
+                    }
+                }
+                self.changed.notify_all();
+            } else if registry.closed {
+                return;
+            } else {
+                registry = self
+                    .queued
+                    .wait(registry)
+                    .unwrap_or_else(|e| e.into_inner());
+            }
+        }
     }
     fn finish(&self, handle: i64, outcome: Outcome) -> bool {
         let mut states = self.lock();
@@ -110,22 +162,29 @@ impl Job {
             Self::Sum(first, last) => {
                 let count = i128::from(last) - i128::from(first) + 1;
                 let mut total = 0_i128;
-                for offset in 0..count {
-                    if offset % 4096 == 0 && !shared.running(id) {
+                let mut offset = 0;
+                while offset < count {
+                    if !shared.running(id) {
                         return None;
                     }
-                    total += i128::from(first) + offset;
+                    let end = (offset + 4096).min(count);
+                    for step in offset..end {
+                        total += i128::from(first) + step;
+                    }
+                    offset = end;
                 }
                 Some(i64::try_from(total).map_or(Outcome::Rejected(INVALID), Outcome::Complete))
             }
             Self::Hash(bytes) => {
                 let mut hash = 0xcbf29ce484222325_u64;
-                for (index, byte) in bytes.into_iter().enumerate() {
-                    if index % 4096 == 0 && !shared.running(id) {
+                for chunk in bytes.chunks(4096) {
+                    if !shared.running(id) {
                         return None;
                     }
-                    hash ^= u64::from(byte);
-                    hash = hash.wrapping_mul(0x100000001b3);
+                    for &byte in chunk {
+                        hash ^= u64::from(byte);
+                        hash = hash.wrapping_mul(0x100000001b3);
+                    }
                 }
                 Some(Outcome::Complete(hash as i64))
             }
@@ -133,13 +192,11 @@ impl Job {
     }
 }
 
-struct Entry {
-    promise: bool,
-    worker: Option<JoinHandle<()>>,
-}
 pub(crate) struct TaskState {
     shared: Arc<Shared>,
-    handles: BTreeMap<i64, Entry>,
+    /// Whether each open handle is a promise.
+    handles: BTreeMap<i64, bool>,
+    workers: Vec<JoinHandle<()>>,
     next: i64,
     worker_limit: usize,
 }
@@ -148,6 +205,7 @@ impl Default for TaskState {
         Self {
             shared: Arc::new(Shared::default()),
             handles: BTreeMap::new(),
+            workers: Vec::new(),
             next: 0,
             worker_limit: 8,
         }
@@ -163,12 +221,12 @@ impl Drop for TaskState {
                     *outcome = Outcome::Cancelled;
                 }
             }
+            states.closed = true;
             self.shared.changed.notify_all();
+            self.shared.queued.notify_all();
         }
-        for entry in self.handles.values_mut() {
-            if let Some(worker) = entry.worker.take() {
-                let _ = worker.join();
-            }
+        for worker in self.workers.drain(..) {
+            let _ = worker.join();
         }
     }
 }
@@ -199,68 +257,39 @@ fn ids(bank: &[u8], offset: i64, count: i64) -> Result<Vec<i64>, String> {
 
 impl TaskState {
     fn active_workers(&self) -> usize {
-        self.handles
-            .values()
-            .filter(|entry| {
-                entry
-                    .worker
-                    .as_ref()
-                    .is_some_and(|worker| !worker.is_finished())
-            })
-            .count()
-    }
-    fn reap(&mut self) {
-        for entry in self.handles.values_mut() {
-            if entry.worker.as_ref().is_some_and(JoinHandle::is_finished) {
-                if let Some(worker) = entry.worker.take() {
-                    let _ = worker.join();
-                }
-            }
-        }
+        self.shared.lock().busy.len()
     }
     fn create(&mut self, job: Option<Job>) -> i64 {
-        self.reap();
-        if self.handles.len() >= MAX_HANDLES
-            || job.is_some() && self.active_workers() >= self.worker_limit
-        {
+        let active = self.active_workers();
+        if self.handles.len() >= MAX_HANDLES || job.is_some() && active >= self.worker_limit {
             return LIMIT;
         }
         let Some(id) = self.next.checked_add(1) else {
             return LIMIT;
         };
         self.next = id;
-        self.shared.lock().insert(id, Outcome::Pending);
-        let promise = job.is_none();
-        let worker = if let Some(job) = job {
+        // Only this thread admits jobs, so `active` cannot have grown.
+        if job.is_some() && active == self.workers.len() {
             let shared = self.shared.clone();
             match thread::Builder::new()
-                .name(format!("astra-task-{id}"))
+                .name(format!("astra-task-{}", self.workers.len()))
                 .stack_size(256 * 1024)
-                .spawn(move || {
-                    // A panic is a terminal error, not a permanently pending future.
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        job.run(id, &shared)
-                    }));
-                    match result {
-                        Ok(Some(outcome)) => {
-                            shared.finish(id, outcome);
-                        }
-                        Ok(None) => {}
-                        Err(_) => {
-                            shared.finish(id, Outcome::Rejected(WORKER_FAILURE));
-                        }
-                    }
-                }) {
-                Ok(worker) => Some(worker),
-                Err(_) => {
-                    self.shared.lock().remove(&id);
-                    return WORKER_FAILURE;
-                }
+                .spawn(move || shared.serve())
+            {
+                Ok(worker) => self.workers.push(worker),
+                Err(_) => return WORKER_FAILURE,
             }
-        } else {
-            None
-        };
-        self.handles.insert(id, Entry { promise, worker });
+        }
+        let promise = job.is_none();
+        let mut registry = self.shared.lock();
+        registry.insert(id, Outcome::Pending);
+        if let Some(job) = job {
+            registry.busy.insert(id);
+            registry.queue.push_back((id, job));
+            self.shared.queued.notify_one();
+        }
+        drop(registry);
+        self.handles.insert(id, promise);
         id
     }
     fn state(&self, handle: i64) -> Option<Outcome> {
@@ -269,19 +298,24 @@ impl TaskState {
     fn settle(&self, handle: i64, value: Outcome) -> i64 {
         match self.handles.get(&handle) {
             None => BAD_HANDLE,
-            Some(entry) if !entry.promise => WRONG_STATE,
+            Some(false) => WRONG_STATE,
             Some(_) => i64::from(self.shared.finish(handle, value)),
         }
     }
     fn close(&mut self, handle: i64) -> i64 {
-        let Some(mut entry) = self.handles.remove(&handle) else {
+        if self.handles.remove(&handle).is_none() {
             return BAD_HANDLE;
-        };
-        self.shared.finish(handle, Outcome::Cancelled);
-        if let Some(worker) = entry.worker.take() {
-            let _ = worker.join();
         }
-        self.shared.lock().remove(&handle);
+        self.shared.finish(handle, Outcome::Cancelled);
+        let mut registry = self.shared.lock();
+        while registry.busy.contains(&handle) {
+            registry = self
+                .shared
+                .changed
+                .wait(registry)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+        registry.remove(&handle);
         1
     }
     pub(crate) fn invoke(
@@ -382,17 +416,13 @@ impl TaskState {
                 if !(1..=MAX_WORKERS).contains(&limit) {
                     return Ok(INVALID);
                 }
-                self.reap();
                 if self.active_workers() > limit {
                     return Ok(WRONG_STATE);
                 }
                 self.worker_limit = limit;
                 1
             }
-            972 => {
-                self.reap();
-                self.active_workers() as i64
-            }
+            972 => self.active_workers() as i64,
             973 => self.worker_limit as i64,
             974 => self.handles.len() as i64,
             975 => {
@@ -437,6 +467,27 @@ mod tests {
             assert!(call(969, [0; 4]) > 0);
         }
         assert_eq!(call(969, [0; 4]), LIMIT);
+    }
+
+    #[test]
+    fn finished_jobs_free_and_reuse_their_worker() {
+        let mut bank = vec![0; 64];
+        let mut state = TaskState::default();
+        assert_eq!(state.invoke(971, [1, 0, 0, 0], &mut bank).unwrap(), 1);
+        let mut open = Vec::new();
+        for round in 0..200 {
+            let id = state.invoke(961, [1, 100, 0, 0], &mut bank).unwrap();
+            assert!(id > 0, "round {round}: {id}");
+            assert_eq!(state.invoke(964, [id, 5000, 0, 0], &mut bank).unwrap(), 1);
+            assert_eq!(state.active_workers(), 0);
+            open.push(id);
+            if open.len() == 8 {
+                for id in open.drain(..) {
+                    assert_eq!(state.invoke(966, [id, 0, 0, 0], &mut bank).unwrap(), 1);
+                }
+            }
+        }
+        assert_eq!(state.workers.len(), 1);
     }
 
     #[test]

@@ -134,8 +134,10 @@ this AOT bank. Atomic reads, writes and fences remain effectful.
 ## Direct-native synchronization (Astra AOT x86-64)
 
 Import named functions from sync. Astra emits real concurrent OS threads using
-Windows CreateThread/WaitForSingleObject/CloseHandle or Linux clone/futex and a
-per-worker stack allocated on demand and released on join. There is no generated Rust, interpreter, or host toolchain
+Windows CreateThread/WaitOnAddress or Linux clone/futex. Each of the 64 worker
+slots starts one OS thread, with its own stack, the first time it is needed and
+keeps that thread parked for later spawns, so spawning again is a handoff to an
+existing thread. There is no generated Rust, interpreter, or host toolchain
 dependency. The atomic bank above is shared by all threads. Synchronization
 metadata has its own inaccessible RW/NX bank and uses SeqCst hardware atomics.
 
@@ -152,11 +154,12 @@ metadata has its own inaccessible RW/NX bank and uses SeqCst hardware atomics.
 
 - Up to 64 simultaneously live workers (plus the main thread). A worker
   receives a copied int or no input and returns int. Use a named function,
-  not a captured closure. Join returns its result and releases the slot/OS
-  handle. Stale or invalid handles trap. An unjoined worker is terminated
+  not a captured closure. Join returns its result and releases the slot.
+  Every spawn gets a new handle and a new `current_thread_id()`, even when the
+  OS thread is reused. Stale or invalid handles trap. An unjoined worker is terminated
   when the process exits. Native fatal errors terminate the entire process.
 - Each slot-based primitive family separately provides 16 zero-initialized
-  slots (0 through 15). Mutex and write guards check OS-thread ownership;
+  slots (0 through 15). Mutex and write guards check ownership by thread identity;
   explicit read guards register readers. Release explicit locks yourself.
   Try-lock functions return bool. rwlock_add returns the new checked value.
 - once_set returns whether it initialized; once_call invokes the named int
@@ -181,8 +184,10 @@ metadata has its own inaccessible RW/NX bank and uses SeqCst hardware atomics.
   state and arbitrary Send/Sync objects are not transferable. There is no
   Rust panic/poisoning model or automatic generic RAII. Native synchronization
   is effectful and is not supported in native source locks.
-  The scalar waits yield to the scheduler; fairness/deadlock freedom is not
-  guaranteed.
+  A blocked thread spins briefly, yields, and then sleeps in the kernel until
+  the state it waits for changes. Lock waiters give way early, while channel
+  waiters (and, on Linux, barrier and condvar waiters) spin longer. Reads of an int or bool Arc take no lock. Fairness and deadlock
+  freedom are not guaranteed.
 
 Build and run [the native sync demonstration](../examples/native/sync.mika) with
 `astra native examples/native/sync.mika -o sync.exe` on Windows or choose

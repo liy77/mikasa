@@ -595,3 +595,199 @@ func main() {
 "#;
     ok(p.run(source, "thread-alias.exe"), "42\n22\n");
 }
+
+const PARKED: &str = r#"
+import { sleep_ms } from @time
+import { spawn_with, join, current_thread_id, mutex_lock, mutex_get, mutex_set, mutex_unlock, rwlock_write_lock, rwlock_write_unlock, rwlock_read, rwlock_add, barrier_wait, condvar_wait, condvar_notify_one, channel_send, channel_try_send, channel_recv, channel_close } from @sync
+func int take(slot: int) {
+    match channel_recv(slot) {
+        Ok(value) => { return value },
+        Err(code) => { return 0 - code },
+    }
+    return 0
+}
+func int slow(n: int) { sleep_ms(40); return n }
+func int identity(n: int) { return current_thread_id() + n }
+func int receiver(slot: int) { return take(slot) }
+func int sender(slot: int) {
+    if channel_send(slot, 1) { return 1 }
+    return 0
+}
+func int locker(n: int) {
+    mutex_lock(0)
+    mutex_set(0, mutex_get(0) + n)
+    mutex_unlock(0)
+    return rwlock_read(0) + rwlock_add(1, n)
+}
+func int party(n: int) {
+    if barrier_wait(0, 2) { return 100 }
+    return n
+}
+func int waiter(n: int) {
+    mutex_lock(1)
+    mutex_set(1, 1)
+    while mutex_get(1) != 2 { condvar_wait(0, 1) }
+    mutex_unlock(1)
+    return n
+}
+func int seen() {
+    mutex_lock(1)
+    value = mutex_get(1)
+    mutex_unlock(1)
+    return value
+}
+func main() {
+    // The joiner sleeps, then the idle worker sleeps and is reused.
+    println(join(spawn_with(5, slow)))
+    sleep_ms(40)
+    first = join(spawn_with(0, identity))
+    sleep_ms(40)
+    second = join(spawn_with(0, identity))
+    println(first != second && first != current_thread_id() && second != current_thread_id())
+
+    a = spawn_with(0, receiver)
+    sleep_ms(40)
+    channel_send(0, 11)
+    println(join(a))
+    b = spawn_with(1, receiver)
+    sleep_ms(40)
+    channel_close(1)
+    println(join(b))
+
+    for i in 0..16 { channel_try_send(2, i) }
+    c = spawn_with(2, sender)
+    sleep_ms(40)
+    channel_close(2)
+    println(join(c))
+    println(take(2) + take(2))
+    for i in 0..16 { channel_try_send(3, i) }
+    d = spawn_with(3, sender)
+    sleep_ms(40)
+    take(3)
+    println(join(d))
+
+    mutex_lock(0)
+    rwlock_write_lock(0)
+    e = spawn_with(3, locker)
+    sleep_ms(40)
+    mutex_unlock(0)
+    sleep_ms(40)
+    rwlock_write_unlock(0)
+    println(join(e))
+
+    g = spawn_with(8, party)
+    sleep_ms(40)
+    barrier_wait(0, 2)
+    println(join(g))
+
+    h = spawn_with(9, waiter)
+    while seen() != 1 { sleep_ms(1) }
+    sleep_ms(40)
+    mutex_lock(1)
+    mutex_set(1, 2)
+    println(condvar_notify_one(0))
+    mutex_unlock(1)
+    println(join(h))
+}
+"#;
+const PARKED_OUTPUT: &str = "5\ntrue\n11\n-2\n0\n1\n1\n3\n8\ntrue\n9\n";
+
+#[test]
+fn sleeping_threads_wake_for_every_primitive() {
+    let p = Project::new();
+    ok(p.run(PARKED, "parked.exe"), PARKED_OUTPUT);
+}
+
+#[test]
+fn reused_workers_do_not_inherit_locks() {
+    let p = Project::new();
+    let out = p.run(
+        "import { spawn, join, mutex_lock, mutex_unlock } from @sync
+func int take() { mutex_lock(0); return 1 }
+func int give() { mutex_unlock(0); return 2 }
+func main() { println(join(spawn(take))); println(join(spawn(give))) }",
+        "inherit.exe",
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "1");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("native sync"));
+}
+
+#[test]
+fn ping_pong_loses_no_wakeup() {
+    let p = Project::new();
+    ok(
+        p.run(
+            r#"
+import { spawn_with, join, channel_send, channel_recv, barrier_wait } from @sync
+func int take(slot: int) {
+    match channel_recv(slot) {
+        Ok(value) => { return value },
+        Err(code) => { return 0 - 1000000 },
+    }
+    return 0
+}
+func int echo(n: int) {
+    for i in 0..n {
+        channel_send(1, take(0) + 1)
+        barrier_wait(0, 2)
+    }
+    return n
+}
+func main() {
+    h = spawn_with(20000, echo)
+    mut total = 0
+    for i in 0..20000 {
+        channel_send(0, i)
+        total = total + take(1)
+        barrier_wait(0, 2)
+    }
+    println(total + join(h))
+}
+"#,
+            "pingpong.exe",
+        ),
+        "200030000\n",
+    );
+}
+
+#[test]
+fn interpreter_reuses_joined_workers_and_wakes_sleepers() {
+    let p = Project::new();
+    let source = p.0.join("vm.mika");
+    fs::write(&source, PARKED).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("run")
+        .arg(&source)
+        .output()
+        .unwrap();
+    ok(out, PARKED_OUTPUT);
+    fs::write(
+        &source,
+        "import { spawn_with, join } from @sync
+func int work(n: int) { return n }
+func main() {
+    mut total = 0
+    for i in 0..100 { total = total + join(spawn_with(i, work)) }
+    println(total)
+}",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_astra"))
+        .arg("run")
+        .arg(&source)
+        .output()
+        .unwrap();
+    ok(out, "4950\n");
+}
+
+#[test]
+fn joining_without_any_spawn_traps() {
+    let p = Project::new();
+    let out = p.run(
+        "import { join } from @sync\nfunc main() { println(join(64)) }",
+        "alone.exe",
+    );
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("native sync"));
+}

@@ -95,11 +95,10 @@ Confere a versão instalada.
 mikasa --version
 ```
 
-**Saída real verificada** · Linux x86-64 · código(s) de saída 0
+**Saída real verificada** · Windows x86-64 · código(s) de saída 0
 
 ```text
-mikasa v0.26.12 (build 2026-12-25, commit aae5a38)
-Mikasa v0.26.12 (build 2026-12-25, commit aae5a38)
+mikasa v0.26.12 (build 2026-12-30, commit 1a879177)
 ```
 
 <!-- cli-help:start -->

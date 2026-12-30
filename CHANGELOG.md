@@ -6,6 +6,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- `scripts/benchmarks/threads/compare.py` compares two `astra` builds on thread, synchronization and code generation fixtures.
 - Releases ship `mikasa-tools`, the standalone `grep`, `awk`, `sed`, `jq`, `fd` and `du` executable. `scripts/bench_native_cli.py --mikasa-tools` measures it.
 - Cargo features `gpu`, `image`, `pdf`, `db` and `quic` (together `services`) for `astra` and `mikasa`. The default build stays complete. The optional `compact-sdk-cgu1` profile and `scripts/benchmarks/sdk_size.py` help build and measure smaller tools. See [smaller SDK](docs/en/compact-sdk.md).
 - Direct AOT accepts generic classes, `Vec<str>`, `Result` parameters, command-line arguments on Windows and standalone `@fs`, `@json`, `@url`, `@std` and utility libraries. See [AOT coverage](docs/en/aot-stdlib-coverage.md).
@@ -29,6 +30,10 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - `@http`: connection reuse, HTTP/2, `start`/`wait`/`read_line` for streamed and side by side requests, `download`, `body_file`, `append_body`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connect_ahead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
 
 ### Changed
+- Native threads: each of the 64 worker slots reuses one OS thread, and a blocked thread spins briefly before sleeping in the kernel until the state it waits for changes. Reads of an `int` or `bool` Arc take no lock. See [concurrency](docs/en/concurrency.md).
+- Native: text checkpoints are left out where no text is made, locals are updated in place, operands are read later when that is safe, and common vector operations are inlined inside loops.
+- `@task` jobs run on a pool of reused threads, and hosted launches notice a finished program sooner. See [tasks](docs/en/native_services_tasks.md).
+- `mikasa --version` prints one line.
 - Buffered HTTP/2 GET and HEAD requests over HTTPS in the VM and hosted AOT go through Hyper directly on the calling thread. `scripts/benchmarks/http/profiler.py` and `compare.py` profile and compare builds. See [HTTP connections](docs/en/native_services_http.md).
 - `--no-default-features` now also leaves out the optional services. Use `--no-default-features --features services` to leave out only the JIT.
 - Module aliases are read with a dot: `import fs from @fs` gives `fs.exists(path)`. `fs::exists` is an error, and `mikasa-lsp` offers the fix. See [module access](docs/en/module-visibility.md#module-access).
@@ -47,6 +52,21 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - Removed checked-in generated Rust output. Rebuild it locally when needed.
 
 ### Fixed
+- Native: `ensures` is checked when a `void` function reaches its end and on a `return` inside an expression or `match` arm.
+- Native: struct `invariant` checks follow parameters, aliases and function results. Compound assignment, `++`, `--` and `&mut` on such fields are refused.
+- Native: operands keep their left-to-right order around mutating calls, `Result` arguments and calls that return records or `Vec<str>`. A call in a `while` condition runs on every iteration, and one on the right of `&&` or `||` runs only when needed.
+- Native: changes made to an `&mut` record in `defer` or in `return expr` reach the caller.
+- Native: a `Result` match arm that ends in `if`/`else` keeps its value, and the storage of a `Result` parameter cannot be indexed.
+- Native: methods cannot take or return `Vec<str>`, user functions cannot replace built-in text helpers, and `for` walks the elements a `Vec<str>` had when the loop started. Top-level `Vec<str>` bindings and a `push` at the end of a block work.
+- Native: paths with a NUL byte are refused, and `list("C:")` lists the current directory of that drive.
+- Native `@json`: documents up to the documented 256 KiB work, `minify` no longer uses quadratic memory, and user functions may be named `kind`, `encode`, `decode` or `lookup`.
+- `#[needs(...)]` counts `@du` and `@fd` as filesystem access, also through a glob import.
+- `mikasa run --backend vm` runs Postgres, QUIC and other blocking services outside the command line's async runtime.
+- `mikasa update` picks the `mikasa` asset for the current platform.
+- The run cache notices a `properties.kson` that changes a crate boundary.
+- Direct HTTP/2 closes discarded connections, tries the next address when one does not answer, and uses a connection opened by `connect_ahead`.
+- `astra-vm` tests build without the `quic` feature, and `aot_coverage.py` counts examples with a typed `main`.
+- `scripts/capture-cli-examples.py` keeps UTF-8 text intact on Windows.
 - The `mikasa rust bind` hint on Windows shows a path that can be pasted.
 - A floating-point literal after non-ASCII text on the same line, as in `f("você") >= 0.5`, stays one number.
 - A statement line that opens with `(` or `[` is a new statement instead of a call or an index on the line before.

@@ -15,6 +15,7 @@ mod float;
 mod image;
 mod output;
 mod runtime;
+mod scopes;
 mod statics;
 mod threads;
 mod x64;
@@ -222,6 +223,9 @@ struct Compiler<'ast> {
     frame: Frame<'ast>,
     /// The function being compiled, for its messages.
     function: &'ast str,
+    scopes: scopes::Scopes,
+    /// The scope of the function being compiled.
+    scope: usize,
 }
 
 impl<'ast> Compiler<'ast> {
@@ -239,6 +243,8 @@ impl<'ast> Compiler<'ast> {
             threads: None,
             frame: Frame::default(),
             function: "main",
+            scopes: scopes::Scopes::default(),
+            scope: 0,
         }
     }
 
@@ -250,7 +256,7 @@ impl<'ast> Compiler<'ast> {
         self.code.bind(start);
         let patch = self.code.prologue(
             self.rt.stack_error,
-            self.layout.top.iter().any(|stmt| is_loop(stmt)),
+            scopes::has_loop(self.layout.top.iter().copied()),
         );
         for i in 0..self.layout.top.len() {
             self.statement(self.layout.top[i])?;
@@ -265,9 +271,14 @@ impl<'ast> Compiler<'ast> {
             let (name, params, body, arg_start, result) =
                 (def.name, def.params, def.body, def.arg_start, def.result);
             self.function = name;
+            self.scope = self.scopes.open(self.code.len(), Some(i));
             self.function(self.entries[i], params, body, arg_start, result)
                 .map_err(|e| format!("in `{name}`: {e}"))?;
+            self.scopes.close(self.scope, self.code.len());
         }
+        let writers =
+            (self.threads.is_none() && self.rt.has_text_arena()).then(|| self.rt.text_writers());
+        std::mem::take(&mut self.scopes).prune(&mut self.code, &self.entries, writers);
         if require_service && !self.rt.has_service() {
             return Err(
                 "source does not use the native service gateway; use astra native instead".into(),
@@ -282,6 +293,14 @@ impl<'ast> Compiler<'ast> {
         // Threads share the text arena, so nothing is reclaimed when a program has them.
         self.rt.size_service_text();
         self.rt.emit(&mut self.code, self.threads.is_none());
+        let (start, start_pos) = match &self.threads {
+            Some(threads) => threads.enter(&mut self.code, start),
+            None => (start, start_pos),
+        };
+        let thread_imports = self
+            .threads
+            .as_ref()
+            .map_or(0, threads::Threads::windows_imports);
         let stream = self
             .rt
             .stream_entry(&mut self.code, entry, start, start_pos);
@@ -307,9 +326,12 @@ impl<'ast> Compiler<'ast> {
         let has_service = self.rt.has_service();
         let bytes = match target {
             Target::LinuxX64 => image::elf(self.code, state),
-            Target::WindowsX64 => {
-                image::pe(self.code, self.rt.imports, self.rt.stream_imports(), state)
-            }
+            Target::WindowsX64 => image::pe(
+                self.code,
+                self.rt.imports,
+                self.rt.stream_imports() | thread_imports,
+                state,
+            ),
         }?;
         Ok(NativeArtifact { bytes, has_service })
     }
@@ -326,7 +348,7 @@ impl<'ast> Compiler<'ast> {
         self.code.bind(entry);
         let patch = self
             .code
-            .prologue(self.rt.stack_error, body.stmts.iter().any(is_loop));
+            .prologue(self.rt.stack_error, scopes::block_loops(body));
         // Up to two arguments come in RAX/RCX. Larger calls use contiguous
         // caller-owned slots, copied before user code runs.
         for (i, p) in params.iter().enumerate() {
@@ -355,7 +377,7 @@ impl<'ast> Compiler<'ast> {
         // later release of its caller.
         self.frame.text_result = result == Ty::Str;
         let slot = self.frame.slot()?;
-        self.text_mark(slot);
+        self.text_mark(slot, self.scope);
         self.frame.text_mark = Some(slot);
         let (tail, exits) = self.block_as(body, Some(result))?;
         if !exits {
@@ -410,6 +432,9 @@ impl<'ast> Compiler<'ast> {
                     .map(Ty::from_ast)
                     .transpose()?
                     .or_else(|| self.frame.lookup(name).map(|local| local.ty));
+                if expected == Some(Ty::Int) && self.update_in_place(name, initial)? {
+                    return Ok(false);
+                }
                 let got = if let Some(target) = expected {
                     self.expr_expected(initial, target, "binding annotation")?;
                     target
@@ -595,7 +620,8 @@ impl<'ast> Compiler<'ast> {
         let check = self.code.label();
         let scope = self.frame.mark();
         let text = self.frame.slot()?;
-        self.text_mark(text);
+        let guarded = self.scopes.open(self.code.len(), None);
+        self.text_mark(text, guarded);
         if cond.is_some() {
             self.code.jump(check); // First iteration still checks the condition.
         }
@@ -611,7 +637,7 @@ impl<'ast> Compiler<'ast> {
         let keeps = self.frame.loops.last().is_some_and(|l| l.keeps_text);
         self.code.bind(next);
         if !keeps {
-            self.text_release(text, true);
+            self.text_release(text, true, guarded);
         }
         if let Some(test) = cond {
             self.code.bind(check);
@@ -619,6 +645,7 @@ impl<'ast> Compiler<'ast> {
         } else {
             self.code.jump(head);
         }
+        self.scopes.close(guarded, self.code.len());
         self.frame.loops.pop();
         self.code.bind(done);
         self.frame.restore(scope);
@@ -665,7 +692,8 @@ impl<'ast> Compiler<'ast> {
             done,
         );
         let text = self.frame.slot()?;
-        self.text_mark(text);
+        let guarded = self.scopes.open(self.code.len(), None);
+        self.text_mark(text, guarded);
         self.code.bind(head);
         let outer = self.frame.locals.len();
         self.frame.loops.push(Loop {
@@ -678,8 +706,9 @@ impl<'ast> Compiler<'ast> {
         let keeps = self.frame.loops.pop().is_some_and(|l| l.keeps_text);
         self.code.bind(next);
         if !keeps {
-            self.text_release(text, true);
+            self.text_release(text, true, guarded);
         }
+        self.scopes.close(guarded, self.code.len());
         // Inclusive MAX is always the last value. Stop on overflow before
         // comparing the incremented counter or exposing it to the body.
         self.code
@@ -697,12 +726,14 @@ impl<'ast> Compiler<'ast> {
         Ok(())
     }
 
-    fn text_mark(&mut self, slot: Slot) {
+    fn text_mark(&mut self, slot: Slot, scope: usize) {
+        let start = self.code.len();
         self.code.call(self.rt.text_mark);
         self.code.store(slot);
+        self.scopes.guard(scope, start, self.code.len());
     }
 
-    fn text_release(&mut self, slot: Slot, kept: bool) {
+    fn release_call(&mut self, slot: Slot, kept: bool) {
         self.code.load(slot);
         self.code.call(if kept {
             self.rt.text_release_kept
@@ -711,18 +742,64 @@ impl<'ast> Compiler<'ast> {
         });
     }
 
+    fn text_release(&mut self, slot: Slot, kept: bool, scope: usize) {
+        let start = self.code.len();
+        self.release_call(slot, kept);
+        self.scopes.guard(scope, start, self.code.len());
+    }
+
     fn return_releasing_text(&mut self) {
         if let Some(slot) = self.frame.text_mark {
+            let start = self.code.len();
             self.code.emit(&[0x50]); // push rax (the result)
             if self.frame.text_result {
                 self.code.load(slot);
                 self.code.call(self.rt.text_unpin);
             } else {
-                self.text_release(slot, self.frame.text_kept);
+                self.release_call(slot, self.frame.text_kept);
             }
             self.code.emit(&[0x58]); // pop rax
+            self.scopes.guard(self.scope, start, self.code.len());
         }
         self.code.ret();
+    }
+
+    /// `x = x op e` changes `x` where it lives. Nothing in `e` can alter `x`,
+    /// so reading it afterwards gives the same value and the same trap.
+    fn update_in_place(&mut self, name: &str, value: &'ast Expr) -> NativeResult<bool> {
+        let Some(local) = self.frame.lookup(name) else {
+            return Ok(false);
+        };
+        let ExprKind::Binary { op, lhs, rhs } = &value.kind else {
+            return Ok(false);
+        };
+        let Some(operation) = accumulator(*op) else {
+            return Ok(false);
+        };
+        if !local.mutable
+            || local.ty != Ty::Int
+            || !self.code.promoted(local.slot)
+            || !matches!(&lhs.kind, ExprKind::Ident(n) if n == name)
+            || !scopes::keeps_locals(rhs)
+        {
+            return Ok(false);
+        }
+        if let Some(n) = int_literal(rhs) {
+            let Ok(immediate) = i32::try_from(n) else {
+                return Ok(false);
+            };
+            if immediate == 0 {
+                return Ok(false);
+            }
+            self.code.slot_immediate(local.slot, operation, immediate);
+        } else {
+            self.expr(rhs)?.expect(Ty::Int, "binary operands")?;
+            self.code.update_slot(operation, local.slot);
+        }
+        if matches!(op, BinOp::Add | BinOp::Sub) {
+            self.overflow();
+        }
+        Ok(true)
     }
 
     fn place(&self, target: &Expr) -> NativeResult<Local> {
@@ -1142,7 +1219,29 @@ impl<'ast> Compiler<'ast> {
         // Do not retain a raw address across evaluation of arbitrary source
         // expressions. The owner is a plain lexical place; only read its
         // current address once all explicit arguments have been evaluated.
-        if let [_, a, b] = args {
+        let hot = !self.frame.loops.is_empty();
+        if let ([_, a, b], true, VecOp::Set) = (args, hot, op) {
+            let second = second.ok_or("invalid vector type")?;
+            let third = third.ok_or("invalid vector type")?;
+            let scope = self.frame.mark();
+            let a_slot = self.frame.slot()?;
+            let simple =
+                |e: &Expr| matches!(e.kind, ExprKind::Ident(_)) || int_literal(e).is_some();
+            if simple(a) && simple(b) {
+                // Neither operand can fail or change anything.
+                self.operand(a, second, "vector index", false)?;
+                self.operand(b, third, "vector element", true)?;
+            } else {
+                self.expr(a)?.expect(second, "vector index")?;
+                self.code.store(a_slot);
+                self.expr(b)?.expect(third, "vector element")?;
+                self.code.emit(&[0x48, 0x89, 0xc2]); // mov rdx,rax
+                self.code.rhs_load(a_slot);
+            }
+            self.code.load(owner.slot);
+            self.rt.vector_inline(&mut self.code, op);
+            self.frame.restore(scope);
+        } else if let [_, a, b] = args {
             let scope = self.frame.mark();
             let base = self.frame.slot()?;
             let a_slot = self.frame.slot()?;
@@ -1166,16 +1265,59 @@ impl<'ast> Compiler<'ast> {
                 self.code.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
             }
             self.code.load(owner.slot);
-            if op == VecOp::Get && !self.frame.loops.is_empty() {
-                // A checked read in a loop is small enough to inline. The
-                // exact same null/index tests branch to the ordinary fault.
-                self.rt.vector_get(&mut self.code);
-            } else {
+            // Common operations in a loop are small enough to inline. The
+            // exact same null/index tests branch to the ordinary fault.
+            if !(hot && self.rt.vector_inline(&mut self.code, op)) {
                 let entry = self.rt.vector_op(&mut self.code, op);
                 self.code.call(entry);
             }
         }
         Ok(result)
+    }
+
+    /// Loads a local or an integer literal into RCX, or RDX when `third`.
+    fn operand(&mut self, e: &Expr, ty: Ty, context: &str, third: bool) -> NativeResult<()> {
+        if let ExprKind::Ident(name) = &e.kind {
+            let local = self.frame.local(name)?;
+            local.ty.expect(ty, context)?;
+            if third {
+                self.code.third_load(local.slot);
+            } else {
+                self.code.rhs_load(local.slot);
+            }
+        } else if let Some(n) = int_literal(e) {
+            Ty::Int.expect(ty, context)?;
+            if third {
+                self.code.third_constant(n);
+            } else {
+                self.code.rhs_constant(n);
+            }
+        } else {
+            return Err("internal: operand is not simple".into());
+        }
+        Ok(())
+    }
+
+    /// The slot of a local that `later` cannot change, when reading it after
+    /// `later` is the same as reading it before.
+    fn stable_local(&self, lhs: &Expr, later: &Expr) -> Option<Local> {
+        let ExprKind::Ident(name) = &lhs.kind else {
+            return None;
+        };
+        let local = self.frame.lookup(name)?;
+        (!local.ty.is_vec()
+            && !matches!(later.kind, ExprKind::Ident(_))
+            && int_literal(later).is_none()
+            && scopes::keeps_locals(later))
+        .then_some(local)
+    }
+
+    /// RCX = `rhs`, then RAX = the local read afterwards.
+    fn operands_late(&mut self, local: Local, rhs: &'ast Expr, context: &str) -> NativeResult<()> {
+        self.expr_expected(rhs, local.ty, context)?;
+        self.code.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
+        self.code.load(local.slot);
+        Ok(())
     }
 
     fn call_fn(
@@ -1212,6 +1354,18 @@ impl<'ast> Compiler<'ast> {
                 return Ok(result);
             }
             let left = param_type(self, 0);
+            if let [second] = remaining {
+                if let Some(local) = self.stable_local(first, second) {
+                    if local.ty == left {
+                        let right = param_type(self, 1);
+                        self.expr_expected(second, right, "function argument")?;
+                        self.code.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
+                        self.code.load(local.slot);
+                        self.code.call(entry);
+                        return Ok(result);
+                    }
+                }
+            }
             self.expr_expected(first, left, "function argument")?;
             if let [second] = remaining {
                 let right = param_type(self, 1);
@@ -1252,6 +1406,25 @@ impl<'ast> Compiler<'ast> {
                 self.code.boolean(cond);
             }
             return Ok(Ty::Bool);
+        }
+        if matches!(
+            op,
+            BinOp::Add
+                | BinOp::Sub
+                | BinOp::Mul
+                | BinOp::Div
+                | BinOp::Rem
+                | BinOp::BitAnd
+                | BinOp::BitOr
+                | BinOp::BitXor
+                | BinOp::Shl
+                | BinOp::Shr
+        ) {
+            if let Some(local) = self.stable_local(lhs, rhs).filter(|l| l.ty == Ty::Int) {
+                self.operands_late(local, rhs, "binary operands")?;
+                self.integer(op)?;
+                return Ok(Ty::Int);
+            }
         }
         let left = self.expr(lhs)?;
         if matches!(op, BinOp::And | BinOp::Or) {
@@ -1352,6 +1525,11 @@ impl<'ast> Compiler<'ast> {
             {
                 return Ok(false);
             }
+        }
+        if let Some(local) = self.stable_local(lhs, rhs).filter(|l| l.ty == Ty::Int) {
+            self.operands_late(local, rhs, "binary operands")?;
+            self.code.emit(&[0x48, 0x39, 0xc8]); // cmp rax,rcx
+            return Ok(false);
         }
         let left = self.expr(lhs)?;
         if left.is_float() {
@@ -1688,16 +1866,6 @@ fn division_magic(d: u64) -> Option<(i64, u8)> {
         }
     }
     None
-}
-
-// Only pay the cost of saving registers for a frame with a direct loop.
-// Loops nested in its blocks share the same mapping. Missing a loop hidden
-// behind a conditional is harmless: it still uses the stack implementation.
-fn is_loop(stmt: &Stmt) -> bool {
-    matches!(
-        stmt,
-        Stmt::For { .. } | Stmt::While { .. } | Stmt::Loop { .. }
-    )
 }
 
 fn comparison(op: BinOp) -> Option<Cond> {

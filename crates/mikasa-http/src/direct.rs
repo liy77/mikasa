@@ -27,13 +27,33 @@ static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 // pool. Reuse it for subsequent reads while that origin remains active.
 static SHARED: Mutex<Vec<(Authority, Instant)>> = Mutex::new(Vec::new());
 
+static SHARED_H2: Mutex<Vec<(Authority, Instant)>> = Mutex::new(Vec::new());
+
 pub(super) fn prefer_shared(q: &HttpRequest) {
     if q.setup != Setup::default() || !q.url.as_ref().is_some_and(|u| u.scheme() == "http") {
         return;
     }
+    remember(&SHARED, q);
+}
+
+/// A preconnected HTTP/2 socket lives in the shared pool.
+pub(super) fn preconnected(q: &HttpRequest) {
+    if q.setup.protocol == 2 && q.url.as_ref().is_some_and(|u| u.scheme() == "https") {
+        remember(&SHARED_H2, q);
+    } else {
+        prefer_shared(q);
+    }
+}
+
+fn remembered(list: &Mutex<Vec<(Authority, Instant)>>, host: &Authority) -> bool {
+    list.lock()
+        .is_ok_and(|shared| shared.iter().any(|(a, t)| a == host && t.elapsed() < IDLE))
+}
+
+fn remember(list: &Mutex<Vec<(Authority, Instant)>>, q: &HttpRequest) {
     let Some(uri) = uri(q) else { return };
     let Some(host) = uri.authority() else { return };
-    if let Ok(mut shared) = SHARED.lock() {
+    if let Ok(mut shared) = list.lock() {
         shared.retain(|(a, t)| a != host && t.elapsed() < IDLE);
         if shared.len() == MAX_CLIENTS {
             shared.remove(0);
@@ -242,12 +262,7 @@ pub(super) fn send(q: &HttpRequest, hosted: bool) -> Option<HttpResponse> {
     }
     let uri = uri(q)?;
     let host = uri.authority()?;
-    if SHARED
-        .lock()
-        .ok()?
-        .iter()
-        .any(|(a, t)| a == host && t.elapsed() < IDLE)
-    {
+    if remembered(&SHARED, host) {
         return None;
     }
     struct Permit;
@@ -343,10 +358,32 @@ impl H2Tasks {
         let mut tasks = take();
         let before = tasks.len();
         tasks.retain_mut(|task| task.as_mut().poll(cx).is_pending());
-        let ended = tasks.len() < before;
-        tasks.append(&mut take());
+        let mut ended = tasks.len() < before;
+        // Tasks started during this pass run in it too.
+        loop {
+            let mut fresh = take();
+            if fresh.is_empty() {
+                break;
+            }
+            let before = fresh.len();
+            fresh.retain_mut(|task| task.as_mut().poll(cx).is_pending());
+            ended |= fresh.len() < before;
+            tasks.append(&mut fresh);
+        }
         *self.0.lock().unwrap_or_else(|e| e.into_inner()) = tasks;
         ended
+    }
+
+    /// Hyper keeps this executor inside one of the tasks, so the cycle must
+    /// be cut by hand to release the socket.
+    fn clear(&self) {
+        loop {
+            let tasks = std::mem::take(&mut *self.0.lock().unwrap_or_else(|e| e.into_inner()));
+            if tasks.is_empty() {
+                return;
+            }
+            drop(tasks);
+        }
     }
 }
 
@@ -354,6 +391,12 @@ struct H2Lane {
     authority: Authority,
     sender: H2Sender,
     tasks: H2Tasks,
+}
+
+impl Drop for H2Lane {
+    fn drop(&mut self) {
+        self.tasks.clear();
+    }
 }
 
 /// HTTP/2 connections that one synchronous thread drives through Hyper. It belongs to a
@@ -389,6 +432,8 @@ impl H2Driver {
         let mut tcp = HttpConnector::new();
         tcp.enforce_http(false);
         tcp.set_nodelay(true);
+        // Split across the resolved addresses, so a silent one leaves time for the next.
+        tcp.set_connect_timeout(Some(CONNECT));
         tcp.set_keepalive(Some(Duration::from_secs(15)));
         tcp.set_keepalive_interval(Some(Duration::from_secs(15)));
         tcp.set_keepalive_retries(Some(3));
@@ -628,6 +673,18 @@ pub(super) fn buffered(q: &HttpRequest) -> Option<HttpResponse> {
     };
     SECURE.with(|cache| {
         let mut slot = cache.try_borrow_mut().ok()?;
+        if let Some(host) = target.and_then(Uri::authority) {
+            let open = slot.as_ref().is_some_and(|d| {
+                d.setup == q.setup
+                    && d.last.elapsed() <= Duration::from_secs(15)
+                    && d.h2
+                        .as_ref()
+                        .is_some_and(|h| h.open.iter().any(|l| l.authority == *host))
+            });
+            if !open && remembered(&SHARED_H2, host) {
+                return None;
+            }
+        }
         if slot
             .as_ref()
             .is_none_or(|d| d.setup != q.setup || d.last.elapsed() > Duration::from_secs(15))

@@ -38,9 +38,17 @@ pub fn run() -> i32 {
             return 1;
         }
     };
-    let Some((tag, url)) = pick_release(&body) else {
+    let wanted = host_assets();
+    let Some((tag, url)) = pick_release(&body, wanted) else {
         eprintln!("no Mikasa release for this platform yet.");
-        eprintln!("looked for an asset named with {}", platform_key());
+        match wanted.first() {
+            Some(name) => eprintln!("looked for an asset named {name}"),
+            None => eprintln!(
+                "no prebuilt binary exists for {}-{}",
+                std::env::consts::OS,
+                std::env::consts::ARCH
+            ),
+        }
         return 1;
     };
     println!("release {tag}");
@@ -110,79 +118,46 @@ fn sync_twin_names(exe: &Path) {
     }
 }
 
-fn platform_key() -> &'static str {
-    if cfg!(target_os = "windows") {
-        "windows"
-    } else if cfg!(target_os = "macos") {
-        "apple"
-    } else {
-        "linux"
+/// Release assets that hold the `mikasa` compiler for this host, best first.
+/// Other assets (`astra-*`, `mikasa-tools-*`, `mikasa-lsp-*`) are different programs.
+fn host_assets() -> &'static [&'static str] {
+    match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("windows", "x86_64") => &["mikasa-windows-x86_64.exe"],
+        ("linux", "x86_64") => &["mikasa-linux-x86_64"],
+        ("macos", "x86_64") => &["mikasa-macos-x86_64"],
+        ("macos", "aarch64") => &["mikasa-macos-arm64", "mikasa-apple-aarch64"],
+        _ => &[],
     }
 }
 
-/// Prefer a `nightly*` tag. Fall back to the first release that has an asset
-/// for this OS.
-fn pick_release(json: &str) -> Option<(String, String)> {
-    let mut best_nightly: Option<(String, String)> = None;
-    let mut best_any: Option<(String, String)> = None;
-    for (tag, url) in release_assets(json) {
-        if !url_matches_platform(&url) {
-            continue;
+/// Prefer a `nightly*` tag. Fall back to the first release that has one of
+/// the wanted assets.
+fn pick_release(json: &str, wanted: &[&str]) -> Option<(String, String)> {
+    let releases: Vec<serde_json::Value> = serde_json::from_str(json).ok()?;
+    let mut found = releases.iter().filter_map(|release| {
+        if release["draft"].as_bool() == Some(true) {
+            return None;
         }
-        if best_any.is_none() {
-            best_any = Some((tag.clone(), url.clone()));
-        }
-        if tag.starts_with("nightly") && best_nightly.is_none() {
-            best_nightly = Some((tag, url));
-        }
+        let tag = release["tag_name"].as_str()?;
+        let assets = release["assets"].as_array()?;
+        let url = wanted.iter().find_map(|name| {
+            assets
+                .iter()
+                .find(|asset| asset["name"].as_str() == Some(*name))?["browser_download_url"]
+                .as_str()
+                .filter(|url| url.starts_with("https://"))
+        })?;
+        Some((tag.to_owned(), url.to_owned()))
+    });
+    let first = found.next()?;
+    if first.0.starts_with("nightly") {
+        return Some(first);
     }
-    best_nightly.or(best_any)
-}
-
-fn url_matches_platform(url: &str) -> bool {
-    let lower = url.to_ascii_lowercase();
-    if cfg!(windows) {
-        return lower.contains("windows") || lower.ends_with(".exe");
-    }
-    if cfg!(target_os = "macos") {
-        let mac = lower.contains("macos") || lower.contains("apple") || lower.contains("darwin");
-        if !mac {
-            return false;
-        }
-        return if cfg!(target_arch = "aarch64") {
-            lower.contains("arm64") || lower.contains("aarch64") || lower.contains("apple")
-        } else {
-            lower.contains("x86_64") || lower.contains("intel")
-        };
-    }
-    lower.contains("linux")
-}
-
-fn release_assets(json: &str) -> Vec<(String, String)> {
-    let mut out = Vec::new();
-    let mut rest = json;
-    while let Some(i) = rest.find("\"tag_name\"") {
-        rest = &rest[i + 10..];
-        let Some(tag) = next_string(rest) else { break };
-        let window = rest.get(..8000).unwrap_or(rest);
-        if let Some(url) = next_download(window) {
-            out.push((tag, url));
-        }
-    }
-    out
-}
-
-fn next_download(json: &str) -> Option<String> {
-    let i = json.find("\"browser_download_url\"")?;
-    next_string(&json[i + 22..])
-}
-
-fn next_string(after_key: &str) -> Option<String> {
-    let colon = after_key.find(':')?;
-    let after = after_key[colon + 1..].trim_start();
-    let after = after.strip_prefix('"')?;
-    let end = after.find('"')?;
-    Some(after[..end].replace("\\u0026", "&"))
+    Some(
+        found
+            .find(|(tag, _)| tag.starts_with("nightly"))
+            .unwrap_or(first),
+    )
 }
 
 fn curl_get(url: &str) -> Result<String, String> {
@@ -246,4 +221,58 @@ fn swap_in(downloaded: &Path, exe: &PathBuf) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn release(tag: &str, names: &[&str]) -> serde_json::Value {
+        let assets: Vec<_> = names
+            .iter()
+            .map(|name| {
+                serde_json::json!({
+                    "name": name,
+                    "browser_download_url": format!("https://example.com/{tag}/{name}"),
+                })
+            })
+            .collect();
+        serde_json::json!({ "tag_name": tag, "assets": assets })
+    }
+
+    #[test]
+    fn picks_the_compiler_among_all_assets() {
+        let names = [
+            "astra-apple-aarch64",
+            "astra-windows-x86_64.exe",
+            "mikasa-apple-aarch64",
+            "mikasa-tools-windows-x86_64.exe",
+            "mikasa-windows-x86_64.exe",
+        ];
+        let json = serde_json::json!([release("v1", &names), release("nightly-2", &names)]);
+        let json = json.to_string();
+        assert_eq!(
+            pick_release(&json, &["mikasa-windows-x86_64.exe"]),
+            Some((
+                "nightly-2".into(),
+                "https://example.com/nightly-2/mikasa-windows-x86_64.exe".into()
+            ))
+        );
+        let mac = pick_release(&json, &["mikasa-macos-arm64", "mikasa-apple-aarch64"]);
+        assert!(mac.unwrap().1.ends_with("/mikasa-apple-aarch64"));
+        assert_eq!(pick_release(&json, &["mikasa-linux-x86_64"]), None);
+        assert_eq!(pick_release("{}", &names), None);
+    }
+
+    #[test]
+    fn every_host_asset_is_published_by_the_release_workflow() {
+        let workflow = include_str!("../../.github/workflows/release.yml");
+        for name in host_assets() {
+            let suffix = name.trim_start_matches("mikasa-").trim_end_matches(".exe");
+            assert!(
+                workflow.contains(&format!("suffix: {suffix}")) || workflow.contains(name),
+                "{name}"
+            );
+        }
+    }
 }

@@ -1,0 +1,15 @@
+import { mono_nanos } from @time
+
+
+func main() {
+    start = mono_nanos()
+    mut total = 0
+    for r in 0..20000 {
+        mut v: Vec<int> = Vec::new()
+        for i in 0..4000 { v.push(i) }
+        total = total + v[3999] + v.len()
+    }
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

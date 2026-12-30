@@ -61,6 +61,8 @@ struct Visited<'target> {
     direct_library: bool,
     /// Also replace the codecs of `@crypto`, which otherwise need a host.
     direct_codecs: bool,
+    /// Names a glob import of a bundled utility brought in.
+    utility_globs: Vec<(&'static str, Vec<String>)>,
     cstd: Option<Vec<Option<Item>>>,
     target: ConfigTarget<'target>,
     declarations: Vec<CapabilityDecl>,
@@ -108,6 +110,7 @@ impl<'target> Visited<'target> {
             bundled_walk: false,
             direct_library: false,
             direct_codecs: false,
+            utility_globs: Vec::new(),
             cstd: None,
             target,
             declarations: Vec::new(),
@@ -130,6 +133,27 @@ impl<'target> Visited<'target> {
         match &mut self.watched {
             Some(watch) => watch.probe(path),
             None => path.is_file(),
+        }
+    }
+
+    /// Whether two files share a crate. The answer matters only for
+    /// `pub(crate)` declarations, and then a cache must watch the manifests.
+    fn same_crate(
+        &mut self,
+        importer: &Path,
+        imported: &Path,
+        info: Option<&ModuleVisibility>,
+    ) -> bool {
+        let matters = info.is_some_and(|info| {
+            info.declarations
+                .values()
+                .any(|d| d.visibility == visibility::Visibility::Crate)
+        });
+        match &mut self.watched {
+            Some(watch) if matters => {
+                visibility::same_crate_probed(importer, imported, &mut |p| watch.probe(p))
+            }
+            _ => visibility::same_crate(importer, imported),
         }
     }
 
@@ -518,6 +542,21 @@ impl<'target> Visited<'target> {
             strict.items.retain(|item| {
                 !matches!(item, Item::Import { kind: ImportKind::Items(_), path, .. }
                     if inlined.contains(&path.trim_matches(['\'', '"'])))
+            });
+        }
+        // A glob import names nothing in the source. Name what it brought,
+        // so a private function of another module cannot answer for it.
+        let mut named = HashSet::new();
+        for (module, names) in &self.utility_globs {
+            let names: Vec<String> = names
+                .iter()
+                .filter(|name| named.insert(name.as_str()))
+                .cloned()
+                .collect();
+            strict.items.push(Item::Import {
+                kind: ImportKind::Items(names),
+                path: (*module).into(),
+                span: Default::default(),
             });
         }
         let result = match (self.target.os, self.target.arch, self.target.backend) {
@@ -2283,6 +2322,9 @@ fn merge_utility(
         if let Some(n) = names.iter().find(|n| !library::provides(module, n)) {
             return Err(format!("{module} does not export `{n}`"));
         }
+        if matches!(kind, ImportKind::Glob) {
+            visited.utility_globs.push((module, names.clone()));
+        }
         out.push(library::marker(module, &names, Default::default()));
         return Ok(true);
     }
@@ -2325,7 +2367,12 @@ fn merge_utility(
             }
             Some(names)
         }
-        _ => None,
+        _ => {
+            let mut names: Vec<String> = parsed.exports.iter().cloned().collect();
+            names.sort();
+            visited.utility_globs.push((module, names));
+            None
+        }
     };
     parsed.remaining.retain_mut(|slot| {
         if matches!(slot, Some(Item::Function { name, .. }) if wanted.is_some_and(|names| !names.contains(name))) {
@@ -3804,7 +3851,9 @@ fn collect(
                     return Ok(Some(rs));
                 }
                 let canonical = visited.canonical(&crs).unwrap_or_else(|| crs.clone());
-                let same_crate = visibility::same_crate(&base.join("__mika_importer.mika"), &crs);
+                let exports = visited.local_exports.get(&canonical).cloned();
+                let same_crate =
+                    visited.same_crate(&base.join("__mika_importer.mika"), &crs, exports.as_ref());
                 if let Item::Import {
                     kind: ImportKind::Items(names),
                     ..
@@ -3979,7 +4028,8 @@ fn collect_file(
     {
         return Err(format!("{}: pub(crate) module declarations require a live verified crate boundary; frozen source packages do not yet encode crate metadata",path.display()));
     }
-    let same_crate = visibility::same_crate(&visited.entry_path, path);
+    let entry = visited.entry_path.clone();
+    let same_crate = visited.same_crate(&entry, path, Some(&info));
     let exports = generic_exports(&prog.items)
         .into_iter()
         .filter(|name| info.is_exported(name, same_crate))

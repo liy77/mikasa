@@ -1,4 +1,5 @@
 //! Run real localhost QUIC, with no network beyond loopback.
+#![cfg(feature = "quic")]
 #[path = "../src/native_services/quic.rs"]
 mod quic;
 use quic::QuicState;

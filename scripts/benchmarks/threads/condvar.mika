@@ -1,0 +1,27 @@
+import { mono_nanos } from @time
+import { spawn_with, join, mutex_lock, mutex_get, mutex_set, mutex_unlock, condvar_wait, condvar_notify_all } from @sync
+func int pong(n: int) {
+    mutex_lock(0)
+    for i in 0..n {
+        while mutex_get(0) != 1 { condvar_wait(0, 0) }
+        mutex_set(0, 0)
+        condvar_notify_all(0)
+    }
+    mutex_unlock(0)
+    return n
+}
+func main() {
+    start = mono_nanos()
+    h = spawn_with(20000, pong)
+    mutex_lock(0)
+    for i in 0..20000 {
+        mutex_set(0, 1)
+        condvar_notify_all(0)
+        while mutex_get(0) != 0 { condvar_wait(0, 0) }
+    }
+    mutex_unlock(0)
+    total = join(h)
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

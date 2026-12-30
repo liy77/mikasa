@@ -39,20 +39,48 @@ fn sync_fail() -> ! {
 fn sync_load(slot: i64) -> i64 {
     SYNC_CELLS[slot as usize].load(Ordering::SeqCst)
 }
+static SYNC_SLEEPERS: AtomicI64 = AtomicI64::new(0);
+static SYNC_PARK: (std::sync::Mutex<()>, std::sync::Condvar) =
+    (std::sync::Mutex::new(()), std::sync::Condvar::new());
+fn sync_written() {
+    if SYNC_SLEEPERS.load(Ordering::SeqCst) != 0 {
+        let _held = SYNC_PARK.0.lock().unwrap_or_else(|e| e.into_inner());
+        SYNC_PARK.1.notify_all();
+    }
+}
 fn sync_store(slot: i64, value: i64) {
-    SYNC_CELLS[slot as usize].store(value, Ordering::SeqCst)
+    SYNC_CELLS[slot as usize].store(value, Ordering::SeqCst);
+    sync_written();
 }
 fn sync_cas(slot: i64, old: i64, new: i64) -> bool {
-    SYNC_CELLS[slot as usize]
+    let done = SYNC_CELLS[slot as usize]
         .compare_exchange(old, new, Ordering::SeqCst, Ordering::SeqCst)
-        .is_ok()
+        .is_ok();
+    if done {
+        sync_written();
+    }
+    done
+}
+// Spins briefly, then sleeps until some cell changes.
+fn sync_wait(slot: i64, seen: i64) {
+    let cell = &SYNC_CELLS[slot as usize];
+    for _ in 0..200 {
+        if cell.load(Ordering::SeqCst) != seen {
+            return;
+        }
+        std::hint::spin_loop();
+    }
+    SYNC_SLEEPERS.fetch_add(1, Ordering::SeqCst);
+    let held = SYNC_PARK.0.lock().unwrap_or_else(|e| e.into_inner());
+    if cell.load(Ordering::SeqCst) == seen {
+        drop(SYNC_PARK.1.wait(held));
+    } else {
+        drop(held);
+    }
+    SYNC_SLEEPERS.fetch_sub(1, Ordering::SeqCst);
 }
 pub fn join<T>(handle: JoinHandle<T>) -> T {
     handle.join().expect("worker failed")
-}
-
-fn sync_yield() {
-    std::thread::yield_now()
 }
 
 // Mark guards thread-affine even though the slot is an integer. Moving a

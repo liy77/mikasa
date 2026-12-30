@@ -1214,11 +1214,9 @@ fn main() -> std::process::ExitCode {
     std::process::ExitCode::SUCCESS
 }
 
-#[tokio::main]
-async fn compiler_main(matches: clap::ArgMatches) {
+fn compiler_main(matches: clap::ArgMatches) {
     if matches.get_flag("version") {
-        println!("mikasa v{CFORGE_VERSION} (build {BUILD_DATE}, commit {GIT_HASH})");
-        println!("Mikasa v{MIKASA_VERSION} (build {BUILD_DATE}, commit {GIT_HASH})");
+        println!("mikasa v{MIKASA_VERSION} (build {BUILD_DATE}, commit {GIT_HASH})");
         return;
     }
 
@@ -1427,8 +1425,8 @@ async fn compiler_main(matches: clap::ArgMatches) {
                     transpiler::packages::cargo_fetch::fetch(Some(package),offline).unwrap_or_else(|error|fail(error));
                 }
                 _ if offline => fail("--offline requires an explicit @cargo/NAME package; use mikasa cargo fetch --offline to restore the Cargo lock"),
-                Some(package) => transpiler::packages::install(package).await,
-                None => transpiler::packages::install_all().await,
+                Some(package) => transpiler::block_on(transpiler::packages::install(package)),
+                None => transpiler::block_on(transpiler::packages::install_all()),
             }
             return;
         }
@@ -1603,7 +1601,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
                 fail("the Rust verifier needs one source file: mikasa check --no-miri FILE");
             }
             let deps = transpiler::source::compile(paths, None, Some(input_string(&output)));
-            transpiler::build::generate_toml(deps, &output).await;
+            transpiler::block_on(transpiler::build::generate_toml(deps, &output));
             std::process::exit(transpiler::diagnostics::check::run_miri_check_at(
                 (backend == Some("rust") && !args.get_flag("miri")) || args.get_flag("no-miri"),
                 &build_dir,
@@ -2108,7 +2106,7 @@ async fn compiler_main(matches: clap::ArgMatches) {
             collect_directory_input(&input, &output, &mut files);
         }
         let dependencies = transpiler::source::compile(files, input_dir, output_dir);
-        transpiler::build::generate_toml(dependencies, &output).await;
+        transpiler::block_on(transpiler::build::generate_toml(dependencies, &output));
     }
     if run {
         std::process::exit(transpiler::build::run_with_args(&output, &args));

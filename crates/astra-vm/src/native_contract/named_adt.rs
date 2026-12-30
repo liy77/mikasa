@@ -131,155 +131,207 @@ fn index_of(owner: &str, index: i64, span: Span) -> Expr {
     )
 }
 
-fn hoist_named_block(block: &mut Block, signatures: &HashMap<String, Signature>, next: &mut usize) {
-    let mut stmts = Vec::new();
-    for mut stmt in std::mem::take(&mut block.stmts) {
-        let mut prefix = Vec::new();
-        hoist_named_stmt(&mut stmt, signatures, next, &mut prefix);
-        stmts.extend(prefix);
-        stmts.push(stmt);
-    }
-    if let Some(tail) = &mut block.tail {
-        let mut prefix = Vec::new();
-        hoist_named_expr(tail, signatures, next, &mut prefix, false);
-        if !prefix.is_empty() {
-            stmts.extend(prefix);
-        }
-    }
-    block.stmts = stmts;
+struct Hoist<'a> {
+    signatures: &'a HashMap<String, Signature>,
+    scalars: super::order::Scalars,
+    next: usize,
 }
 
-fn hoist_named_stmt(
-    stmt: &mut Stmt,
-    signatures: &HashMap<String, Signature>,
-    next: &mut usize,
-    prefix: &mut Vec<Stmt>,
-) {
-    match stmt {
-        Stmt::Let {
-            value: Some(value), ..
-        } => {
-            hoist_named_expr(value, signatures, next, prefix, true);
-        }
-        Stmt::Expr(value)
-        | Stmt::Return {
-            value: Some(value), ..
-        } => hoist_named_expr(value, signatures, next, prefix, false),
-        Stmt::If {
-            cond, then, els, ..
-        } => {
-            hoist_named_expr(cond, signatures, next, prefix, false);
-            hoist_named_block(then, signatures, next);
-            if let Some(els) = els {
-                hoist_named_stmt(els, signatures, next, prefix);
-            }
-        }
-        Stmt::While { cond, body, .. } => {
-            hoist_named_expr(cond, signatures, next, prefix, false);
-            hoist_named_block(body, signatures, next);
-        }
-        Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
-            hoist_named_block(body, signatures, next);
-        }
-        Stmt::For { iter, body, .. } => {
-            hoist_named_expr(iter, signatures, next, prefix, false);
-            hoist_named_block(body, signatures, next);
-        }
-        Stmt::Guard { cond, els, .. } => {
-            hoist_named_expr(cond, signatures, next, prefix, false);
-            hoist_named_block(els, signatures, next);
-        }
-        _ => {}
+impl Hoist<'_> {
+    fn fresh(&mut self) -> String {
+        self.next += 1;
+        format!("__named_call_{}", self.next - 1)
     }
-}
 
-fn hoist_named_expr(
-    expr: &mut Expr,
-    signatures: &HashMap<String, Signature>,
-    next: &mut usize,
-    prefix: &mut Vec<Stmt>,
-    root: bool,
-) {
-    match &mut expr.kind {
-        E::Call { callee, args, .. } => {
-            hoist_named_expr(callee, signatures, next, prefix, false);
-            for arg in args.iter_mut() {
-                hoist_named_expr(arg, signatures, next, prefix, false);
+    fn block(&mut self, block: &mut Block) {
+        let mut stmts = Vec::new();
+        for mut stmt in std::mem::take(&mut block.stmts) {
+            self.stmt(&mut stmt, &mut stmts);
+            stmts.push(stmt);
+        }
+        if let Some(tail) = &mut block.tail {
+            self.expr(tail, &mut stmts, false);
+        }
+        block.stmts = stmts;
+    }
+
+    fn stmt(&mut self, stmt: &mut Stmt, prefix: &mut Vec<Stmt>) {
+        let span = stmt.span();
+        match stmt {
+            Stmt::Let {
+                value: Some(value), ..
+            } => self.expr(value, prefix, true),
+            Stmt::Expr(value)
+            | Stmt::Return {
+                value: Some(value), ..
+            } => self.expr(value, prefix, false),
+            Stmt::If {
+                cond, then, els, ..
+            } => {
+                self.expr(cond, prefix, false);
+                self.block(then);
+                if let Some(els) = els {
+                    // Calls of an `else if` run only when that branch is reached.
+                    let mut inner = Vec::new();
+                    self.stmt(els, &mut inner);
+                    if !inner.is_empty() {
+                        inner.push((**els).clone());
+                        **els = super::order::single(inner, span);
+                    }
+                }
             }
-            if root {
-                return;
+            Stmt::While {
+                cond,
+                let_pattern,
+                body,
+                ..
+            } => {
+                self.block(body);
+                if let_pattern.is_some() {
+                    self.expr(cond, prefix, false);
+                    return;
+                }
+                let mut head = Vec::new();
+                self.expr(cond, &mut head, false);
+                if !head.is_empty() {
+                    *stmt = super::order::retested_loop(head, cond.clone(), body.clone(), span);
+                }
             }
-            let E::Ident(name) = &callee.kind else {
-                return;
-            };
-            if signatures
-                .get(name)
-                .and_then(|sig| sig.result.as_ref())
-                .is_some()
-            {
-                let temp = format!("__named_call_{next}");
+            Stmt::Loop { body, .. } | Stmt::BlockStmt(body) | Stmt::Defer { body, .. } => {
+                self.block(body);
+            }
+            Stmt::For { iter, body, .. }
+            | Stmt::Guard {
+                cond: iter,
+                els: body,
+                ..
+            } => {
+                self.expr(iter, prefix, false);
+                self.block(body);
+            }
+            _ => {}
+        }
+    }
+
+    fn sequence(&mut self, mut operands: Vec<&mut Expr>, prefix: &mut Vec<Stmt>) {
+        let mut order = super::order::Sequence::default();
+        for operand in operands.iter_mut() {
+            let mut moved = Vec::new();
+            self.expr(operand, &mut moved, false);
+            order.push(moved);
+        }
+        let next = &mut self.next;
+        order.finish(
+            operands,
+            prefix,
+            &mut || {
                 *next += 1;
-                let span = expr.span;
-                prefix.push(Stmt::Let {
-                    name: temp.clone(),
-                    mutable: false,
-                    ty: None,
-                    value: Some(expr.clone()),
-                    span,
-                });
-                *expr = var(&temp, span);
+                format!("__named_call_{}", *next - 1)
+            },
+            &self.scalars,
+        );
+    }
+
+    fn expr(&mut self, expr: &mut Expr, prefix: &mut Vec<Stmt>, root: bool) {
+        let span = expr.span;
+        match &mut expr.kind {
+            E::Call { callee, args, .. } => {
+                self.expr(callee, prefix, false);
+                self.sequence(args.iter_mut().collect(), prefix);
+                if root {
+                    return;
+                }
+                let E::Ident(name) = &callee.kind else {
+                    return;
+                };
+                if self
+                    .signatures
+                    .get(name)
+                    .and_then(|sig| sig.result.as_ref())
+                    .is_some()
+                {
+                    let temp = self.fresh();
+                    prefix.push(Stmt::Let {
+                        name: temp.clone(),
+                        mutable: false,
+                        ty: None,
+                        value: Some(expr.clone()),
+                        span,
+                    });
+                    *expr = var(&temp, span);
+                }
             }
-        }
-        E::Member { base, .. } => hoist_named_expr(base, signatures, next, prefix, false),
-        E::Unary { expr, .. } | E::Cast { expr, .. } | E::Try { expr } => {
-            hoist_named_expr(expr, signatures, next, prefix, false)
-        }
-        E::Binary { lhs, rhs, .. } => {
-            hoist_named_expr(lhs, signatures, next, prefix, false);
-            hoist_named_expr(rhs, signatures, next, prefix, false);
-        }
-        E::Assign { target, value, .. } => {
-            hoist_named_expr(target, signatures, next, prefix, false);
-            hoist_named_expr(value, signatures, next, prefix, true);
-        }
-        E::Match { scrutinee, arms } => {
-            hoist_named_expr(scrutinee, signatures, next, prefix, true);
-            for arm in arms {
-                // An arm runs only when chosen, so its calls stay inside it.
-                let mut inner = Vec::new();
-                hoist_named_expr(&mut arm.body, signatures, next, &mut inner, false);
-                if !inner.is_empty() {
-                    let span = arm.body.span;
-                    let tail = std::mem::replace(&mut arm.body, var("", span));
-                    arm.body = Expr::new(
-                        E::Block(Block {
-                            stmts: inner,
-                            tail: Some(Box::new(tail)),
-                            span,
-                        }),
+            E::Member { base, .. } => self.expr(base, prefix, false),
+            E::Unary { expr, .. } | E::Cast { expr, .. } | E::Try { expr } => {
+                self.expr(expr, prefix, false)
+            }
+            E::Binary {
+                op: op @ (BinOp::And | BinOp::Or),
+                lhs,
+                rhs,
+            } => {
+                self.expr(lhs, prefix, false);
+                let mut moved = Vec::new();
+                self.expr(rhs, &mut moved, false);
+                if !moved.is_empty() {
+                    let slot = self.fresh();
+                    *expr = super::order::short_circuit(
+                        *op,
+                        (**lhs).clone(),
+                        moved,
+                        (**rhs).clone(),
+                        &slot,
+                        prefix,
                         span,
                     );
                 }
             }
-        }
-        E::Literal(Literal::Str(text)) => {
-            for part in &mut text.parts {
-                if let expr::StrPart::Expr(inner) = part {
-                    hoist_named_expr(inner, signatures, next, prefix, false);
+            E::Binary { lhs, rhs, .. }
+            | E::Index {
+                base: lhs,
+                index: rhs,
+            } => self.sequence(vec![lhs, rhs], prefix),
+            E::Assign { target, value, .. } => {
+                self.expr(target, prefix, false);
+                self.expr(value, prefix, true);
+            }
+            E::Match { scrutinee, arms } => {
+                self.expr(scrutinee, prefix, true);
+                for arm in arms {
+                    // An arm runs only when chosen, so its calls stay inside it.
+                    let mut inner = Vec::new();
+                    self.expr(&mut arm.body, &mut inner, false);
+                    if !inner.is_empty() {
+                        let span = arm.body.span;
+                        let tail = std::mem::replace(&mut arm.body, var("", span));
+                        arm.body = Expr::new(
+                            E::Block(Block {
+                                stmts: inner,
+                                tail: Some(Box::new(tail)),
+                                span,
+                            }),
+                            span,
+                        );
+                    }
                 }
             }
-        }
-        E::Index { base, index } => {
-            hoist_named_expr(base, signatures, next, prefix, false);
-            hoist_named_expr(index, signatures, next, prefix, false);
-        }
-        E::StructLit { fields, .. } => {
-            for (_, value) in fields {
-                hoist_named_expr(value, signatures, next, prefix, false);
+            E::Literal(Literal::Str(text)) => {
+                let parts = text
+                    .parts
+                    .iter_mut()
+                    .filter_map(|part| match part {
+                        expr::StrPart::Expr(inner) => Some(inner.as_mut()),
+                        _ => None,
+                    })
+                    .collect();
+                self.sequence(parts, prefix);
             }
+            E::StructLit { fields, .. } => {
+                self.sequence(fields.iter_mut().map(|(_, v)| v).collect(), prefix);
+            }
+            E::Block(block) => self.block(block),
+            _ => {}
         }
-        E::Block(block) => hoist_named_block(block, signatures, next),
-        _ => {}
     }
 }
 
@@ -449,10 +501,14 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
         }
     }
     let debug_locations = crate::debug_location::DebugLocations::from_source(&p.source);
-    let mut hoist_next = 0usize;
+    let mut hoist = Hoist {
+        signatures: &signatures,
+        scalars: super::order::Scalars::of(&p.items),
+        next: 0,
+    };
     for item in &mut p.items {
         if let Item::Function { body, .. } = item {
-            hoist_named_block(body, &signatures, &mut hoist_next);
+            hoist.block(body);
         }
     }
     for it in &mut p.items {

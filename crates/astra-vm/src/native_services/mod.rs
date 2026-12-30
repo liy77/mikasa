@@ -426,7 +426,8 @@ mod tests {
     fn optional_services_run_or_name_their_missing_feature() {
         let mut state = ServiceState::default();
         let mut bank = vec![0; BANK_SIZE];
-        let cases: [(bool, &str, &[(i64, [i64; 4])]); 5] = [
+        type Case = (bool, &'static str, &'static [(i64, [i64; 4])]);
+        let cases: [Case; 5] = [
             (
                 cfg!(feature = "db"),
                 "db",

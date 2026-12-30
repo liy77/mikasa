@@ -1,0 +1,15 @@
+import { mono_nanos } from @time
+
+
+func main() {
+    start = mono_nanos()
+    mut total = 0
+    mut i = 0
+    while i < 200000000 {
+        total = total + (i & 7)
+        i = i + 1
+    }
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

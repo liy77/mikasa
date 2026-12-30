@@ -162,8 +162,11 @@ impl Runtime {
         self.vectors.get_or_insert_with(|| Heap::new(c)).op(c, op)
     }
 
-    pub fn vector_get(&mut self, c: &mut Code) {
-        self.vectors.get_or_insert_with(|| Heap::new(c)).emit_get(c);
+    /// Inlines the common path of a vector operation; false when it has none.
+    pub fn vector_inline(&mut self, c: &mut Code, op: VecOp) -> bool {
+        self.vectors
+            .get_or_insert_with(|| Heap::new(c))
+            .emit_inline(c, op)
     }
 
     pub fn vector_data(&self) -> Option<Label> {
@@ -192,6 +195,21 @@ impl Runtime {
 
     pub fn compare_strings(&mut self, c: &mut Code) {
         self.strings.get_or_insert_with(Strings::default).compare(c);
+    }
+
+    /// The entries whose calls can change what a text checkpoint restores.
+    pub fn text_writers(&self) -> Vec<Label> {
+        let mut all: Vec<Label> = self.strings.iter().flat_map(Strings::writers).collect();
+        all.push(self.text_pin);
+        all.extend(self.files.iter().flat_map(Files::entries));
+        all
+    }
+
+    pub fn has_text_arena(&self) -> bool {
+        self.strings
+            .as_ref()
+            .and_then(Strings::arena_label)
+            .is_some()
     }
 
     pub fn string_data(&self) -> Option<(Label, u32)> {

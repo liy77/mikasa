@@ -844,7 +844,7 @@ impl HttpRequest {
         let mut root = self.url.clone()?;
         root.set_path("/");
         root.set_query(None);
-        direct::prefer_shared(self);
+        direct::preconnected(self);
         let client = client(&self.setup).ok()?;
         Some(runtime()?.spawn(async move {
             if let Ok(answer) = client.head(root).timeout(CONNECT).send().await {

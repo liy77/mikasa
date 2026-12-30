@@ -61,6 +61,7 @@ pub(super) fn link(p: &mut Program, source: &mut String) -> Result<(), String> {
         "sync_load",
         "sync_store",
         "sync_cas",
+        "sync_wait",
         "yield_now",
         "join",
         "sync_text_load",

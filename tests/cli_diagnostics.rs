@@ -160,3 +160,30 @@ func main() {}
     let stderr = String::from_utf8_lossy(&checked.stderr);
     assert!(!stderr.contains("not found"), "{stderr}");
 }
+
+#[test]
+fn version_is_one_line() {
+    let f = Fixture::new();
+    let out = f.run(&["--version"]);
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(text.lines().count(), 1, "{text}");
+    assert!(text.starts_with("mikasa v"), "{text}");
+}
+
+#[cfg(feature = "db")]
+#[test]
+fn vm_runs_blocking_services_outside_the_cli_runtime() {
+    let f = Fixture::new();
+    fs::write(
+        f.0.join("main.mika"),
+        "import { Db } from @db\nfunc main() { println(Db::open_postgres(\"postgres://u@127.0.0.1:1/x?connect_timeout=2\")) }\n",
+    )
+    .unwrap();
+    let out = f.run(&["run", "--backend", "vm", "main.mika"]);
+    assert!(out.status.success(), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stdout).starts_with('-'),
+        "{out:?}"
+    );
+}

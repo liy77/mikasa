@@ -13,7 +13,7 @@ pub(crate) use workers::Runner;
 mod atomic_bank;
 
 pub(crate) const FIRST: i64 = 1600;
-pub(crate) const LAST: i64 = 1654;
+pub(crate) const LAST: i64 = 1655;
 
 #[derive(Default)]
 pub(crate) struct Session {
@@ -159,7 +159,7 @@ impl Session {
                     }
                 }
             }
-            1630..=1632 => {
+            1630..=1632 | 1655 => {
                 let cell = self
                     .workers
                     .shared
@@ -169,14 +169,24 @@ impl Session {
                     .ok_or("invalid synchronization cell")?;
                 Ok(match op {
                     1630 => cell.load(Ordering::SeqCst),
-                    1631 => {
-                        cell.store(b, Ordering::SeqCst);
+                    1655 => {
+                        self.workers.shared.wait(cell, b);
                         0
                     }
-                    _ => i64::from(
-                        cell.compare_exchange(b, c, Ordering::SeqCst, Ordering::SeqCst)
-                            .is_ok(),
-                    ),
+                    1631 => {
+                        cell.store(b, Ordering::SeqCst);
+                        self.workers.shared.written();
+                        0
+                    }
+                    _ => {
+                        let done = cell
+                            .compare_exchange(b, c, Ordering::SeqCst, Ordering::SeqCst)
+                            .is_ok();
+                        if done {
+                            self.workers.shared.written();
+                        }
+                        i64::from(done)
+                    }
                 })
             }
             1633 | 1636..=1639 | 1649 => self.workers.invoke(op, a, b),

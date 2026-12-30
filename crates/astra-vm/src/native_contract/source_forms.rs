@@ -436,8 +436,25 @@ fn rewrite_writeback_returns(
         (None, _) => writeback_value(record, None, owner, span),
     };
     super::ast_walk::each_stmt_mut(body, &mut |stmt| {
-        if let Stmt::Return { value, .. } = stmt {
-            *value = Some(wrap(value.take()));
+        if let Stmt::Return { value, span: at } = stmt {
+            let at = *at;
+            match value.take() {
+                // `return work()` still runs `work` before leaving.
+                Some(effect) if result.is_none() => {
+                    // The walk visits this block next and wraps the bare return.
+                    *stmt = Stmt::BlockStmt(super::ast_walk::block(
+                        vec![
+                            Stmt::Expr(effect),
+                            Stmt::Return {
+                                value: None,
+                                span: at,
+                            },
+                        ],
+                        at,
+                    ));
+                }
+                taken => *value = Some(wrap(taken)),
+            }
         }
         Ok(())
     })?;
@@ -1160,14 +1177,21 @@ fn literal_type(expr: &Expr) -> Option<Type> {
     }
 }
 
+/// The record a function hands back to its caller, and the result paired with it.
+pub(super) struct Returned {
+    pub owner: String,
+    pub result: Option<Type>,
+}
+
 pub(super) fn lower_record_refs(
     program: &mut Program,
     mutating_functions: HashSet<String>,
-) -> Check<()> {
+) -> Check<HashMap<String, Returned>> {
     use super::writeback::{self, Writeback};
     let records = struct_names(program);
     let mut pairs = Vec::new();
     let mut calls = HashMap::new();
+    let mut owners = HashMap::new();
     for item in &mut program.items {
         let Item::Function {
             name,
@@ -1222,6 +1246,13 @@ pub(super) fn lower_record_refs(
         };
         *return_type = Some(returned.clone());
         rewrite_writeback_returns(body, &record, result.as_ref(), &param, *span)?;
+        owners.insert(
+            name.clone(),
+            Returned {
+                owner: param,
+                result: result.clone(),
+            },
+        );
         calls.insert(
             name.clone(),
             Writeback {
@@ -1255,14 +1286,15 @@ pub(super) fn lower_record_refs(
         );
     }
     if calls.is_empty() {
-        return Ok(());
+        return Ok(owners);
     }
+    let scalars = super::order::Scalars::of(&program.items);
     for item in &mut program.items {
         if let Item::Function { body, .. } = item {
-            writeback::lower(body, &calls)?;
+            writeback::lower(body, &calls, &scalars)?;
         }
     }
-    Ok(())
+    Ok(owners)
 }
 
 struct BorrowedRecord {
@@ -2823,6 +2855,7 @@ pub(crate) fn link_sync(program: &mut Program, locked: bool) -> Check<bool> {
                 "sync_load",
                 "sync_store",
                 "sync_cas",
+                "sync_wait",
                 "sync_text_load",
                 "sync_text_store",
                 "sync_vec_int_store",

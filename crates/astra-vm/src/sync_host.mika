@@ -2,6 +2,7 @@
 func int __mikasa_sync_load(slot: int) { return native_service(1630,slot,0,0,0) }
 func void __mikasa_sync_store(slot: int, value: int) { _used = native_service(1631,slot,value,0,0) }
 func bool __mikasa_sync_cas(slot: int, old: int, value: int) { return native_service(1632,slot,old,value,0) != 0 }
+func void __mikasa_sync_wait(slot: int, seen: int) { _used = native_service(1655,slot,seen,0,0) }
 func int __mikasa_sync_tid() { return native_service(1633,0,0,0,0) }
 func void __mikasa_yield_now() { _used = native_service(1634,0,0,0,0) }
 func void __mikasa_sync_fail() { _used = native_service(1635,0,0,0,0) }

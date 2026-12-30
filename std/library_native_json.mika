@@ -24,6 +24,21 @@ func int __mk_json_root(text: str) {
     }
 }
 
+// Whether the quoted key in [first, after) spells `key` exactly.
+func bool __mk_json_named(text: str, first: int, after: int, key: str) {
+    mut i = first + 1
+    mut j = 0
+    while i < after - 1 {
+        if j >= key.byte_len() { return false }
+        code = json_char(text, i)
+        width = pj_doc_width(key.byte_at(j))
+        if code != pj_doc_scalar(key, j, width) { return false }
+        i = json_next_char(text, i, code)
+        j += width
+    }
+    return j == key.byte_len()
+}
+
 // The start of the member named exactly `key`, or -1. The last duplicate wins.
 func int __mk_json_member(text: str, start: int, key: str) {
     if text.byte_at(start) != 123 { return -1 }
@@ -32,7 +47,7 @@ func int __mk_json_member(text: str, start: int, key: str) {
     while text.byte_at(i) != 125 {
         key_end = pj_doc_string(text, i)
         value = pj_doc_after_key(text, i)
-        if json_key_text(text, i, key_end) == key { found = value }
+        if __mk_json_named(text, i, key_end, key) { found = value }
         i = pj_doc_skip(text, pj_doc_value(text, value))
         if text.byte_at(i) == 44 { i = pj_doc_skip(text, i + 1) }
     }
@@ -117,67 +132,76 @@ func bool __mk_json_has(text: str, path: str) {
 func int __mk_json_len(text: str, path: str) {
     at = __mk_json_path(text, path)
     if at < 0 || text.byte_at(at) != 91 { return 0 }
-    return array_len(__mk_json_node(text, at)).unwrap()
+    mut count = 0
+    mut i = pj_doc_skip(text, at + 1)
+    while text.byte_at(i) != 93 {
+        count += 1
+        i = pj_doc_skip(text, pj_doc_value(text, i))
+        if text.byte_at(i) == 44 { i = pj_doc_skip(text, i + 1) }
+    }
+    return count
+}
+
+// Members in key order; the last of equal keys wins.
+func Vec<int> __mk_json_members(text: str, at: int) {
+    members = json_members(text, at)
+    mut kept: Vec<int> = []
+    mut n = 0
+    while n < members.len() {
+        if n + 2 == members.len() || json_compare(text, members[n], members[n + 2]) != 0 {
+            kept.push(members[n])
+            kept.push(members[n + 1])
+        }
+        n += 2
+    }
+    return kept
 }
 
 // Compact JSON with sorted keys and escaped key text.
-func str __mk_json_compact(text: str, at: int) {
+func void __mk_json_put(out: &mut Vec<int>, text: str, at: int) {
     lead = text.byte_at(at)
     if lead == 91 {
-        mut out = "["
+        out.push(91)
         mut i = pj_doc_skip(text, at + 1)
         mut first = true
         while text.byte_at(i) != 93 {
-            if !first { out = out + "," }
+            if !first { out.push(44) }
             first = false
-            out = out + __mk_json_compact(text, i)
+            __mk_json_put(out, text, i)
             i = pj_doc_skip(text, pj_doc_value(text, i))
             if text.byte_at(i) == 44 { i = pj_doc_skip(text, i + 1) }
         }
-        return out + "]"
-    }
-    if lead == 123 {
-        keys = __mk_json_keys(text, at)
-        mut out = "{"
-        for n in 0..keys.len() {
-            key = __mk_host_unpack(keys[n])
-            if n > 0 { out = out + "," }
-            out = out + __mk_json_quote(key) + ":" + __mk_json_compact(text, __mk_json_member(text, at, key))
+        out.push(93)
+    } else if lead == 123 {
+        members = __mk_json_members(text, at)
+        out.push(123)
+        mut n = 0
+        while n < members.len() {
+            if n > 0 { out.push(44) }
+            json_put_quoted(out, text, members[n], pj_doc_string(text, members[n]))
+            out.push(58)
+            __mk_json_put(out, text, members[n + 1])
+            n += 2
         }
-        return out + "}"
+        out.push(125)
+    } else {
+        end = pj_doc_value(text, at)
+        if lead == 34 {
+            json_put_quoted(out, text, at, end)
+        } else {
+            json_put_span(out, text, at, end)
+            if end - at == 2 && lead == 45 && text.byte_at(at + 1) == 48 {
+                out.push(46)
+                out.push(48)
+            }
+        }
     }
-    end = pj_doc_value(text, at)
-    if lead == 34 { return json_encode_string(json_native_slice(text, at, end).unwrap()) }
-    token = json_native_slice(text, at, end).unwrap()
-    if token == "-0" { return "-0.0" }
-    return token
 }
 
-func str __mk_json_quote(key: str) {
-    mut out = "\""
-    mut i = 0
-    while i < key.byte_len() {
-        width = pj_doc_width(key.byte_at(i))
-        out = out + json_escape_char(pj_doc_scalar(key, i, width))
-        i += width
-    }
-    return out + "\""
-}
-
-func Vec<int> __mk_json_keys(text: str, at: int) {
-    mut keys: Vec<int> = []
-    mut i = pj_doc_skip(text, at + 1)
-    while text.byte_at(i) != 125 {
-        keys.push(__mk_host_pack(json_key_text(text, i, pj_doc_string(text, i))))
-        i = pj_doc_skip(text, pj_doc_value(text, pj_doc_after_key(text, i)))
-        if text.byte_at(i) == 44 { i = pj_doc_skip(text, i + 1) }
-    }
-    sorted = __mk_sorted(&keys)
-    mut unique: Vec<int> = []
-    for n in 0..sorted.len() {
-        if n == 0 || __mk_host_unpack(sorted[n]) != __mk_host_unpack(sorted[n - 1]) { unique.push(sorted[n]) }
-    }
-    return unique
+func str __mk_json_compact(text: str, at: int) {
+    mut out: Vec<int> = []
+    __mk_json_put(&mut out, text, at)
+    return __mk_host_text(out)
 }
 
 func str __mk_json_raw(text: str, at: int) {
@@ -268,8 +292,12 @@ func Vec<int> __mk_jq_select(doc: str, query: str, raw: bool) {
                         if doc.byte_at(i) == 44 { i = pj_doc_skip(doc, i + 1) }
                     }
                 } else if lead == 123 {
-                    keys = __mk_json_keys(doc, node)
-                    for k in 0..keys.len() { next.push(__mk_json_member(doc, node, __mk_host_unpack(keys[k]))) }
+                    members = __mk_json_members(doc, node)
+                    mut k = 1
+                    while k < members.len() {
+                        next.push(members[k])
+                        k += 2
+                    }
                 } else {
                     __mk_fail("jq: [] expects an array or object")
                 }

@@ -365,6 +365,26 @@ fn project_root(path: &Path) -> Option<PathBuf> {
         .find(|p| p.join("properties.kson").is_file())
         .map(Path::to_path_buf)
 }
+/// [`same_crate`], reporting every manifest it looks for so a cache can
+/// notice when a crate boundary appears or disappears.
+pub fn same_crate_probed(
+    importer: &Path,
+    imported: &Path,
+    probe: &mut dyn FnMut(&Path) -> bool,
+) -> bool {
+    for file in [importer, imported] {
+        let file = file.canonicalize().unwrap_or_else(|_| file.to_path_buf());
+        if let Some(parent) = canonical_parent(&file) {
+            for dir in parent.ancestors() {
+                if probe(&dir.join("properties.kson")) {
+                    break;
+                }
+            }
+        }
+    }
+    same_crate(importer, imported)
+}
+
 pub fn same_crate(importer: &Path, imported: &Path) -> bool {
     // Canonicalize actual files first to avoid symlinks forging visibility.
     let left = importer

@@ -625,13 +625,16 @@ fn run_image_scoped(
     });
     let mut broker_done = false;
     let mut status = None;
+    let mut pause = Duration::ZERO;
+    let mut drain = Duration::from_micros(100);
     loop {
         if !broker_done {
-            match result.try_recv() {
+            // The end of the broker wakes this loop at once.
+            match result.recv_timeout(pause) {
                 Ok(Ok(())) => broker_done = true,
                 Ok(Err(e)) => return Err(e),
-                Err(mpsc::TryRecvError::Empty) => {}
-                Err(mpsc::TryRecvError::Disconnected) => {
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
                     return Err("native service broker disconnected".into())
                 }
             }
@@ -653,7 +656,12 @@ fn run_image_scoped(
             let _ = result.recv_timeout(Duration::from_millis(400));
             return Err("native service child timed out".into());
         }
-        thread::sleep(Duration::from_millis(5));
+        pause = Duration::from_millis(5);
+        if broker_done {
+            // The guest usually exits right after its broker.
+            thread::sleep(drain);
+            drain = (drain * 2).min(pause);
+        }
     }
 }
 

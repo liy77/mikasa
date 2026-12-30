@@ -1,0 +1,13 @@
+import { mono_nanos } from @time
+
+func int fib(n: int) {
+    if n < 2 { return n }
+    return fib(n - 1) + fib(n - 2)
+}
+func main() {
+    start = mono_nanos()
+    total = fib(35)
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

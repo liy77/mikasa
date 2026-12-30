@@ -61,6 +61,8 @@ pub(crate) const FAIL: &str = "<native sync fail>";
 pub(crate) const LOAD: &str = "<native sync cell load>";
 pub(crate) const STORE: &str = "<native sync cell store>";
 pub(crate) const CAS: &str = "<native sync cell cas>";
+/// Waits a while for a cell to stop holding the given value.
+pub(crate) const WAIT: &str = "<native sync cell wait>";
 pub(crate) const TEXT_LOAD: &str = "<native sync cell text load>";
 pub(crate) const TEXT_STORE: &str = "<native sync cell text store>";
 pub(crate) const VEC_INT_STORE: &str = "<native sync cell vec int store>";
@@ -80,6 +82,7 @@ pub(crate) fn raw_name(name: &str) -> Option<&'static str> {
         "sync_load" => LOAD,
         "sync_store" => STORE,
         "sync_cas" => CAS,
+        "sync_wait" => WAIT,
         "sync_text_load" => TEXT_LOAD,
         "sync_text_store" => TEXT_STORE,
         "sync_vec_int_store" => VEC_INT_STORE,
@@ -104,7 +107,7 @@ pub(crate) fn signature(
         JOIN | LOAD => (&[Int], Int),
         YIELD | FAIL => (&[], Unit),
         TID => (&[], Int),
-        STORE => (&[Int, Int], Unit),
+        STORE | WAIT => (&[Int, Int], Unit),
         CAS => (&[Int, Int, Int], Bool),
         TEXT_LOAD => (&[Int], Str),
         TEXT_STORE => (&[Int, Str], Unit),

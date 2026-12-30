@@ -1,0 +1,18 @@
+import { mono_nanos } from @time
+import { spawn_with, join, barrier_wait } from @sync
+func int work(n: int) {
+    mut last = 0
+    for i in 0..n { if barrier_wait(0, 4) { last = last + 1 } }
+    return last
+}
+func main() {
+    start = mono_nanos()
+    a = spawn_with(20000, work)
+    b = spawn_with(20000, work)
+    c = spawn_with(20000, work)
+    mine = work(20000)
+    total = mine + join(a) + join(b) + join(c)
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

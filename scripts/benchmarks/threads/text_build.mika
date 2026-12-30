@@ -1,0 +1,14 @@
+import { mono_nanos } from @time
+
+func int size(n: int) {
+    s = "item-" + n.to_string()
+    return s.byte_len()
+}
+func main() {
+    start = mono_nanos()
+    mut total = 0
+    for i in 0..2000000 { total = total + size(i) }
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

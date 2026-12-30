@@ -1,5 +1,6 @@
 //! Standalone typed JSON, using the portable locator and a sealed text slice.
-use crate::native_contract::{NATIVE_TEXT_FROM_BYTES, NATIVE_TEXT_SLICE};
+use crate::native_contract::ast_walk;
+use crate::native_contract::{NATIVE_TEXT_CUT, NATIVE_TEXT_JOIN_BYTES};
 use mikasa_syntax::{
     expr::{Expr, ExprKind, Literal, Pattern, Stmt, StrPart, UnOp},
     program::{parse_program, ImportKind, Item, Program},
@@ -83,16 +84,17 @@ pub(super) fn link(program: &mut Program, locked: bool, needed: bool) -> Result<
     if !portable.errors.is_empty() || !wrapper.errors.is_empty() {
         return Err("invalid bundled native JSON source".into());
     }
+    // Documents may exceed the 64 KiB of the ordinary text operations.
     seal(
         &mut wrapper,
         "json_native_slice",
-        NATIVE_TEXT_SLICE,
+        NATIVE_TEXT_CUT,
         &["input", "first", "after"],
     )?;
     seal(
         &mut wrapper,
         "json_native_text",
-        NATIVE_TEXT_FROM_BYTES,
+        NATIVE_TEXT_JOIN_BYTES,
         &["input"],
     )?;
     let local: HashSet<_> = program
@@ -110,23 +112,86 @@ pub(super) fn link(program: &mut Program, locked: bool, needed: bool) -> Result<
     if local.contains("JsonDocument") || local.contains("json_lookup_text") {
         return Err("json host library: cannot shadow bundled JSON names".into());
     }
+    // Exports nobody imported must not take the names of user functions.
+    let hidden: HashSet<String> = EXPORTS
+        .iter()
+        .filter(|name| local.contains(**name))
+        .map(|name| (*name).to_owned())
+        .collect();
     let mut probes = false;
-    for item in &mut program.items {
-        if let Item::Function { body, .. } = item {
-            crate::native_contract::ast_walk::rewrite_block(body, &mut |expr| {
-                probes |= rewrite_probe(expr);
-                Ok(())
-            })?;
+    if !hidden.contains("lookup") {
+        for item in &mut program.items {
+            if let Item::Function { body, .. } = item {
+                ast_walk::rewrite_block(body, &mut |expr| {
+                    probes |= rewrite_probe(expr);
+                    Ok(())
+                })?;
+            }
         }
     }
     if probes {
         wrapper.items.extend(super::library::json_probes()?);
     }
     program.items.retain(|item| !is_json(item));
+    if hidden.is_empty() {
+        program.items.append(&mut portable.items);
+        program.items.append(&mut wrapper.items);
+        rewrite_program(program, &hidden)?;
+        return Ok(true);
+    }
+    rewrite_program(program, &hidden)?;
+    for item in &mut wrapper.items {
+        if let Item::Function { name, .. } = item {
+            if hidden.contains(name) {
+                *name = private(name);
+            }
+        }
+    }
+    hide(&mut wrapper.items, &hidden)?;
     program.items.append(&mut portable.items);
     program.items.append(&mut wrapper.items);
-    rewrite_program(program)?;
     Ok(true)
+}
+
+fn private(name: &str) -> String {
+    format!("<json {name}>")
+}
+
+/// Point calls in bundled code at the exports renamed for this program.
+pub(super) fn follow(program: &Program, items: &mut [Item]) -> Result<(), String> {
+    let hidden: HashSet<String> = EXPORTS
+        .iter()
+        .filter(|name| {
+            let own = private(name);
+            program
+                .items
+                .iter()
+                .any(|item| matches!(item, Item::Function { name, .. } if *name == own))
+        })
+        .map(|name| (*name).to_owned())
+        .collect();
+    if hidden.is_empty() {
+        return Ok(());
+    }
+    hide(items, &hidden)
+}
+
+fn hide(items: &mut [Item], hidden: &HashSet<String>) -> Result<(), String> {
+    for item in items {
+        if let Item::Function { body, .. } = item {
+            ast_walk::rewrite_block(body, &mut |expr| {
+                if let ExprKind::Call { callee, .. } = &mut expr.kind {
+                    if let ExprKind::Ident(name) = &mut callee.kind {
+                        if hidden.contains(name) {
+                            *name = private(name);
+                        }
+                    }
+                }
+                Ok(())
+            })?;
+        }
+    }
+    Ok(())
 }
 
 fn seal(
@@ -186,12 +251,25 @@ fn seal(
 struct Rewrites {
     next: usize,
     keys: HashSet<String>,
+    /// Export names that belong to the program here.
+    hidden: HashSet<String>,
 }
 
 impl Rewrites {
     fn is_keys(&self, expr: &Expr) -> bool {
         matches!(&expr.kind, ExprKind::Ident(name) if self.keys.contains(name))
-            || unwrap_base(expr).is_some_and(|inner| is_call(inner, "object_keys"))
+            || unwrap_base(expr).is_some_and(|inner| self.calls(inner, "object_keys"))
+    }
+
+    fn calls(&self, expr: &Expr, name: &str) -> bool {
+        !self.hidden.contains(name) && is_call(expr, name)
+    }
+
+    fn lookup_args(&self, expr: &Expr) -> Option<(Expr, Expr)> {
+        if self.hidden.contains("lookup") {
+            return None;
+        }
+        lookup_args(expr)
     }
 
     fn lower_read(&self, expr: &mut Expr) {
@@ -225,14 +303,17 @@ impl Rewrites {
     }
 }
 
-fn rewrite_program(program: &mut Program) -> Result<(), String> {
-    let mut next = Rewrites::default();
+fn rewrite_program(program: &mut Program, hidden: &HashSet<String>) -> Result<(), String> {
+    let mut next = Rewrites {
+        hidden: hidden.clone(),
+        ..Rewrites::default()
+    };
     for item in &mut program.items {
         if let Item::Function { body, .. } = item {
             rewrite_block(body, &mut next)?;
         }
     }
-    if program.items.iter().any(contains_lookup) {
+    if !hidden.contains("lookup") && program.items.iter().any(contains_lookup) {
         return Err("native json lookup must be matched or unwrapped".into());
     }
     Ok(())
@@ -397,7 +478,9 @@ fn rewrite_expr(
             for arg in args.iter_mut() {
                 rewrite_expr(arg, next, prefix)?;
             }
-            strip_document_ref(expr);
+            if !ast_walk::callee(expr).is_some_and(|name| next.hidden.contains(name)) {
+                strip_document_ref(expr);
+            }
         }
         ExprKind::Match { scrutinee, arms } => {
             rewrite_expr(scrutinee, next, prefix)?;
@@ -406,7 +489,7 @@ fn rewrite_expr(
                 *expr = rewritten;
                 return Ok(());
             }
-            let keys = is_call(scrutinee, "object_keys");
+            let keys = next.calls(scrutinee, "object_keys");
             for arm in arms {
                 let outer = next.keys.clone();
                 if let Pattern::TupleStruct { name, elems } = &arm.pattern {
@@ -608,7 +691,7 @@ fn rewrite_lookup_unwrap(
     let Some(result) = unwrap_base(inner) else {
         return Ok(None);
     };
-    let Some((doc, pointer)) = lookup_args(result) else {
+    let Some((doc, pointer)) = next.lookup_args(result) else {
         return Ok(None);
     };
     next.next += 1;
@@ -706,7 +789,7 @@ fn rewrite_lookup_match(
     arms: &[mikasa_syntax::expr::MatchArm],
     next: &mut Rewrites,
 ) -> Result<Option<Expr>, String> {
-    let Some((doc, pointer)) = lookup_args(scrutinee) else {
+    let Some((doc, pointer)) = next.lookup_args(scrutinee) else {
         return Ok(None);
     };
     let mut some = None;

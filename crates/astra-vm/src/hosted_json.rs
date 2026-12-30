@@ -1082,10 +1082,14 @@ fn execute(prepared: Prepared, target: native::Target, wsl: bool, trace: bool) -
         };
         let _ = output_send.send(capture());
     });
+    let mut pause = Duration::from_micros(250);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if start.elapsed() < TIME_LIMIT => thread::sleep(Duration::from_millis(5)),
+            Ok(None) if start.elapsed() < TIME_LIMIT => {
+                thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(5));
+            }
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();

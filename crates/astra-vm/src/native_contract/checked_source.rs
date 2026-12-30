@@ -9,9 +9,7 @@ use super::{error, Check};
 use mikasa_syntax::{
     ast::Span,
     contracts::{measured, measured_parameters, Clause, ClauseKind},
-    expr::{
-        AssignOp, BinOp, Block, Expr, ExprKind as E, Literal, Pattern, Stmt, StrPart, Type, UnOp,
-    },
+    expr::{AssignOp, BinOp, Block, Expr, ExprKind as E, Literal, Pattern, Stmt, Type, UnOp},
     invariants::{Scalar as InvScalar, Spec},
     program::{Field, Item, Param, Program},
 };
@@ -29,13 +27,13 @@ pub(super) fn prepare_early(program: &mut Program, jit: bool) -> Check<()> {
     lower_invariants(program, jit)?;
     lower_contracts(program, jit)?;
     rewrite_options(program)?;
-    super::source_forms::lower_record_refs(program, writebacks)?;
-    lower_defer_and_guard(program, false)?;
+    let mut owners = super::source_forms::lower_record_refs(program, writebacks)?;
+    lower_defer_and_guard(program, false, &mut owners)?;
     Ok(())
 }
 
 pub(super) fn prepare_late(program: &mut Program) -> Check<()> {
-    lower_defer_and_guard(program, true)
+    lower_defer_and_guard(program, true, &mut HashMap::new())
 }
 
 fn infer_auto(program: &mut Program) -> Check<()> {
@@ -366,11 +364,45 @@ fn lower_invariants(program: &mut Program, jit: bool) -> Check<()> {
             };
         }
     }
-    let mut next = 0usize;
-    for item in &mut program.items {
+    let mut known = Types::default();
+    for item in &program.items {
         match item {
-            Item::Function { body, .. } => {
-                rewrite_invariant_block(body, &specs, &mut next, &mut HashMap::new())?
+            Item::Function {
+                name,
+                return_type: Some(ty),
+                ..
+            } => {
+                known.returns.insert(name.clone(), ty.clone());
+            }
+            Item::Struct { name, fields, .. } => {
+                for field in fields {
+                    if let Some(ty) = &field.ty {
+                        known
+                            .returns
+                            .insert(format!("{name}.{}", field.name), ty.clone());
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let known = Known {
+        specs: &specs,
+        returns: known.returns,
+    };
+    let mut next = 0usize;
+    let mut top = HashMap::new();
+    let mut items = Vec::with_capacity(program.items.len());
+    for mut item in std::mem::take(&mut program.items) {
+        match &mut item {
+            Item::Function { body, params, .. } => {
+                let mut owners = HashMap::new();
+                for param in params.iter() {
+                    if let Some(ty) = &param.ty {
+                        owners.insert(param.name.clone(), ty.clone());
+                    }
+                }
+                rewrite_invariant_block(body, &known, &mut next, &mut owners)?;
             }
             Item::Stmt(stmt) => {
                 let mut block = Block {
@@ -378,13 +410,69 @@ fn lower_invariants(program: &mut Program, jit: bool) -> Check<()> {
                     tail: None,
                     span: stmt.span(),
                 };
-                rewrite_invariant_block(&mut block, &specs, &mut next, &mut HashMap::new())?;
-                *stmt = block.stmts.pop().unwrap();
+                rewrite_invariant_block(&mut block, &known, &mut next, &mut top)?;
+                items.extend(block.stmts.into_iter().map(Item::Stmt));
+                continue;
             }
             _ => {}
         }
+        items.push(item);
     }
+    program.items = items;
     Ok(())
+}
+
+/// Invariant structs and the declared types of functions and fields.
+#[derive(Default)]
+struct Types {
+    returns: HashMap<String, Type>,
+}
+
+struct Known<'a> {
+    specs: &'a HashMap<String, Spec>,
+    returns: HashMap<String, Type>,
+}
+
+impl std::ops::Deref for Known<'_> {
+    type Target = HashMap<String, Spec>;
+    fn deref(&self) -> &Self::Target {
+        self.specs
+    }
+}
+
+type Owners = HashMap<String, Type>;
+
+impl Known<'_> {
+    fn of(&self, owner: &str, owners: &Owners) -> Option<&Spec> {
+        self.specs.get(&record_name(owners.get(owner)?)?)
+    }
+
+    fn has_field(&self, field: &str) -> bool {
+        self.specs
+            .values()
+            .any(|spec| spec.fields.iter().any(|(name, _)| name == field))
+    }
+
+    /// Whether writing `target` may change a field an invariant covers.
+    fn may_guard(&self, target: &Expr, owners: &Owners) -> bool {
+        let E::Member { base, field, .. } = &target.kind else {
+            return false;
+        };
+        if !self.has_field(field) {
+            return false;
+        }
+        match infer_expr(base, owners, &self.returns)
+            .as_ref()
+            .and_then(record_name)
+        {
+            Some(owner) if self.specs.contains_key(&owner) => self.specs[&owner]
+                .fields
+                .iter()
+                .any(|(name, _)| name == field),
+            Some(owner) => !self.returns.contains_key(&format!("{owner}.{field}")),
+            None => true,
+        }
+    }
 }
 
 fn inv_type(ty: InvScalar) -> Type {
@@ -395,11 +483,39 @@ fn inv_type(ty: InvScalar) -> Type {
     }
 }
 
+/// Hoist the checks of a construction that is the whole value of a statement.
+fn hoist_construct(
+    value: &mut Expr,
+    specs: &Known,
+    next: &mut usize,
+    owners: &Owners,
+    out: &mut Vec<Stmt>,
+) -> Check<Option<String>> {
+    positional_construct(value, specs)?;
+    let at = value.span;
+    let E::StructLit {
+        name,
+        fields,
+        spread: None,
+    } = &mut value.kind
+    else {
+        return Ok(None);
+    };
+    let Some(spec) = specs.get(name.as_str()) else {
+        return Ok(None);
+    };
+    for (_, field) in fields.iter_mut() {
+        rewrite_try_set(field, specs, next, owners)?;
+    }
+    *value = checked_construct(spec, fields, at, next, out)?;
+    Ok(Some(spec.name.clone()))
+}
+
 fn rewrite_invariant_block(
     block: &mut Block,
-    specs: &HashMap<String, Spec>,
+    specs: &Known,
     next: &mut usize,
-    owners: &mut HashMap<String, String>,
+    owners: &mut Owners,
 ) -> Check<()> {
     let mut out = Vec::new();
     for mut stmt in std::mem::take(&mut block.stmts) {
@@ -408,60 +524,143 @@ fn rewrite_invariant_block(
                 name,
                 ty,
                 value: Some(value),
-                span,
                 ..
             } => {
-                rewrite_try_set(value, specs, next, owners)?;
-                positional_construct(value, specs)?;
-                if let E::StructLit {
-                    name: struct_name,
-                    fields,
-                    spread: None,
-                } = &value.kind
-                {
-                    if let Some(spec) = specs.get(struct_name) {
-                        let constructed = checked_construct(spec, fields, *span, next, &mut out)?;
-                        *value = constructed;
-                        if ty.is_none() {
-                            *ty = Some(Type::Named(spec.name.clone(), vec![]));
-                        }
-                        owners.insert(name.clone(), spec.name.clone());
+                let built = hoist_construct(value, specs, next, owners, &mut out)?;
+                if let Some(built) = built {
+                    if ty.is_none() {
+                        *ty = Some(Type::Named(built.clone(), vec![]));
                     }
+                    owners.insert(name.clone(), Type::Named(built, vec![]));
+                } else {
+                    rewrite_try_set(value, specs, next, owners)?;
+                    let inner = match &value.kind {
+                        E::Unary {
+                            op: UnOp::Ref | UnOp::RefMut | UnOp::Deref,
+                            expr,
+                        } => expr,
+                        _ => &*value,
+                    };
+                    match ty
+                        .clone()
+                        .filter(|t| !is_auto(Some(t)))
+                        .or_else(|| infer_expr(inner, owners, &specs.returns))
+                    {
+                        Some(found) => owners.insert(name.clone(), found),
+                        None => owners.remove(name),
+                    };
                 }
             }
             Stmt::Expr(expr) => {
-                rewrite_try_set(expr, specs, next, owners)?;
                 if let Some(replacement) = rewrite_invariant_expr_stmt(expr, specs, next, owners)? {
                     out.extend(replacement);
                     continue;
                 }
+                rewrite_try_set(expr, specs, next, owners)?;
             }
             Stmt::Return {
                 value: Some(expr), ..
-            } => rewrite_try_set(expr, specs, next, owners)?,
-            Stmt::If {
-                cond, then, els, ..
             } => {
-                rewrite_try_set(cond, specs, next, owners)?;
-                rewrite_invariant_block(then, specs, next, &mut owners.clone())?;
-                if let Some(els) = els {
-                    rewrite_invariant_stmt(els, specs, next, owners)?;
+                if hoist_construct(expr, specs, next, owners, &mut out)?.is_none() {
+                    rewrite_try_set(expr, specs, next, owners)?;
                 }
             }
-            Stmt::While { body, .. }
-            | Stmt::Loop { body, .. }
-            | Stmt::For { body, .. }
+            Stmt::If {
+                cond,
+                let_pattern,
+                then,
+                els,
+                ..
+            } => {
+                rewrite_try_set(cond, specs, next, owners)?;
+                let mut inner = owners.clone();
+                if let Some(pattern) = let_pattern {
+                    forget(pattern, &mut inner);
+                }
+                rewrite_invariant_block(then, specs, next, &mut inner)?;
+                if let Some(els) = els {
+                    rewrite_invariant_stmt(els, specs, next, &mut owners.clone())?;
+                }
+            }
+            Stmt::While {
+                cond,
+                let_pattern,
+                body,
+                ..
+            } => {
+                rewrite_try_set(cond, specs, next, owners)?;
+                let mut inner = owners.clone();
+                if let Some(pattern) = let_pattern {
+                    forget(pattern, &mut inner);
+                }
+                rewrite_invariant_block(body, specs, next, &mut inner)?;
+            }
+            Stmt::For {
+                pattern,
+                iter,
+                body,
+                ..
+            } => {
+                rewrite_try_set(iter, specs, next, owners)?;
+                let mut inner = owners.clone();
+                forget(pattern, &mut inner);
+                rewrite_invariant_block(body, specs, next, &mut inner)?;
+            }
+            Stmt::Guard { cond, els, .. } => {
+                rewrite_try_set(cond, specs, next, owners)?;
+                rewrite_invariant_block(els, specs, next, &mut owners.clone())?;
+            }
+            Stmt::Loop { body, .. }
             | Stmt::BlockStmt(body)
-            | Stmt::Defer { body, .. }
-            | Stmt::Guard { els: body, .. } => {
+            | Stmt::Unsafe { body, .. }
+            | Stmt::Defer { body, .. } => {
                 rewrite_invariant_block(body, specs, next, &mut owners.clone())?
             }
-            _ => {}
+            Stmt::IncDec { target, span, .. } if specs.may_guard(target, owners) => {
+                return Err(error(
+                    *span,
+                    "use a plain assignment or checked setter for invariant fields",
+                ));
+            }
+            other => super::ast_walk::stmt_children_mut(other, &mut |e| {
+                rewrite_try_set(e, specs, next, owners)
+            })?,
         }
         out.push(stmt);
     }
+    if let Some(tail) = block.tail.take() {
+        let mut tail = *tail;
+        if hoist_construct(&mut tail, specs, next, owners, &mut out)?.is_none() {
+            if let Some(replacement) = rewrite_invariant_expr_stmt(&mut tail, specs, next, owners)?
+            {
+                out.extend(replacement);
+                block.stmts = out;
+                return Ok(());
+            }
+            rewrite_try_set(&mut tail, specs, next, owners)?;
+        }
+        block.tail = Some(Box::new(tail));
+    }
     block.stmts = out;
     Ok(())
+}
+
+/// Names bound by a pattern have no known type.
+fn forget(pattern: &Pattern, owners: &mut Owners) {
+    match pattern {
+        Pattern::Ident(name) => {
+            owners.remove(name);
+        }
+        Pattern::Bind(name, inner) => {
+            owners.remove(name);
+            forget(inner, owners);
+        }
+        Pattern::TupleStruct { elems, .. } | Pattern::Or(elems) | Pattern::Tuple(elems) => {
+            elems.iter().for_each(|p| forget(p, owners))
+        }
+        Pattern::Fields { fields, .. } => fields.iter().for_each(|(_, p)| forget(p, owners)),
+        _ => {}
+    }
 }
 
 /// `Name::new(a, b)` names the fields of an invariant struct in declaration
@@ -505,9 +704,9 @@ fn positional_construct(value: &mut Expr, specs: &HashMap<String, Spec>) -> Chec
 
 fn rewrite_invariant_stmt(
     stmt: &mut Stmt,
-    specs: &HashMap<String, Spec>,
+    specs: &Known,
     next: &mut usize,
-    owners: &mut HashMap<String, String>,
+    owners: &mut Owners,
 ) -> Check<()> {
     let mut block = Block {
         stmts: vec![stmt.clone()],
@@ -525,17 +724,17 @@ fn rewrite_invariant_stmt(
 }
 
 fn rewrite_invariant_expr_stmt(
-    expr: &Expr,
-    specs: &HashMap<String, Spec>,
+    expr: &mut Expr,
+    specs: &Known,
     next: &mut usize,
-    owners: &HashMap<String, String>,
+    owners: &Owners,
 ) -> Check<Option<Vec<Stmt>>> {
     let at = expr.span;
     if let E::Assign {
         target,
         op: AssignOp::Plain,
         value,
-    } = &expr.kind
+    } = &mut expr.kind
     {
         if let E::Member {
             base,
@@ -544,8 +743,9 @@ fn rewrite_invariant_expr_stmt(
         } = &target.kind
         {
             if let E::Ident(owner) = &base.kind {
-                if let Some(spec) = owners.get(owner).and_then(|name| specs.get(name)) {
+                if let Some(spec) = specs.of(owner, owners) {
                     if spec.fields.iter().any(|(name, _)| name == field) {
+                        rewrite_try_set(value, specs, next, owners)?;
                         return Ok(Some(checked_field_store(
                             spec, owner, field, value, at, next, false,
                         )?));
@@ -554,7 +754,7 @@ fn rewrite_invariant_expr_stmt(
             }
         }
     }
-    if let E::Call { callee, args, .. } = &expr.kind {
+    if let E::Call { callee, args, .. } = &mut expr.kind {
         if let E::Member {
             base,
             field,
@@ -563,10 +763,14 @@ fn rewrite_invariant_expr_stmt(
         {
             if let E::Ident(owner) = &base.kind {
                 if let Some(field_name) = field.strip_prefix("set_") {
-                    if let Some(spec) = spec_for_setter(specs, field_name) {
+                    if let Some(spec) = specs
+                        .of(owner, owners)
+                        .or_else(|| spec_for_setter(specs, field_name))
+                    {
                         if args.len() != 1 {
                             return Err(error(at, "set_<field> expects one value"));
                         }
+                        rewrite_try_set(&mut args[0], specs, next, owners)?;
                         return Ok(Some(checked_field_store(
                             spec, owner, field_name, &args[0], at, next, false,
                         )?));
@@ -578,12 +782,68 @@ fn rewrite_invariant_expr_stmt(
     Ok(None)
 }
 
-fn rewrite_try_set(
-    expr: &mut Expr,
-    specs: &HashMap<String, Spec>,
-    next: &mut usize,
-    owners: &HashMap<String, String>,
-) -> Check<()> {
+fn rewrite_try_set(expr: &mut Expr, specs: &Known, next: &mut usize, owners: &Owners) -> Check<()> {
+    let at = expr.span;
+    match &mut expr.kind {
+        E::Block(body) => {
+            return rewrite_invariant_block(body, specs, next, &mut owners.clone());
+        }
+        E::Match { scrutinee, arms } => {
+            rewrite_try_set(scrutinee, specs, next, owners)?;
+            for arm in arms {
+                let mut inner = owners.clone();
+                forget(&arm.pattern, &mut inner);
+                if let Some(guard) = &mut arm.guard {
+                    rewrite_try_set(guard, specs, next, &inner)?;
+                }
+                rewrite_try_set(&mut arm.body, specs, next, &inner)?;
+            }
+            return Ok(());
+        }
+        E::Assign { target, op, .. } if specs.may_guard(target, owners) => {
+            return Err(error(
+                at,
+                if *op == AssignOp::Plain {
+                    "write this invariant field in its own statement, through a typed local"
+                } else {
+                    "use a plain assignment or checked setter for invariant fields"
+                },
+            ));
+        }
+        E::Unary {
+            op: UnOp::RefMut,
+            expr: inner,
+        } if specs.may_guard(inner, owners) => {
+            return Err(error(
+                at,
+                "mutable field references are not supported for invariant fields",
+            ));
+        }
+        E::StructLit {
+            name,
+            spread: Some(_),
+            ..
+        } if specs.contains_key(name.as_str()) => {
+            return Err(error(
+                at,
+                "an invariant struct cannot be built with a spread",
+            ));
+        }
+        _ => {}
+    }
+    let mut out = Vec::new();
+    if hoist_construct(expr, specs, next, owners, &mut out)?.is_some() {
+        let built = std::mem::replace(expr, ident("", at));
+        *expr = Expr::new(
+            E::Block(Block {
+                stmts: out,
+                tail: Some(Box::new(built)),
+                span: at,
+            }),
+            at,
+        );
+        return Ok(());
+    }
     match &mut expr.kind {
         E::Call { callee, args, .. } => {
             rewrite_try_set(callee, specs, next, owners)?;
@@ -604,9 +864,8 @@ fn rewrite_try_set(
             let Some(field_name) = field.strip_prefix("try_set_") else {
                 return Ok(());
             };
-            let Some(spec) = owners
-                .get(owner)
-                .and_then(|name| specs.get(name))
+            let Some(spec) = specs
+                .of(owner, owners)
                 .filter(|spec| spec.fields.iter().any(|(name, _)| name == field_name))
             else {
                 return Ok(());
@@ -689,19 +948,7 @@ fn rewrite_try_set(
                 at,
             );
         }
-        E::Unary { expr, .. } => rewrite_try_set(expr, specs, next, owners)?,
-        E::Binary { lhs, rhs, .. } => {
-            rewrite_try_set(lhs, specs, next, owners)?;
-            rewrite_try_set(rhs, specs, next, owners)?;
-        }
-        E::Literal(Literal::Str(template)) => {
-            for part in &mut template.parts {
-                if let StrPart::Expr(inner) = part {
-                    rewrite_try_set(inner, specs, next, owners)?;
-                }
-            }
-        }
-        _ => {}
+        _ => super::ast_walk::children_mut(expr, &mut |e| rewrite_try_set(e, specs, next, owners))?,
     }
     Ok(())
 }
@@ -743,6 +990,12 @@ fn checked_construct(
             span: at,
         });
         temps.insert(name.clone(), temp);
+    }
+    if temps.len() != spec.fields.len() || fields.len() != spec.fields.len() {
+        return Err(error(
+            at,
+            format!("wrong field set for invariant type {}", spec.name),
+        ));
     }
     for predicate in &spec.predicates {
         out.push(trap_unless(subst_fields(predicate, &temps), at));
@@ -968,7 +1221,26 @@ fn lower_contracts(program: &mut Program, jit: bool) -> Check<()> {
             .collect();
         if !ensures.is_empty() {
             let result_ty = return_type.clone().unwrap_or(Type::Unit);
-            rewrite_ensures(body, &ensures, &result_ty, name, true)?;
+            let reads_result = ensures.iter().any(|c| {
+                super::ast_walk::any(
+                    &c.expr,
+                    &|e| matches!(&e.kind, E::Ident(n) if n == "result"),
+                )
+            });
+            if matches!(result_ty, Type::Unit) && (return_type.is_some() || !reads_result) {
+                // A function without a result also ends by running off its end.
+                rewrite_ensures(body, &ensures, &result_ty, name, false)?;
+                if !matches!(body.stmts.last(), Some(Stmt::Return { .. })) || body.tail.is_some() {
+                    if let Some(tail) = body.tail.take() {
+                        body.stmts.push(Stmt::Expr(*tail));
+                    }
+                    let mut checks = ensured_return(None, span, &ensures, &result_ty, name);
+                    checks.pop();
+                    body.stmts.extend(checks);
+                }
+            } else {
+                rewrite_ensures(body, &ensures, &result_ty, name, true)?;
+            }
         }
         prefix.append(&mut body.stmts);
         body.stmts = prefix;
@@ -1098,6 +1370,14 @@ fn rewrite_ensures(
     let count = block.stmts.len();
     for (index, mut stmt) in std::mem::take(&mut block.stmts).into_iter().enumerate() {
         let last = yields && index + 1 == count && block.tail.is_none();
+        let mut inner = |e: &mut Expr| ensure_inside(e, ensures, result_ty, function);
+        match &mut stmt {
+            Stmt::If { cond, .. }
+            | Stmt::While { cond, .. }
+            | Stmt::For { iter: cond, .. }
+            | Stmt::Guard { cond, .. } => inner(cond)?,
+            other => super::ast_walk::stmt_children_mut(other, &mut inner)?,
+        }
         match &mut stmt {
             Stmt::Return { value, span } => {
                 out.extend(ensured_return(
@@ -1120,12 +1400,16 @@ fn rewrite_ensures(
             | Stmt::Loop { body, .. }
             | Stmt::For { body, .. }
             | Stmt::Defer { body, .. }
+            | Stmt::Unsafe { body, .. }
             | Stmt::Guard { els: body, .. } => {
                 rewrite_ensures(body, ensures, result_ty, function, false)?
             }
             _ => {}
         }
         out.push(stmt);
+    }
+    if let Some(tail) = &mut block.tail {
+        ensure_inside(tail, ensures, result_ty, function)?;
     }
     if let Some(tail) = block.tail.take_if(|_| yields) {
         let at = tail.span;
@@ -1137,6 +1421,22 @@ fn rewrite_ensures(
     }
     block.stmts = out;
     Ok(())
+}
+
+/// Check `return` statements inside expressions, such as match arms.
+fn ensure_inside(
+    expr: &mut Expr,
+    ensures: &[Clause],
+    result_ty: &Type,
+    function: &str,
+) -> Check<()> {
+    match &mut expr.kind {
+        E::Block(body) => rewrite_ensures(body, ensures, result_ty, function, false),
+        E::Closure { .. } => Ok(()),
+        _ => super::ast_walk::children_mut(expr, &mut |child| {
+            ensure_inside(child, ensures, result_ty, function)
+        }),
+    }
 }
 
 fn rewrite_ensures_stmt(
@@ -2010,11 +2310,18 @@ fn rewrite_option_expr(
     Ok(())
 }
 
-fn lower_defer_and_guard(program: &mut Program, guard_let: bool) -> Check<()> {
+fn lower_defer_and_guard(
+    program: &mut Program,
+    guard_let: bool,
+    owners: &mut HashMap<String, super::source_forms::Returned>,
+) -> Check<()> {
     for item in &mut program.items {
         match item {
             Item::Function {
-                body, return_type, ..
+                name,
+                body,
+                return_type,
+                ..
             } => {
                 let mut lower = Lower {
                     scopes: Vec::new(),
@@ -2022,6 +2329,7 @@ fn lower_defer_and_guard(program: &mut Program, guard_let: bool) -> Check<()> {
                     guard_let,
                     temps: 0,
                     returns: return_type.clone(),
+                    owner: owners.remove(name.as_str()),
                 };
                 lower.block(body, false)?;
             }
@@ -2037,6 +2345,7 @@ fn lower_defer_and_guard(program: &mut Program, guard_let: bool) -> Check<()> {
                     guard_let,
                     temps: 0,
                     returns: None,
+                    owner: None,
                 };
                 lower.block(&mut block, false)?;
                 *stmt = if block.stmts.len() == 1 && block.tail.is_none() {
@@ -2057,6 +2366,8 @@ struct Lower {
     guard_let: bool,
     temps: usize,
     returns: Option<Type>,
+    /// The record this function writes back, read after the deferred blocks.
+    owner: Option<super::source_forms::Returned>,
 }
 
 impl Lower {
@@ -2155,7 +2466,29 @@ impl Lower {
                     )
                 });
                 let unit = matches!(self.returns, Some(Type::Unit));
-                if !cleanup.is_empty() && !simple && !unit {
+                if let (Some(owner), Some(returned)) = (&self.owner, &mut value) {
+                    if !cleanup.is_empty() {
+                        match (&owner.result, &mut returned.kind) {
+                            (None, E::Ident(name)) if *name == owner.owner => {}
+                            (Some(ty), E::StructLit { fields, .. })
+                                if fields.first().is_some_and(|(n, _)| n == "result") =>
+                            {
+                                self.temps += 1;
+                                let saved = format!("__defer_return_{}", self.temps);
+                                let first =
+                                    std::mem::replace(&mut fields[0].1, ident(&saved, span));
+                                out.push(Stmt::Let {
+                                    name: saved,
+                                    mutable: false,
+                                    ty: Some(ty.clone()).filter(|t| !matches!(t, Type::Unknown)),
+                                    value: Some(first),
+                                    span,
+                                });
+                            }
+                            _ => return Err(error(span, "unsupported return beside defer")),
+                        }
+                    }
+                } else if !cleanup.is_empty() && !simple && !unit {
                     self.temps += 1;
                     let saved = format!("__defer_return_{}", self.temps);
                     out.push(Stmt::Let {

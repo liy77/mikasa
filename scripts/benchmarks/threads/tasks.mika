@@ -1,0 +1,16 @@
+import { mono_nanos } from @time
+import { Task } from @task
+
+func main() {
+    start = mono_nanos()
+    mut total = 0
+    for i in 0..3000 {
+        t = Task::sum(1, 1000)
+        r = t.wait(5000)
+        total = total + r.value
+        t.close()
+    }
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

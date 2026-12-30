@@ -798,6 +798,7 @@ fn imported(module: &str, name: &str) -> Option<u8> {
             | "fs_children" | "read_text_bounded" | "list_sorted" | "write_text_atomic",
         ) => Some(Fs as u8),
         ("kv", "get" | "put" | "put_many" | "delete" | "compare_exchange") => Some(Fs as u8),
+        ("du", "du") | ("fd", "fd" | "fd_all") => Some(Fs as u8),
         // These exact entry points only transform a bounded byte vector. An
         // arbitrary import or a new function under this name is still opaque.
         ("zlib_bytes", "zlib_compress_bytes" | "zlib_decompress_bytes") => Some(0),

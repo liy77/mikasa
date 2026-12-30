@@ -44,7 +44,6 @@ static SYNC_SOURCE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         .split_once("// Typed Arc slots")
         .unwrap()
         .0
-        .replace("yield_now()", "sync_yield()")
         .replace("mutex_guard(", "take_mutex_guard(")
         .replace("rwlock_read_guard(", "take_rwlock_read_guard(")
         .replace("rwlock_write_guard(", "take_rwlock_write_guard(")
@@ -7153,17 +7152,6 @@ fn http_source() -> String {
         .replace(r#"cfg(not(feature = "quic"))"#, "cfg(any())")
 }
 
-#[cfg(test)]
-mod http_source_tests {
-    #[test]
-    fn generated_projects_keep_http3() {
-        let source = super::http_source();
-        assert!(!source.contains(r#"feature = "quic""#));
-        assert!(source.contains("#[cfg(all())]\nmod quic_client {"));
-        assert!(source.contains("#[cfg(any())]\nmod quic_client {"));
-    }
-}
-
 fn native_ai_source() -> &'static str {
     static WHOLE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
         let http = http_source();
@@ -7194,4 +7182,15 @@ fn native_ai_source() -> &'static str {
         all + "pub use handles::Handles;\n}\n" + include_str!("../../../../std/native_ai.rs")
     });
     &WHOLE
+}
+
+#[cfg(test)]
+mod http_source_tests {
+    #[test]
+    fn generated_projects_keep_http3() {
+        let source = super::http_source();
+        assert!(!source.contains(r#"feature = "quic""#));
+        assert!(source.contains("#[cfg(all())]\nmod quic_client {"));
+        assert!(source.contains("#[cfg(any())]\nmod quic_client {"));
+    }
 }

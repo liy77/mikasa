@@ -1,0 +1,12 @@
+import { mono_nanos } from @time
+
+func int mix(n: int) { return (n * 31 + 7) % 1000003 }
+func string label(n: int) { return "n=" + n.to_string() }
+func main() {
+    start = mono_nanos()
+    mut total = label(5).byte_len()
+    for i in 0..100000000 { total = mix(total + i) }
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

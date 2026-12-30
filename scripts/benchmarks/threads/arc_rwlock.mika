@@ -1,0 +1,18 @@
+import { mono_nanos } from @time
+import { arc_new, arc_clone, arc_get, arc_drop, rwlock_read, rwlock_write } from @sync
+
+func main() {
+    start = mono_nanos()
+    a = arc_new(3)
+    rwlock_write(0, 2)
+    mut total = 0
+    for i in 0..1000000 {
+        b = arc_clone(a)
+        total = total + arc_get(b) + rwlock_read(0)
+        arc_drop(b)
+    }
+    arc_drop(a)
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

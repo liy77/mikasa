@@ -5,10 +5,9 @@
 //! the caller. Operands evaluated earlier are saved first, and calls on
 //! conditional paths stay on those paths.
 use super::ast_walk::{any, assign, bind, block, branch, callee, field, ident, not};
+use super::order::{is_constant, save_parts, Scalars};
 use super::{error, Check};
-use mikasa_syntax::expr::{
-    AssignOp, BinOp, Block, Expr, ExprKind as E, Literal, Stmt, StrPart, Type, UnOp,
-};
+use mikasa_syntax::expr::{BinOp, Block, Expr, ExprKind as E, Literal, Stmt, StrPart, Type, UnOp};
 use std::collections::HashMap;
 
 #[derive(Clone)]
@@ -23,13 +22,22 @@ pub(super) struct Writeback {
     pub result: Option<Type>,
 }
 
-pub(super) fn lower(body: &mut Block, calls: &HashMap<String, Writeback>) -> Check<()> {
-    let mut pass = Pass { calls, next: 0 };
+pub(super) fn lower(
+    body: &mut Block,
+    calls: &HashMap<String, Writeback>,
+    scalars: &Scalars,
+) -> Check<()> {
+    let mut pass = Pass {
+        calls,
+        scalars,
+        next: 0,
+    };
     pass.block(body)
 }
 
 struct Pass<'a> {
     calls: &'a HashMap<String, Writeback>,
+    scalars: &'a Scalars,
     next: usize,
 }
 
@@ -52,18 +60,6 @@ fn unborrow(expr: &mut Expr) {
     } = &expr.kind
     {
         *expr = (**inner).clone();
-    }
-}
-
-fn is_constant(expr: &Expr) -> bool {
-    match &expr.kind {
-        E::Literal(Literal::Str(text)) => text.parts.iter().all(|p| matches!(p, StrPart::Lit(_))),
-        E::Literal(_) | E::Path { .. } => true,
-        E::Unary {
-            op: UnOp::Neg,
-            expr,
-        } => is_constant(expr),
-        _ => false,
     }
 }
 
@@ -208,9 +204,15 @@ impl Pass<'_> {
                 unborrow(arg);
             }
         }
-        for arg in args.iter_mut() {
-            self.expr(arg, out)?;
-        }
+        // The callee receives the record as the other arguments left it.
+        self.sequence(
+            args.iter_mut()
+                .enumerate()
+                .filter(|(i, _)| *i != info.owner)
+                .map(|(_, arg)| arg)
+                .collect(),
+            out,
+        )?;
         let call = expr.clone();
         if info.result.is_none() {
             if !discard {
@@ -241,14 +243,24 @@ impl Pass<'_> {
         };
         for (i, operand) in operands.into_iter().enumerate().take(last + 1) {
             self.expr(operand, out)?;
-            if i < last && !is_constant(operand) && !self.is_saved(operand) {
-                let span = operand.span;
-                let saved = self.fresh("operand");
-                let value = std::mem::replace(operand, ident(&saved, span));
-                out.push(bind(&saved, None, value, false, span));
+            if i < last {
+                self.save(operand, out);
             }
         }
         Ok(())
+    }
+
+    fn save(&mut self, operand: &mut Expr, out: &mut Vec<Stmt>) {
+        if is_constant(operand) || self.is_saved(operand) {
+            return;
+        }
+        if save_parts(operand, &mut |part| self.save(part, out)) {
+            return;
+        }
+        let span = operand.span;
+        let saved = self.fresh("operand");
+        let value = std::mem::replace(operand, ident(&saved, span));
+        out.push(bind(&saved, None, value, false, span));
     }
 
     fn is_saved(&self, expr: &Expr) -> bool {
@@ -262,8 +274,6 @@ impl Pass<'_> {
                     ..
                 }
             )
-            || matches!(&expr.kind, E::StructLit { .. })
-            || matches!(&expr.kind, E::Call { callee, .. } if matches!(callee.kind, E::Path { .. }))
             || matches!(&expr.kind, E::Closure { .. } | E::Range { .. })
     }
 
@@ -320,8 +330,12 @@ impl Pass<'_> {
             E::Call { callee, args, .. } => {
                 let mut operands: Vec<&mut Expr> = Vec::new();
                 if let E::Member { base, .. } = &mut callee.kind {
-                    // A receiver stays in place unless it calls something itself.
-                    if self.contains(base) {
+                    // A receiver that is a place stays in place. A computed
+                    // scalar receiver is evaluated before the arguments.
+                    if self.contains(base)
+                        || matches!(base.kind, E::Call { .. } | E::Binary { .. })
+                            && self.scalars.holds(base)
+                    {
                         operands.push(base);
                     }
                 }
@@ -367,25 +381,9 @@ impl Pass<'_> {
                 self.expr(lhs, out)?;
                 self.conditional(rhs)?;
             }
-            E::Assign { target, op, value } => {
+            E::Assign { target, value, .. } => {
+                // A compound assignment reads its target after the value.
                 self.expr(target, out)?;
-                let compound = match op {
-                    AssignOp::Add => Some(BinOp::Add),
-                    AssignOp::Sub => Some(BinOp::Sub),
-                    AssignOp::Mul => Some(BinOp::Mul),
-                    AssignOp::Div => Some(BinOp::Div),
-                    AssignOp::Rem => Some(BinOp::Rem),
-                    _ => None,
-                };
-                if let (Some(compound), true) = (compound, self.contains(value)) {
-                    if matches!(target.kind, E::Member { .. }) {
-                        let mut left = (**target).clone();
-                        self.sequence(vec![&mut left, value], out)?;
-                        **value = super::ast_walk::binary(compound, left, (**value).clone(), span);
-                        *op = AssignOp::Plain;
-                        return Ok(());
-                    }
-                }
                 self.expr(value, out)?;
             }
             E::Ternary { cond, then, els } => {

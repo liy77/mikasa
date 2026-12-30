@@ -1,8 +1,8 @@
 {
-  "source": "aae5a38762616ce1e845376d7e3af2f50f8c4600",
+  "source": "1a87917765c89a5403703174c358ac4e07d7207a",
   "working_tree_modified": true,
   "host": "Linux x86_64",
-  "mikasa_version": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)",
+  "mikasa_version": "mikasa v0.26.12 (build 2026-12-30, commit 1a879177)",
   "results": {
     "mikasa": {
       "state": "passed",
@@ -10,13 +10,14 @@
         {
           "command": "mikasa --version",
           "exit": 0,
-          "stdout": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)",
+          "stdout": "mikasa v0.26.12 (build 2026-12-30, commit 1a879177)",
           "stderr": ""
         }
       ],
       "artifacts": [],
-      "source_base": "aae5a38762616ce1e845376d7e3af2f50f8c4600",
-      "sdk_version": "mikasa v0.26.12 (build 2026-12-25, commit aae5a38)\nMikasa v0.26.12 (build 2026-12-25, commit aae5a38)"
+      "source_base": "1a87917765c89a5403703174c358ac4e07d7207a",
+      "sdk_version": "mikasa v0.26.12 (build 2026-12-30, commit 1a879177)",
+      "host": "Windows AMD64"
     },
     "mikasa run": {
       "state": "passed",

@@ -66,7 +66,7 @@ O subconjunto portátil atual permite `async func main()`, tarefas iniciadas ime
 | `Task::hash(data: Buffer) -> Task` | Hash FNV-1a de 64 bits de cópia dos bytes (Astra: Buffer; Rust: bytes ou texto), retorna padrão de bits em i64 com sinal; não criptográfico |
 | `Task::race(first: Task, second: Task, timeout_ms: int) -> int` | 1 ou 2 para entrada terminal observada, 0 timeout; empate escolhe menor índice |
 | `Task::all(first: Task, second: Task, timeout_ms: int) -> int` | 1 se ambas terminais, 0 timeout; cancelamento e rejeição também são terminais |
-| `Task::set_worker_limit(limit: int) -> int` | 1 no sucesso, limite 1..16; -7 ao reduzir abaixo da quantidade atual de threads vivas |
+| `Task::set_worker_limit(limit: int) -> int` | 1 no sucesso, limite 1..16; -7 ao reduzir abaixo da quantidade atual de jobs ativos |
 | `Task::worker_limit() -> int` | Limite atual de jobs ativos, padrão 8 |
 | `Task::active_workers() -> int` | Jobs de fundo ainda ativos, não quantidade de identificadores |
 | `Task::live_count() -> int` | Identificadores registrados, inclusive tarefas terminais e promessas pendentes |
@@ -74,7 +74,7 @@ O subconjunto portátil atual permite `async func main()`, tarefas iniciadas ime
 | `valid() -> bool` | True para identificador registrado, mesmo terminal |
 | `wait(timeout_ms: int) -> TaskResult` | Aguarda até terminar ou timeout; resultado traz estado e valor inteiro |
 | `cancel() -> int` | 1 se mudou de pendente para cancelada; 0 se já terminal |
-| `close() -> int` | 1: cancela quando pendente, aguarda thread e libera identificador |
+| `close() -> int` | 1: cancela quando pendente, aguarda o job parar e libera identificador |
 | `await_task(task: Task) -> TaskResult` | Espera verificada com prazo limitado de 60000 ms |
 
 `TaskResult { status: int, value: int }` utiliza:
@@ -121,21 +121,21 @@ Todos argumentos e retornos são int com sinal (i64). `task_wait` escreve um i64
 | 969 | `task_promise()` | Identificador positivo |
 | 970 | `task_resolve(handle: int, value: int)` | 1 mudou estado, 0 terminal |
 | 971 | `task_set_worker_limit(limit: int)` | 1 sucesso |
-| 972 | `task_active_workers()` | Threads vivas |
+| 972 | `task_active_workers()` | Jobs ativos |
 | 973 | `task_worker_limit()` | Limite atual |
 | 974 | `task_live_count()` | Identificadores registrados |
 | 975 | `task_reject(handle: int, code: int)` | 1 mudou estado, 0 terminal |
 
 ## Limites, cancelamento e erros
 
-Cada execução possui até 64 identificadores registrados (tarefas + promessas) e 16 jobs ativos, padrão 8. Os detalhes de threads a seguir referem-se ao Astra. Workers são criados no envio, aguardados ao fechar ou recolhidos ao terminar. Saturação retorna -11 imediatamente: sem fila oculta ilimitada. Cada thread usa pilha solicitada de 256 KiB; workers nunca recebem ponteiros brutos nem acesso ao banco de bytes ativo. O hash copia a entrada (intervalo ativo verificado do banco) antes de enviar, portanto modificar/liberar Buffer original não muda resultado em progresso. Workers de timer dormem em variável de condição e acordam imediatamente com cancelamento; trabalhos de CPU verificam cancelamento a cada 4096 iterações. Cancelar altera estado terminal imediatamente; fechar também aguarda a thread. Sem matar à força, executar processos ou acessar memória compartilhada insegura.
+Cada execução possui até 64 identificadores registrados (tarefas + promessas) e 16 jobs ativos, padrão 8. Os detalhes de threads a seguir referem-se ao Astra. Os jobs rodam em um conjunto de threads reutilizadas. Uma nova thread só é criada quando todas estão ocupadas, e um job admitido nunca espera atrás de outro. O job libera sua vaga quando o resultado é publicado. Saturação retorna -11 imediatamente: sem fila oculta ilimitada. Cada thread usa pilha solicitada de 256 KiB; workers nunca recebem ponteiros brutos nem acesso ao banco de bytes ativo. O hash copia a entrada (intervalo ativo verificado do banco) antes de enviar, portanto modificar/liberar Buffer original não muda resultado em progresso. Workers de timer dormem em variável de condição e acordam imediatamente com cancelamento; trabalhos de CPU verificam cancelamento a cada 4096 iterações. Cancelar altera estado terminal imediatamente; fechar também aguarda o job parar. Sem matar à força, executar processos ou acessar memória compartilhada insegura.
 
 | Erro | Significado |
 | ---: | --- |
 | -1 | Falha ao criar thread ou executar worker (panic do worker é rejeição) |
 | -2 | Identificador desconhecido ou fechado |
 | -3 | Timeout inválido (fora de 0..60000), intervalo, limite, código de rejeição ou overflow da soma |
-| -7 | Operação inválida para identificador/estado (ex.: resolver worker ou reduzir abaixo de threads vivas) |
+| -7 | Operação inválida para identificador/estado (ex.: resolver worker ou reduzir abaixo dos jobs ativos) |
 | -11 | Limite de identificadores/threads atingido |
 
 Intervalos inválidos do banco causam trap antes do acesso. Todo timeout é 0..60000 ms; 0 é observação sem bloquear. Espera de promessa pode atingir timeout quando nenhum código a resolve. O runtime de tarefas nunca chama função de usuário; a biblioteca nativa [sync](concurrency.md) possui APIs separadas de workers nomeados onde há suporte.

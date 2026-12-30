@@ -1,0 +1,27 @@
+import { mono_nanos } from @time
+import { spawn_with, join, mutex_lock, mutex_get, mutex_set, mutex_unlock } from @sync
+func int work(n: int) {
+    for i in 0..n {
+        mutex_lock(0)
+        mutex_set(0, mutex_get(0) + 1)
+        mutex_unlock(0)
+    }
+    return 0
+}
+func main() {
+    start = mono_nanos()
+    a = spawn_with(200000, work)
+    b = spawn_with(200000, work)
+    c = spawn_with(200000, work)
+    e = spawn_with(200000, work)
+    join(a)
+    join(b)
+    join(c)
+    join(e)
+    mutex_lock(0)
+    total = mutex_get(0)
+    mutex_unlock(0)
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

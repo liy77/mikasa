@@ -109,7 +109,7 @@ def capture(key, item, args, env, work, bins):
         steps.append(step)
         if not proc.returncode and key in {"mikasa rust bind","mikasa cargo bind","mikasa cargo unbind","mikasa prepare"}:
             for wrapper in sorted(project.glob(".mikasa/cargo/*/adapter-*.mika")):
-                for name in re.findall(r'CLibrary::open_verified_linked\("([^"]+)"\)',wrapper.read_text()):
+                for name in re.findall(r'CLibrary::open_verified_linked\("([^"]+)"\)',wrapper.read_text(encoding="utf-8")):
                     binary=Path(name)
                     cache=Path(env.get("CARGO_HOME",Path.home()/".cargo")).resolve()
                     if not binary.resolve().is_relative_to(cache/"mikasa-native-adapters"/"artifacts"):
@@ -141,7 +141,7 @@ def capture(key, item, args, env, work, bins):
         if steps[-1]["stdout"] != hashlib.sha256(b"abc").hexdigest()+"\ntrue":
             state="failed"
     if key == "astra native-hosted-write" and state == "passed":
-        if (project/"approved.txt").read_text()!="Mikasa wrote this":
+        if (project/"approved.txt").read_text(encoding="utf-8")!="Mikasa wrote this":
             state="failed"
     return {"state":state,"steps":steps,"artifacts":artifacts}
 
@@ -164,16 +164,20 @@ def main():
         setup(project,bins["mikasa"],env,False)
         print(f"Prepared {project}")
         return 0
-    entries=json.loads(CATALOG.read_text())
+    entries=json.loads(CATALOG.read_text(encoding="utf-8"))
     results={}
+    host=platform.system()+" "+platform.machine()
+    recorded=host
     version=subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip()
     sdk_version=subprocess.check_output([bins["mikasa"],"--version"],text=True).strip()
     if args.only and args.output.exists():
-        previous=json.loads(args.output.read_text())
+        previous=json.loads(args.output.read_text(encoding="utf-8"))
         results=previous["results"]
         for result in results.values():
             result.setdefault("source_base",previous["source"])
             result.setdefault("sdk_version",previous.get("mikasa_version",""))
+        # Entries kept from another system stay attributed to it.
+        recorded=previous.get("host",host)
     unknown=set(args.only or ())-entries.keys()
     if unknown:parser.error(f"unknown entries {unknown}")
     with tempfile.TemporaryDirectory(prefix="mikasa-cli-examples-") as tmp:
@@ -198,16 +202,17 @@ def main():
                 result=capture(key,item,args,env,work,bins)
                 result["source_base"]=version
                 result["sdk_version"]=sdk_version
+                if recorded!=host:result["host"]=host
                 results[key]=result
                 print(f"{key}: {result['state']}",flush=True)
                 if result["state"]=="failed":
                     print(json.dumps(result,ensure_ascii=False),flush=True)
         finally:
             if server:server.shutdown();server.server_close()
-    receipt={"source":version,"working_tree_modified":bool(subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True).strip()),"host":platform.system()+" "+platform.machine(),
+    receipt={"source":version,"working_tree_modified":bool(subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True).strip()),"host":recorded,
              "mikasa_version":sdk_version,
              "results":results}
-    args.output.write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
+    args.output.write_text(json.dumps(receipt,ensure_ascii=False,indent=2)+"\n",encoding="utf-8",newline="\n")
     return 1 if any(x["state"]=="failed" for x in results.values()) else 0
 
 if __name__=="__main__":

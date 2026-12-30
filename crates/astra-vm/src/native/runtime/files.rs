@@ -61,6 +61,21 @@ pub(super) struct Files {
 }
 
 impl Files {
+    /// Every entry of the file runtime.
+    pub fn entries(&self) -> Vec<Label> {
+        let mut all = vec![
+            self.host,
+            self.status,
+            self.read,
+            self.list,
+            self.write,
+            self.names_len,
+            self.names_get,
+        ];
+        all.extend(self.classic);
+        all
+    }
+
     pub fn new(c: &mut Code, strings: Label) -> Self {
         Self {
             data: c.label(),
@@ -200,6 +215,9 @@ impl Files {
         c.emit(&[0x48, 0x8d, 0xb8]);
         c.emit(&PATH.to_le_bytes());
         c.emit(&[0x89, 0xd1, 0xfc, 0xf3, 0xa4, 0xc6, 0x07, 0x00]);
+        // The OS would end the path at an embedded NUL: repne scasb for zero.
+        c.emit(&[0x48, 0x29, 0xd7, 0x89, 0xd1, 0x31, 0xc0, 0xf2, 0xae]);
+        c.branch(Cond::Equal, fail);
     }
 
     fn linux_read(&self, c: &mut Code) {
@@ -1139,6 +1157,13 @@ impl Files {
         c.branch(Cond::Equal, slash);
         c.emit(&[0x66, 0x83, 0xf8, 0x2f]);
         c.branch(Cond::Equal, slash);
+        // `C:` is the current directory of that drive, listed as `C:*`.
+        let separate = c.label();
+        c.emit(&[0x48, 0x83, 0xf9, 0x02]);
+        c.branch(Cond::NotEqual, separate);
+        c.emit(&[0x66, 0x83, 0xf8, 0x3a]);
+        c.branch(Cond::Equal, slash);
+        c.bind(separate);
         c.emit(&[0x66, 0xc7, 0x04, 0x4e, 0x5c, 0x00, 0x48, 0xff, 0xc1]);
         c.bind(slash);
         c.emit(&[

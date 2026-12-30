@@ -9157,7 +9157,7 @@
  },
  "conditions": "No builds or other benchmarks ran during this series. The Windows host kept its ordinary desktop session.",
  "earlier_run": {
-  "note": "Medians of the profile taken before the change was written. Its stack grouping counted system calls as \"other\", so those shares were dropped and the same executables were profiled again.",
+  "note": "Medians and timings of the last profile taken before the change was written. Its stack grouping counted system calls as \"other\", so those shares were dropped and the same executables were profiled again.",
   "medians": {
    "64": {
     "Mikasa Precise": {
@@ -9592,5 +9592,550 @@
  "curl_library": {
   "bytes": 1000048,
   "sha256": "889303928e50a9dbec4ea98267af02d2825f5c7fc568ed903d4a87ef5714f4d2"
+ },
+ "overwritten_runs": {
+  "note": "Medians of two earlier diagnostic profiles with the same executables, taken while the profiler was being debugged. Their per-run samples were overwritten by the next run.",
+  "runs": [
+   {
+    "finished": "2026-12-30T20:30:58.956Z",
+    "samples": 11,
+    "medians": {
+     "64": {
+      "Mikasa Precise": {
+       "us_per_get": 275.0,
+       "client": {
+        "cpu_us_per_get": 168.9,
+        "runqueue_us_per_get": 0.07,
+        "voluntary_switches_per_get": 4.94,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 3.92
+       },
+       "server": {
+        "cpu_us_per_get": 128.11,
+        "runqueue_us_per_get": 0.08,
+        "voluntary_switches_per_get": 3.96,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.98
+       }
+      },
+      "Mikasa Astra VM": {
+       "us_per_get": 181.6,
+       "client": {
+        "cpu_us_per_get": 172.33,
+        "runqueue_us_per_get": 0.03,
+        "voluntary_switches_per_get": 0.1,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.0
+       },
+       "server": {
+        "cpu_us_per_get": 113.02,
+        "runqueue_us_per_get": 0.06,
+        "voluntary_switches_per_get": 3.98,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.99
+       }
+      },
+      "Mikasa Native AOT": {
+       "us_per_get": 173.2,
+       "client": {
+        "cpu_us_per_get": 164.49,
+        "runqueue_us_per_get": 0.02,
+        "voluntary_switches_per_get": 0.11,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.12
+       },
+       "server": {
+        "cpu_us_per_get": 112.06,
+        "runqueue_us_per_get": 0.04,
+        "voluntary_switches_per_get": 3.97,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.99
+       },
+       "guest": {
+        "cpu_us_per_get": 144.49,
+        "runqueue_us_per_get": 0.01,
+        "voluntary_switches_per_get": 0.14,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.15,
+        "syscw_per_get": 0.0
+       }
+      },
+      "Astra VM send": {
+       "us_per_get": 193.5,
+       "client": {
+        "cpu_us_per_get": 183.41,
+        "runqueue_us_per_get": 0.04,
+        "voluntary_switches_per_get": 0.13,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 0.99
+       },
+       "server": {
+        "cpu_us_per_get": 114.98,
+        "runqueue_us_per_get": 0.05,
+        "voluntary_switches_per_get": 3.95,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.98
+       }
+      },
+      "Native AOT send": {
+       "us_per_get": 172.9,
+       "client": {
+        "cpu_us_per_get": 165.27,
+        "runqueue_us_per_get": 0.03,
+        "voluntary_switches_per_get": 0.1,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.12
+       },
+       "server": {
+        "cpu_us_per_get": 110.71,
+        "runqueue_us_per_get": 0.11,
+        "voluntary_switches_per_get": 3.92,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.96
+       },
+       "guest": {
+        "cpu_us_per_get": 146.89,
+        "runqueue_us_per_get": 0.01,
+        "voluntary_switches_per_get": 0.14,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.14,
+        "syscw_per_get": 0.0
+       }
+      },
+      "C libcurl": {
+       "us_per_get": 178.7,
+       "client": {
+        "cpu_us_per_get": 87.84,
+        "runqueue_us_per_get": 0.11,
+        "voluntary_switches_per_get": 0.98,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 0.0
+       },
+       "server": {
+        "cpu_us_per_get": 124.08,
+        "runqueue_us_per_get": 0.07,
+        "voluntary_switches_per_get": 3.46,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.48
+       }
+      }
+     },
+     "65536": {
+      "Mikasa Precise": {
+       "us_per_get": 296.6,
+       "client": {
+        "cpu_us_per_get": 205.06,
+        "runqueue_us_per_get": 0.07,
+        "voluntary_switches_per_get": 3.61,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 2.8
+       },
+       "server": {
+        "cpu_us_per_get": 195.67,
+        "runqueue_us_per_get": 0.14,
+        "voluntary_switches_per_get": 4.91,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.97
+       }
+      },
+      "Mikasa Astra VM": {
+       "us_per_get": 247.8,
+       "client": {
+        "cpu_us_per_get": 236.04,
+        "runqueue_us_per_get": 0.07,
+        "voluntary_switches_per_get": 0.18,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 2.24
+       },
+       "server": {
+        "cpu_us_per_get": 175.73,
+        "runqueue_us_per_get": 0.04,
+        "voluntary_switches_per_get": 4.74,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.96
+       }
+      },
+      "Mikasa Native AOT": {
+       "us_per_get": 255.3,
+       "client": {
+        "cpu_us_per_get": 245.28,
+        "runqueue_us_per_get": 0.04,
+        "voluntary_switches_per_get": 0.23,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 2.7
+       },
+       "server": {
+        "cpu_us_per_get": 178.34,
+        "runqueue_us_per_get": 0.05,
+        "voluntary_switches_per_get": 4.56,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.96
+       },
+       "guest": {
+        "cpu_us_per_get": 133.12,
+        "runqueue_us_per_get": 0.01,
+        "voluntary_switches_per_get": 0.5,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.5,
+        "syscw_per_get": 0.0
+       }
+      },
+      "Astra VM send": {
+       "us_per_get": 252.6,
+       "client": {
+        "cpu_us_per_get": 241.86,
+        "runqueue_us_per_get": 0.06,
+        "voluntary_switches_per_get": 0.19,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 2.14
+       },
+       "server": {
+        "cpu_us_per_get": 175.47,
+        "runqueue_us_per_get": 0.05,
+        "voluntary_switches_per_get": 4.56,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.97
+       }
+      },
+      "Native AOT send": {
+       "us_per_get": 255.6,
+       "client": {
+        "cpu_us_per_get": 246.16,
+        "runqueue_us_per_get": 0.04,
+        "voluntary_switches_per_get": 0.2,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.01,
+        "syscw_per_get": 2.72
+       },
+       "server": {
+        "cpu_us_per_get": 178.83,
+        "runqueue_us_per_get": 0.06,
+        "voluntary_switches_per_get": 4.68,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.99
+       },
+       "guest": {
+        "cpu_us_per_get": 129.58,
+        "runqueue_us_per_get": 0.0,
+        "voluntary_switches_per_get": 0.5,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.5,
+        "syscw_per_get": 0.0
+       }
+      },
+      "C libcurl": {
+       "us_per_get": 245.5,
+       "client": {
+        "cpu_us_per_get": 131.6,
+        "runqueue_us_per_get": 0.09,
+        "voluntary_switches_per_get": 0.99,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 0.0
+       },
+       "server": {
+        "cpu_us_per_get": 175.68,
+        "runqueue_us_per_get": 0.06,
+        "voluntary_switches_per_get": 3.72,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.71
+       }
+      }
+     }
+    }
+   },
+   {
+    "finished": "2026-12-30T20:32:35.531Z",
+    "samples": 11,
+    "medians": {
+     "64": {
+      "Mikasa Precise": {
+       "us_per_get": 261.6,
+       "client": {
+        "cpu_us_per_get": 161.53,
+        "runqueue_us_per_get": 0.11,
+        "voluntary_switches_per_get": 4.96,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 3.95
+       },
+       "server": {
+        "cpu_us_per_get": 122.53,
+        "runqueue_us_per_get": 0.08,
+        "voluntary_switches_per_get": 3.98,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.99
+       }
+      },
+      "Mikasa Astra VM": {
+       "us_per_get": 172.3,
+       "client": {
+        "cpu_us_per_get": 165.07,
+        "runqueue_us_per_get": 0.03,
+        "voluntary_switches_per_get": 0.05,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 0.99
+       },
+       "server": {
+        "cpu_us_per_get": 107.45,
+        "runqueue_us_per_get": 0.05,
+        "voluntary_switches_per_get": 3.95,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.98
+       }
+      },
+      "Mikasa Native AOT": {
+       "us_per_get": 167.8,
+       "client": {
+        "cpu_us_per_get": 159.91,
+        "runqueue_us_per_get": 0.02,
+        "voluntary_switches_per_get": 0.09,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.07
+       },
+       "server": {
+        "cpu_us_per_get": 107.19,
+        "runqueue_us_per_get": 0.04,
+        "voluntary_switches_per_get": 3.94,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.97
+       },
+       "guest": {
+        "cpu_us_per_get": 147.69,
+        "runqueue_us_per_get": 0.01,
+        "voluntary_switches_per_get": 0.08,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.08,
+        "syscw_per_get": 0.0
+       }
+      },
+      "Astra VM send": {
+       "us_per_get": 181.0,
+       "client": {
+        "cpu_us_per_get": 173.09,
+        "runqueue_us_per_get": 0.06,
+        "voluntary_switches_per_get": 0.07,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 0.99
+       },
+       "server": {
+        "cpu_us_per_get": 108.26,
+        "runqueue_us_per_get": 0.03,
+        "voluntary_switches_per_get": 3.96,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.98
+       }
+      },
+      "Native AOT send": {
+       "us_per_get": 166.3,
+       "client": {
+        "cpu_us_per_get": 160.74,
+        "runqueue_us_per_get": 0.03,
+        "voluntary_switches_per_get": 0.08,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.04
+       },
+       "server": {
+        "cpu_us_per_get": 106.57,
+        "runqueue_us_per_get": 0.06,
+        "voluntary_switches_per_get": 3.95,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.98
+       },
+       "guest": {
+        "cpu_us_per_get": 152.37,
+        "runqueue_us_per_get": 0.01,
+        "voluntary_switches_per_get": 0.04,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.04,
+        "syscw_per_get": 0.0
+       }
+      },
+      "C libcurl": {
+       "us_per_get": 176.0,
+       "client": {
+        "cpu_us_per_get": 86.51,
+        "runqueue_us_per_get": 0.1,
+        "voluntary_switches_per_get": 0.99,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 0.0
+       },
+       "server": {
+        "cpu_us_per_get": 122.31,
+        "runqueue_us_per_get": 0.09,
+        "voluntary_switches_per_get": 3.5,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 1.51
+       }
+      }
+     },
+     "65536": {
+      "Mikasa Precise": {
+       "us_per_get": 292.2,
+       "client": {
+        "cpu_us_per_get": 203.41,
+        "runqueue_us_per_get": 0.1,
+        "voluntary_switches_per_get": 3.68,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 2.85
+       },
+       "server": {
+        "cpu_us_per_get": 192.36,
+        "runqueue_us_per_get": 0.09,
+        "voluntary_switches_per_get": 4.94,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.98
+       }
+      },
+      "Mikasa Astra VM": {
+       "us_per_get": 239.0,
+       "client": {
+        "cpu_us_per_get": 229.81,
+        "runqueue_us_per_get": 0.07,
+        "voluntary_switches_per_get": 0.13,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 2.16
+       },
+       "server": {
+        "cpu_us_per_get": 171.58,
+        "runqueue_us_per_get": 0.05,
+        "voluntary_switches_per_get": 4.59,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.95
+       }
+      },
+      "Mikasa Native AOT": {
+       "us_per_get": 241.6,
+       "client": {
+        "cpu_us_per_get": 233.88,
+        "runqueue_us_per_get": 0.04,
+        "voluntary_switches_per_get": 0.19,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 2.53
+       },
+       "server": {
+        "cpu_us_per_get": 172.1,
+        "runqueue_us_per_get": 0.04,
+        "voluntary_switches_per_get": 4.55,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.95
+       },
+       "guest": {
+        "cpu_us_per_get": 149.18,
+        "runqueue_us_per_get": 0.01,
+        "voluntary_switches_per_get": 0.34,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.34,
+        "syscw_per_get": 0.0
+       }
+      },
+      "Astra VM send": {
+       "us_per_get": 248.3,
+       "client": {
+        "cpu_us_per_get": 237.52,
+        "runqueue_us_per_get": 0.05,
+        "voluntary_switches_per_get": 0.15,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 2.18
+       },
+       "server": {
+        "cpu_us_per_get": 170.7,
+        "runqueue_us_per_get": 0.04,
+        "voluntary_switches_per_get": 4.67,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.98
+       }
+      },
+      "Native AOT send": {
+       "us_per_get": 244.6,
+       "client": {
+        "cpu_us_per_get": 234.41,
+        "runqueue_us_per_get": 0.04,
+        "voluntary_switches_per_get": 0.2,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.01,
+        "syscw_per_get": 2.53
+       },
+       "server": {
+        "cpu_us_per_get": 170.54,
+        "runqueue_us_per_get": 0.06,
+        "voluntary_switches_per_get": 4.5,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.95
+       },
+       "guest": {
+        "cpu_us_per_get": 149.33,
+        "runqueue_us_per_get": 0.0,
+        "voluntary_switches_per_get": 0.37,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.37,
+        "syscw_per_get": 0.01
+       }
+      },
+      "C libcurl": {
+       "us_per_get": 237.2,
+       "client": {
+        "cpu_us_per_get": 130.21,
+        "runqueue_us_per_get": 0.13,
+        "voluntary_switches_per_get": 0.99,
+        "involuntary_switches_per_get": 0.01,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 0.0
+       },
+       "server": {
+        "cpu_us_per_get": 171.71,
+        "runqueue_us_per_get": 0.08,
+        "voluntary_switches_per_get": 3.72,
+        "involuntary_switches_per_get": 0.0,
+        "syscr_per_get": 0.0,
+        "syscw_per_get": 4.72
+       }
+      }
+     }
+    }
+   }
+  ]
  }
 }

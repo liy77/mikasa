@@ -1,0 +1,17 @@
+import { mono_nanos } from @time
+import { mutex_lock, mutex_get, mutex_set, mutex_unlock } from @sync
+
+func main() {
+    start = mono_nanos()
+    for i in 0..2000000 {
+        mutex_lock(0)
+        mutex_set(0, mutex_get(0) + 1)
+        mutex_unlock(0)
+    }
+    mutex_lock(0)
+    total = mutex_get(0)
+    mutex_unlock(0)
+    elapsed = mono_nanos() - start
+    println(total)
+    println(elapsed)
+}

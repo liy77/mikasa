@@ -86,6 +86,20 @@ impl Strings {
         self.arena.map(|_| 4 + self.limit())
     }
 
+    /// Every entry that may change the arena.
+    pub fn writers(&self) -> impl Iterator<Item = Label> {
+        [
+            self.concat,
+            self.slice,
+            self.from_bytes,
+            self.csv_from_bytes,
+            self.cut,
+            self.wide_from_bytes,
+        ]
+        .into_iter()
+        .flatten()
+    }
+
     pub fn arena_label(&self) -> Option<Label> {
         self.arena
     }

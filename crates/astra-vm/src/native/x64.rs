@@ -3,7 +3,7 @@
 //! label is an index into a private table, never a user-supplied address.
 use std::collections::HashMap;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub(super) struct Label(usize);
 
 /// Shared encoding of the low nibble of Jcc and SETcc.
@@ -70,6 +70,9 @@ pub(super) struct Code {
     // A fixed mapping for the entire frame, including every control-flow
     // join. We do not assume that a register still contains a prior RAX.
     register_slots: bool,
+    // Byte ranges that turned out to be unnecessary, removed with the
+    // compaction of branches. They hold no labels and no branches.
+    dead: Vec<(usize, usize)>,
 }
 
 impl Code {
@@ -210,14 +213,44 @@ impl Code {
         Ok(())
     }
 
+    /// Drops the bytes in `start..end` when branches are compacted.
+    pub fn discard(&mut self, start: usize, end: usize) {
+        if start < end {
+            self.dead.push((start, end));
+        }
+    }
+
+    /// The labels referenced by the code in `start..end`.
+    pub fn references(&self, start: usize, end: usize) -> impl Iterator<Item = Label> + '_ {
+        let from = self.fixups.partition_point(|&(at, _)| at < start);
+        self.fixups[from..]
+            .iter()
+            .take_while(move |&&(at, _)| at < end)
+            .map(|&(_, label)| label)
+    }
+
     /// Shrink only explicitly emitted jumps. Never decode instructions or scan
     /// literal bytes. Decide against the original layout in one pass: removing
     /// bytes between an instruction and its target can only bring them closer.
     /// Container-specific BSS/import positions are assigned *after* this pass.
     pub fn compact_branches(&mut self) -> Result<(), String> {
+        let mut dead = std::mem::take(&mut self.dead);
+        dead.sort_unstable();
+        // (end, total removed) over the dead ranges alone.
+        let mut gone = Vec::with_capacity(dead.len());
+        let mut total = 0;
+        for &(start, end) in &dead {
+            total += end - start;
+            gone.push((end, total));
+        }
+        let live = |old: usize| {
+            let i = gone.partition_point(|&(end, _)| end <= old);
+            old - if i == 0 { 0 } else { gone[i - 1].1 }
+        };
         let mut cuts = Vec::new();
         let mut removed = 0;
         let mut short = Vec::new();
+        let mut pending = dead.iter().copied().peekable();
         for (idx, start, op) in self.branches.drain(..) {
             let (at, label) = self.fixups[idx];
             let Some(target) = self.labels[label.0] else {
@@ -225,15 +258,25 @@ impl Code {
             };
             let end = at + 4;
             let disp = if target >= end {
-                target as i128 - end as i128
+                live(target) as i128 - live(end) as i128
             } else {
-                target as i128 - (start + 2) as i128
+                live(target) as i128 - (live(start) + 2) as i128
             };
             if i8::try_from(disp).is_ok() {
+                while let Some((from, to)) = pending.next_if(|&(from, _)| from < start) {
+                    removed += to - from;
+                    cuts.push((to, removed));
+                    short.push((usize::MAX, from, to, 0, 0));
+                }
                 removed += end - start - 2;
                 cuts.push((end, removed));
                 short.push((idx, start, end, op, target));
             }
+        }
+        for (from, to) in pending {
+            removed += to - from;
+            cuts.push((to, removed));
+            short.push((usize::MAX, from, to, 0, 0));
         }
         if short.is_empty() {
             return Ok(());
@@ -244,8 +287,12 @@ impl Code {
         };
         let mut out = Vec::with_capacity(self.len() - removed);
         let mut from = 0;
-        for &(_, start, end, op, target) in &short {
+        for &(idx, start, end, op, target) in &short {
             out.extend_from_slice(&self.bytes[from..start]);
+            if idx == usize::MAX {
+                from = end;
+                continue;
+            }
             let disp = i8::try_from(map(target) as i128 - (out.len() + 2) as i128)
                 .map_err(|_| "internal: compact branch out of range")?;
             out.extend_from_slice(&[op, disp as u8]);
@@ -257,9 +304,12 @@ impl Code {
             *pos = map(*pos);
         }
         let mut idx = 0;
-        let mut replaced = short.iter().peekable();
+        let mut replaced = short.iter().filter(|b| b.0 != usize::MAX).peekable();
+        let mut dropped = dead.iter().peekable();
         self.fixups.retain_mut(|(at, _)| {
-            let keep = replaced.next_if(|b| b.0 == idx).is_none();
+            while dropped.next_if(|&&(_, to)| to <= *at).is_some() {}
+            let keep = replaced.next_if(|b| b.0 == idx).is_none()
+                && dropped.peek().is_none_or(|&&(from, _)| *at < from);
             if keep {
                 *at = map(*at);
             }
@@ -280,6 +330,10 @@ impl Code {
             self.bytes[at..at + 4].copy_from_slice(&disp.to_le_bytes());
         }
         Ok(self.bytes)
+    }
+
+    pub fn promoted(&self, slot: Slot) -> bool {
+        self.register(slot).is_some()
     }
 
     fn register(&self, slot: Slot) -> Option<u8> {
@@ -348,6 +402,12 @@ impl Code {
     pub fn multiply_slot(&mut self, slot: Slot) {
         self.frame_op(&[0x48, 0x0f, 0xaf], 0, slot);
     } // imul rax,[rbp-offset]
+    pub fn third_load(&mut self, slot: Slot) {
+        self.frame_op(&[0x48, 0x8b], 2, slot);
+    } // rdx <- [rbp-offset]
+    pub fn third_constant(&mut self, value: i64) {
+        self.register_constant(2, value);
+    }
     pub fn store_argument(&mut self, slot: Slot) {
         // Calls with 3+ arguments need an addressable contiguous array, even
         // when their temporary slot numbers lie in the promoted range.
@@ -468,6 +528,29 @@ mod compact_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn discarded_code_takes_its_calls_and_shortens_branches() {
+        let mut c = Code::default();
+        let (head, end, gone, kept) = (c.label(), c.label(), c.label(), c.label());
+        c.bind(head);
+        c.jump(end);
+        let from = c.len();
+        c.call(gone);
+        c.emit(&[0xcc; 200]);
+        c.discard(from, c.len());
+        c.call(kept);
+        c.bind(end);
+        c.branch(Cond::Equal, head);
+        let from = c.len();
+        c.emit(&[0xcc; 3]);
+        c.discard(from, c.len());
+        c.bind(kept);
+        c.emit(&[0xc3]);
+        c.compact_branches().unwrap();
+        let out = c.link().unwrap();
+        assert_eq!(out, [0xeb, 5, 0xe8, 2, 0, 0, 0, 0x74, 0xf7, 0xc3]);
     }
 
     #[test]

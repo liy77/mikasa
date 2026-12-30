@@ -1,7 +1,8 @@
 // Trusted scalar sync adapter for the direct native backend.
 // The linker seals every helper and raw cell operation. Distinct banks and
 // checked indices prevent user atomic operations from corrupting sync metadata.
-// Blocking waits yield to the OS scheduler; all shared state uses SeqCst atomics.
+// Blocking waits spin briefly and then sleep until the cell changes; all shared
+// state uses SeqCst atomics.
 
 func int checked_slot(slot: int) {
     if slot < 0 || slot >= 16 { sync_fail() }
@@ -10,9 +11,19 @@ func int checked_slot(slot: int) {
 func bool try_cell_lock(cell: int) {
     return sync_cas(cell, 0, sync_tid())
 }
-func lock_cell(cell: int) {
-    while !try_cell_lock(cell) { yield_now() }
+// Takes a free cell for `token`. Waiters only read until it looks free.
+func acquire_cell(cell: int, token: int) {
+    if sync_cas(cell, 0, token) { return }
+    loop {
+        state = sync_load(cell)
+        if state == 0 {
+            if sync_cas(cell, 0, token) { return }
+        } else {
+            sync_wait(cell, state)
+        }
+    }
 }
+func lock_cell(cell: int) { acquire_cell(cell, sync_tid()) }
 func unlock_cell(cell: int) {
     if !sync_cas(cell, sync_tid(), 0) { sync_fail() }
 }
@@ -44,8 +55,9 @@ func rw_read_enter(base: int) {
         state = sync_load(base)
         if state >= 0 {
             if sync_cas(base, state, state + 1) { return }
+        } else {
+            sync_wait(base, state)
         }
-        yield_now()
     }
 }
 func rw_read_leave(base: int) {
@@ -55,9 +67,7 @@ func rw_read_leave(base: int) {
         if sync_cas(base, state, state - 1) { return }
     }
 }
-func rw_write_enter(base: int) {
-    while !sync_cas(base, 0, 0 - sync_tid()) { yield_now() }
-}
+func rw_write_enter(base: int) { acquire_cell(base, 0 - sync_tid()) }
 func rw_write_leave(base: int) {
     if !sync_cas(base, 0 - sync_tid(), 0) { sync_fail() }
 }
@@ -88,7 +98,7 @@ func int once_base(slot: int) { return 64 + checked_slot(slot) * 2 }
 func bool once_set(slot: int, value: int) {
     base = once_base(slot)
     if !sync_cas(base, 0, 1) {
-        while sync_load(base) == 1 { yield_now() }
+        while sync_load(base) == 1 { sync_wait(base, 1) }
         return false
     }
     sync_store(base + 1, value)
@@ -98,7 +108,7 @@ func bool once_set(slot: int, value: int) {
 func bool once_is_initialized(slot: int) { return sync_load(once_base(slot)) == 2 }
 func int once_get(slot: int) {
     base = once_base(slot)
-    while sync_load(base) == 1 { yield_now() }
+    while sync_load(base) == 1 { sync_wait(base, 1) }
     if sync_load(base) != 2 { sync_fail() }
     return sync_load(base + 1)
 }
@@ -122,7 +132,7 @@ func bool barrier_wait(slot: int, parties: int) {
     }
     sync_store(base + 2, arrivals)
     unlock_cell(base)
-    while sync_load(base + 3) == generation { yield_now() }
+    while sync_load(base + 3) == generation { sync_wait(base + 3, generation) }
     return false
 }
 
@@ -141,7 +151,7 @@ func condvar_wait(slot: int, mutex: int) {
     sync_store(base + i, 1)
     unlock_cell(base)
     mutex_unlock(mutex)
-    while sync_load(base + i) != 2 { yield_now() }
+    while sync_load(base + i) != 2 { sync_wait(base + i, 1) }
     lock_cell(base)
     sync_store(base + i, 0)
     unlock_cell(base)
@@ -175,15 +185,16 @@ func int condvar_notify_all(slot: int) {
 }
 
 // Bounded MPMC FIFO: 16 queues of 16 int messages. Send fails when closed;
-// receivers can drain messages already queued before closure.
+// receivers can drain messages already queued before closure. The length cell
+// also carries closure (+32), so one cell tells every waiter to look again.
 func int channel_base(slot: int) { return 320 + checked_slot(slot) * 20 }
 func int channel_push(base: int, value: int) {
     lock_cell(base)
-    if sync_load(base + 3) != 0 {
+    len = sync_load(base + 2)
+    if len >= 32 {
         unlock_cell(base)
         return -1
     }
-    len = sync_load(base + 2)
     if len == 16 {
         unlock_cell(base)
         return 0
@@ -202,29 +213,29 @@ func bool channel_send(slot: int, value: int) {
     loop {
         status = channel_push(base, value)
         if status != 0 { return status == 1 }
-        yield_now()
+        sync_wait(base + 2, 16)
     }
     return false
 }
 func Result<int,int> channel_pop(slot: int, wait: bool) {
     base = channel_base(slot)
     lock_cell(base)
-    while wait && sync_load(base + 2) == 0 && sync_load(base + 3) == 0 {
+    while wait && sync_load(base + 2) == 0 {
         unlock_cell(base)
-        yield_now()
+        sync_wait(base + 2, 0)
         lock_cell(base)
     }
-    len = sync_load(base + 2)
+    state = sync_load(base + 2)
+    len = state % 32
     if len == 0 {
-        closed = sync_load(base + 3)
         unlock_cell(base)
-        if closed != 0 { return Err(2) }
+        if state >= 32 { return Err(2) }
         return Err(1)
     }
     head = sync_load(base + 1)
     value = sync_load(base + 4 + head)
     sync_store(base + 1, (head + 1) % 16)
-    sync_store(base + 2, len - 1)
+    sync_store(base + 2, state - 1)
     unlock_cell(base)
     return Ok(value)
 }
@@ -237,10 +248,11 @@ func Result<int,int> channel_recv(slot: int) {
 func channel_close(slot: int) {
     base = channel_base(slot)
     lock_cell(base)
-    sync_store(base + 3, 1)
+    state = sync_load(base + 2)
+    if state < 32 { sync_store(base + 2, state + 32) }
     unlock_cell(base)
 }
-func bool channel_is_closed(slot: int) { return sync_load(channel_base(slot) + 3) != 0 }
+func bool channel_is_closed(slot: int) { return sync_load(channel_base(slot) + 2) >= 32 }
 
 // Arc/Weak for immutable scalar payloads. Explicit retain/release rather than
 // implicit generic RAII: generation and strong/weak kind are encoded in handles.
@@ -291,10 +303,17 @@ func arc_drop(handle: int) {
     sync_store(base + 1, sync_load(base + 1) - 1)
     unlock_cell(base)
 }
+// The payload never changes while its generation lives. Seeing the same
+// generation after the read proves the value belonged to this handle.
 func int arc_get(handle: int) {
-    base = arc_checked(handle, false)
+    if handle < 32 { sync_fail() }
+    if handle % 2 != 0 { sync_fail() }
+    base = arc_base((handle / 2) % 16)
+    generation = handle / 32
+    if sync_load(base + 3) != generation { sync_fail() }
     value = sync_load(base + 4)
-    unlock_cell(base)
+    if sync_load(base + 1) <= 0 { sync_fail() }
+    if sync_load(base + 3) != generation { sync_fail() }
     return value
 }
 func int arc_downgrade(handle: int) {
@@ -354,7 +373,8 @@ func rwlock_read_unlock(slot: int) {
     owners = reader_base(slot)
     tid = sync_tid()
     for i in 0..65 {
-        if sync_cas(owners + i, tid, 0) {
+        if sync_load(owners + i) == tid {
+            sync_store(owners + i, 0)
             rw_read_leave(rw_base(slot))
             return
         }
@@ -395,8 +415,7 @@ func once_finish(slot: int, value: int) {
 // Only compiler-generated lexical cleanup can release these locks.
 func int mutex_guard(slot: int) {
     base = mutex_base(slot)
-    token = 0 - sync_tid()
-    while !sync_cas(base, 0, token) { yield_now() }
+    acquire_cell(base, 0 - sync_tid())
     return slot
 }
 func guard_mutex_require(base: int) {
@@ -425,7 +444,7 @@ func guard_mutex_wait(slot: int, cond: int) {
     sync_store(base + i, 1)
     unlock_cell(base)
     guard_mutex_release(slot)
-    while sync_load(base + i) != 2 { yield_now() }
+    while sync_load(base + i) != 2 { sync_wait(base + i, 1) }
     lock_cell(base)
     sync_store(base + i, 0)
     unlock_cell(base)
@@ -454,16 +473,17 @@ func guard_read_release(slot: int) {
     owners = reader_base(slot)
     token = 0 - sync_tid()
     for i in 0..65 {
-        if sync_cas(owners + i, token, 0) {
+        if sync_load(owners + i) == token {
+            sync_store(owners + i, 0)
             rw_read_leave(rw_base(slot))
             return
         }
     }
     sync_fail()
 }
-func int guard_write_token() { return 0 - sync_tid() - 4294967296 }
+func int guard_write_token() { return 0 - sync_tid() - 1125899906842624 }
 func int rwlock_write_guard(slot: int) {
-    while !sync_cas(rw_base(slot), 0, guard_write_token()) { yield_now() }
+    acquire_cell(rw_base(slot), guard_write_token())
     return slot
 }
 func int guard_write_get(slot: int) {
@@ -536,20 +556,21 @@ func typed_arc_drop(handle: int) {
     sync_store(base + 2, remaining)
     unlock_cell(base)
 }
-func int typed_arc_get_int(handle: int) {
-    base = typed_arc_checked(handle)
-    if sync_load(base + 3) != 1 { sync_fail() }
+// Reads an immutable payload without the lock. The generation is checked
+// again afterwards, so a reused slot can never supply the value.
+func int typed_arc_word(handle: int, kind: int) {
+    if handle < 64 { sync_fail() }
+    base = typed_arc_base(handle % 64)
+    generation = handle / 64
+    if sync_load(base + 1) != generation { sync_fail() }
+    found = sync_load(base + 3)
     value = sync_load(base + 4)
-    unlock_cell(base)
+    if sync_load(base + 2) <= 0 || found != kind { sync_fail() }
+    if sync_load(base + 1) != generation { sync_fail() }
     return value
 }
-func bool typed_arc_get_bool(handle: int) {
-    base = typed_arc_checked(handle)
-    if sync_load(base + 3) != 2 { sync_fail() }
-    value = sync_load(base + 4)
-    unlock_cell(base)
-    return value != 0
-}
+func int typed_arc_get_int(handle: int) { return typed_arc_word(handle, 1) }
+func bool typed_arc_get_bool(handle: int) { return typed_arc_word(handle, 2) != 0 }
 
 // Immutable UTF-8 values already have process lifetime in the native arena.
 // Store/read them through typed sealed cells, never an exposed pointer cast.

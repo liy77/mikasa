@@ -683,6 +683,7 @@ struct H2Server {
     at: String,
     connections: Arc<AtomicUsize>,
     requests: Arc<AtomicUsize>,
+    ended: Arc<AtomicUsize>,
     close: Arc<tokio::sync::Notify>,
 }
 
@@ -698,6 +699,7 @@ impl H2Server {
             at: listener.local_addr().unwrap().to_string(),
             connections: Default::default(),
             requests: Default::default(),
+            ended: Default::default(),
             close: Default::default(),
         };
         let (connections, requests, close) = (
@@ -705,6 +707,7 @@ impl H2Server {
             server.requests.clone(),
             server.close.clone(),
         );
+        let ended = server.ended.clone();
         let io = runtime().unwrap();
         let _guard = io.enter();
         let listener = tokio::net::TcpListener::from_std(listener).unwrap();
@@ -713,6 +716,7 @@ impl H2Server {
                 let id = connections.fetch_add(1, Ordering::SeqCst) + 1;
                 let (acceptor, requests, close) =
                     (acceptor.clone(), requests.clone(), close.clone());
+                let ended = ended.clone();
                 tokio::spawn(async move {
                     let Ok(tls) = acceptor.accept(socket).await else {
                         return;
@@ -781,6 +785,7 @@ impl H2Server {
                             let _ = connection.await;
                         }
                     }
+                    ended.fetch_add(1, Ordering::SeqCst);
                 });
             }
         });
@@ -845,6 +850,33 @@ fn direct_http2_reuses_and_replaces_connections() {
     assert_eq!(again.status(), 200);
     assert_eq!(again.header("x-connection"), Some("2"));
     assert_eq!(one.requests.load(Ordering::SeqCst), 4);
+}
+
+#[test]
+fn direct_http2_closes_discarded_connections() {
+    let server = H2Server::start();
+    let mut q = server.request("GET", "/large");
+    q.limit(1000);
+    assert_eq!(q.send_hosted().status(), TOO_LARGE);
+    let until = Instant::now() + Duration::from_secs(5);
+    while server.ended.load(Ordering::SeqCst) == 0 {
+        assert!(Instant::now() < until, "discarded connection stayed open");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[test]
+fn direct_http2_uses_a_connection_made_ahead() {
+    let server = H2Server::start();
+    let q = server.request("GET", "/echo");
+    runtime()
+        .unwrap()
+        .block_on(q.preconnect().unwrap())
+        .unwrap();
+    let reply = q.send_hosted();
+    assert_eq!(reply.status(), 200);
+    assert_eq!(reply.header("x-connection"), Some("1"));
+    assert_eq!(server.connections.load(Ordering::SeqCst), 1);
 }
 
 #[test]

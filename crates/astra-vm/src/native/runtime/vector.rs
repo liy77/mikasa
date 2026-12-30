@@ -290,6 +290,52 @@ impl Heap {
         c.emit(&[0x48, 0x8b, 0x44, 0xc8, DATA]); // mov rax,[rax+rcx*8+DATA]
     }
 
+    /// The same checks as the called form, at the call site. `Set` takes its
+    /// operands in RAX, RCX and RDX.
+    pub(super) fn emit_inline(&mut self, c: &mut Code, op: VecOp) -> bool {
+        match op {
+            VecOp::Get => self.emit_get(c),
+            VecOp::Set => {
+                self.check_index(c);
+                c.emit(&[0x48, 0x89, 0x54, 0xc8, DATA]); // mov [rax+rcx*8+DATA],rdx
+                c.emit(&[0x31, 0xc0]);
+            }
+            VecOp::Len => {
+                let done = c.label();
+                test_address(c);
+                c.branch(Cond::Equal, done);
+                c.emit(&[0x48, 0x8b, 0x00]);
+                c.bind(done);
+            }
+            VecOp::IsEmpty => {
+                let flag = c.label();
+                test_address(c);
+                c.branch(Cond::Equal, flag);
+                c.emit(&[0x48, 0x83, 0x38, 0]);
+                c.bind(flag);
+                c.boolean(Cond::Equal);
+            }
+            VecOp::Push => {
+                let slow = self.op(c, op);
+                let (call, done) = (c.label(), c.label());
+                test_address(c);
+                c.branch(Cond::Equal, call);
+                c.emit(&[0x48, 0x8b, 0x10]); // mov rdx,[rax+LEN]
+                c.emit(&[0x4c, 0x8d, 0x04, 0xd5, DATA + 8, 0, 0, 0]); // r8 = len*8+header+8
+                c.emit(&[0x4c, 0x3b, 0x40, MAP_BYTES]);
+                c.branch(Cond::Above, call);
+                c.emit(&[0x48, 0x89, 0x4c, 0xd0, DATA]); // mov [rax+rdx*8+DATA],rcx
+                c.emit(&[0x48, 0xff, 0xc2, 0x48, 0x89, 0x10]); // inc rdx; mov [rax],rdx
+                c.jump(done);
+                c.bind(call);
+                c.call(slow);
+                c.bind(done);
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn check_index(&self, c: &mut Code) {
         test_address(c);
         c.branch(Cond::Equal, self.bound);

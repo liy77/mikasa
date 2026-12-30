@@ -773,10 +773,14 @@ fn execute(image: &[u8], packet: Vec<u8>, target: native::Target, wsl: bool) -> 
         let _ = capture.send(result.map(|_| bytes));
     });
     let started = Instant::now();
+    let mut pause = Duration::from_micros(250);
     let status = loop {
         match guest.0.try_wait().map_err(|_| PROTOCOL)? {
             Some(status) => break status,
-            None if started.elapsed() < TIME_LIMIT => thread::sleep(Duration::from_millis(5)),
+            None if started.elapsed() < TIME_LIMIT => {
+                thread::sleep(pause);
+                pause = (pause * 2).min(Duration::from_millis(5));
+            }
             None => return Err(PROTOCOL.into()),
         }
     };

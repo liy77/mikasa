@@ -29,12 +29,12 @@ class ReleaseAssets(unittest.TestCase):
         for suffix, ext in self.platforms():
             self.assertIn(f"mikasa-tools-{suffix}{ext}", assets(suffix, ext))
 
-    def test_updaters_still_pick_an_sdk_binary(self):
-        # Installed updaters take the first asset that matches the platform.
+    def test_updaters_find_the_compiler_by_exact_name(self):
+        updater = (ROOT / "src" / "transpiler" / "update.rs").read_text(encoding="utf-8")
         for suffix, ext in self.platforms():
-            first = assets(suffix, ext)[0]
-            self.assertFalse(first.startswith("mikasa-tools"), first)
-            self.assertTrue(first.startswith("astra-"), first)
+            name = f"mikasa-{suffix}{ext}"
+            self.assertIn(name, assets(suffix, ext))
+            self.assertIn(f'"{name}"', updater)
 
 
 if __name__ == "__main__":

@@ -43,46 +43,175 @@ func str json_code(code: int) {
     return "json_invalid"
 }
 
-func str json_scalar(code: int) {
-    mut bytes: Vec<int> = []
+// Output is gathered as bytes and turned into text once.
+func void json_put_scalar(out: &mut Vec<int>, code: int) {
     if code < 128 {
-        bytes.push(code)
+        out.push(code)
     } else if code < 2048 {
-        bytes.push(192 + code / 64)
-        bytes.push(128 + code % 64)
+        out.push(192 + code / 64)
+        out.push(128 + code % 64)
     } else if code < 65536 {
-        bytes.push(224 + code / 4096)
-        bytes.push(128 + (code / 64) % 64)
-        bytes.push(128 + code % 64)
+        out.push(224 + code / 4096)
+        out.push(128 + (code / 64) % 64)
+        out.push(128 + code % 64)
     } else {
-        bytes.push(240 + code / 262144)
-        bytes.push(128 + (code / 4096) % 64)
-        bytes.push(128 + (code / 64) % 64)
-        bytes.push(128 + code % 64)
+        out.push(240 + code / 262144)
+        out.push(128 + (code / 4096) % 64)
+        out.push(128 + (code / 64) % 64)
+        out.push(128 + code % 64)
     }
-    mut text = ""
-    match json_native_text(bytes) {
-        Ok(value) => { text = value },
-        Err(_) => { text = "" },
-    }
-    return text
 }
 
-func str json_escape_char(code: int) {
-    if code == 34 { return "\\\"" }
-    if code == 92 { return "\\\\" }
-    if code == 8 { return "\\b" }
-    if code == 12 { return "\\f" }
-    if code == 10 { return "\\n" }
-    if code == 13 { return "\\r" }
-    if code == 9 { return "\\t" }
-    if code < 32 {
-        hex = "0123456789abcdef"
-        hi = (code / 16) % 16
-        lo = code % 16
-        return "\\u00" + json_native_slice(hex, hi, hi + 1).unwrap() + json_native_slice(hex, lo, lo + 1).unwrap()
+func void json_put_escaped(out: &mut Vec<int>, code: int) {
+    if code >= 32 && code != 34 && code != 92 {
+        json_put_scalar(out, code)
+        return
     }
-    return json_scalar(code)
+    out.push(92)
+    if code >= 32 { out.push(code) }
+    else if code == 8 { out.push(98) }
+    else if code == 12 { out.push(102) }
+    else if code == 10 { out.push(110) }
+    else if code == 13 { out.push(114) }
+    else if code == 9 { out.push(116) }
+    else {
+        hex = "0123456789abcdef"
+        out.push(117)
+        out.push(48)
+        out.push(48)
+        out.push(hex.byte_at((code / 16) % 16))
+        out.push(hex.byte_at(code % 16))
+    }
+}
+
+func void json_put_span(out: &mut Vec<int>, text: str, start: int, end: int) {
+    for i in start..end { out.push(text.byte_at(i)) }
+}
+
+// The scalar at `at` inside a quoted string, or -1 for an invalid escape.
+func int json_char(text: &str, at: int) {
+    byte = text.byte_at(at)
+    if byte == 92 { return pj_doc_escape(text, at + 1) }
+    if byte < 128 { return byte }
+    return pj_doc_scalar(text, at, pj_doc_width(byte))
+}
+
+func int json_next_char(text: &str, at: int, code: int) {
+    byte = text.byte_at(at)
+    if byte == 92 { return at + 1 + pj_doc_escape_width(text, at + 1, code) }
+    return at + pj_doc_width(byte)
+}
+
+func bool json_content_valid(text: &str, start: int, end: int) {
+    mut i = start + 1
+    while i < end - 1 {
+        byte = text.byte_at(i)
+        if byte == 92 {
+            code = pj_doc_escape(text, i + 1)
+            if code < 0 { return false }
+            i += 1 + pj_doc_escape_width(text, i + 1, code)
+        } else {
+            i += 1
+        }
+    }
+    return true
+}
+
+// Appends the content of the valid quoted string in [start, end).
+func void json_put_content(out: &mut Vec<int>, text: str, start: int, end: int, escaped: bool) {
+    mut i = start + 1
+    last = end - 1
+    while i < last {
+        byte = text.byte_at(i)
+        if byte >= 32 && byte < 128 && byte != 92 && byte != 34 {
+            out.push(byte)
+            i += 1
+            continue
+        }
+        code = json_char(text, i)
+        i = json_next_char(text, i, code)
+        if escaped { json_put_escaped(out, code) } else { json_put_scalar(out, code) }
+    }
+}
+
+func void json_put_quoted(out: &mut Vec<int>, text: str, start: int, end: int) {
+    out.push(34)
+    json_put_content(out, text, start, end, true)
+    out.push(34)
+}
+
+// Order of two quoted strings by their decoded content, read in place.
+func int json_compare(text: &str, left: int, right: int) {
+    mut i = left + 1
+    mut j = right + 1
+    while true {
+        done_left = text.byte_at(i) == 34
+        done_right = text.byte_at(j) == 34
+        if done_left && done_right { return 0 }
+        if done_left { return -1 }
+        if done_right { return 1 }
+        a = json_char(text, i)
+        b = json_char(text, j)
+        if a < b { return -1 }
+        if a > b { return 1 }
+        i = json_next_char(text, i, a)
+        j = json_next_char(text, j, b)
+    }
+    return 0
+}
+
+// Members of the object at `at` as pairs (key, value), sorted by key.
+// Equal keys keep their source order.
+func Vec<int> json_members(text: &str, at: int) {
+    mut keys: Vec<int> = []
+    mut values: Vec<int> = []
+    mut order: Vec<int> = []
+    mut i = pj_doc_skip(text, at + 1)
+    while text.byte_at(i) != 125 {
+        value = pj_doc_after_key(text, i)
+        order.push(keys.len())
+        keys.push(i)
+        values.push(value)
+        i = pj_doc_skip(text, pj_doc_value(text, value))
+        if text.byte_at(i) == 44 { i = pj_doc_skip(text, i + 1) }
+    }
+    count = keys.len()
+    mut next: Vec<int> = []
+    mut width = 1
+    while width < count {
+        next.clear()
+        mut low = 0
+        while low < count {
+            mut middle = low + width
+            if middle > count { middle = count }
+            mut high = middle + width
+            if high > count { high = count }
+            mut left = low
+            mut right = middle
+            while left < middle || right < high {
+                mut take_left = right >= high
+                if !take_left && left < middle {
+                    take_left = json_compare(text, keys[order[right]], keys[order[left]]) >= 0
+                }
+                if take_left {
+                    next.push(order[left])
+                    left += 1
+                } else {
+                    next.push(order[right])
+                    right += 1
+                }
+            }
+            low = high
+        }
+        for n in 0..count { order[n] = next[n] }
+        width = width * 2
+    }
+    mut out: Vec<int> = []
+    for n in 0..count {
+        out.push(keys[order[n]])
+        out.push(values[order[n]])
+    }
+    return out
 }
 
 func bool json_number_float(token: &str) {
@@ -259,24 +388,13 @@ func Result<bool,str> as_bool(doc: JsonDocument) {
 func Result<str,str> as_string(doc: JsonDocument) {
     text = doc.text
     if text.byte_len() < 2 || text.byte_at(0) != 34 { return Err("json_type") }
-    mut out = ""
-    mut i = 1
-    last = text.byte_len() - 1
-    while i < last {
-        byte = text.byte_at(i)
-        mut code = 0
-        if byte == 92 {
-            code = pj_doc_escape(text, i + 1)
-            if code < 0 { return Err("json_invalid") }
-            i += 1 + pj_doc_escape_width(text, i + 1, code)
-        } else {
-            width = pj_doc_width(byte)
-            code = pj_doc_scalar(text, i, width)
-            i += width
-        }
-        out = out + json_scalar(code)
+    if !json_content_valid(text, 0, text.byte_len()) { return Err("json_invalid") }
+    mut out: Vec<int> = []
+    json_put_content(&mut out, text, 0, text.byte_len(), false)
+    match json_native_text(out) {
+        Ok(value) => { return Ok(value) },
+        Err(_) => { return Err("json_invalid") },
     }
-    return Ok(out)
 }
 
 func Result<int,str> array_len(doc: JsonDocument) {
@@ -306,155 +424,74 @@ func Result<int,str> array_len(doc: JsonDocument) {
     return Ok(count)
 }
 
-func str json_encode_span(text: &str, start: int, end: int) {
-    match json_native_slice(text, start, end) {
-        Ok(span) => {
-            if span.byte_len() == 0 { return "null" }
-            lead = span.byte_at(0)
-            if lead == 34 { return json_encode_string(span) }
-            if lead == 91 { return json_encode_array(span) }
-            if lead == 123 { return json_encode_object(span) }
-            return span
-        },
-        Err(_) => { return "null" },
+func void json_put_value(out: &mut Vec<int>, text: str, at: int) {
+    lead = text.byte_at(at)
+    if lead == 34 {
+        json_put_quoted(out, text, at, pj_doc_string(text, at))
+    } else if lead == 91 {
+        out.push(91)
+        mut i = pj_doc_skip(text, at + 1)
+        mut first = true
+        while text.byte_at(i) != 93 {
+            if !first { out.push(44) }
+            first = false
+            json_put_value(out, text, i)
+            i = pj_doc_skip(text, pj_doc_value(text, i))
+            if text.byte_at(i) == 44 { i = pj_doc_skip(text, i + 1) }
+        }
+        out.push(93)
+    } else if lead == 123 {
+        json_put_object(out, text, at, false)
+    } else {
+        json_put_span(out, text, at, pj_doc_value(text, at))
     }
-}
-
-func str json_encode_string(span: str) {
-    doc = JsonDocument { text: span }
-    match as_string(doc) {
-        Ok(value) => {
-            mut out = "\""
-            mut i = 0
-            while i < value.byte_len() {
-                byte = value.byte_at(i)
-                width = pj_doc_width(byte)
-                code = pj_doc_scalar(value, i, width)
-                out = out + json_escape_char(code)
-                i += width
-            }
-            return out + "\""
-        },
-        Err(_) => { return span },
-    }
-}
-
-func str json_encode_array(span: str) {
-    mut out = "["
-    mut i = 1
-    mut first = true
-    while i < span.byte_len() && span.byte_at(i) != 93 {
-        while pj_doc_space(span.byte_at(i)) { i += 1 }
-        if span.byte_at(i) == 93 { break }
-        end = pj_doc_value(span, i)
-        if !first { out = out + "," }
-        out = out + json_encode_span(span, i, end)
-        first = false
-        i = pj_doc_skip(span, end)
-        if span.byte_at(i) == 44 { i = pj_doc_skip(span, i + 1) }
-    }
-    return out + "]"
-}
-
-func str json_encode_object(span: str) {
-    return json_sorted_object(span, false)
 }
 
 // Preserve the original quoted spans for escaped keys. Values are never
 // serialized when only names are requested.
-func str json_sorted_object(span: str, names_only: bool) {
-    mut keys: Vec<int> = []
-    mut ends: Vec<int> = []
-    mut values: Vec<int> = []
-    mut value_ends: Vec<int> = []
-    mut i = 1
-    while i < span.byte_len() && span.byte_at(i) != 125 {
-        while pj_doc_space(span.byte_at(i)) { i += 1 }
-        if span.byte_at(i) == 125 { break }
-        key_end = pj_doc_string(span, i)
-        value = pj_doc_after_key(span, i)
-        value_end = pj_doc_value(span, value)
-        keys.push(i)
-        ends.push(key_end)
-        values.push(value)
-        value_ends.push(value_end)
-        i = pj_doc_skip(span, value_end)
-        if span.byte_at(i) == 44 { i = pj_doc_skip(span, i + 1) }
-    }
-    count = keys.len()
-    for a in 0..count {
-        for b in a + 1..count {
-            left = json_key_text(span, keys[a], ends[a])
-            right = json_key_text(span, keys[b], ends[b])
-            if json_less(right, left) {
-                ka = keys[a]
-                keys[a] = keys[b]
-                keys[b] = ka
-                ea = ends[a]
-                ends[a] = ends[b]
-                ends[b] = ea
-                va = values[a]
-                values[a] = values[b]
-                values[b] = va
-                ve = value_ends[a]
-                value_ends[a] = value_ends[b]
-                value_ends[b] = ve
+func void json_put_object(out: &mut Vec<int>, text: str, at: int, names_only: bool) {
+    members = json_members(text, at)
+    if names_only { out.push(91) } else { out.push(123) }
+    mut n = 0
+    while n < members.len() {
+        key = members[n]
+        if n == 0 || json_compare(text, members[n - 2], key) != 0 {
+            if n > 0 { out.push(44) }
+            key_end = pj_doc_string(text, key)
+            if names_only {
+                json_put_span(out, text, key, key_end)
+            } else {
+                json_put_quoted(out, text, key, key_end)
+                out.push(58)
+                json_put_value(out, text, members[n + 1])
             }
         }
+        n += 2
     }
-    mut out = "{"
-    if names_only { out = "[" }
-    mut previous = ""
-    mut started = false
-    for n in 0..count {
-        key = json_key_text(span, keys[n], ends[n])
-        if started && key == previous { continue }
-        if started { out = out + "," }
-        if names_only {
-            out = out + json_native_slice(span, keys[n], ends[n]).unwrap()
-        } else {
-            out = out + "\"" + key + "\":" + json_encode_span(span, values[n], value_ends[n])
-        }
-        previous = key
-        started = true
-    }
-    if names_only { return out + "]" }
-    return out + "}"
-}
-
-func bool json_less(left: &str, right: &str) {
-    mut i = 0
-    while i < left.byte_len() && i < right.byte_len() {
-        a = left.byte_at(i)
-        b = right.byte_at(i)
-        if a < b { return true }
-        if a > b { return false }
-        i += 1
-    }
-    return left.byte_len() < right.byte_len()
+    if names_only { out.push(93) } else { out.push(125) }
 }
 
 func str json_key_text(span: &str, start: int, end: int) {
-    match json_native_slice(span, start, end) {
-        Ok(token) => {
-            doc = JsonDocument { text: token }
-            match as_string(doc) {
-                Ok(key) => { return key },
-                Err(_) => { return "" },
-            }
-        },
-        Err(_) => { return "" },
-    }
+    if !json_content_valid(span, start, end) { return "" }
+    mut out: Vec<int> = []
+    json_put_content(&mut out, span, start, end, false)
+    return json_native_text(out).unwrap()
 }
 
 func str encode(doc: JsonDocument) {
     text = doc.text
-    return json_encode_span(text, 0, text.byte_len())
+    if text.byte_len() == 0 { return "null" }
+    mut out: Vec<int> = []
+    json_put_value(&mut out, text, 0)
+    return json_native_text(out).unwrap()
 }
 
 func Result<JsonDocument,str> object_keys(doc: JsonDocument) {
     if kind(doc) != "object" { return Err("json_type") }
-    names = json_sorted_object(doc.text, true)
+    text = doc.text
+    mut out: Vec<int> = []
+    json_put_object(&mut out, text, 0, true)
+    names = json_native_text(out).unwrap()
     return Ok(JsonDocument { text: names })
 }
 

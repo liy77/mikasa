@@ -8,15 +8,16 @@ use crate::native::Target;
 use crate::native_contract::ast_walk::{
     self, any_in, bind, block, call, callee, ident, int, method, not,
 };
+use crate::native_contract::order;
 use crate::native_contract::{
-    NATIVE_FS_LIST, NATIVE_FS_NAMES_GET, NATIVE_FS_NAMES_LEN, NATIVE_FS_OP, NATIVE_FS_READ,
-    NATIVE_FS_STATUS, NATIVE_TEXT_CUT, NATIVE_TEXT_JOIN_BYTES, NATIVE_TEXT_PACK,
-    NATIVE_TEXT_UNPACK,
+    NATIVE_BOOL_TEXT, NATIVE_FS_LIST, NATIVE_FS_NAMES_GET, NATIVE_FS_NAMES_LEN, NATIVE_FS_OP,
+    NATIVE_FS_READ, NATIVE_FS_STATUS, NATIVE_INT_TEXT, NATIVE_TEXT_CUT, NATIVE_TEXT_JOIN_BYTES,
+    NATIVE_TEXT_PACK, NATIVE_TEXT_UNPACK,
 };
 use mikasa_syntax::{
     ast::Span,
     expr::{AssignOp, BinOp, Block, Expr, ExprKind as E, Literal, Pattern, Stmt, Type, UnOp},
-    program::{parse_program, ImportKind, Item, Param, Program},
+    program::{parse_program, ClassMember, ImportKind, Item, Param, Program},
 };
 use std::collections::{HashMap, HashSet};
 
@@ -86,6 +87,9 @@ const SEALED: &[(&str, &str)] = &[
     ("__mk_host_list", NATIVE_FS_LIST),
     ("__mk_host_count", NATIVE_FS_NAMES_LEN),
     ("__mk_host_name", NATIVE_FS_NAMES_GET),
+    // The backends find these two by name, so no source may spell them.
+    ("__mk_int_text", NATIVE_INT_TEXT),
+    ("__mk_bool_text", NATIVE_BOOL_TEXT),
 ];
 
 fn export(
@@ -323,6 +327,7 @@ fn add(
     if claimed.json {
         library.extend(parse(JSON_SOURCE)?);
         library.retain(|item| !function_name(item).is_some_and(is_probe));
+        super::json::follow(program, &mut library)?;
     }
     let mut roots: Vec<String> = imports.values().map(|s| (*s).to_owned()).collect();
     if scalars {
@@ -433,12 +438,18 @@ fn seal(items: &mut [Item], target: Target) -> Result<(), String> {
                 value.kind = E::Literal(Literal::Bool(target == Target::WindowsX64));
             }
         }
+        let rename = |name: &mut String| {
+            if let Some((_, sealed)) = SEALED.iter().find(|(open, _)| open == name) {
+                *name = (*sealed).into();
+            }
+        };
+        if !name.starts_with("__mk_host_") {
+            rename(name);
+        }
         ast_walk::rewrite_block(body, &mut |e| {
             if let E::Call { callee, .. } = &mut e.kind {
                 if let E::Ident(called) = &mut callee.kind {
-                    if let Some((_, sealed)) = SEALED.iter().find(|(open, _)| open == called) {
-                        *called = (*sealed).into();
-                    }
+                    rename(called);
                 }
             }
             Ok(())
@@ -771,6 +782,51 @@ struct Lower {
     next: usize,
     /// Inside an operand that may not run, or runs once per iteration.
     lazy: bool,
+    /// Bindings of the statements outside any function.
+    top: HashMap<String, Kind>,
+    before: Vec<Stmt>,
+    scalars: order::Scalars,
+}
+
+/// Methods are called through a receiver or a path, which this pass does not
+/// check, so their signatures cannot carry vectors of text.
+fn refuse_method_texts(params: &[Param], result: Option<&Type>, at: Span) -> Result<(), String> {
+    let carries = |ty: &Type| kind_of(ty) == Kind::Texts;
+    if result.is_some_and(carries) || params.iter().any(|p| p.ty.as_ref().is_some_and(carries)) {
+        return Err(error(
+            at,
+            "methods cannot take or return Vec<str> in direct native; use a function",
+        ));
+    }
+    Ok(())
+}
+
+/// Whether `body` may change the vector `name` or hand it to someone who can.
+fn may_change(body: &Block, name: &str) -> bool {
+    let is = |e: &Expr| bare(e) == Some(name);
+    let mut found = any_in(body, &|e| match &e.kind {
+        E::Assign { target, .. } => {
+            is(target) || matches!(&target.kind, E::Index { base, .. } if is(base))
+        }
+        E::Unary {
+            op: UnOp::RefMut,
+            expr,
+        } => is(expr),
+        E::Call { callee, args, .. } => {
+            let mutates = matches!(&callee.kind, E::Member { base, field, .. }
+                if is(base) && matches!(field.as_str(), "push" | "pop" | "clear" | "truncate"));
+            let reads = ast_walk::callee(e)
+                .is_some_and(|n| matches!(n, "print" | "println" | "eprint" | "eprintln"));
+            mutates || (!reads && args.iter().any(is))
+        }
+        _ => false,
+    });
+    let mut copy = body.clone();
+    let _ = ast_walk::each_stmt_mut(&mut copy, &mut |stmt| {
+        found |= matches!(stmt, Stmt::Let { name: bound, .. } if bound == name);
+        Ok(())
+    });
+    found
 }
 
 fn collect_methods(items: &[Item], out: &mut HashSet<String>) {
@@ -858,6 +914,18 @@ impl Lower {
         }
         let mut own_methods = HashSet::new();
         collect_methods(&program.items, &mut own_methods);
+        let mut scalars = order::Scalars::of(&program.items);
+        scalars.insert(NATIVE_TEXT_UNPACK.into());
+        for item in library {
+            if let Item::Function {
+                name,
+                return_type: Some(Type::Int | Type::Bool | Type::Str),
+                ..
+            } = item
+            {
+                scalars.insert(name.clone());
+            }
+        }
         Self {
             functions,
             fields,
@@ -867,13 +935,20 @@ impl Lower {
             result: Kind::Other,
             next: 0,
             lazy: false,
+            top: HashMap::new(),
+            before: Vec::new(),
+            scalars,
         }
     }
 
     fn program(&mut self, program: &mut Program) -> Result<(), String> {
-        for item in &mut program.items {
-            self.item(item)?;
+        let mut items = Vec::with_capacity(program.items.len());
+        for mut item in std::mem::take(&mut program.items) {
+            self.item(&mut item)?;
+            items.extend(self.before.drain(..).map(Item::Stmt));
+            items.push(item);
         }
+        program.items = items;
         Ok(())
     }
 
@@ -893,20 +968,52 @@ impl Lower {
             } => self.function(params, return_type, body),
             Item::Impl { items, .. } => {
                 for item in items {
+                    if let Item::Function {
+                        params,
+                        return_type,
+                        span,
+                        ..
+                    }
+                    | Item::GenericFunction {
+                        params,
+                        return_type,
+                        span,
+                        ..
+                    } = item
+                    {
+                        refuse_method_texts(params, return_type.as_ref(), *span)?;
+                    }
                     self.item(item)?;
                 }
                 Ok(())
             }
+            Item::Class { members, .. } => {
+                for member in members.iter() {
+                    match member {
+                        ClassMember::Constructor { params, span, .. } => {
+                            refuse_method_texts(params, None, *span)?
+                        }
+                        ClassMember::Method {
+                            params,
+                            return_type,
+                            span,
+                            ..
+                        } => refuse_method_texts(params, return_type.as_ref(), *span)?,
+                        ClassMember::Field(_) => {}
+                    }
+                }
+                Ok(())
+            }
             Item::Stmt(stmt) => {
-                let mut only = block(vec![stmt.clone()], stmt.span());
-                self.scopes = vec![HashMap::new()];
+                let at = stmt.span();
+                let mut only = block(vec![stmt.clone()], at);
+                self.scopes = vec![std::mem::take(&mut self.top)];
                 self.result = Kind::Other;
+                self.lazy = false;
                 self.block(&mut only)?;
-                *stmt = if only.stmts.len() == 1 {
-                    only.stmts.pop().expect("one statement")
-                } else {
-                    Stmt::BlockStmt(only)
-                };
+                self.top = self.scopes.pop().unwrap_or_default();
+                *stmt = only.stmts.pop().expect("one statement");
+                self.before = only.stmts;
                 Ok(())
             }
             _ => Ok(()),
@@ -1039,10 +1146,81 @@ impl Lower {
             self.stmt(stmt, &mut out)?;
         }
         if let Some(tail) = &mut body.tail {
-            self.expr(tail, &mut out)?;
+            if self.mutates(tail) {
+                // The last line of a block may still be a mutation.
+                let mut last = (**tail).clone();
+                self.statement(&mut last, &mut out)?;
+                out.push(Stmt::Expr(last));
+                body.tail = None;
+            } else {
+                self.expr(tail, &mut out)?;
+            }
         }
         body.stmts = out;
         Ok(())
+    }
+
+    fn mutates(&self, e: &Expr) -> bool {
+        match &e.kind {
+            E::Assign { target, .. } => {
+                self.kind(target) == Kind::Texts
+                    || matches!(&target.kind, E::Index { base, .. } if self.kind(base) == Kind::Texts)
+            }
+            _ => method_call(e).is_some_and(|(base, name, _)| {
+                matches!(name, "push" | "pop" | "clear" | "truncate")
+                    && self.kind(base) == Kind::Texts
+            }),
+        }
+    }
+
+    fn finish(&mut self, steps: order::Sequence, operands: Vec<&mut Expr>, out: &mut Vec<Stmt>) {
+        let next = &mut self.next;
+        steps.finish(
+            operands,
+            out,
+            &mut || {
+                *next += 1;
+                format!("__mk_t{next}")
+            },
+            &self.scalars,
+        );
+    }
+
+    /// Lower operands left to right, keeping that order when one moves out.
+    fn sequence(
+        &mut self,
+        mut operands: Vec<&mut Expr>,
+        out: &mut Vec<Stmt>,
+    ) -> Result<(), String> {
+        let mut steps = order::Sequence::default();
+        for operand in operands.iter_mut() {
+            let mut moved = Vec::new();
+            self.expr(operand, &mut moved)?;
+            steps.push(moved);
+        }
+        self.finish(steps, operands, out);
+        Ok(())
+    }
+
+    /// A borrowed vector followed by the arguments of the call that reads it.
+    fn borrowed(
+        &mut self,
+        base: &Expr,
+        args: Vec<Expr>,
+        out: &mut Vec<Stmt>,
+    ) -> Result<Vec<Expr>, String> {
+        let mut steps = order::Sequence::default();
+        let mut moved = Vec::new();
+        let mut all = vec![self.borrow(base, &mut moved)?];
+        steps.push(moved);
+        all.extend(args);
+        for arg in &mut all[1..] {
+            let mut moved = Vec::new();
+            self.expr(arg, &mut moved)?;
+            steps.push(moved);
+        }
+        self.finish(steps, all.iter_mut().collect(), out);
+        Ok(all)
     }
 
     fn lazily(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Result<(), String> {
@@ -1150,10 +1328,17 @@ impl Lower {
                         return Err(error(at, "a loop over Vec<str> binds one name"));
                     };
                     let source = self.borrow(iter, out)?;
-                    let source = match source.kind {
+                    let mut source = match source.kind {
                         E::Unary { expr, .. } => *expr,
                         other => Expr::new(other, at),
                     };
+                    // The loop walks the elements present when it started.
+                    if bare(&source).is_some_and(|v| may_change(body, v)) {
+                        let copy = self.helper("__mk_skip", vec![share(source), int(0, at)], at);
+                        let slot = self.fresh();
+                        out.push(bind(&slot, Some(handles()), copy, false, at));
+                        source = ident(&slot, at);
+                    }
                     let index = self.fresh();
                     *iter = Expr::new(
                         E::Range {
@@ -1298,23 +1483,17 @@ impl Lower {
     fn vector(&mut self, e: &mut Expr, out: &mut Vec<Stmt>) -> Result<(), String> {
         let at = e.span;
         if let Some((base, name, args)) = method_call(e) {
-            let (base, name, mut args) = (base.clone(), name.to_owned(), args.to_vec());
+            let (base, name, args) = (base.clone(), name.to_owned(), args.to_vec());
             if self.kind(&base) == Kind::Texts {
                 if let Some((helper, Kind::Texts)) = lookup(TEXTS_METHODS, &name, args.len()) {
-                    let mut all = vec![self.borrow(&base, out)?];
-                    for arg in &mut args {
-                        self.expr(arg, out)?;
-                    }
-                    all.extend(args);
+                    let all = self.borrowed(&base, args, out)?;
                     *e = self.helper(helper, all, at);
                     return Ok(());
                 }
             } else if let Some((helper, Kind::Texts)) = self.text_method(&base, &name, args.len()) {
                 let mut all = vec![base];
                 all.extend(args);
-                for arg in &mut all {
-                    self.expr(arg, out)?;
-                }
+                self.sequence(all.iter_mut().collect(), out)?;
                 *e = self.helper(helper, all, at);
                 return Ok(());
             }
@@ -1326,8 +1505,8 @@ impl Lower {
         let kind = self.kind(e);
         match &mut e.kind {
             E::Array(items) => {
+                self.sequence(items.iter_mut().collect(), out)?;
                 for item in items {
-                    self.expr(item, out)?;
                     *item = pack(item.clone());
                 }
                 Ok(())
@@ -1362,7 +1541,10 @@ impl Lower {
         if let Some(target) = target {
             **callee = ident(target, at);
         }
+        let mut steps = order::Sequence::default();
         for (i, arg) in args.iter_mut().enumerate() {
+            let mut moved = Vec::new();
+            let out = &mut moved;
             if params.get(i) == Some(&Kind::Texts) {
                 self.vector(arg, out)?;
             } else if output && self.kind(arg) == Kind::Texts {
@@ -1381,7 +1563,9 @@ impl Lower {
                 }
                 self.expr(arg, out)?;
             }
+            steps.push(moved);
         }
+        self.finish(steps, args.iter_mut().collect(), out);
         Ok(())
     }
 
@@ -1394,14 +1578,10 @@ impl Lower {
             ));
         }
         if let Some((base, name, args)) = method_call(e) {
-            let (base, name, mut args) = (base.clone(), name.to_owned(), args.to_vec());
+            let (base, name, args) = (base.clone(), name.to_owned(), args.to_vec());
             if self.kind(&base) == Kind::Texts {
                 if let Some((helper, _)) = lookup(TEXTS_METHODS, &name, args.len()) {
-                    let mut all = vec![self.borrow(&base, out)?];
-                    for arg in &mut args {
-                        self.expr(arg, out)?;
-                    }
-                    all.extend(args);
+                    let all = self.borrowed(&base, args, out)?;
                     *e = self.helper(helper, all, at);
                     return Ok(());
                 }
@@ -1436,9 +1616,7 @@ impl Lower {
             if let Some((helper, _)) = self.text_method(&base, &name, args.len()) {
                 let mut all = vec![base];
                 all.extend(args);
-                for arg in &mut all {
-                    self.expr(arg, out)?;
-                }
+                self.sequence(all.iter_mut().collect(), out)?;
                 *e = self.helper(helper, all, at);
                 return Ok(());
             }
@@ -1464,11 +1642,11 @@ impl Lower {
                     *e = if op == BinOp::Eq { same } else { not(same, at) };
                     return Ok(());
                 }
-                self.expr(lhs, out)?;
                 if matches!(op, BinOp::And | BinOp::Or) {
+                    self.expr(lhs, out)?;
                     self.lazily(rhs, out)?;
                 } else {
-                    self.expr(rhs, out)?;
+                    self.sequence(vec![lhs, rhs], out)?;
                 }
             }
             E::Ternary { cond, then, els } => {
@@ -1512,6 +1690,28 @@ impl Lower {
                     done?;
                 }
             }
+            E::Array(items) | E::Tuple(items) => self.sequence(items.iter_mut().collect(), out)?,
+            E::Literal(Literal::Str(text)) => {
+                let parts = text
+                    .parts
+                    .iter_mut()
+                    .filter_map(|part| match part {
+                        mikasa_syntax::expr::StrPart::Expr(inner) => Some(inner.as_mut()),
+                        _ => None,
+                    })
+                    .collect();
+                self.sequence(parts, out)?;
+            }
+            E::StructLit {
+                fields,
+                spread: None,
+                ..
+            } => self.sequence(fields.iter_mut().map(|(_, v)| v).collect(), out)?,
+            E::Call { callee, args, .. } => {
+                self.expr(callee, out)?;
+                self.sequence(args.iter_mut().collect(), out)?;
+            }
+            E::Range { start, end, .. } => self.sequence(vec![start, end], out)?,
             _ => ast_walk::children_mut(e, &mut |child| self.expr(child, out))?,
         }
         Ok(())

@@ -20,7 +20,7 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-MAIN = re.compile(r"^\s*(?:pub\s+)?(?:async\s+)?func\s+main\s*\(", re.M)
+MAIN = re.compile(r"^\s*(?:pub\s+)?(?:async\s+)?func\s+(?:[^\s(]+\s+)?main\s*\(", re.M)
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 
 

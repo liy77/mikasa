@@ -74,7 +74,7 @@ The portable subset currently includes `async func main()`, immediately started 
 | `valid() -> bool` | True for a registered handle, even terminal |
 | `wait(timeout_ms: int) -> TaskResult` | Wait for one task or timeout; result includes state and signed value |
 | `cancel() -> int` | 1 if transitioned from pending to cancelled; 0 if already terminal |
-| `close() -> int` | 1: cancels if pending, joins worker, releases handle |
+| `close() -> int` | 1: cancels if pending, waits for the job to stop, releases handle |
 | `await_task(task: Task) -> TaskResult` | Checked wait with bounded 60000 ms deadline |
 
 `TaskResult { status: int, value: int }` uses:
@@ -121,21 +121,21 @@ All arguments and return values are signed int (i64). `task_wait` writes one lit
 | 969 | `task_promise()` | Positive promise handle |
 | 970 | `task_resolve(handle: int, value: int)` | 1 transitioned, 0 terminal |
 | 971 | `task_set_worker_limit(limit: int)` | 1 success |
-| 972 | `task_active_workers()` | Live OS threads |
+| 972 | `task_active_workers()` | Active jobs |
 | 973 | `task_worker_limit()` | Current limit |
 | 974 | `task_live_count()` | Registered handles |
 | 975 | `task_reject(handle: int, code: int)` | 1 transitioned, 0 terminal |
 
 ## Limits, cancellation, errors
 
-Each execution owns at most 64 registered handles (tasks + promises) and 16 active jobs, default 8. The following thread details refer to Astra. Workers are created on submission and joined on close or reaped after finishing. Saturation returns -11 immediately: no hidden unbounded task queue. Threads use 256 KiB requested stack size; workers never receive raw pointers or access the live byte bank. Hash input is copied (checked live bank range) before submission, so mutating/freeing the original Buffer cannot alter an in-flight result. Timer workers sleep on a condition variable and wake immediately on cancellation; CPU jobs check cancellation every 4096 iterations. Cancel marks terminal state immediately; close also joins the worker. No force-killing, process execution, or unsafe shared memory.
+Each execution owns at most 64 registered handles (tasks + promises) and 16 active jobs, default 8. The following thread details refer to Astra. Jobs run on a pool of reused threads. A new thread starts only when every pooled thread is busy, and an admitted job never waits behind another. A job frees its place when its outcome is published. Saturation returns -11 immediately: no hidden unbounded task queue. Threads use 256 KiB requested stack size; workers never receive raw pointers or access the live byte bank. Hash input is copied (checked live bank range) before submission, so mutating/freeing the original Buffer cannot alter an in-flight result. Timer workers sleep on a condition variable and wake immediately on cancellation; CPU jobs check cancellation every 4096 iterations. Cancel marks terminal state immediately; close also waits until the job has stopped. No force-killing, process execution, or unsafe shared memory.
 
 | Error | Meaning |
 | ---: | --- |
 | -1 | OS thread creation or worker failure (worker panic is rejection) |
 | -2 | Unknown or closed handle |
 | -3 | Invalid timeout (outside 0..60000), range, limit, rejection code or sum overflow |
-| -7 | Operation invalid for this handle/state (e.g. resolving a worker or reducing below live threads) |
+| -7 | Operation invalid for this handle/state (e.g. resolving a worker or reducing below active jobs) |
 | -11 | Handle/worker resource limit |
 
 Invalid byte-bank ranges trap before access. All waits 0..60000 ms; 0 is nonblocking observation. Promise waits can time out if no code settles them. The task runtime never invokes a user function; existing native [sync](concurrency.md) provides separate named worker APIs where supported.

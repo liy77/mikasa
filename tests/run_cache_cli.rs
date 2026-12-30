@@ -100,3 +100,36 @@ fn a_change_in_any_source_is_seen_by_the_next_run() {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[test]
+fn a_new_crate_boundary_is_seen_by_the_next_run() {
+    let dir = std::env::temp_dir().join(format!("mikasa-run-cache-crate-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("sub")).unwrap();
+    let manifest = "name = 'app'\nversion = '0.1.0'\n";
+    fs::write(dir.join("properties.kson"), manifest).unwrap();
+    fs::write(
+        dir.join("sub/module.mika"),
+        "pub(crate) func int restricted() { return 7 }\n",
+    )
+    .unwrap();
+    fs::write(
+        dir.join("main.mika"),
+        "import { restricted } from sub/module\nfunc main() { println(restricted()) }\n",
+    )
+    .unwrap();
+    assert_eq!(run(&dir, false), "7");
+    assert_eq!(run(&dir, false), "7");
+    fs::write(dir.join("sub/properties.kson"), manifest).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_mikasa"))
+        .current_dir(&dir)
+        .env("ASTRA_CACHE_DIR", dir.join("cache"))
+        .args(["run", "main.mika"])
+        .output()
+        .unwrap();
+    assert!(
+        !out.status.success(),
+        "the cached program crossed a crate boundary"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

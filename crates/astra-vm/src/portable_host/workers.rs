@@ -2,12 +2,13 @@
 //! Only bounded atomic cells cross thread boundaries. A worker never sees
 //! the parent's byte bank, VM heap, handles or raw host memory.
 use super::{atomic_bank, Session};
+use std::collections::HashMap;
 use std::sync::{
     atomic::{AtomicBool, AtomicI64, Ordering},
-    Arc, OnceLock,
+    Arc, Condvar, Mutex, OnceLock,
 };
 use std::thread::JoinHandle;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(super) struct Shared {
@@ -16,6 +17,39 @@ pub(super) struct Shared {
     pub(super) start: OnceLock<Instant>,
     pub(super) values: std::sync::Mutex<std::collections::HashMap<i64, Vec<i64>>>,
     failed: AtomicBool,
+    sleepers: AtomicI64,
+    park: Mutex<()>,
+    woken: Condvar,
+}
+impl Shared {
+    fn stop(&self) {
+        self.failed.store(true, Ordering::Release);
+        self.written();
+    }
+    /// Wakes threads in `wait` after a cell changed.
+    pub(super) fn written(&self) {
+        if self.sleepers.load(Ordering::SeqCst) != 0 {
+            let _held = self.park.lock().unwrap_or_else(|e| e.into_inner());
+            self.woken.notify_all();
+        }
+    }
+    /// Returns once `cell` may have changed, or after a short while.
+    pub(super) fn wait(&self, cell: &AtomicI64, seen: i64) {
+        for _ in 0..64 {
+            if cell.load(Ordering::SeqCst) != seen {
+                return;
+            }
+            std::hint::spin_loop();
+        }
+        self.sleepers.fetch_add(1, Ordering::SeqCst);
+        let held = self.park.lock().unwrap_or_else(|e| e.into_inner());
+        if cell.load(Ordering::SeqCst) == seen && !self.failed.load(Ordering::Acquire) {
+            drop(self.woken.wait_timeout(held, Duration::from_millis(20)));
+        } else {
+            drop(held);
+        }
+        self.sleepers.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 pub(crate) type Runner = Arc<dyn Fn(Session) -> Result<i64, String> + Send + Sync>;
@@ -23,7 +57,9 @@ pub(crate) type Runner = Arc<dyn Fn(Session) -> Result<i64, String> + Send + Syn
 pub(super) struct Workers {
     pub(super) shared: Arc<Shared>,
     pub(super) runner: Option<Runner>,
-    handles: Vec<Option<JoinHandle<Result<i64, String>>>>,
+    /// Workers not joined yet. Joining one frees its place.
+    handles: HashMap<usize, JoinHandle<Result<i64, String>>>,
+    spawned: usize,
     id: usize,
     worker: i64,
     input: i64,
@@ -45,7 +81,7 @@ impl Workers {
                     .runner
                     .clone()
                     .ok_or("sync: no worker entry in this execution")?;
-                let id = self.handles.len() + 1;
+                let id = self.spawned + 1;
                 let child = Session {
                     workers: Workers {
                         shared: self.shared.clone(),
@@ -53,7 +89,8 @@ impl Workers {
                         worker: a,
                         input: b,
                         runner: None,
-                        handles: Vec::new(),
+                        handles: HashMap::new(),
+                        spawned: 0,
                         output: None,
                     },
                 };
@@ -65,20 +102,19 @@ impl Workers {
                             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(child)))
                                 .unwrap_or_else(|_| Err("sync: worker panicked".into()));
                         if result.is_err() {
-                            shared.failed.store(true, Ordering::Release)
+                            shared.stop()
                         }
                         result
                     })
                     .map_err(|e| e.to_string())?;
-                self.handles.push(Some(handle));
+                self.spawned = id;
+                self.handles.insert(id, handle);
                 Ok(id as i64)
             }
             1637 => {
                 let slot = usize::try_from(a)
                     .ok()
-                    .and_then(|id| id.checked_sub(1))
-                    .and_then(|id| self.handles.get_mut(id))
-                    .and_then(Option::take)
+                    .and_then(|id| self.handles.remove(&id))
                     .ok_or("sync: invalid or joined handle")?;
                 slot.join().map_err(|_| "sync: worker failed")?
             }
@@ -94,9 +130,9 @@ impl Workers {
 }
 impl Drop for Workers {
     fn drop(&mut self) {
-        if self.handles.iter().any(Option::is_some) {
-            self.shared.failed.store(true, Ordering::Release);
-            for h in self.handles.iter_mut().filter_map(Option::take) {
+        if !self.handles.is_empty() {
+            self.shared.stop();
+            for (_, h) in self.handles.drain() {
                 let _ = h.join();
             }
         }
