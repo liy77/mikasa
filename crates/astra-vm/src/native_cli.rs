@@ -249,6 +249,10 @@ fn keeps_refusal(refused: &str, program: &mikasa_syntax::program::Program) -> bo
         "cannot mutably borrow immutable",
         "cannot mutably reborrow shared loan",
         "loan outlives its owner",
+        "use pop() as a statement",
+        "a vector loan cannot be reassigned or escape",
+        "vector declaration cannot shadow",
+        "return inside a checked value block",
     ];
     if refused.contains("inside a checked value block")
         || refused.contains("inside a native value block")
