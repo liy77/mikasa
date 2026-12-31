@@ -39,16 +39,135 @@ fn clean(text: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 /// Output held between `begin_frame` and `end_frame`, and the last frame shown:
-/// a screen is sent in one write, and not at all when nothing changed.
+/// a screen is sent in one write, only the rows that changed, and not at all
+/// when nothing did.
 #[derive(Default)]
 struct Frame {
     open: Option<(i64, Vec<u8>)>,
     shown: Vec<u8>,
+    /// Terminal size when `shown` was sent: a resize repaints everything.
+    size: (i64, i64),
+    /// Whether the open frame's stream takes ANSI and color, read once.
+    ansi: (bool, bool),
 }
 static FRAME: std::sync::Mutex<Frame> = std::sync::Mutex::new(Frame {
     open: None,
     shown: Vec::new(),
+    size: (0, 0),
+    ansi: (false, false),
 });
+/// `(interactive, colors)`: asked of the system once per frame, not per cell.
+fn abilities(stream: i64) -> (bool, bool) {
+    {
+        let frame = frame_state();
+        if frame.open.as_ref().is_some_and(|(held, _)| *held == stream) {
+            return frame.ansi;
+        }
+    }
+    (interactive(stream), colors(stream))
+}
+/// A full redraw split by screen row, and whether it leaves the cursor shown.
+struct Rows<'a> {
+    rows: std::collections::BTreeMap<u32, Vec<&'a [u8]>>,
+    cursor: Option<&'a [u8]>,
+}
+/// `None` for anything but a cleared screen painted with absolute positions and
+/// styles, which is then sent as it is.
+fn rows(frame: &[u8]) -> Option<Rows<'_>> {
+    const CLEAR: &[u8] = b"\x1b[2J\x1b[H";
+    let start = memchr_clear(frame, CLEAR)?;
+    if frame[..start].iter().any(|b| *b == b'\n') {
+        return None;
+    }
+    let mut out = Rows {
+        rows: Default::default(),
+        cursor: None,
+    };
+    let mut at = start + CLEAR.len();
+    // The row and the position of the segment being read.
+    let mut open: Option<(u32, usize, usize)> = None;
+    while at < frame.len() {
+        match frame[at] {
+            b'\n' | b'\r' | b'\t' => return None,
+            0x1b => {}
+            _ => {
+                open?;
+                at += 1;
+                continue;
+            }
+        }
+        if frame.get(at + 1) != Some(&b'[') {
+            return None;
+        }
+        let end = at
+            + 2
+            + frame[at + 2..]
+                .iter()
+                .position(|b| (0x40..=0x7e).contains(b))?;
+        let parameters = &frame[at + 2..end];
+        match frame[end] {
+            b'm' => {}
+            b'h' if parameters == b"?25" => out.cursor = open.map(|(_, from, to)| &frame[from..to]),
+            b'l' if parameters == b"?25" => out.cursor = None,
+            b'H' => {
+                let row = std::str::from_utf8(parameters)
+                    .ok()?
+                    .split(';')
+                    .next()?
+                    .parse()
+                    .ok()?;
+                if let Some((row, from, _)) = open {
+                    out.rows.entry(row).or_default().push(&frame[from..at]);
+                }
+                open = Some((row, at, end + 1));
+            }
+            _ => return None,
+        }
+        at = end + 1;
+    }
+    if let Some((row, from, _)) = open {
+        out.rows.entry(row).or_default().push(&frame[from..]);
+    }
+    Some(out)
+}
+fn memchr_clear(frame: &[u8], clear: &[u8]) -> Option<usize> {
+    // Only the start of a frame may clear: hide-cursor and the like come first.
+    let limit = frame.len().min(64);
+    frame[..limit].windows(clear.len()).position(|w| w == clear)
+}
+/// The bytes that turn the screen showing `shown` into `next`.
+fn delta(shown: &[u8], next: &[u8]) -> Option<Vec<u8>> {
+    let (old, new) = (rows(shown)?, rows(next)?);
+    let mut out = b"\x1b[?25l".to_vec();
+    let visible = |parts: &[&[u8]]| -> Vec<u8> {
+        let mut bytes = parts.concat();
+        // Cursor visibility is applied once, at the end.
+        for hide in [b"\x1b[?25h".as_slice(), b"\x1b[?25l"] {
+            while let Some(at) = bytes.windows(hide.len()).position(|w| w == hide) {
+                bytes.drain(at..at + hide.len());
+            }
+        }
+        bytes
+    };
+    let erase = |out: &mut Vec<u8>, row: u32| {
+        out.extend_from_slice(format!("\x1b[{row};1H\x1b[0m\x1b[2K").as_bytes());
+    };
+    for (row, parts) in &new.rows {
+        let bytes = visible(parts);
+        if old.rows.get(row).is_none_or(|p| visible(p) != bytes) {
+            erase(&mut out, *row);
+            out.extend_from_slice(&bytes);
+        }
+    }
+    for row in old.rows.keys().filter(|r| !new.rows.contains_key(r)) {
+        erase(&mut out, *row);
+    }
+    if let Some(cursor) = new.cursor {
+        out.extend_from_slice(cursor);
+        out.extend_from_slice(b"\x1b[?25h");
+    }
+    Some(out)
+}
 const FRAME_LIMIT: usize = 4 << 20;
 fn frame_state() -> std::sync::MutexGuard<'static, Frame> {
     FRAME
@@ -65,10 +184,17 @@ fn write(stream: i64, bytes: &[u8], styled: bool, ansi_only: bool) -> i64 {
             return 0;
         }
     }
+    // The screen no longer matches the last frame.
+    if !bytes.is_empty() {
+        frame_state().shown.clear();
+    }
     send(stream, bytes, styled, ansi_only)
 }
 fn begin_frame(stream: i64) -> i64 {
-    frame_state().open = Some((stream, Vec::new()));
+    let ansi = (interactive(stream), colors(stream));
+    let mut frame = frame_state();
+    frame.ansi = ansi;
+    frame.open = Some((stream, Vec::with_capacity(32 << 10)));
     0
 }
 fn end_frame(stream: i64) -> i64 {
@@ -76,12 +202,21 @@ fn end_frame(stream: i64) -> i64 {
     let Some((held, buffer)) = frame.open.take() else {
         return 0;
     };
-    if held != stream || buffer == frame.shown {
+    let size = (terminal_size_axis(stream, 0), terminal_size_axis(stream, 1));
+    let resized = size != frame.size;
+    if held != stream || (buffer == frame.shown && !resized) {
         return 0;
     }
+    let changes = if resized {
+        None
+    } else {
+        delta(&frame.shown, &buffer)
+    };
     // Synchronized output: a terminal that knows the mode paints it at once.
-    let bytes = [b"\x1b[?2026h".as_slice(), &buffer, b"\x1b[?2026l"].concat();
+    let body = changes.as_deref().unwrap_or(&buffer);
+    let bytes = [b"\x1b[?2026h".as_slice(), body, b"\x1b[?2026l"].concat();
     frame.shown = buffer;
+    frame.size = size;
     drop(frame);
     send(stream, &bytes, false, true)
 }
@@ -226,7 +361,7 @@ pub(crate) fn terminal_cursor_to(stream: i64, row: i64, column: i64) -> i64 {
     if !(1..=65535).contains(&row) || !(1..=65535).contains(&column) {
         return BAD;
     }
-    if !interactive(stream) {
+    if !abilities(stream).0 {
         return 0;
     }
     write(
@@ -310,7 +445,7 @@ fn styled_bytes(text: &str, fg: i64, bg: i64, flags: i64, enabled: bool) -> Resu
     Ok(seq)
 }
 pub(crate) fn terminal_paint(stream: i64, text: &str, fg: i64, bg: i64, flags: i64) -> i64 {
-    let enabled = colors(stream);
+    let enabled = abilities(stream).1;
     match styled_bytes(text, fg, bg, flags, enabled) {
         Ok(text) => write(stream, text.as_bytes(), enabled, false),
         Err(code) => code,
@@ -1143,6 +1278,17 @@ impl Terminal {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_frame_sends_only_the_rows_that_changed() {
+        let frame = |second: &str| {
+            format!("\x1b[?25l\x1b[2J\x1b[H\x1b[1;1Htitle\x1b[2;1H\x1b[0;38;5;1m{second}\x1b[0m\x1b[2;3H\x1b[?25h")
+        };
+        let out = super::delta(frame("old").as_bytes(), frame("new").as_bytes()).unwrap();
+        let out = String::from_utf8(out).unwrap();
+        assert!(out.contains("new") && !out.contains("title"));
+        assert!(out.ends_with("\x1b[2;3H\x1b[?25h"));
+        assert!(super::delta(b"no clear", frame("x").as_bytes()).is_none());
+    }
     use super::*;
     #[test]
     fn control_characters_and_color_ranges() {

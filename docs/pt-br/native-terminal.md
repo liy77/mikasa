@@ -40,7 +40,7 @@ Execute com `mikasa run --services main.mika`, VM explícita ou backend Rust; o 
 | `hide_cursor(), show_cursor()` | Visibilidade do cursor. Restaure explicitamente. |
 | `save_cursor(), restore_cursor()` | Salva/restaura posição onde ANSI for suportado. |
 | `alternate_screen(), main_screen()` | Apps de tela cheia: entra na tela alternativa (sem rolagem) e volta. |
-| `begin_frame(), end_frame()` | Segura a saída e envia numa escrita só; um quadro igual não é reenviado. |
+| `begin_frame(), end_frame()` | Segura a saída e envia numa escrita só; um quadro que limpa a tela reenvia só as linhas que mudaram, e um igual não envia nada. |
 | `enable_mouse(), disable_mouse()` | Mouse no `read_key`: `0x2000000 + tipo*1000000 + linha*1000 + coluna` (a partir de 1); tipo 1 movimento, 2 esquerdo, 3 direito, 4 roda acima, 5 roda abaixo, 6 soltar o botão esquerdo. |
 | `flush()` | Descarrega stream selecionado. |
 

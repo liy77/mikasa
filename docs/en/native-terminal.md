@@ -40,7 +40,7 @@ Run through `mikasa run --services main.mika`, explicit VM, or the Rust backend;
 | `hide_cursor(), show_cursor()` | Cursor visibility. Pair changes explicitly. |
 | `save_cursor(), restore_cursor()` | Save / restore position where ANSI supported. |
 | `alternate_screen(), main_screen()` | Full-screen apps: switch to the alternate screen (no scrollback) and back. |
-| `begin_frame(), end_frame()` | Hold output and send it as one write; an unchanged frame is not sent. |
+| `begin_frame(), end_frame()` | Hold output and send it as one write; a frame that clears the screen resends only the rows that changed, and an unchanged one nothing. |
 | `enable_mouse(), disable_mouse()` | Mouse in `read_key`: `0x2000000 + kind*1000000 + row*1000 + column` (from 1); kind 1 move, 2 left, 3 right, 4 wheel up, 5 wheel down, 6 left release. |
 | `flush()` | Flush selected stream. |
 
