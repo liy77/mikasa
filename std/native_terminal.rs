@@ -38,7 +38,54 @@ fn clean(text: &str) -> Cow<'_, str> {
     }
     Cow::Owned(out)
 }
+/// Output held between `begin_frame` and `end_frame`, and the last frame shown:
+/// a screen is sent in one write, and not at all when nothing changed.
+#[derive(Default)]
+struct Frame {
+    open: Option<(i64, Vec<u8>)>,
+    shown: Vec<u8>,
+}
+static FRAME: std::sync::Mutex<Frame> = std::sync::Mutex::new(Frame {
+    open: None,
+    shown: Vec::new(),
+});
+const FRAME_LIMIT: usize = 4 << 20;
+fn frame_state() -> std::sync::MutexGuard<'static, Frame> {
+    FRAME
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 fn write(stream: i64, bytes: &[u8], styled: bool, ansi_only: bool) -> i64 {
+    if let Some((held, buffer)) = frame_state().open.as_mut() {
+        if *held == stream {
+            if buffer.len() + bytes.len() > FRAME_LIMIT {
+                return LIMIT;
+            }
+            buffer.extend_from_slice(bytes);
+            return 0;
+        }
+    }
+    send(stream, bytes, styled, ansi_only)
+}
+fn begin_frame(stream: i64) -> i64 {
+    frame_state().open = Some((stream, Vec::new()));
+    0
+}
+fn end_frame(stream: i64) -> i64 {
+    let mut frame = frame_state();
+    let Some((held, buffer)) = frame.open.take() else {
+        return 0;
+    };
+    if held != stream || buffer == frame.shown {
+        return 0;
+    }
+    // Synchronized output: a terminal that knows the mode paints it at once.
+    let bytes = [b"\x1b[?2026h".as_slice(), &buffer, b"\x1b[?2026l"].concat();
+    frame.shown = buffer;
+    drop(frame);
+    send(stream, &bytes, false, true)
+}
+fn send(stream: i64, bytes: &[u8], styled: bool, ansi_only: bool) -> i64 {
     fn inner<S: anstream::stream::RawStream + anstream::stream::AsLockedWrite>(
         raw: S,
         bytes: &[u8],
@@ -124,30 +171,9 @@ pub(crate) fn terminal_write(stream: i64, text: &str, newline: bool) -> i64 {
         write(stream, text.as_bytes(), false, false)
     }
 }
+/// The same colors as `paint`: -1, the 256-color palette, or an `rgb` value.
 pub(crate) fn terminal_styled(stream: i64, text: &str, fg: i64, bg: i64, flags: i64) -> i64 {
-    if text.len() > 65536 {
-        return LIMIT;
-    }
-    if !(-1..=255).contains(&fg) || !(-1..=255).contains(&bg) {
-        return BAD;
-    }
-    let Some(mut seq) = sgr(flags) else {
-        return BAD;
-    };
-    if !colors(stream) {
-        return terminal_write(stream, text, false);
-    }
-    use std::fmt::Write as _;
-    if fg >= 0 {
-        let _ = write!(seq, ";38;5;{fg}");
-    }
-    if bg >= 0 {
-        let _ = write!(seq, ";48;5;{bg}");
-    }
-    seq.push('m');
-    seq.push_str(&clean(text));
-    seq.push_str("\x1b[0m");
-    write(stream, seq.as_bytes(), true, false)
+    terminal_paint(stream, text, fg, bg, flags)
 }
 pub(crate) fn terminal_rgb(stream: i64, text: &str, r: i64, g: i64, b: i64, flags: i64) -> i64 {
     if text.len() > 65536 {
@@ -177,10 +203,22 @@ pub(crate) fn terminal_action(stream: i64, action: i64) -> i64 {
         4 => "\x1b[?25h",
         5 => "\x1b7",
         6 => "\x1b8",
+        7 => "\x1b[?1049h\x1b[2J\x1b[H",
+        8 => "\x1b[?1049l",
+        9..=12 => "",
         _ => return BAD,
     };
     if !interactive(stream) {
         return 0;
+    }
+    match action {
+        9 => return begin_frame(stream),
+        10 => return end_frame(stream),
+        11 => return set_mouse(stream, true),
+        12 => return set_mouse(stream, false),
+        // The other screen starts empty, so the next frame must be sent.
+        7 | 8 => frame_state().shown.clear(),
+        _ => {}
     }
     write(stream, bytes.as_bytes(), false, true)
 }
@@ -450,23 +488,179 @@ const ENTER: i64 = 0x110005;
 const ESCAPE: i64 = 0x110006;
 const BACKSPACE: i64 = 0x110007;
 const TAB: i64 = 0x110008;
+const HOME: i64 = 0x11_0009;
+const END: i64 = 0x11_000a;
+const PAGE_UP: i64 = 0x11_000b;
+const PAGE_DOWN: i64 = 0x11_000c;
+const DELETE: i64 = 0x11_000d;
+/// F1 is `F_KEYS + 1`.
+const F_KEYS: i64 = 0x11_0010;
+// Added to a key while the mouse is on: a full-screen app tells chords apart.
+const SHIFT: i64 = 0x20_0000;
+const ALT: i64 = 0x40_0000;
+const CTRL: i64 = 0x80_0000;
+/// Mouse events, once enabled, share `read_key`'s result:
+/// `MOUSE + kind * 1_000_000 + row * 1000 + column`, counted from 1.
+/// Kinds: 1 move or drag, 2 left press, 3 right press, 4 wheel up, 5 wheel down,
+/// 6 left release.
+const MOUSE: i64 = 0x200_0000;
+static MOUSE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static MOUSE_AT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+/// The event that ended a run of moves, delivered by the next read.
+static PENDING: std::sync::Mutex<Option<crossterm::event::Event>> = std::sync::Mutex::new(None);
+
+fn set_mouse(stream: i64, on: bool) -> i64 {
+    use std::sync::atomic::Ordering::Relaxed;
+    if stream != 1 || !io::stdin().is_terminal() {
+        return UNAVAILABLE;
+    }
+    // Raw mode stays on between reads, so queued input is never echoed.
+    let done = if on {
+        crossterm::terminal::enable_raw_mode()
+            .and_then(|()| crossterm::execute!(io::stdout(), crossterm::event::EnableMouseCapture))
+    } else {
+        crossterm::execute!(io::stdout(), crossterm::event::DisableMouseCapture)
+            .and_then(|()| crossterm::terminal::disable_raw_mode())
+    };
+    if done.is_err() {
+        return IO;
+    }
+    MOUSE_ON.store(on, Relaxed);
+    // A terminal behind a pseudo console reports moves only when asked in VT.
+    let request: &[u8] = if on {
+        b"\x1b[?1003h\x1b[?1006h"
+    } else {
+        b"\x1b[?1006l\x1b[?1003l"
+    };
+    write(stream, request, false, true)
+}
+fn mouse_code(mouse: crossterm::event::MouseEvent) -> Option<i64> {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    let kind = match mouse.kind {
+        MouseEventKind::Moved | MouseEventKind::Drag(_) => 1,
+        MouseEventKind::Down(MouseButton::Left) => 2,
+        MouseEventKind::Down(MouseButton::Right) => 3,
+        MouseEventKind::ScrollUp => 4,
+        MouseEventKind::ScrollDown => 5,
+        MouseEventKind::Up(MouseButton::Left) => 6,
+        _ => return None,
+    };
+    let row = i64::from(mouse.row.min(998)) + 1;
+    let column = i64::from(mouse.column.min(998)) + 1;
+    Some(MOUSE + kind * 1_000_000 + row * 1000 + column)
+}
+/// Skips to the last of the queued moves and drops those within one cell.
+fn last_move(mut code: i64) -> Option<i64> {
+    use crossterm::event::{self, Event};
+    while event::poll(std::time::Duration::ZERO).unwrap_or(false) {
+        let Ok(next) = event::read() else { break };
+        match next {
+            Event::Mouse(mouse)
+                if mouse_code(mouse).is_some_and(|c| c / 1_000_000 == code / 1_000_000) =>
+            {
+                code = mouse_code(mouse)?;
+            }
+            other => {
+                *PENDING
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(other);
+                break;
+            }
+        }
+    }
+    (MOUSE_AT.swap(code, std::sync::atomic::Ordering::Relaxed) != code).then_some(code)
+}
+/// The codes only a full-screen app gets: F keys and chords.
+fn chord(code: crossterm::event::KeyCode, held: crossterm::event::KeyModifiers) -> Option<i64> {
+    use crossterm::event::{KeyCode, KeyModifiers};
+    let ctrl = held.contains(KeyModifiers::CONTROL);
+    let alt = held.contains(KeyModifiers::ALT);
+    let shift = held.contains(KeyModifiers::SHIFT);
+    let flags =
+        if shift { SHIFT } else { 0 } + if alt { ALT } else { 0 } + if ctrl { CTRL } else { 0 };
+    let special = match code {
+        KeyCode::F(n) => return Some(F_KEYS + i64::from(n.min(24)) + flags),
+        KeyCode::BackTab => return Some(TAB + SHIFT),
+        KeyCode::Up => UP,
+        KeyCode::Down => DOWN,
+        KeyCode::Left => LEFT,
+        KeyCode::Right => RIGHT,
+        KeyCode::Enter => ENTER,
+        KeyCode::Tab => TAB,
+        KeyCode::Backspace => BACKSPACE,
+        KeyCode::Home => HOME,
+        KeyCode::End => END,
+        KeyCode::PageUp => PAGE_UP,
+        KeyCode::PageDown => PAGE_DOWN,
+        KeyCode::Delete => DELETE,
+        KeyCode::Char(' ') if ctrl => return Some(CTRL + 32),
+        // Terminals report Ctrl+/ as '/', '_' or '7'.
+        KeyCode::Char('/' | '_' | '7') if ctrl && !alt => return Some(CTRL + 47),
+        KeyCode::Char(c) if ctrl && shift && !alt && c.is_ascii_alphabetic() => {
+            return Some(SHIFT + i64::from(c.to_ascii_lowercase() as u8 - b'a') + 1);
+        }
+        // Alt+letter; AltGr is Ctrl+Alt and stays the character it types.
+        KeyCode::Char(c) if alt && !ctrl && c.is_ascii_alphabetic() => {
+            return Some(ALT + i64::from(c.to_ascii_lowercase() as u8));
+        }
+        _ => return None,
+    };
+    (flags != 0).then_some(special + flags)
+}
 fn key_until(deadline: std::time::Instant) -> i64 {
     use crossterm::event::{self, Event, KeyCode, KeyEventKind, KeyModifiers};
     loop {
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        if remaining.is_zero() {
-            return TIMEOUT;
-        }
-        match event::poll(remaining) {
-            Ok(false) => return TIMEOUT,
+        let pending = PENDING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+        let next = match pending {
+            Some(event) => Ok(event),
+            None => {
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    return TIMEOUT;
+                }
+                match event::poll(remaining) {
+                    Ok(false) => return TIMEOUT,
+                    Err(_) => return IO,
+                    Ok(true) => {}
+                }
+                event::read()
+            }
+        };
+        let mouse_on = MOUSE_ON.load(std::sync::atomic::Ordering::Relaxed);
+        match next {
             Err(_) => return IO,
-            Ok(true) => {}
-        }
-        match event::read() {
-            Err(_) => return IO,
+            Ok(Event::Mouse(mouse)) if mouse_on => match mouse_code(mouse) {
+                Some(code) if code / 1_000_000 == (MOUSE + 1_000_000) / 1_000_000 => {
+                    if let Some(code) = last_move(code) {
+                        return code;
+                    }
+                }
+                Some(code) => return code,
+                None => {}
+            },
+            // Lets a full-screen app redraw at the new size at once.
+            Ok(Event::Resize(..)) if mouse_on => return TIMEOUT,
             Ok(Event::Key(key)) if key.kind != KeyEventKind::Release => {
                 if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
                     return CANCELLED;
+                }
+                if mouse_on {
+                    if let Some(code) = chord(key.code, key.modifiers) {
+                        return code;
+                    }
+                }
+                // Ctrl+letter is its control code, 1..=26. AltGr arrives as
+                // Ctrl+Alt and keeps the character it types.
+                if let KeyCode::Char(c) = key.code {
+                    if key.modifiers.contains(KeyModifiers::CONTROL)
+                        && !key.modifiers.contains(KeyModifiers::ALT)
+                        && c.is_ascii_alphabetic()
+                    {
+                        return i64::from(c.to_ascii_lowercase() as u8 - b'a') + 1;
+                    }
                 }
                 let code = match key.code {
                     KeyCode::Up => UP,
@@ -477,6 +671,11 @@ fn key_until(deadline: std::time::Instant) -> i64 {
                     KeyCode::Esc => ESCAPE,
                     KeyCode::Backspace => BACKSPACE,
                     KeyCode::Tab | KeyCode::BackTab => TAB,
+                    KeyCode::Home => HOME,
+                    KeyCode::End => END,
+                    KeyCode::PageUp => PAGE_UP,
+                    KeyCode::PageDown => PAGE_DOWN,
+                    KeyCode::Delete => DELETE,
                     KeyCode::Char(c) => i64::from(u32::from(c)),
                     _ => continue,
                 };
@@ -868,6 +1067,24 @@ impl Terminal {
     pub fn restore_cursor(&self) -> i64 {
         terminal_action(self.stream, 6)
     }
+    pub fn alternate_screen(&self) -> i64 {
+        terminal_action(self.stream, 7)
+    }
+    pub fn main_screen(&self) -> i64 {
+        terminal_action(self.stream, 8)
+    }
+    pub fn begin_frame(&self) -> i64 {
+        terminal_action(self.stream, 9)
+    }
+    pub fn end_frame(&self) -> i64 {
+        terminal_action(self.stream, 10)
+    }
+    pub fn enable_mouse(&self) -> i64 {
+        terminal_action(self.stream, 11)
+    }
+    pub fn disable_mouse(&self) -> i64 {
+        terminal_action(self.stream, 12)
+    }
     pub fn cursor_to(&self, row: i64, column: i64) -> i64 {
         terminal_cursor_to(self.stream, row, column)
     }
@@ -932,6 +1149,7 @@ mod tests {
         assert_eq!(clean("x\x1b[2J\r\n"), "x\\u{1b}[2J\\r\n");
         assert_eq!(sgr(1 | 8).unwrap(), "\x1b[0;1;4");
         assert_eq!(terminal_styled(1, "text", 256, -1, 0), BAD);
+        assert_eq!(terminal_styled(1, "", rgb_value(1, 2, 3), -1, 0), 0);
         assert_eq!(terminal_cursor_to(1, 0, 5), BAD);
     }
     #[test]

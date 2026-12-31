@@ -457,6 +457,10 @@ fn cstd(name: &str, args: &[Value], span: Span) -> Option<Result<Value, RuntimeE
             if !cwd.is_empty() {
                 cmd.current_dir(&cwd);
             }
+            // Piped children get a hidden console of their own: what they or
+            // their shells write to the console must not reach the caller's.
+            #[cfg(windows)]
+            std::os::windows::process::CommandExt::creation_flags(&mut cmd, 0x0800_0000);
             match cmd.spawn() {
                 Ok(mut child) => {
                     let stdout = child.stdout.take();

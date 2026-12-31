@@ -32,13 +32,16 @@ Run through `mikasa run --services main.mika`, explicit VM, or the Rust backend;
 | `is_tty(), supports_color()` | Actual TTY and color policy (NO_COLOR, TERM=dumb, CLICOLOR=0 respected). |
 | `width(), height()` | Native console rows/columns; 0 if redirected or unavailable. |
 | `write(text), write_line(text)` | Safe plain text, optionally newline; quotes control characters other than tab/newline. |
-| `styled(text,fg,bg,flags)` | ANSI 256-color foreground/background, -1 default, 0–255 palette. |
+| `styled(text,fg,bg,flags)` | Foreground/background: -1 default, 0–255 ANSI palette, or `0x1000000 + RRGGBB` for RGB. |
 | `rgb(text,r,g,b,flags)` | RGB foreground (0–255 channels). |
 | `clear(), clear_line(), reset()` | Clear display / current line or reset ANSI attributes. |
 | `cursor_to(row,column)` | Absolute position, one-based, 1–65535. |
 | `cursor_move(dx,dy)` | Relative signed movement, positive right/down; ±65535. |
 | `hide_cursor(), show_cursor()` | Cursor visibility. Pair changes explicitly. |
 | `save_cursor(), restore_cursor()` | Save / restore position where ANSI supported. |
+| `alternate_screen(), main_screen()` | Full-screen apps: switch to the alternate screen (no scrollback) and back. |
+| `begin_frame(), end_frame()` | Hold output and send it as one write; an unchanged frame is not sent. |
+| `enable_mouse(), disable_mouse()` | Mouse in `read_key`: `0x2000000 + kind*1000000 + row*1000 + column` (from 1); kind 1 move, 2 left, 3 right, 4 wheel up, 5 wheel down, 6 left release. |
 | `flush()` | Flush selected stream. |
 
 Style flags: 1 bold, 2 dim, 4 italic, 8 underline, 16 reverse, 32 strikethrough; combine by addition. Every styled write resets attributes at the end. RGB maps to the nearest available color on legacy Windows consoles. Cursor/clear operations are no-ops on pipes, dumb terminals and consoles without ANSI cursor support. A pipe never receives escape sequences; styled/rgb retain safe text. Text is limited to 64 KiB per write. Write/control methods return 0 on success or no-op, -1 invalid, -5 host I/O error, -9 length limit.
@@ -199,3 +202,7 @@ new value without changing the original. `Terminal.paint_line(text,style)`
 prints styled text followed by a newline. `Terminal.rule(width,style)`
 prints a 1–240-column ASCII hyphen rule. Invalid styles fail explicitly;
 redirected streams receive no ANSI escapes.
+
+`read_key` reports Ctrl+A..Ctrl+Z as 1..26 (Ctrl+C is -6).
+`Key` also names home, end, page_up, page_down and delete.
+While the mouse is enabled, `read_key` also reports F1..F24 as 0x110010+n and chords: a special key plus 0x200000 (Shift), 0x400000 (Alt), 0x800000 (Ctrl); Ctrl+Space is 0x800020, Ctrl+/ is 0x80002F Ctrl+Shift+letter is 0x200000+1..26 and Alt+letter is 0x400000 plus the lowercase letter.

@@ -32,13 +32,16 @@ Execute com `mikasa run --services main.mika`, VM explícita ou backend Rust; o 
 | `is_tty(), supports_color()` | Detecção real de TTY e política de cores (respeita NO_COLOR, TERM=dumb e CLICOLOR=0). |
 | `width(), height()` | Dimensões do console, 0 se redirecionado ou indisponível. |
 | `write(text), write_line(text)` | Texto seguro sem/com nova linha; escapa caracteres de controle exceto tab e newline. |
-| `styled(text,fg,bg,flags)` | Fundo/frente ANSI 256 cores; -1 padrão, 0–255 paleta. |
+| `styled(text,fg,bg,flags)` | Frente/fundo: -1 padrão, 0–255 paleta ANSI ou `0x1000000 + RRGGBB` para RGB. |
 | `rgb(text,r,g,b,flags)` | Cor RGB de frente, canais 0–255. |
 | `clear(), clear_line(), reset()` | Limpa tela/linha ou atributos ANSI. |
 | `cursor_to(row,column)` | Posição absoluta de 1 a 65535. |
 | `cursor_move(dx,dy)` | Movimentação relativa, positivo direita/baixo; ±65535. |
 | `hide_cursor(), show_cursor()` | Visibilidade do cursor. Restaure explicitamente. |
 | `save_cursor(), restore_cursor()` | Salva/restaura posição onde ANSI for suportado. |
+| `alternate_screen(), main_screen()` | Apps de tela cheia: entra na tela alternativa (sem rolagem) e volta. |
+| `begin_frame(), end_frame()` | Segura a saída e envia numa escrita só; um quadro igual não é reenviado. |
+| `enable_mouse(), disable_mouse()` | Mouse no `read_key`: `0x2000000 + tipo*1000000 + linha*1000 + coluna` (a partir de 1); tipo 1 movimento, 2 esquerdo, 3 direito, 4 roda acima, 5 roda abaixo, 6 soltar o botão esquerdo. |
 | `flush()` | Descarrega stream selecionado. |
 
 Flags: 1 negrito, 2 atenuado, 4 itálico, 8 sublinhado, 16 reverso, 32 riscado; combine por soma. Escritas estilizadas restauram atributos ao final. RGB é aproximado à cor disponível em consoles Windows legados. Operações de cursor/limpeza são no-op em pipes, terminal dumb e consoles sem suporte a cursor ANSI. Pipes nunca recebem sequências de escape; styled/rgb preservam texto seguro. Limite de 64 KiB por escrita. Escrita/controles retornam 0 em sucesso/no-op, -1 inválido, -5 I/O host e -9 limite.
@@ -198,3 +201,7 @@ cópia, sem modificar o estilo original. `Terminal.paint_line(text,style)`
 imprime texto estilizado seguido de uma quebra de linha.
 `Terminal.rule(width,style)` imprime uma linha ASCII de hífens de 1 a 240
 colunas. Estilos inválidos falham explicitamente; pipes não recebem ANSI.
+
+`read_key` entrega Ctrl+A..Ctrl+Z como 1..26 (Ctrl+C é -6).
+`Key` também nomeia home, end, page_up, page_down e delete.
+Com o mouse ligado, `read_key` também entrega F1..F24 como 0x110010+n e combinações: a tecla especial mais 0x200000 (Shift), 0x400000 (Alt), 0x800000 (Ctrl); Ctrl+Espaço é 0x800020, Ctrl+/ é 0x80002F Ctrl+Shift+letra é 0x200000+1..26 e Alt+letra é 0x400000 mais a letra minúscula.

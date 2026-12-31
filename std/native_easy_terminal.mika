@@ -107,6 +107,11 @@ class Key {
     static int escape() { return 1114118 }
     static int backspace() { return 1114119 }
     static int tab() { return 1114120 }
+    static int home() { return 1114121 }
+    static int end() { return 1114122 }
+    static int page_up() { return 1114123 }
+    static int page_down() { return 1114124 }
+    static int delete() { return 1114125 }
 }
 class Terminal {
     stream: int
@@ -127,6 +132,12 @@ class Terminal {
     int show_cursor() { return native_service(1106,self.stream,4,0,0) }
     int save_cursor() { return native_service(1106,self.stream,5,0,0) }
     int restore_cursor() { return native_service(1106,self.stream,6,0,0) }
+    int alternate_screen() { return native_service(1106,self.stream,7,0,0) }
+    int main_screen() { return native_service(1106,self.stream,8,0,0) }
+    int begin_frame() { return native_service(1106,self.stream,9,0,0) }
+    int end_frame() { return native_service(1106,self.stream,10,0,0) }
+    int enable_mouse() { return native_service(1106,self.stream,11,0,0) }
+    int disable_mouse() { return native_service(1106,self.stream,12,0,0) }
     int cursor_to(row: int,column: int) { return native_service(1107,self.stream,row,column,0) }
     int cursor_move(dx: int,dy: int) { return native_service(1108,self.stream,dx,dy,0) }
     int flush() { return native_service(1109,self.stream,0,0,0) }
