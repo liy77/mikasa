@@ -3996,6 +3996,18 @@ fn collect(
                     return Err(message);
                 }
             }
+            // A path can only mean a local file. Keeping it would turn every
+            // `alias.name` of this import into a value that fails at run time.
+            if names_local_file(module) {
+                return Err(format!(
+                    "import {module:?}: file not found next to {}",
+                    if base.as_os_str().is_empty() {
+                        Path::new(".").display()
+                    } else {
+                        base.display()
+                    }
+                ));
+            }
             // unknown module (e.g. Rust path in a signature) — preserve it.
             out.push(item);
         } else {
@@ -4009,6 +4021,15 @@ fn collect(
         }
     }
     Ok(None)
+}
+
+/// Whether an import spells a file of the project rather than a module name.
+fn names_local_file(module: &str) -> bool {
+    match Path::new(module).extension().and_then(|ext| ext.to_str()) {
+        Some(ext) if ext == "rs" || mikasa_syntax::ext::SOURCE_EXTS.contains(&ext) => true,
+        Some(_) => false,
+        None => module.starts_with("./") || module.starts_with("../"),
+    }
 }
 
 fn cargo_manifest(base: &Path, module: &str, visited: &mut Visited<'_>) -> Option<PathBuf> {

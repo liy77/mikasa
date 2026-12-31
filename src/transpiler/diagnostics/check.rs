@@ -409,6 +409,17 @@ fn check_import(
             return;
         }
     }
+    if is_missing_file(module, file) {
+        let (line, col) = lines.locate(span.start as usize);
+        diags.push(Diag {
+            severity: Severity::Error,
+            path: file.to_string(),
+            line,
+            col,
+            message: format!("import `{module}`: file not found"),
+        });
+        return;
+    }
     if is_known_module(module, file) {
         return;
     }
@@ -423,6 +434,28 @@ fn check_import(
              `.mika`/`.crs`/`.rs`, and not in properties.kson. Try `mikasa install {module}`."
         ),
     });
+}
+
+/// An import spelled as a file of the project that is not there; `run` and
+/// `build` refuse it.
+fn is_missing_file(module: &str, from_file: &str) -> bool {
+    let path = Path::new(module);
+    let spelled = match path.extension().and_then(|ext| ext.to_str()) {
+        Some(ext) => ext == "rs" || mikasa_syntax::ext::is_source(ext),
+        None => module.starts_with("./") || module.starts_with("../"),
+    };
+    if !spelled {
+        return false;
+    }
+    let at = Path::new(from_file)
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(path);
+    !at.is_file()
+        && !at.join("Cargo.toml").is_file()
+        && !["mika", "crs", "rs"]
+            .iter()
+            .any(|ext| at.with_extension(ext).is_file())
 }
 
 fn is_known_module(module: &str, from_file: &str) -> bool {
