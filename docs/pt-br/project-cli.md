@@ -162,9 +162,11 @@ Consulte [os três caminhos](../../README.md#choose-a-backend),
 [o guia de ferramentas do Astra](astra-dev-tools.md) e
 [os testes](../../tests/README.md).
 
+`mikasa build --services` gera um único executável que leva os serviços do host. `--dynamic` e `--strict` escolhem entre os compiladores nativos dinâmico e estático; veja [código nativo dinâmico](aot-stdlib-coverage.md#código-nativo-dinâmico).
+
 ## Funções de texto para entradas de terminal
 
-O módulo `mika` também oferece quatro funções puras no transpilador e na VM:
+O módulo `mika` também oferece quatro funções puras no transpilador, na VM e no AOT nativo:
 
 | Função | Resultado |
 | --- | --- |
@@ -173,7 +175,7 @@ O módulo `mika` também oferece quatro funções puras no transpilador e na VM:
 | `strip_prefix(text, prefix)` | Texto após remover um prefixo literal, ou `None`. |
 | `strip_suffix(text, suffix)` | Texto após remover um sufixo literal, ou `None`. |
 
-Não são chamadas aceitas no subconjunto AOT direto.
+Veja a [cobertura da biblioteca padrão no AOT nativo](aot-stdlib-coverage.md) para as demais funções de `@std`.
 
 ## Suporte no editor (mikasa-lsp)
 

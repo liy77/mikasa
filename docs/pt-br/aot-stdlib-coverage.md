@@ -12,6 +12,8 @@ traits, genéricos, ponteiros ou ABI arbitrários do Rust.
 - **AOT hospedado:** código de máquina PE/ELF real chama serviços limitados
   do host. Pode exigir broker, renderer ou dispositivo explícito, sem fallback
   silencioso para VM.
+- **AOT dinâmico:** programas que o compilador estático não compila viram código
+  x86-64 que compartilha o runtime da VM. Veja [código nativo dinâmico](#código-nativo-dinâmico).
 - **Linguagem / pendente:** use as construções existentes ou o perfil vinculado;
   um import não suportado não é simulado.
 
@@ -42,16 +44,34 @@ Estes imports nomeados são compilados no executável independente em Linux e Wi
 
 | Módulo | Funções independentes e limites |
 | --- | --- |
-| @std | `trim`, `split`, `split_words`, `join`, `to_int`. |
+| @std | Todas as funções de `std/cstd.mika`, por imports nomeados ou `import * from @std`: `trim`, `split`, `split_words`, `split_once`, `strip_prefix`, `strip_suffix`, `join`, `to_int`, `to_float`, `exists`, `is_file`, `is_dir`, `read_file`, `write_file`, `append_file`, `list_dir`, `env`, `args`, `now_ms`, `sleep_ms`, `exit`, `die`, `panic_if`, `readln`, `input`, `read_int`, `read_float`, `rand_int`, `which`, `run`, `proc_spawn`, `proc_write_line`, `proc_try_stdout`, `proc_try_stderr`, `proc_alive`, `proc_kill`. `read_file` e `write_file` encerram o programa quando o caminho não pode ser lido ou escrito. `list_dir` devolve os caminhos completos das entradas. `which` procura em `PATH` e, no Windows, em `PATHEXT`, e devolve `""` quando não há correspondência. Até 64 processos `proc_*` ficam abertos. Junto do gateway de serviços nativo, são recusadas as funções que precisam da linha de comando, do ambiente, da entrada padrão, de aleatoriedade, de processos, de `read_file` ou de `exit`. |
 | @url | `encode`, `encode_component`, `decode`, `query2`, `join`, conforme `std/url.mika`. A VM segue as mesmas regras. |
 | @crypto | `base64_encode`, `base64_decode`, `hex_encode`, `hex_decode` quando o import cita só essas funções. Entrada inválida devolve texto vazio. Hashes e HMAC continuam exigindo os serviços do host. |
 | @fs | `read`, `read_lines`, `write`, `append`, `exists`, `is_file`, `is_dir`, `mkdir`, `remove_file`, `remove_dir`, `copy`, `rename`, `size`, `list`. `read` aceita arquivos UTF-8 de até 16 MiB e encerra o programa com arquivos maiores ou links. Uma listagem comporta até 4.096 entradas. |
 | @json | `get`, `get_int`, `get_bool`, `has`, `len`, `minify`, `json_compact`, `json_raw` para documentos de até 256 KiB. A saída compacta ordena as chaves e mantém a grafia dos números. |
 | @grep, @awk, @jq, @fd, @du | As funções dos [módulos utilitários](astra-utilities.md), com os limites de JSON e de listagem acima. |
 
-`Vec<str>` aceita literais, índice, `for`, `push`, `pop().unwrap()`, `clear`, `truncate`, `len`, `is_empty`, `join`, `sorted`, `reversed`, `take`, `skip`, igualdade e impressão. Texto aceita `trim`, `trim_start`, `trim_end`, `to_lowercase`, `to_uppercase`, `contains`, `starts_with`, `ends_with`, `find`, `replace`, `slice`, `char_at`, `split`, `lines` e `chars`; `int` e `bool` aceitam `to_string()`. O `for` percorre os elementos presentes no início do laço. Métodos não recebem nem devolvem `Vec<str>`; use uma função. Outros usos de `Vec<str>` são recusados na compilação. Um caminho com byte NUL é tratado como inválido. O texto criado em execução divide um orçamento de 16 MiB por processo. JSON inválido, seletores inválidos e entradas ilegíveis em `@fd` ou `@du` imprimem o motivo e encerram o programa.
+O `for` percorre os elementos presentes no início do laço. Um caminho com byte NUL é tratado como inválido. O texto criado em execução divide um orçamento de 16 MiB por processo. JSON inválido, seletores inválidos e entradas ilegíveis em `@fd` ou `@du` imprimem o motivo e encerram o programa.
 
 Veja também [classes genéricas](mikasa-generics.md), [parâmetros Result](astra-result.md) e [argumentos de linha de comando no Windows](astra-native-streams.md).
+
+## Valores e métodos embutidos
+
+Quando os caminhos estabelecidos recusam um programa, o compilador tenta de novo e dá forma estática aos valores da VM. Programas aceitos antes mantêm exatamente a mesma saída. As verificações de `#[needs(...)]` continuam valendo, um programa recusado pelo verificador de posse por uso após movimentação, empréstimo conflitante ou alteração de vetor imutável continua recusado (um laço `for` não move o vetor), e o lock de fontes nativo não cobre essas formas.
+
+| Forma | Alcance no AOT nativo |
+| --- | --- |
+| Vetores | Elementos `int`, `bool`, `float`, `str`, tuplas, registros, enums, `Option`, `Result` e outros vetores, com índice, fatias, `for`, igualdade e impressão. Métodos: `len`, `count`, `is_empty`, `push`, `pop`, `first`, `last`, `clear`, `truncate`, `clone`, `iter`, `into_iter`, `copied`, `cloned`, `collect`, `next`, `rev`, `reversed`, `take`, `skip`, `sorted`, `sum`, `join`, `to_string`, `map`, `filter`, `for_each`, `any`, `all`, `find`, `reduce`, `map_put`, `map_get_or`, `map_has`. `sum` aceita números, e os métodos `map_*` aceitam pares de `int` ou `bool`. |
+| Texto e números | `len`, `count`, `is_empty`, `trim`, `trim_start`, `trim_end`, `to_lowercase`, `to_uppercase`, `contains`, `starts_with`, `ends_with`, `find`, `replace`, `slice`, `char_at`, `split`, `lines`, `chars`, `parse`, `clone`. `len` e `count` contam escalares Unicode. `parse` lê um `int`, ou um `float` quando o contexto ou um literal pede. `int` tem `abs` e `to_float`; todo valor tem `to_string`. |
+| `Option` e `Result` | Qualquer conteúdo, inclusive vetores e texto montado em execução: `is_some`, `is_none`, `is_ok`, `is_err`, `unwrap`, `expect`, `unwrap_or`, `unwrap_or_else`, `unwrap_or_default`, `ok`, `map`, `and_then`. Também `??`, `?`, `?.`, `if let`, `while let` e `guard let`. |
+| `match` | Literais, intervalos, alternativas, guardas, ligações e padrões aninhados de tuplas, enums, `Option` e `Result`. |
+| Tuplas, registros, enums | Tuplas e enums como valores, vetores e `Option` como campos, desestruturação, impressão e igualdade. |
+| Métodos | Implementações inerentes e de traits e classes, inclusive métodos que alteram o receptor ou recebem e devolvem vetores. |
+| Closures | Expandidas onde um adaptador ou uma chamada direta as usa. Uma função nomeada pode ocupar o lugar delas. |
+| Inferência | Parâmetros, resultados e vetores vazios sem tipo declarado. |
+| Caminhos `std::` | `std::fs::read_to_string`, `std::fs::write`, `std::env::var`, `std::env::args`, `std::path::Path::new`, `std::time::SystemTime::now`, `std::time::UNIX_EPOCH`, `std::time::Duration::from_millis`, `std::thread::sleep`, `std::process::exit`, `std::io::stdin().read_line`, `std::io::Write::flush`. |
+
+Estas formas continuam recusadas na compilação: parâmetros `&mut` de números, empréstimos locais, `f32`, atribuição a ligações imutáveis e combinações com contratos, invariantes, `unsafe`, tipos de efeito ou `Drop`. Um `parse` sem tipo de um texto conhecido só em execução lê um `int`; escreva `parse::<f64>()` para um `float`. Os [testes](../../crates/astra-vm/tests/native_values_cli.rs) comparam essas formas com a VM.
 
 ## Async, sincronização tipada e closures
 
@@ -69,9 +89,30 @@ Quando os caminhos estabelecidos recusam um programa em x86-64, o compilador ten
 
 Outros usos são recusados na compilação. Threads nativas não podem ser combinadas com arquivos, streams ou serviços do host no mesmo programa.
 
+## Código nativo dinâmico
+
+`mikasa run` e `mikasa build` tentam primeiro o compilador estático. Quando ele não consegue compilar um programa, um segundo compilador nativo traduz cada comando e expressão para código de máquina x86-64. O fluxo de controle, a aritmética inteira e as condições rodam direto nesse código. As demais operações chamam as mesmas funções de runtime que a VM usa, então resultados e erros de execução são iguais aos da VM. Contratos e invariantes continuam avaliados por esse runtime. Esse caminho funciona no Windows e no Linux x86-64, só para o sistema do computador atual.
+
+| Comando | Comportamento |
+| --- | --- |
+| `mikasa run ARQUIVO`, `mikasa build ARQUIVO` | Primeiro o compilador estático, depois o dinâmico. |
+| `--dynamic` | Só o compilador dinâmico. Aceita o que a VM aceita, inclusive `unsafe`, `@pqc` (só em `run`) e imports Rust compilados para WebAssembly. |
+| `--strict` ou `MIKASA_STRICT=1` | Só o compilador estático. |
+| `mikasa build --services ARQUIVO` | Um único executável que leva o host dos serviços. Um programa aceito pelo compilador estático mantém o código estático. |
+
+O modo padrão continua recusando erros antes de o programa começar: nomes e funções desconhecidos, quantidade errada de argumentos, tipos escalares incompatíveis, atribuição a variáveis imutáveis, funções duplicadas, campos de registro desconhecidos ou ausentes, variantes de enum desconhecidas, erros de posse e empréstimo, `break` fora de laço e programas sem ponto de entrada. Funções `Pure` e código `unsafe` também continuam recusados nesse modo, porque só o verificador estático prova `Pure`. Imports Rust, `@pqc` e `@http_guarded` mantêm as [autorizações explícitas](#programas-que-exigem-autorização-explícita). `mikasa check`, `--locked`, `--wsl`, as opções de autorização e builds para outro sistema usam só o compilador estático. Defina `MIKASA_DEBUG_VALUES=1` para ver qual caminho foi escolhido e por quê.
+
+Sem `--services`, o código dinâmico pode usar o que o código nativo independente faz sozinho, como as funções clássicas de `@std` e `@fs`, e chamadas de biblioteca que calculam em memória. `--no-services` desliga também essas chamadas. Acesso à rede, inclusive `@http_legacy` e `@net_legacy`, e os demais serviços do host exigem `--services`.
+
+Um executável gerado assim contém o runtime do Mikasa, copiado de `mikasa-rt` ao lado de `mikasa` quando ele existe, e tem aproximadamente o tamanho desse runtime. No Windows, o código fica em uma seção `.mika` executável e somente leitura. Os dados do programa vêm depois da última seção, e um resumo SHA-256 detecta corrupção. Os [testes](../../tests/dynamic_native_cli.rs) cobrem os dois modos.
+
+## Executáveis do Windows
+
+Os executáveis do compilador estático são imagens PE32+ com o cabeçalho `MZ` e o stub do MS-DOS, uma tabela de desenrolamento de pilha para depuradores, informações de versão, um manifesto de aplicativo e uma soma de verificação válida. `mikasa build --gui` marca o executável como aplicativo do Windows que não abre console.
+
 ## Cobertura dos exemplos
 
-[aot_coverage.py](../../scripts/benchmarks/aot_coverage.py) roda `mikasa build` em cada `examples/**/*.mika` que declara `func main`, sem executá-lo, e agrupa as recusas.
+[aot_coverage.py](../../scripts/benchmarks/aot_coverage.py) roda `mikasa build` em cada `examples/**/*.mika` que declara `func main`, sem executá-lo, e agrupa as recusas. Ele define `MIKASA_STRICT=1` para medir o compilador estático; `--allow-dynamic` mede o modo padrão.
 
 ```sh
 python3 scripts/benchmarks/aot_coverage.py --mikasa target/release/mikasa --output coverage.json

@@ -6,6 +6,9 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- Dynamic native AOT: `mikasa run` and `mikasa build` compile programs the static compiler cannot handle into x86-64 code that shares the VM runtime. `--dynamic` forces it and `--strict` (or `MIKASA_STRICT=1`) disables it. `mikasa build --services` writes a self-contained executable with its host services. See [dynamic native code](docs/en/aot-stdlib-coverage.md#dynamic-native-code).
+- Direct AOT accepts every function of classic `@std`, including `is_dir`, `list_dir`, `env`, `readln` and `proc_spawn`, and the value forms of the VM: vectors of any element, `Option` and `Result` methods, `match` patterns, tuples, methods, closures and `std::` paths. See [values and builtin methods](docs/en/aot-stdlib-coverage.md#values-and-builtin-methods).
+- Windows executables carry the MS-DOS header and stub, an unwind table, version information, an application manifest and a checksum. `mikasa build --gui` works with the native backend.
 - `mui-syntax` style readers for renderers that run every frame: `prop`, `f32_value`, `dim_value`, `color_value`, `eval_dim_value` and the borrowing `string_ref`, `enum_ref` and `keyword` avoid repeated lookups and allocations. `eval_dim_mixed` evaluates dimensions that combine window metrics, signals and conditions. See [style evaluation](crates/mui-syntax/README.md#style-evaluation).
 - `scripts/benchmarks/threads/compare.py` compares two `astra` builds on thread, synchronization and code generation fixtures. See [measured speedup](docs/en/concurrency.md#measured-speedup).
 - Releases ship `mikasa-tools`, the standalone `grep`, `awk`, `sed`, `jq`, `fd` and `du` executable. `scripts/bench_native_cli.py --mikasa-tools` measures it.

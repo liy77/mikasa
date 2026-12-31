@@ -304,15 +304,14 @@ func main() {
 #[test]
 fn text_vectors_and_helpers_stay_sealed() {
     let p = Project::new();
-    for method in [
-        "func str first(v: Vec<str>) { return v[0] }\n}\nfunc main() { println(S::first([4096])) }",
-        "func Vec<str> names() { return [\"a\"] }\n}\nfunc main() { println(S::names()[0]) }",
-    ] {
-        let message = p.refused(&format!(
-            "import {{ trim }} from @std\nstruct S {{ n: int }}\nimpl S {{\n{method}"
-        ));
-        assert!(message.contains("Vec<str>"), "{message}");
-    }
+    p.same(
+        "import { trim } from @std\nstruct S { n: int }\nimpl S {\nfunc Vec<str> names() { return [\"a\"] }\n}\nfunc main() { println(S::names()[0]) }",
+        "a\n",
+    );
+    let message = p.refused(
+        "import { trim } from @std\nstruct S { n: int }\nimpl S {\nfunc str first(v: Vec<str>) { return v[0] }\n}\nfunc main() { println(S::first([4096])) }",
+    );
+    assert!(message.contains("Vec<str>"), "{message}");
     let hijack = "import { parse } from @csv_text\nfunc str __mk_int_text(v: int) { return \"hijacked\" }\nfunc main() { println((7).to_string()) }";
     if p.build(hijack).status.success() {
         assert_eq!(p.run(hijack), "7\n");

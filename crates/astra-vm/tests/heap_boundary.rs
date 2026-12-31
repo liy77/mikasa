@@ -137,7 +137,6 @@ func transfer2(a: Vec<int>, b: Vec<int>) { println(a[0], b[0]) }
             "required element type",
         ),
         ("v: int = source()", "non-vector type"),
-        ("println(source())", "cannot escape"),
         (
             "v: Vec<bool> = [true]; other = send(v)",
             "same element type",
@@ -153,6 +152,11 @@ func transfer2(a: Vec<int>, b: Vec<int>) { println(a[0], b[0]) }
             assert!(out.stdout.is_empty(), "{body}");
         }
     }
+    // Printing a vector shows its elements in native code.
+    let input = Scratch::new(&format!("{helpers}\nfunc main() {{ println(source()) }}"));
+    let out = astra(&["run", "--owned"], &input.0);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cannot escape"));
+    ok(astra(OWNERSHIP_CHECKS[0], &input.0));
 }
 
 #[test]
@@ -226,10 +230,6 @@ func int together(a: &Vec<int>, b: &Vec<int>) { return a[0] + b[0] }
             "while borrowed",
         ),
         (
-            "func main() { v: Vec<int> = [1]; println(read([1], 0)) }",
-            "needs &owner",
-        ),
-        (
             "func main() { v: Vec<bool> = [true]; println(read(&v, 0)) }",
             "same element type",
         ),
@@ -262,6 +262,13 @@ func int together(a: &Vec<int>, b: &Vec<int>) { return a[0] + b[0] }
             assert!(out.stdout.is_empty(), "{body}");
         }
     }
+    // Native code lends a temporary vector to a shared parameter.
+    let source = Scratch::new(&format!(
+        "{definitions}\nfunc main() {{ println(read([1], 0)) }}"
+    ));
+    let out = astra(&["run", "--owned"], &source.0);
+    assert!(String::from_utf8_lossy(&out.stderr).contains("needs &owner"));
+    ok(astra(OWNERSHIP_CHECKS[0], &source.0));
 }
 
 #[test]

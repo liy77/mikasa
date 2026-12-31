@@ -134,12 +134,23 @@ func main() { m: HashMap<int,int> = hashmap_int_new::<int>(0); next = hashmap_in
 
 #[test]
 fn invalid_iterator_lane_is_rejected_without_erasing_type() {
+    let text = Fixture::new(
+        r#"
+import { iterator_new, iterator_remaining } from @generic_collections
+func main() {
+    values:Vec<string> = ["a", "b"]
+    cursor = iterator_new::<string>(&values,"")
+    println(iterator_remaining::<string>(&cursor))
+}
+"#,
+    );
+    output(text.astra(&["check", "main.mika", "--native", "--target", "linux-x86_64"]));
     let bad = Fixture::new(
         r#"
 import { iterator_new } from @generic_collections
 func main() {
     values:Vec<string> = ["a"]
-    cursor = iterator_new::<string>(&values,"")
+    cursor = iterator_new::<string>(&values,1)
 }
 "#,
     );

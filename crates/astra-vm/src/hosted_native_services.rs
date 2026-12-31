@@ -484,7 +484,7 @@ pub(crate) fn run_image(
 
 // Pure library calls use the same implementation as VM and JIT. Granting
 // them must never grant process, filesystem, network, FFI or UI access.
-fn local_operation(op: i64) -> bool {
+pub(crate) fn local_operation(op: i64) -> bool {
     // Restrict data operations to in-memory buffers. 529 and 530 open files.
     matches!(
         op,

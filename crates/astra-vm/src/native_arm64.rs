@@ -32,7 +32,11 @@ use mikasa_syntax::{
 };
 
 /// The support library every object of this backend is linked with.
-pub const RUNTIME: &str = include_str!("../runtime/mikasa_aot_rt.c");
+pub const RUNTIME: &str = concat!(
+    include_str!("../runtime/mikasa_aot_rt.c"),
+    "\n#define HOST_LIBC\n",
+    include_str!("../runtime/mikasa_host.c")
+);
 
 pub const TARGETS: [&str; 8] = [
     "ios-arm64",
@@ -1035,6 +1039,10 @@ impl<'a> Compiler<'a> {
                 self.expr(&args[0])?;
                 self.cast(args[0].ty, ty);
             }
+            NativeOp::FloatMethod("int_abs") => {
+                self.expr(&args[0])?;
+                self.m.call_symbol("mikasa_rt_int_abs");
+            }
             NativeOp::FloatMethod(name) => {
                 self.expr(&args[0])?;
                 let narrow = args[0].ty == Ty::Float32;
@@ -1108,6 +1116,8 @@ impl<'a> Compiler<'a> {
                     NATIVE_FS_NAMES_LEN => "mikasa_rt_fs_names_len",
                     NATIVE_FS_NAMES_GET => "mikasa_rt_fs_names_get",
                     crate::native_contract::NATIVE_FS_OP => "mikasa_rt_fs_op",
+                    crate::native_contract::NATIVE_HOST_OP => "mikasa_rt_host_op",
+                    crate::native_contract::NATIVE_HOST_TEXT => "mikasa_rt_host_text",
                     name => {
                         let Some(clock) = crate::native_time::TimeOp::from_private(name) else {
                             return Err(format!(

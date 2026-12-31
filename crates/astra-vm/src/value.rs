@@ -15,6 +15,8 @@ pub struct ClosureData {
     pub params: Vec<String>,
     pub body: Expr,
     pub env: Rc<RefCell<Env>>,
+    /// The machine code that replaces `body`.
+    pub code: Option<usize>,
 }
 
 #[derive(Debug, Clone)]

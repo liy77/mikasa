@@ -14,6 +14,7 @@ mod atomic;
 mod float;
 mod image;
 mod output;
+pub(crate) mod pe;
 mod runtime;
 mod scopes;
 mod statics;
@@ -265,6 +266,7 @@ impl<'ast> Compiler<'ast> {
             self.code.call(self.entries[main.0]);
         }
         self.code.ret();
+        self.code.end_frame();
         self.code.frame_size(patch, self.frame.peak);
         for i in 0..self.layout.functions.len() {
             let def = &self.layout.functions[i];
@@ -274,6 +276,7 @@ impl<'ast> Compiler<'ast> {
             self.scope = self.scopes.open(self.code.len(), Some(i));
             self.function(self.entries[i], params, body, arg_start, result)
                 .map_err(|e| format!("in `{name}`: {e}"))?;
+            self.code.end_frame();
             self.scopes.close(self.scope, self.code.len());
         }
         let writers =
@@ -282,6 +285,11 @@ impl<'ast> Compiler<'ast> {
         if require_service && !self.rt.has_service() {
             return Err(
                 "source does not use the native service gateway; use astra native instead".into(),
+            );
+        }
+        if self.rt.has_host() && self.rt.has_service() {
+            return Err(
+                "`@std` host operations cannot coexist with the native service gateway".into(),
             );
         }
         if let Some(threads) = &self.threads {
@@ -937,6 +945,21 @@ impl<'ast> Compiler<'ast> {
                     optional: false,
                 } = &callee.kind
                 {
+                    if field == "abs" && args.is_empty() {
+                        let ty = self.expr(base)?;
+                        if ty == Ty::Int {
+                            return self.float_method(ty, "int_abs");
+                        }
+                        return self.float_method(ty, field);
+                    }
+                    if field == "to_float" && args.is_empty() {
+                        let ty = self.expr(base)?;
+                        if ty != Ty::Int {
+                            return Err("to_float requires an int receiver".into());
+                        }
+                        self.float_cast(Ty::Int, Ty::JitFloat)?;
+                        return Ok(Ty::JitFloat);
+                    }
                     if crate::native_ir::is_float_method(field) && args.is_empty() {
                         let ty = self.expr(base)?;
                         return self.float_method(ty, field);
@@ -1083,6 +1106,20 @@ impl<'ast> Compiler<'ast> {
                                 Ty::Str
                             }
                         });
+                    }
+                    crate::native_contract::NATIVE_HOST_OP => {
+                        let entry = self.rt.host_entry(&mut self.code, false)?;
+                        return self.call_fn(name, entry, 4, Ty::Int, args, |_, index| {
+                            if index == 3 {
+                                Ty::Str
+                            } else {
+                                Ty::Int
+                            }
+                        });
+                    }
+                    crate::native_contract::NATIVE_HOST_TEXT => {
+                        let entry = self.rt.host_entry(&mut self.code, true)?;
+                        return self.call_fn(name, entry, 0, Ty::Str, args, |_, _| Ty::Int);
                     }
                     NATIVE_FS_NAMES_GET => {
                         let entry = self.rt.fs_entry(&mut self.code, runtime::FsOp::NamesGet);

@@ -23,7 +23,211 @@ fn option_payload_name() -> String {
     )
 }
 
+/// Only the classes and methods, for the lowering of values.
+pub(super) fn lower_methods(program: &mut Program) -> Check<HashSet<String>> {
+    // Every receiver has a known type here, so the methods a trait
+    // implementation declares dispatch like inherent ones.
+    for item in &mut program.items {
+        if let Item::Impl { trait_name, .. } = item {
+            if trait_name.as_deref() != Some("Drop") {
+                *trait_name = None;
+            }
+        }
+    }
+    let mut writebacks = writebacks(program);
+    let mut classes = HashSet::new();
+    // (owner, method, methods called on parts of `self`)
+    let mut calls: Vec<(String, String, Vec<String>)> = Vec::new();
+    let mut note = |owner: &str, method: &str, body: &Block, writebacks: &mut HashSet<String>| {
+        let (direct, called) = changes_inside_self(body);
+        if direct {
+            writebacks.insert(format!("{owner}_{method}"));
+        }
+        calls.push((owner.to_owned(), method.to_owned(), called));
+    };
+    for item in &program.items {
+        match item {
+            Item::Class { name, members, .. } => {
+                classes.insert(name.clone());
+                for member in members {
+                    if let ClassMember::Method {
+                        name: method, body, ..
+                    } = member
+                    {
+                        note(name, method, body, &mut writebacks);
+                    }
+                }
+            }
+            Item::Impl { target, items, .. } => {
+                for method in items {
+                    if let Item::Function {
+                        name, params, body, ..
+                    } = method
+                    {
+                        if params.iter().any(|param| param.name == "self") {
+                            note(target, name, body, &mut writebacks);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    // A method that calls a mutating one on a part of `self` mutates too.
+    loop {
+        let before = writebacks.len();
+        for (owner, method, called) in &calls {
+            let follows = called.iter().any(|c| {
+                let own = c.strip_prefix('.');
+                match own {
+                    Some(c) => writebacks.contains(&format!("{owner}_{c}")),
+                    None => calls
+                        .iter()
+                        .any(|(o, m, _)| m == c && writebacks.contains(&format!("{o}_{m}"))),
+                }
+            });
+            if follows {
+                writebacks.insert(format!("{owner}_{method}"));
+            }
+        }
+        if writebacks.len() == before {
+            break;
+        }
+    }
+    wrap_top_level(program);
+    lower_classes(program)?;
+    lower_impls(program)?;
+    for item in &mut program.items {
+        let Item::Function {
+            name,
+            body,
+            return_type,
+            ..
+        } = item
+        else {
+            continue;
+        };
+        if return_type.is_none() && writebacks.contains(name) && !returns_anything(body) {
+            *return_type = Some(Type::Unit);
+        }
+        let made = name
+            .strip_suffix("_new")
+            .is_some_and(|class| classes.contains(class));
+        if made {
+            // Constructors of derived classes start from a blank record too.
+            let _ = super::ast_walk::each_stmt_mut(body, &mut |s| {
+                if let Stmt::Let {
+                    name,
+                    value:
+                        Some(Expr {
+                            kind: E::StructLit { fields, .. },
+                            ..
+                        }),
+                    ..
+                } = s
+                {
+                    if name.starts_with("__mika_") {
+                        for (_, value) in fields {
+                            if matches!(value.kind, E::Literal(_)) {
+                                value.kind = E::Ident(super::values::BLANK.into());
+                            }
+                        }
+                    }
+                }
+                Ok(())
+            });
+        }
+        if let (
+            true,
+            Some(Stmt::Let {
+                value:
+                    Some(Expr {
+                        kind: E::StructLit { fields, .. },
+                        ..
+                    }),
+                ..
+            }),
+        ) = (made, body.stmts.first_mut())
+        {
+            for (_, value) in fields {
+                value.kind = E::Ident(super::values::BLANK.into());
+            }
+        }
+    }
+    Ok(writebacks)
+}
+
+fn returns_anything(body: &Block) -> bool {
+    let mut found = body.tail.is_some();
+    let _ = super::ast_walk::each_stmt_mut(&mut body.clone(), &mut |s| {
+        found |= matches!(s, Stmt::Return { value: Some(_), .. });
+        Ok(())
+    });
+    found
+}
+
+/// Changes to `self` that [`body_assigns_self`] does not see: elements,
+/// increments, mutating calls and assignments inside `match`. Also the
+/// other methods called on `self` (with a leading dot) or on its parts.
+fn changes_inside_self(body: &Block) -> (bool, Vec<String>) {
+    fn rooted(e: &Expr) -> bool {
+        match &e.kind {
+            E::Ident(name) => name == "self",
+            E::Member { base, .. } | E::Index { base, .. } => rooted(base),
+            _ => false,
+        }
+    }
+    let mut found = false;
+    let mut called = Vec::new();
+    let mut copy = body.clone();
+    let _ = super::ast_walk::rewrite_block(&mut copy, &mut |e| {
+        match &e.kind {
+            E::Assign { target, .. } => found |= rooted(target),
+            E::Unary {
+                op: mikasa_syntax::expr::UnOp::RefMut,
+                expr,
+            } => found |= rooted(expr),
+            E::Call { callee, .. } => {
+                if let E::Member { base, field, .. } = &callee.kind {
+                    if rooted(base) {
+                        match field.as_str() {
+                            "push" | "pop" | "next" | "clear" | "truncate" | "map_put" => {
+                                found = true
+                            }
+                            m if matches!(base.kind, E::Ident(_)) => called.push(format!(".{m}")),
+                            m => called.push(m.to_owned()),
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    });
+    let _ = super::ast_walk::each_stmt_mut(&mut copy, &mut |s| {
+        found |= matches!(s, Stmt::IncDec { target, .. } if rooted(target));
+        Ok(())
+    });
+    (found, called)
+}
+
 pub(super) fn lower(program: &mut Program) -> Check<HashSet<String>> {
+    let mut writebacks = writebacks(program);
+    program.items.retain(|item| match item {
+        Item::Import {
+            kind: mikasa_syntax::program::ImportKind::Items(names),
+            path,
+            ..
+        } if path == super::values::WRITEBACKS => {
+            writebacks.extend(names.iter().cloned());
+            false
+        }
+        _ => true,
+    });
+    methods_and_forms(program, writebacks)
+}
+
+fn writebacks(program: &Program) -> HashSet<String> {
     // Record actual mutating methods before rewriting their signatures.
     // An ordinary method returning a new record is not a writeback.
     let mut writebacks = HashSet::new();
@@ -66,6 +270,10 @@ pub(super) fn lower(program: &mut Program) -> Check<HashSet<String>> {
             _ => {}
         }
     }
+    writebacks
+}
+
+fn methods_and_forms(program: &mut Program, writebacks: HashSet<String>) -> Check<HashSet<String>> {
     wrap_top_level(program);
     lower_classes(program)?;
     lower_impls(program)?;

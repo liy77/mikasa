@@ -245,6 +245,19 @@ impl<'ast> Compiler<'ast> {
     }
 
     pub(super) fn float_method(&mut self, ty: Ty, name: &str) -> NativeResult<Ty> {
+        if name == "int_abs" {
+            if ty != Ty::Int {
+                return Err("abs requires an int, f32 or f64 receiver".into());
+            }
+            // i64::MIN has no positive counterpart.
+            let done = self.code.label();
+            self.code.emit(&[0x48, 0x85, 0xc0]); // test rax,rax
+            self.code.branch(Cond::GreaterEqual, done);
+            self.code.emit(&[0x48, 0xf7, 0xd8]); // neg rax
+            self.code.branch(Cond::Overflow, self.rt.arithmetic_error);
+            self.code.bind(done);
+            return Ok(Ty::Int);
+        }
         if !ty.is_float() {
             return Err(format!("{name} requires an f32 or f64 receiver"));
         }

@@ -87,6 +87,8 @@ fn encode_lane(ty: &Type, value: Expr, span: Span) -> Expr {
     } else if *ty == Type::Str {
         // Only reached when `lower` admitted text lanes for direct codegen.
         super::ast_walk::call(super::NATIVE_TEXT_PACK, vec![value], span)
+    } else if *ty == Type::Float {
+        super::ast_walk::call("native_math_to_bits64", vec![value], span)
     } else {
         value
     }
@@ -95,6 +97,7 @@ fn decode_lane(ty: &Type, loaded: Expr, span: Span) -> Expr {
     match ty {
         Type::Bool => super::ast_walk::binary(BinOp::Ne, loaded, lit(Literal::Int(0), span), span),
         Type::Str => super::ast_walk::call(super::NATIVE_TEXT_UNPACK, vec![loaded], span),
+        Type::Float => super::ast_walk::call("native_math_from_bits64", vec![loaded], span),
         _ => loaded,
     }
 }
@@ -103,6 +106,7 @@ fn empty_lane(ty: &Type, span: Span) -> Expr {
     match ty {
         Type::Bool => lit(Literal::Bool(false), span),
         Type::Str => super::ast_walk::text("", span),
+        Type::Float => lit(Literal::Float(0.0), span),
         _ => lit(Literal::Int(0), span),
     }
 }
@@ -416,7 +420,13 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
                         let t = tail.strip_suffix(')').map(expr::type_from_source);
                         if !matches!(
                             t,
-                            Some(Type::Int | Type::Bool | Type::Str | Type::Named(_, _)) | None
+                            Some(
+                                Type::Int
+                                    | Type::Bool
+                                    | Type::Str
+                                    | Type::Float
+                                    | Type::Named(_, _),
+                            ) | None
                         ) {
                             return Err(error(
                                 *span,
@@ -459,12 +469,6 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
     for (name, span) in &declarations {
         let mut lanes = vec![];
         flatten(name, &defs, &mut vec![], &mut lanes, *span)?;
-        if matches!(defs.get(name), Some(Def::Sum(_))) && lanes.contains(&Type::Float) {
-            return Err(error(
-                *span,
-                "floating record fields cannot enter a checked packed enum",
-            ));
-        }
         layouts.insert(name.clone(), lanes);
     }
     let mut signatures = HashMap::new();
@@ -528,9 +532,6 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
                     ));
                 }
                 if let Some(result) = &returns {
-                    if layouts[result].contains(&Type::Float) {
-                        return Err(error(body.span, "packed record returns with f64 fields are not supported; keep the record local or pass it by value"));
-                    }
                     if !native_text && layouts[result].contains(&Type::Str) {
                         return Err(error(
                             body.span,

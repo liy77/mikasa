@@ -125,10 +125,6 @@ fn nested_child_escape_wrong_type_and_use_after_move_are_rejected() {
             &["element type", "different", "Vec<int>"],
         ),
         (
-            "child: Vec<int> = [1]; grid.push(child); escaped = grid[0]; println(escaped[0])",
-            &["escape", "cannot be copied", "child"],
-        ),
-        (
             "child: Vec<int> = [1]; grid.push(child); loan = &grid[0]; drop(grid); println(loan[0])",
             &["borrow", "loan", "cannot be copied"],
         ),
@@ -141,6 +137,15 @@ fn nested_child_escape_wrong_type_and_use_after_move_are_rejected() {
             meaning,
         );
     }
+    // Native code reads a child as a copy of its own.
+    let program = Program::new(
+        "func main() {\n mut grid: Vec<Vec<int>> = Vec::new(); child: Vec<int> = [1]; grid.push(child); escaped = grid[0]; println(escaped[0])\n}",
+    );
+    rejected(
+        program.astra(&["run", "--owned"]),
+        &["escape", "cannot be copied", "child"],
+    );
+    ok(program.astra(&["check", "--native", "--target", "linux-x86_64"]));
 }
 
 #[test]

@@ -58,7 +58,13 @@ pub(super) struct Files {
     names_len: Label,
     names_get: Label,
     classic: Option<Label>,
+    /// Entries of the `@std` host operations and the copy of their text.
+    shell: Option<[Label; 3]>,
 }
+
+/// Slot after the filesystem state; see `host_entry` in runtime/mikasa_host.c.
+const SHELL: u32 = (DATA_SIZE + 15) & !15;
+const SHELL_SIZE: u32 = 48;
 
 impl Files {
     /// Every entry of the file runtime.
@@ -73,6 +79,9 @@ impl Files {
             self.names_get,
         ];
         all.extend(self.classic);
+        if let Some([op, text, _]) = self.shell {
+            all.extend([op, text]);
+        }
         all
     }
 
@@ -88,16 +97,79 @@ impl Files {
             names_len: c.label(),
             names_get: c.label(),
             classic: None,
+            shell: None,
         }
     }
 
     pub fn data(&self) -> (Label, u32) {
-        (self.data, DATA_SIZE)
+        let size = if self.shell.is_some() {
+            SHELL + SHELL_SIZE
+        } else {
+            DATA_SIZE
+        };
+        (self.data, size)
+    }
+
+    pub fn host(&mut self, c: &mut Code, cut: Label, text: bool) -> Label {
+        self.shell
+            .get_or_insert_with(|| [c.label(), c.label(), cut])[usize::from(text)]
+    }
+
+    pub fn host_slot(&self) -> Option<(Label, u32)> {
+        self.shell.map(|_| (self.data, SHELL))
+    }
+
+    fn emit_shell(&self, c: &mut Code, rt: &Runtime, [op, text, cut]: [Label; 3]) {
+        let slot = |c: &mut Code| {
+            c.emit(&[0x48, 0x8d, 0x3d]); // lea rdi,[rip+data]
+            c.relative(self.data);
+            c.emit(&[0x48, 0x81, 0xc7]); // add rdi,SHELL
+            c.emit(&SHELL.to_le_bytes());
+        };
+        let block = c.label();
+        c.bind(op);
+        slot(c);
+        if rt.target == Target::WindowsX64 {
+            for (import, at) in [(super::WIN_LOAD_LIBRARY, 24), (super::WIN_GET_PROC, 32)] {
+                c.emit(&[0x48, 0x8b, 0x05]); // mov rax,[rip+import]
+                c.relative(rt.imports[import]);
+                c.emit(&[0x48, 0x89, 0x47, at]); // mov [rdi+at],rax
+            }
+        }
+        c.emit(&[0x4c, 0x89, 0xc6]); // mov rsi,r8
+        c.jump(block);
+
+        let empty = c.label();
+        c.bind(text);
+        slot(c);
+        c.emit(&[0x48, 0x8b, 0x47, 16, 0x48, 0x85, 0xc0]); // mov rax,[rdi+16]; test rax,rax
+        c.branch(Cond::Equal, empty);
+        // cut(record, 0, length) through descending argument slots.
+        c.emit(&[0x8b, 0x08, 0x50, 0x49, 0x89, 0xe0]); // mov ecx,[rax]; push rax; mov r8,rsp
+        c.emit(&[0x6a, 0, 0x51]); // push 0; push rcx
+        c.call(cut);
+        c.emit(&[0x48, 0x83, 0xc4, 24, 0xc3]);
+        c.bind(empty);
+        c.string("");
+        c.emit(&[0xc3]);
+
+        c.bind(block);
+        c.emit(match rt.target {
+            Target::LinuxX64 => &super::host_code::LINUX,
+            Target::WindowsX64 => &super::host_code::WINDOWS,
+        });
     }
 
     pub fn windows_imports(&self) -> u64 {
-        self.classic
-            .map_or(0, |_| super::os_ext_code::FS_WINDOWS_IMPORTS)
+        let shell = if self.shell.is_some() {
+            1 << super::WIN_LOAD_LIBRARY | 1 << super::WIN_GET_PROC
+        } else {
+            0
+        };
+        shell
+            | self
+                .classic
+                .map_or(0, |_| super::os_ext_code::FS_WINDOWS_IMPORTS)
     }
 
     pub fn entry(&mut self, c: &mut Code, op: FsOp) -> Label {
@@ -137,6 +209,9 @@ impl Files {
                 Target::LinuxX64 => super::os_ext_code::fs_linux(c, self.data),
                 Target::WindowsX64 => super::os_ext_code::fs_windows(c, rt, self.data),
             }
+        }
+        if let Some(shell) = self.shell {
+            self.emit_shell(c, rt, shell);
         }
     }
 

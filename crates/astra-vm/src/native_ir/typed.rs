@@ -835,6 +835,32 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                     optional: false,
                 } = &callee.kind
                 {
+                    if field == "abs" && args.is_empty() && !self.layout.is_jit() {
+                        let value = self.expr(base)?;
+                        if value.ty == T::Int {
+                            return Ok(Expr {
+                                ty: T::Int,
+                                kind: N::NativeText(NativeOp::FloatMethod("int_abs"), vec![value]),
+                            });
+                        }
+                        if !value.ty.is_float() {
+                            return Err("abs requires an int, f32 or f64 receiver".into());
+                        }
+                        return Ok(Expr {
+                            ty: value.ty,
+                            kind: N::NativeText(NativeOp::FloatMethod("abs"), vec![value]),
+                        });
+                    }
+                    if field == "to_float" && args.is_empty() && !self.layout.is_jit() {
+                        let value = self.expr(base)?;
+                        if value.ty != T::Int {
+                            return Err("to_float requires an int receiver".into());
+                        }
+                        return Ok(Expr {
+                            ty: T::JitFloat,
+                            kind: N::NativeText(NativeOp::Cast, vec![value]),
+                        });
+                    }
                     if super::is_float_method(field) && args.is_empty() && !self.layout.is_jit() {
                         let value = self.expr(base)?;
                         if !value.ty.is_float() {
@@ -944,6 +970,10 @@ impl<'layout, 'ast> Lower<'layout, 'ast> {
                         NATIVE_FS_WRITE => Some((&[T::Str, T::Str], T::Int)),
                         NATIVE_FS_NAMES_LEN => Some((&[T::Int], T::Int)),
                         NATIVE_FS_NAMES_GET => Some((&[T::Int, T::Int], T::Str)),
+                        crate::native_contract::NATIVE_HOST_OP => {
+                            Some((&[T::Int, T::Int, T::Int, T::Str], T::Int))
+                        }
+                        crate::native_contract::NATIVE_HOST_TEXT => Some((&[], T::Str)),
                         crate::native_contract::NATIVE_FS_OP => {
                             Some((&[T::Int, T::Str, T::Str], T::Int))
                         }

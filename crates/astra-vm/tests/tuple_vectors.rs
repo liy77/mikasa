@@ -92,7 +92,6 @@ fn invalid_tuple_types_owners_and_indices_are_rejected() {
     for (body, reason) in [
         ("rows: Vec<(int,bool)> = [(0, true)]; leak: Vec<int> = rows", "row type"),
         ("rows: Vec<(int,bool)> = [(0, true)]; println(rows[0].2)", "only fields"),
-        ("rows: Vec<(int,bool)> = [(0, true)]; println(rows[0])", "element field"),
         ("mut rows: Vec<(int,bool)> = [(0, true)]; next = rows; println(rows.len())", "moved"),
         ("mut rows: Vec<(int,bool)> = [(0, true)]; read = &rows; rows.push((1, true)); println(read[0].0)", "borrowed"),
         ("mut rows: Vec<(int,bool)> = [(0, true)]; rows.push(({ rows.pop(); 1 }, true))", "operands"),
@@ -101,6 +100,10 @@ fn invalid_tuple_types_owners_and_indices_are_rejected() {
         let fixture = Program::new(&format!("func main() {{\n{body}\n}}"));
         rejected(fixture.astra(&["check", "--native", "--target", "linux-x86_64"]), reason);
     }
+    // Native code prints a whole row.
+    let row =
+        Program::new("func main() {\nrows: Vec<(int,bool)> = [(0, true)]; println(rows[0])\n}");
+    ok(row.astra(&["check", "--native", "--target", "linux-x86_64"]));
 
     let out_of_range = Program::new("func main() {\n rows: Vec<(int,bool)> = [(0, true)]\n println(rows[9223372036854775807].1)\n}");
     rejected(

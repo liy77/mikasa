@@ -308,7 +308,11 @@ func main() {
 }
 
 #[test]
-fn native_string_results_reject_unbounded_err_payloads_and_unsupported_imports() {
+fn native_string_results_carry_computed_err_payloads_and_reject_unsupported_imports() {
+    let project = Scratch::new(
+        "func Result<int,str> custom(text: str) { return Err(text) }\nfunc main() { match custom(\"no\") { Ok(n) => println(n), Err(e) => println(e) } }",
+    );
+    assert_eq!(stdout(project.native()), "no\n");
     for (source, diagnostic) in [
         (
             "import { not_a_text_data_operation } from @text_data\nfunc main() {}",
@@ -321,10 +325,6 @@ fn native_string_results_reject_unbounded_err_payloads_and_unsupported_imports()
         (
             "import { scalar_slice } from @text_data\nfunc main() { println(<native text unpack>(0)) }",
             "sintaxe",
-        ),
-        (
-            "func Result<int,str> custom(text: str) { return Err(text) }\nfunc main() {}",
-            "requires a literal",
         ),
     ] {
         let project = Scratch::new(source);

@@ -14,6 +14,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+pub mod compiled;
 mod owned_vector;
 mod type_invariants;
 
@@ -40,6 +41,8 @@ struct FuncDef {
     name: String,
     /// Declared parameter types, used to write `&mut` arguments back.
     param_types: Vec<Option<mikasa_syntax::expr::Type>>,
+    /// The machine code that replaces `body`.
+    code: Option<usize>,
 }
 
 type MutWriteback<'a> = (&'a Rc<RefCell<Env>>, &'a [Option<String>]);
@@ -157,6 +160,8 @@ pub struct Interpreter {
     /// Byte offset of each source line for O(log n) breakpoint lookup.
     source_line_starts: Vec<usize>,
     debug_locations: std::cell::OnceCell<crate::debug_location::DebugLocations>,
+    /// Machine code compiled ahead of time for this program.
+    compiled: Option<Box<compiled::Machine>>,
 }
 
 /// What a debugger tells the interpreter to do when a breakpoint fires.
@@ -440,6 +445,7 @@ impl Interpreter {
                             return_type: return_type.clone(),
                             name: name.clone(),
                             param_types: params.iter().map(|p| p.ty.clone()).collect(),
+                            code: None,
                         }),
                     );
                 }
@@ -469,6 +475,7 @@ impl Interpreter {
                                     return_type: return_type.clone(),
                                     name: name.clone(),
                                     param_types: params.iter().map(|p| p.ty.clone()).collect(),
+                                    code: None,
                                 }),
                             );
                         }
@@ -516,6 +523,7 @@ impl Interpreter {
                                         return_type: return_type.clone(),
                                         name: mname.clone(),
                                         param_types: params.iter().map(|p| p.ty.clone()).collect(),
+                                        code: None,
                                     }),
                                 );
                             }
@@ -536,6 +544,7 @@ impl Interpreter {
                                         return_type: None,
                                         name: format!("{name}::new"),
                                         param_types: params.iter().map(|p| p.ty.clone()).collect(),
+                                        code: None,
                                     }),
                                 );
                             }
@@ -730,6 +739,15 @@ impl Interpreter {
         }
         let globals = Env::new();
         self.globals = Some(Rc::clone(&globals));
+        if self.compiled.is_some() {
+            if let Outcome::Return(v) = self.enter_compiled(&globals)? {
+                return Ok(v);
+            }
+            if self.funcs.contains_key("main") {
+                return self.call_user("main", vec![], mikasa_syntax::ast::Span::default(), None);
+            }
+            return Ok(Value::Unit);
+        }
         let mut last = Value::Unit;
         for item in &prog.items {
             if let Item::Stmt(stmt) = item {
@@ -1135,10 +1153,11 @@ impl Interpreter {
         } else {
             None
         };
-        let ret = match self
-            .run_block_in_after(&def.body, scope, usize::from(checks.is_some()))
-            .map_err(|e| e.in_call(&def.name))?
-        {
+        let body = match def.code {
+            Some(code) => self.run_compiled(code, scope),
+            None => self.run_block_in_after(&def.body, scope, usize::from(checks.is_some())),
+        };
+        let ret = match body.map_err(|e| e.in_call(&def.name))? {
             Outcome::Return(v) | Outcome::Normal(v) => v,
             Outcome::Break | Outcome::Continue => {
                 return Err(RuntimeError::new("break/continue outside of loop", span))
@@ -1500,108 +1519,18 @@ impl Interpreter {
                 {
                     place = inner;
                 }
-                let compound = |me: &mut Self, cur: Value, span| -> Result<Value, RuntimeError> {
-                    let binop = match op {
-                        AssignOp::Plain => return Ok(rhs.clone()),
-                        AssignOp::Add => BinOp::Add,
-                        AssignOp::Sub => BinOp::Sub,
-                        AssignOp::Mul => BinOp::Mul,
-                        AssignOp::Div => BinOp::Div,
-                        AssignOp::Rem => BinOp::Rem,
-                        AssignOp::BitAnd => BinOp::BitAnd,
-                        AssignOp::BitOr => BinOp::BitOr,
-                        AssignOp::BitXor => BinOp::BitXor,
-                        AssignOp::Shl => BinOp::Shl,
-                        AssignOp::Shr => BinOp::Shr,
-                    };
-                    me.eval_binary(binop, cur, rhs.clone(), span)
-                };
                 match &place.kind {
-                    ExprKind::Ident(name) => {
-                        let cur = env.borrow().get(name).unwrap_or(Value::Unit);
-                        if matches!(op, AssignOp::Plain) {
-                            check_phantom_assignment(&cur, &rhs, expr.span)?;
-                        }
-                        let nv = compound(self, cur, expr.span)?;
-                        if !env.borrow_mut().set(name, nv.clone()) {
-                            // first assignment to a free name → define it
-                            env.borrow_mut().define(name.clone(), nv);
-                        }
-                        Ok(Value::Unit)
-                    }
+                    ExprKind::Ident(name) => self.assign_name(name, *op, rhs, env, expr.span),
                     // `obj.field = v` / `self.field = v`.
                     ExprKind::Member { base, field, .. } => {
                         let recv = self.eval_expr(base, env)?;
-                        if let Value::Struct { name, fields } = recv {
-                            if self
-                                .wrapped_fields
-                                .get(&name)
-                                .is_some_and(|schema| !schema.contains(field))
-                            {
-                                return Err(RuntimeError::new(format!("wrapped record `{name}` has no directly writable field `{field}` in this source; use its checked API"), target.span));
-                            }
-                            if let Some(spec) = self.invariant_types.get(&name) {
-                                if !matches!(op, AssignOp::Plain) {
-                                    return Err(RuntimeError::new("use a plain assignment or checked setter for invariant fields", target.span));
-                                }
-                                return if self
-                                    .invariant_update(spec, &fields, field, rhs, expr.span)?
-                                {
-                                    Ok(Value::Unit)
-                                } else {
-                                    Err(Self::invariant_failure(&name, expr.span))
-                                };
-                            }
-                            let cur = fields.borrow().get(field).cloned().unwrap_or(Value::Unit);
-                            if matches!(op, AssignOp::Plain) {
-                                check_phantom_assignment(&cur, &rhs, expr.span)?;
-                            }
-                            let nv = compound(self, cur, expr.span)?;
-                            if crate::generics::phantom::is_instance(&name) {
-                                let ty = self
-                                    .contract_struct_fields
-                                    .get(&name)
-                                    .and_then(|fields| fields.as_ref())
-                                    .and_then(|fields| fields.get(field));
-                                if !ty.is_some_and(|ty| type_matches(ty, &nv)) {
-                                    return Err(RuntimeError::new(
-                                        "invalid phantom record field assignment",
-                                        target.span,
-                                    ));
-                                }
-                            }
-                            if self.wrapped_fields.contains_key(&name)
-                                && mikasa_syntax::property_wrappers::is_storage_name(field)
-                                && !matches!(&nv, Value::Int(_))
-                            {
-                                return Err(RuntimeError::new(
-                                    "wrapped integer storage requires an int",
-                                    target.span,
-                                ));
-                            }
-                            fields.borrow_mut().insert(field.clone(), nv);
-                            Ok(Value::Unit)
-                        } else {
-                            Err(RuntimeError::new(
-                                "field assignment on non-struct value",
-                                target.span,
-                            ))
-                        }
+                        self.assign_field(recv, field, *op, rhs, target.span, expr.span)
                     }
                     // `vec[i] = v`.
                     ExprKind::Index { base, index } => {
                         let recv = self.eval_expr(base, env)?;
                         let idx = self.eval_expr(index, env)?;
-                        if let (Value::Vec(items), Value::Int(i)) = (&recv, &idx) {
-                            let i = *i as usize;
-                            let cur = items.borrow().get(i).cloned().unwrap_or(Value::Unit);
-                            let nv = compound(self, cur, expr.span)?;
-                            if i < items.borrow().len() {
-                                items.borrow_mut()[i] = nv;
-                                return Ok(Value::Unit);
-                            }
-                        }
-                        Err(RuntimeError::new("invalid assignment index", target.span))
+                        self.assign_index(recv, idx, *op, rhs, target.span, expr.span)
                     }
                     // Destructuring: `(a, b) = (1, 2)`, aninhado também.
                     ExprKind::Tuple(targets) => {
@@ -1657,14 +1586,8 @@ impl Interpreter {
                 fields,
                 spread,
             } => {
-                if name.contains("::<") {
-                    return Err(RuntimeError::new(
-                        "unresolved generic record literal: Astra requires a declared phantom record",
-                        expr.span,
-                    ));
-                }
                 let mut map = HashMap::new();
-                if name == "json" {
+                if self.check_record(name, fields, spread.is_some(), expr.span)? {
                     use crate::stdlib_ext::{json_to_value, value_to_json};
                     for (key, value) in fields {
                         let value = self.eval_expr(value, env)?;
@@ -1675,69 +1598,16 @@ impl Interpreter {
                         fields: Rc::new(RefCell::new(map)),
                     });
                 }
-                if let Some(schema) = self.wrapped_fields.get(name) {
-                    let actual: std::collections::HashSet<_> =
-                        fields.iter().map(|(field, _)| field.clone()).collect();
-                    if spread.is_some() || actual.len() != fields.len() || &actual != schema {
-                        return Err(RuntimeError::new(format!("wrapped record `{name}` requires its checked explicit initializer; missing or undeclared field"), expr.span));
-                    }
-                }
-                if self.invariant_types.contains_key(name) {
-                    if spread.is_some() {
-                        return Err(RuntimeError::new(
-                            "struct spread is not supported on invariant types",
-                            expr.span,
-                        ));
-                    }
-                    let mut named = std::collections::HashSet::new();
-                    for (field, _) in fields {
-                        if !named.insert(field) {
-                            return Err(RuntimeError::new(
-                                format!("duplicate invariant field {name}.{field}"),
-                                expr.span,
-                            ));
-                        }
-                    }
-                }
                 for (fname, fexpr) in fields {
                     map.insert(fname.clone(), self.eval_expr(fexpr, env)?);
                 }
-                if crate::generics::phantom::is_instance(name) {
-                    let valid = self
-                        .contract_struct_fields
-                        .get(name)
-                        .and_then(|fields| fields.as_ref())
-                        .is_some_and(|decl| {
-                            decl.len() == map.len()
-                                && decl.iter().all(|(field, ty)| {
-                                    map.get(field).is_some_and(|value| type_matches(ty, value))
-                                })
-                        });
-                    if !valid || spread.is_some() {
-                        return Err(RuntimeError::new(
-                            "invalid phantom record fields",
-                            expr.span,
-                        ));
-                    }
-                }
-                let value = self.invariant_construct(name, map, expr.span)?;
-                self.check_wrapped_value(name, &value, expr.span)?;
-                Ok(value)
+                self.make_record(name, map, spread.is_some(), expr.span)
             }
             // `as` cast: in the interpreter we treat it as identity (no static
             // type checking), except for obvious numeric conversions.
             ExprKind::Cast { expr: inner, ty } => {
                 let v = self.eval_expr(inner, env)?;
-                if phantom_type(ty).is_some() && !type_matches(ty, &v) {
-                    return Err(RuntimeError::new(
-                        "cannot cast between phantom marker identities",
-                        expr.span,
-                    ));
-                }
-                if let Some(name) = Self::invariant_type_name(ty) {
-                    self.check_wrapped_value(name, &v, expr.span)?;
-                }
-                Ok(cast_value(v, ty))
+                self.cast(v, ty, expr.span)
             }
             ExprKind::Match { scrutinee, arms } => {
                 let val = self.eval_expr(scrutinee, env)?;
@@ -1772,6 +1642,7 @@ impl Interpreter {
                     params: params.clone(),
                     body: (**body).clone(),
                     env: Rc::clone(env),
+                    code: None,
                 })))
             }
             ExprKind::Block(block) => match {
@@ -1868,55 +1739,7 @@ impl Interpreter {
                                 _ => bad_type = true,
                             }
                         }
-                        if self.pure_gateway_depth != 0 {
-                            return Err(RuntimeError::new(
-                                "Pure function cannot access native gateway",
-                                expr.span,
-                            ));
-                        }
-                        if self.guarded_http.is_some() || self.test_services.is_some() {
-                            return Err(RuntimeError::new(
-                                "native gateway denied in guarded or deterministic test execution",
-                                expr.span,
-                            ));
-                        }
-                        if bad_type {
-                            return Err(RuntimeError::new(
-                                "native gateway argument must be int",
-                                expr.span,
-                            ));
-                        }
-                        let Some(ints) = words.get(..args.len()) else {
-                            return Err(RuntimeError::new(
-                                format!(
-                                    "native gateway operation expects {} arguments",
-                                    op.arity()
-                                ),
-                                expr.span,
-                            ));
-                        };
-                        if matches!(op, crate::native_ir::service::Op::DecodeUtf8) {
-                            if ints.len() != 2 {
-                                return Err(RuntimeError::new(
-                                    "Buffer: UTF-8 conversion expects offset and length",
-                                    expr.span,
-                                ));
-                            }
-                            let text = self
-                                .gateway
-                                .decode_utf8(ints[0], ints[1])
-                                .map_err(|e| RuntimeError::new(e, expr.span))?;
-                            return Ok(Value::Str(text));
-                        }
-                        let value = self
-                            .gateway
-                            .invoke(op, ints)
-                            .map_err(|e| RuntimeError::new(e, expr.span))?;
-                        return Ok(if op.result() == crate::native_ir::Scalar::Unit {
-                            Value::Unit
-                        } else {
-                            Value::Int(value)
-                        });
+                        return self.gateway_call(op, &words, args.len(), bad_type, expr.span);
                     }
                 }
                 let arg_vals: Vec<Value> = args
@@ -1924,117 +1747,9 @@ impl Interpreter {
                     .map(|a| self.eval_expr(a, env))
                     .collect::<Result<_, _>>()?;
                 match &callee.kind {
-                    // `vec![..]` arrives as Call{callee: Ident("vec"), args:[Array]}.
-                    ExprKind::Ident(name) if name == "vec" => {
-                        let items = if arg_vals.len() == 1 {
-                            match &arg_vals[0] {
-                                Value::Vec(v) => v.borrow().clone(),
-                                _ => arg_vals.clone(),
-                            }
-                        } else {
-                            arg_vals.clone()
-                        };
-                        Ok(Value::Vec(Rc::new(RefCell::new(items))))
-                    }
-                    ExprKind::Ident(name) if name == "println" || name == "print" => {
-                        let line = render_print(&arg_vals);
-                        let newline = name == "println";
-                        self.emit(&line, newline);
-                        Ok(Value::Unit)
-                    }
-                    ExprKind::Ident(name) if name == "eprintln" || name == "eprint" => {
-                        let line = render_print(&arg_vals);
-                        self.emit_err(&line, name == "eprintln");
-                        Ok(Value::Unit)
-                    }
-                    ExprKind::Ident(name) if name == "assert" => {
-                        self.eval_assert(&arg_vals, expr.span)
-                    }
-                    ExprKind::Ident(name) if name == "panic" || name == "unreachable" => {
-                        let msg = if arg_vals.is_empty() {
-                            format!("{name}!")
-                        } else {
-                            render_print(&arg_vals)
-                        };
-                        Err(RuntimeError::new(msg, expr.span))
-                    }
-                    // Option/Result constructors.
-                    ExprKind::Ident(name) if name == "Some" => Ok(Value::some(
-                        arg_vals.into_iter().next().unwrap_or(Value::Unit),
-                    )),
-                    ExprKind::Ident(name) if name == "Ok" => Ok(Value::ok(
-                        arg_vals.into_iter().next().unwrap_or(Value::Unit),
-                    )),
-                    ExprKind::Ident(name) if name == "Err" => Ok(Value::err(
-                        arg_vals.into_iter().next().unwrap_or(Value::Unit),
-                    )),
-                    ExprKind::Ident(name) => {
-                        let name = name.clone();
-                        if let Some(op) = crate::native_ir::vector::VecOp::named(&name) {
-                            let heap = self.owned_vectors.as_mut().ok_or_else(|| {
-                                RuntimeError::new("reserved compiler vector operation", expr.span)
-                            })?;
-                            return owned_vector::call(heap, op, &arg_vals)
-                                .map_err(|error| RuntimeError::new(error, expr.span));
-                        }
-                        if mikasa_syntax::rust_forms::statics::arity(&name).is_some() {
-                            return self
-                                .static_cell(&name, &arg_vals)
-                                .map_err(|e| RuntimeError::new(e, expr.span));
-                        }
-                        if let Some(op) = crate::native_ir::math_bits::Op::named(&name) {
-                            let [arg] = arg_vals.as_slice() else {
-                                return Err(RuntimeError::new(
-                                    "math bit conversion expects one argument",
-                                    expr.span,
-                                ));
-                            };
-                            return op.vm(arg).map_err(|e| RuntimeError::new(e, expr.span));
-                        }
-                        // Imported stdlib function?
-                        if let Some(module) = self.imports.get(&name).cloned() {
-                            let normalized = module.trim_matches(['\'', '"']);
-                            if normalized == "http_guarded" {
-                                return crate::guarded_http::call(
-                                    self.guarded_http.as_ref().and_then(Option::as_ref),
-                                    &name,
-                                    &arg_vals,
-                                    expr.span,
-                                );
-                            }
-                            if self.guarded_http.is_some()
-                                && !crate::guarded_http::builtin_allowed(normalized, &name)
-                            {
-                                return Err(RuntimeError::new(
-                                    "host builtin denied in guarded run",
-                                    expr.span,
-                                ));
-                            }
-                            if let Some(services) = &mut self.test_services {
-                                if let Some(res) = crate::stdlib::dispatch_scoped(
-                                    services,
-                                    module.trim_matches(['\'', '"']),
-                                    &name,
-                                    &arg_vals,
-                                    expr.span,
-                                ) {
-                                    return res;
-                                }
-                            }
-                            if let Some(res) =
-                                crate::stdlib::dispatch(&module, &name, &arg_vals, expr.span)
-                            {
-                                return res;
-                            }
-                            if let Some(res) =
-                                crate::stdlib_ext::dispatch(&module, &name, &arg_vals, expr.span)
-                            {
-                                return res;
-                            }
-                        }
-                        let places: Vec<Option<String>> = args.iter().map(borrow_place).collect();
-                        self.call_user(&name, arg_vals, expr.span, Some((env, &places)))
-                    }
+                    ExprKind::Ident(name) => self.call_named(name, arg_vals, expr.span, || {
+                        (env, args.iter().map(borrow_place).collect())
+                    }),
                     // Method call: `recv.method(args)`.
                     ExprKind::Member {
                         base,
@@ -2102,6 +1817,404 @@ impl Interpreter {
                 "construct not yet supported by the VM",
                 expr.span,
             )),
+        }
+    }
+
+    fn compound(
+        &self,
+        op: AssignOp,
+        cur: Value,
+        rhs: Value,
+        span: Span,
+    ) -> Result<Value, RuntimeError> {
+        let binop = match op {
+            AssignOp::Plain => return Ok(rhs),
+            AssignOp::Add => BinOp::Add,
+            AssignOp::Sub => BinOp::Sub,
+            AssignOp::Mul => BinOp::Mul,
+            AssignOp::Div => BinOp::Div,
+            AssignOp::Rem => BinOp::Rem,
+            AssignOp::BitAnd => BinOp::BitAnd,
+            AssignOp::BitOr => BinOp::BitOr,
+            AssignOp::BitXor => BinOp::BitXor,
+            AssignOp::Shl => BinOp::Shl,
+            AssignOp::Shr => BinOp::Shr,
+        };
+        self.eval_binary(binop, cur, rhs, span)
+    }
+
+    fn assign_name(
+        &mut self,
+        name: &str,
+        op: AssignOp,
+        rhs: Value,
+        env: &Rc<RefCell<Env>>,
+        span: Span,
+    ) -> Result<Value, RuntimeError> {
+        let cur = env.borrow().get(name).unwrap_or(Value::Unit);
+        if matches!(op, AssignOp::Plain) {
+            check_phantom_assignment(&cur, &rhs, span)?;
+        }
+        let nv = self.compound(op, cur, rhs, span)?;
+        if !env.borrow_mut().set(name, nv.clone()) {
+            // first assignment to a free name → define it
+            env.borrow_mut().define(name.to_owned(), nv);
+        }
+        Ok(Value::Unit)
+    }
+
+    fn assign_field(
+        &mut self,
+        recv: Value,
+        field: &str,
+        op: AssignOp,
+        rhs: Value,
+        place: Span,
+        span: Span,
+    ) -> Result<Value, RuntimeError> {
+        let Value::Struct { name, fields } = recv else {
+            return Err(RuntimeError::new(
+                "field assignment on non-struct value",
+                place,
+            ));
+        };
+        if self
+            .wrapped_fields
+            .get(&name)
+            .is_some_and(|schema| !schema.contains(field))
+        {
+            return Err(RuntimeError::new(format!("wrapped record `{name}` has no directly writable field `{field}` in this source; use its checked API"), place));
+        }
+        if let Some(spec) = self.invariant_types.get(&name) {
+            if !matches!(op, AssignOp::Plain) {
+                return Err(RuntimeError::new(
+                    "use a plain assignment or checked setter for invariant fields",
+                    place,
+                ));
+            }
+            return if self.invariant_update(spec, &fields, field, rhs, span)? {
+                Ok(Value::Unit)
+            } else {
+                Err(Self::invariant_failure(&name, span))
+            };
+        }
+        let cur = fields.borrow().get(field).cloned().unwrap_or(Value::Unit);
+        if matches!(op, AssignOp::Plain) {
+            check_phantom_assignment(&cur, &rhs, span)?;
+        }
+        let nv = self.compound(op, cur, rhs, span)?;
+        if crate::generics::phantom::is_instance(&name) {
+            let ty = self
+                .contract_struct_fields
+                .get(&name)
+                .and_then(|fields| fields.as_ref())
+                .and_then(|fields| fields.get(field));
+            if !ty.is_some_and(|ty| type_matches(ty, &nv)) {
+                return Err(RuntimeError::new(
+                    "invalid phantom record field assignment",
+                    place,
+                ));
+            }
+        }
+        if self.wrapped_fields.contains_key(&name)
+            && mikasa_syntax::property_wrappers::is_storage_name(field)
+            && !matches!(&nv, Value::Int(_))
+        {
+            return Err(RuntimeError::new(
+                "wrapped integer storage requires an int",
+                place,
+            ));
+        }
+        fields.borrow_mut().insert(field.to_owned(), nv);
+        Ok(Value::Unit)
+    }
+
+    fn assign_index(
+        &mut self,
+        recv: Value,
+        idx: Value,
+        op: AssignOp,
+        rhs: Value,
+        place: Span,
+        span: Span,
+    ) -> Result<Value, RuntimeError> {
+        if let (Value::Vec(items), Value::Int(i)) = (&recv, &idx) {
+            let i = *i as usize;
+            let cur = items.borrow().get(i).cloned().unwrap_or(Value::Unit);
+            let nv = self.compound(op, cur, rhs, span)?;
+            if i < items.borrow().len() {
+                items.borrow_mut()[i] = nv;
+                return Ok(Value::Unit);
+            }
+        }
+        Err(RuntimeError::new("invalid assignment index", place))
+    }
+
+    /// Checks a record literal before its fields; true for a `json` literal.
+    fn check_record(
+        &self,
+        name: &str,
+        fields: &[(String, Expr)],
+        spread: bool,
+        span: Span,
+    ) -> Result<bool, RuntimeError> {
+        if name.contains("::<") {
+            return Err(RuntimeError::new(
+                "unresolved generic record literal: Astra requires a declared phantom record",
+                span,
+            ));
+        }
+        if name == "json" {
+            return Ok(true);
+        }
+        if let Some(schema) = self.wrapped_fields.get(name) {
+            let actual: std::collections::HashSet<_> =
+                fields.iter().map(|(field, _)| field.clone()).collect();
+            if spread || actual.len() != fields.len() || &actual != schema {
+                return Err(RuntimeError::new(format!("wrapped record `{name}` requires its checked explicit initializer; missing or undeclared field"), span));
+            }
+        }
+        if self.invariant_types.contains_key(name) {
+            if spread {
+                return Err(RuntimeError::new(
+                    "struct spread is not supported on invariant types",
+                    span,
+                ));
+            }
+            let mut named = std::collections::HashSet::new();
+            for (field, _) in fields {
+                if !named.insert(field) {
+                    return Err(RuntimeError::new(
+                        format!("duplicate invariant field {name}.{field}"),
+                        span,
+                    ));
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    fn make_record(
+        &self,
+        name: &str,
+        map: HashMap<String, Value>,
+        spread: bool,
+        span: Span,
+    ) -> Result<Value, RuntimeError> {
+        if crate::generics::phantom::is_instance(name) {
+            let valid = self
+                .contract_struct_fields
+                .get(name)
+                .and_then(|fields| fields.as_ref())
+                .is_some_and(|decl| {
+                    decl.len() == map.len()
+                        && decl.iter().all(|(field, ty)| {
+                            map.get(field).is_some_and(|value| type_matches(ty, value))
+                        })
+                });
+            if !valid || spread {
+                return Err(RuntimeError::new("invalid phantom record fields", span));
+            }
+        }
+        let value = self.invariant_construct(name, map, span)?;
+        self.check_wrapped_value(name, &value, span)?;
+        Ok(value)
+    }
+
+    fn cast(&self, v: Value, ty: &Type, span: Span) -> Result<Value, RuntimeError> {
+        if phantom_type(ty).is_some() && !type_matches(ty, &v) {
+            return Err(RuntimeError::new(
+                "cannot cast between phantom marker identities",
+                span,
+            ));
+        }
+        if let Some(name) = Self::invariant_type_name(ty) {
+            self.check_wrapped_value(name, &v, span)?;
+        }
+        Ok(cast_value(v, ty))
+    }
+
+    fn gateway_call(
+        &mut self,
+        op: crate::native_ir::service::Op,
+        words: &[i64; 5],
+        count: usize,
+        bad_type: bool,
+        span: Span,
+    ) -> Result<Value, RuntimeError> {
+        if self.pure_gateway_depth != 0 {
+            return Err(RuntimeError::new(
+                "Pure function cannot access native gateway",
+                span,
+            ));
+        }
+        if self.guarded_http.is_some() || self.test_services.is_some() {
+            return Err(RuntimeError::new(
+                "native gateway denied in guarded or deterministic test execution",
+                span,
+            ));
+        }
+        if bad_type {
+            return Err(RuntimeError::new(
+                "native gateway argument must be int",
+                span,
+            ));
+        }
+        let Some(ints) = words.get(..count) else {
+            return Err(RuntimeError::new(
+                format!("native gateway operation expects {} arguments", op.arity()),
+                span,
+            ));
+        };
+        if matches!(op, crate::native_ir::service::Op::DecodeUtf8) {
+            if ints.len() != 2 {
+                return Err(RuntimeError::new(
+                    "Buffer: UTF-8 conversion expects offset and length",
+                    span,
+                ));
+            }
+            let text = self
+                .gateway
+                .decode_utf8(ints[0], ints[1])
+                .map_err(|e| RuntimeError::new(e, span))?;
+            return Ok(Value::Str(text));
+        }
+        if let (Some(machine), crate::native_ir::service::Op::Service, Some(&code)) =
+            (&self.compiled, op, ints.first())
+        {
+            machine
+                .allows(code)
+                .map_err(|e| RuntimeError::new(e, span))?;
+        }
+        let value = self
+            .gateway
+            .invoke(op, ints)
+            .map_err(|e| RuntimeError::new(e, span))?;
+        Ok(if op.result() == crate::native_ir::Scalar::Unit {
+            Value::Unit
+        } else {
+            Value::Int(value)
+        })
+    }
+
+    /// A call of a bare name whose arguments are known.
+    fn call_named<'e>(
+        &mut self,
+        name: &str,
+        arg_vals: Vec<Value>,
+        span: Span,
+        places: impl FnOnce() -> (&'e Rc<RefCell<Env>>, Vec<Option<String>>),
+    ) -> Result<Value, RuntimeError> {
+        match name {
+            // `vec![..]` arrives as Call{callee: Ident("vec"), args:[Array]}.
+            "vec" => {
+                let items = if arg_vals.len() == 1 {
+                    match &arg_vals[0] {
+                        Value::Vec(v) => v.borrow().clone(),
+                        _ => arg_vals.clone(),
+                    }
+                } else {
+                    arg_vals.clone()
+                };
+                Ok(Value::Vec(Rc::new(RefCell::new(items))))
+            }
+            "println" | "print" => {
+                let line = render_print(&arg_vals);
+                let newline = name == "println";
+                self.emit(&line, newline);
+                Ok(Value::Unit)
+            }
+            "eprintln" | "eprint" => {
+                let line = render_print(&arg_vals);
+                self.emit_err(&line, name == "eprintln");
+                Ok(Value::Unit)
+            }
+            "assert" => self.eval_assert(&arg_vals, span),
+            "panic" | "unreachable" => {
+                let msg = if arg_vals.is_empty() {
+                    format!("{name}!")
+                } else {
+                    render_print(&arg_vals)
+                };
+                Err(RuntimeError::new(msg, span))
+            }
+            // Option/Result constructors.
+            "Some" => Ok(Value::some(
+                arg_vals.into_iter().next().unwrap_or(Value::Unit),
+            )),
+            "Ok" => Ok(Value::ok(
+                arg_vals.into_iter().next().unwrap_or(Value::Unit),
+            )),
+            "Err" => Ok(Value::err(
+                arg_vals.into_iter().next().unwrap_or(Value::Unit),
+            )),
+            name => {
+                if let Some(op) = crate::native_ir::vector::VecOp::named(name) {
+                    let heap = self.owned_vectors.as_mut().ok_or_else(|| {
+                        RuntimeError::new("reserved compiler vector operation", span)
+                    })?;
+                    return owned_vector::call(heap, op, &arg_vals)
+                        .map_err(|error| RuntimeError::new(error, span));
+                }
+                if mikasa_syntax::rust_forms::statics::arity(name).is_some() {
+                    return self
+                        .static_cell(name, &arg_vals)
+                        .map_err(|e| RuntimeError::new(e, span));
+                }
+                if let Some(op) = crate::native_ir::math_bits::Op::named(name) {
+                    let [arg] = arg_vals.as_slice() else {
+                        return Err(RuntimeError::new(
+                            "math bit conversion expects one argument",
+                            span,
+                        ));
+                    };
+                    return op.vm(arg).map_err(|e| RuntimeError::new(e, span));
+                }
+                // Imported stdlib function?
+                if let Some(module) = self.imports.get(name).cloned() {
+                    let normalized = module.trim_matches(['\'', '"']);
+                    if normalized == "http_guarded" {
+                        return crate::guarded_http::call(
+                            self.guarded_http.as_ref().and_then(Option::as_ref),
+                            name,
+                            &arg_vals,
+                            span,
+                        );
+                    }
+                    if self.guarded_http.is_some()
+                        && !crate::guarded_http::builtin_allowed(normalized, name)
+                    {
+                        return Err(RuntimeError::new(
+                            "host builtin denied in guarded run",
+                            span,
+                        ));
+                    }
+                    if let Some(services) = &mut self.test_services {
+                        if let Some(res) = crate::stdlib::dispatch_scoped(
+                            services,
+                            module.trim_matches(['\'', '"']),
+                            name,
+                            &arg_vals,
+                            span,
+                        ) {
+                            return res;
+                        }
+                    }
+                    if let Some(machine) = &self.compiled {
+                        machine
+                            .allows_module(normalized)
+                            .map_err(|e| RuntimeError::new(e, span))?;
+                    }
+                    if let Some(res) = crate::stdlib::dispatch(&module, name, &arg_vals, span) {
+                        return res;
+                    }
+                    if let Some(res) = crate::stdlib_ext::dispatch(&module, name, &arg_vals, span) {
+                        return res;
+                    }
+                }
+                let (env, places) = places();
+                self.call_user(name, arg_vals, span, Some((env, &places)))
+            }
         }
     }
 
@@ -2450,7 +2563,23 @@ impl Interpreter {
             scope.borrow_mut().define(p.clone(), a);
         }
         let _ = span;
-        match self.eval_expr(&cl.body, &scope) {
+        let result = match cl.code {
+            Some(code) => self
+                .run_compiled(code, &scope)
+                .map(|outcome| match outcome {
+                    Outcome::Normal(v) | Outcome::Return(v) => v,
+                    Outcome::Break | Outcome::Continue => {
+                        self.jump = Some(Outcome::Break);
+                        Value::Unit
+                    }
+                }),
+            None => self.eval_expr(&cl.body, &scope),
+        };
+        let result = match result {
+            Ok(_) if cl.code.is_some() && self.jump.is_some() => Err(RuntimeError::new(JUMP, span)),
+            other => other,
+        };
+        match result {
             Err(e) if e.message == JUMP => match self.jump.take() {
                 Some(Outcome::Return(v)) => Ok(v),
                 _ => Err(RuntimeError::new("break/continue outside of a loop", span)),

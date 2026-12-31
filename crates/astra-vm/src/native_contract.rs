@@ -29,6 +29,7 @@ pub(crate) mod source_forms;
 pub(crate) use source_forms::link_sync;
 pub(crate) mod order;
 mod tuple_vector;
+pub(crate) mod values;
 mod writeback;
 use liveness::{Liveness, Point};
 
@@ -268,6 +269,9 @@ pub(crate) const NATIVE_FS_WRITE: &str = "<native fs write>";
 pub(crate) const NATIVE_FS_NAMES_LEN: &str = "<native fs names len>";
 pub(crate) const NATIVE_FS_NAMES_GET: &str = "<native fs names get>";
 pub(crate) const NATIVE_FS_OP: &str = "<native fs op>";
+/// Host operations of classic `@std`; see runtime/mikasa_host.c.
+pub(crate) const NATIVE_HOST_OP: &str = "<native host op>";
+pub(crate) const NATIVE_HOST_TEXT: &str = "<native host text>";
 /// Text construction of the bundled library, bounded only by the arena.
 pub(crate) const NATIVE_TEXT_CUT: &str = "<native text cut>";
 pub(crate) const NATIVE_TEXT_JOIN_BYTES: &str = "<native text from valid bytes>";
@@ -1125,6 +1129,10 @@ impl<'a> Checker<'a> {
                         self.expr(base)?;
                         return Ok(Bounds::ANY);
                     }
+                    if field == "to_float" && args.is_empty() {
+                        self.expr(base)?;
+                        return Ok(Bounds::ANY);
+                    }
                     if matches!(field.as_str(), "byte_len" | "byte_at") {
                         let indexed = field == "byte_at";
                         if args.len() != usize::from(indexed) {
@@ -1233,6 +1241,8 @@ impl<'a> Checker<'a> {
                             | NATIVE_FS_NAMES_LEN
                             | NATIVE_FS_NAMES_GET
                             | NATIVE_FS_OP
+                            | NATIVE_HOST_OP
+                            | NATIVE_HOST_TEXT
                             | NATIVE_TEXT_CUT
                             | NATIVE_TEXT_JOIN_BYTES
                     )
@@ -1242,13 +1252,17 @@ impl<'a> Checker<'a> {
                         NATIVE_FS_READ | NATIVE_FS_LIST | NATIVE_FS_WRITE | NATIVE_FS_NAMES_GET => {
                             2
                         }
-                        NATIVE_FS_HOST_WINDOWS | NATIVE_FS_STATUS => 0,
+                        NATIVE_HOST_OP => 4,
+                        NATIVE_FS_HOST_WINDOWS | NATIVE_FS_STATUS | NATIVE_HOST_TEXT => 0,
                         _ => 1,
                     };
                     if args.len() != arity {
                         return Err(error(at, "invalid private native text operation arity"));
                     }
-                    if name == NATIVE_FS_OP {
+                    if matches!(
+                        name.as_str(),
+                        NATIVE_FS_OP | NATIVE_HOST_OP | NATIVE_HOST_TEXT
+                    ) {
                         self.output = true;
                     }
                     for arg in args {

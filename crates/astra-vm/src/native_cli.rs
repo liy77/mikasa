@@ -3,6 +3,7 @@
 
 mod atomic;
 mod csv_text;
+pub mod dynamic;
 pub(crate) mod extended;
 mod fs;
 mod json;
@@ -219,6 +220,98 @@ fn kept_artifact(
     Ok(made)
 }
 
+/// What the last attempt for a refused program starts from.
+type LastTry = Option<(mikasa_syntax::program::Program, library::Claimed)>;
+
+fn last_try(program: &mikasa_syntax::program::Program, claimed: &library::Claimed) -> LastTry {
+    library::may_lower_values(program).then(|| (program.clone(), claimed.clone()))
+}
+
+/// A program that the established checker found at fault stays refused: the
+/// broader lowering copies vectors and would hide the fault.
+fn keeps_refusal(refused: &str, program: &mikasa_syntax::program::Program) -> bool {
+    const FAULTS: &[&str] = &[
+        "use of moved or dropped vector",
+        "a loop backedge must preserve which outer vectors are live",
+        "cannot change immutable vector",
+        "cannot replace an immutable vector",
+        "only a mutable vector may be replaced",
+        "cannot change a shared vector parameter",
+        "while evaluating its operands",
+        "cannot write through a read-only slice",
+        "an exclusive vector parameter needs &mut owner",
+        "use of dropped",
+        "resource is already dropped",
+        "conflicting loan of",
+        "while borrowed by",
+        "while reborrowed by",
+        "cannot write through shared loan",
+        "cannot mutably borrow immutable",
+        "cannot mutably reborrow shared loan",
+        "loan outlives its owner",
+    ];
+    if refused.contains("inside a checked value block")
+        || refused.contains("inside a native value block")
+    {
+        // `match` arms and `while let` bodies may leave; operands may not.
+        return crate::native_contract::values::leaves_operand(program);
+    }
+    if refused.contains("function tail requires") && refused.ends_with("got Unit") {
+        return true;
+    }
+    // The first name quoted is the variable at fault.
+    let name = refused.split('`').nth(1).unwrap_or("");
+    if refused.contains("use of moved or dropped vector")
+        && crate::native_contract::values::walks(program, name)
+    {
+        // `for` reads the elements and leaves the vector in place.
+        return false;
+    }
+    FAULTS.iter().any(|fault| refused.contains(fault))
+}
+
+/// Programs the established paths accept keep their exact output. A refused
+/// one is tried once more with the broader lowering of values.
+fn or_values<T>(
+    done: Result<T, String>,
+    last: LastTry,
+    target: Target,
+    hosted: bool,
+    compile: impl Fn(mikasa_syntax::program::Program) -> Result<T, String>,
+) -> Result<T, String> {
+    let refused = match done {
+        Ok(image) => return Ok(image),
+        Err(refused) => refused,
+    };
+    dynamic::remember(&refused);
+    let Some((mut program, claimed)) = last else {
+        return Err(refused);
+    };
+    if keeps_refusal(&refused, &program) {
+        return Err(refused);
+    }
+    let again = (!hosted).then(|| (program.clone(), claimed.clone()));
+    let mut attempt = library::lower_values(&mut program, claimed, target, hosted)
+        .and_then(|()| compile(program));
+    if let (Err(e), Some((mut program, claimed))) = (&attempt, again) {
+        // The program turned out to use the service gateway.
+        if e.contains("cannot coexist with the native service gateway") {
+            attempt = library::lower_values(&mut program, claimed, target, true)
+                .and_then(|()| compile(program));
+        }
+    }
+    attempt.map_err(|e| {
+        dynamic::remember(&e);
+        if refused.starts_with(library::NEEDS_VALUES)
+            || std::env::var_os("MIKASA_DEBUG_VALUES").is_some()
+        {
+            e
+        } else {
+            refused
+        }
+    })
+}
+
 fn compile(
     mut resolved: crate::loader::Resolved,
     target: Target,
@@ -237,10 +330,6 @@ fn compile(
     let native_atomic = atomic::link(&mut resolved.program, locked)?;
     let native_sync = crate::native_contract::link_sync(&mut resolved.program, locked)?;
     let native_time = time::link(&mut resolved.program, locked)?;
-    let native_library = library::link(&mut resolved.program, claimed, target)?;
-    if extended && !native_library {
-        library::extend_fully(&mut resolved.program, target)?;
-    }
     let linked = extended
         || native_text
         || native_csv
@@ -249,6 +338,39 @@ fn compile(
         || native_atomic
         || native_sync
         || native_time;
+    let last = if locked || extended {
+        None
+    } else {
+        last_try(&resolved.program, &claimed)
+    };
+    let done = compile_linked(
+        resolved,
+        claimed,
+        target,
+        locked,
+        require_service,
+        extended,
+        linked,
+    );
+    or_values(done, last, target, require_service, |program| {
+        let checked = crate::native_contract::prepare_native_text(program)?;
+        native::compile_checked_requiring_service(&checked, target, require_service)
+    })
+}
+
+fn compile_linked(
+    mut resolved: crate::loader::Resolved,
+    claimed: library::Claimed,
+    target: Target,
+    locked: bool,
+    require_service: bool,
+    extended: bool,
+    linked: bool,
+) -> Result<NativeArtifact, String> {
+    let native_library = library::link(&mut resolved.program, claimed, target)?;
+    if extended && !native_library {
+        library::extend_fully(&mut resolved.program, target)?;
+    }
     let text = |program| {
         let checked = crate::native_contract::prepare_native_text(program)?;
         native::compile_checked_requiring_service(&checked, target, require_service)
@@ -329,11 +451,21 @@ fn object_of(
         let checked = crate::native_contract::prepare_native_text(program)?;
         object::compile(&checked, target)
     };
-    if library::link(program, claimed, Target::LinuxX64)? || !library::may_extend(program) {
-        return compile(resolved.program);
+    let last = last_try(program, &claimed);
+    let done = object_linked(resolved.program, claimed, &compile);
+    or_values(done, last, Target::LinuxX64, false, compile)
+}
+
+fn object_linked(
+    mut program: mikasa_syntax::program::Program,
+    claimed: library::Claimed,
+    compile: &dyn Fn(mikasa_syntax::program::Program) -> Result<Vec<u8>, String>,
+) -> Result<Vec<u8>, String> {
+    if library::link(&mut program, claimed, Target::LinuxX64)? || !library::may_extend(&program) {
+        return compile(program);
     }
-    let mut retry = resolved.program.clone();
-    let refused = match compile(resolved.program) {
+    let mut retry = program.clone();
+    let refused = match compile(program) {
         Ok(image) => return Ok(image),
         Err(refused) => refused,
     };
@@ -599,6 +731,17 @@ pub fn run_source_with_libraries(
         Some(_) => verify(file, selected, lock)?,
         None => kept_artifact(file, selected, false)?,
     };
+    launch(artifact, selected, lock, working_dir, args, local_libraries)
+}
+
+fn launch(
+    artifact: NativeArtifact,
+    selected: Target,
+    lock: Option<SourceLockOptions<'_>>,
+    working_dir: &Path,
+    args: &[String],
+    local_libraries: bool,
+) -> Result<i32, String> {
     if artifact.has_service {
         if local_libraries && args.is_empty() && lock.is_none() {
             return crate::hosted_native_services::run_local(artifact.bytes, selected)

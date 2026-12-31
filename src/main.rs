@@ -135,6 +135,9 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 debug_flag(),
                 target_flag("Native target (host by default); Rust target with --backend rust"),
                 backend_flag(),
+            ])
+            .args(dynamic_flags())
+            .args([
                 Arg::new("owned").long("owned").action(clap::ArgAction::SetTrue).help("Check local heap ownership with --backend vm"),
                 Arg::new("services").long("services").action(clap::ArgAction::SetTrue)
                     .conflicts_with("no-services")
@@ -353,6 +356,9 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("output").short('o').long("output")
                 .help("Output executable path; directory for Rust or Node-API builds"))
             .arg(backend_flag())
+            .args(dynamic_flags())
+            .arg(Arg::new("services").long("services").action(clap::ArgAction::SetTrue)
+                .help("Build a self-contained executable that carries the host of its native services"))
             .arg(Arg::new("owned").long("owned").action(clap::ArgAction::SetTrue).help("Build checked source artifact with --backend vm"))
             .arg(release_flag())
             .arg(debug_flag())
@@ -366,7 +372,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(target_flag("Native windows-x86_64/linux-x86_64, or an object for ios-arm64/ios-simulator-arm64/macos-arm64/linux-arm64/android-arm64/freebsd-arm64/netbsd-arm64/openbsd-arm64; napi addon; Rust target with --backend rust"))
             .arg(Arg::new("max-bytes").long("max-bytes").value_name("BYTES").value_parser(clap::value_parser!(u64).range(1..)).help("Refuse native executable exceeding this size"))
             .arg(Arg::new("gui").long("gui").action(clap::ArgAction::SetTrue)
-                .help("Build a Windows GUI executable without a console (--backend managed)"))
+                .help("Build a Windows GUI executable without a console"))
             .args(native_grants::build_flags())
             .arg(Arg::new("locked").long("locked").action(clap::ArgAction::SetTrue).help("Verify native source lock"))
             .arg(Arg::new("lockfile").long("lockfile").requires("locked").value_name("FILE").value_parser(clap::value_parser!(path::PathBuf)))
@@ -1179,7 +1185,24 @@ fn packed_managed() -> Option<i32> {
     mikasa_managed::run_packed(&fs::read(&exe).ok()?)
 }
 
+fn dynamic_flags() -> [Arg; 2] {
+    [
+        Arg::new("dynamic")
+            .long("dynamic")
+            .action(clap::ArgAction::SetTrue)
+            .conflicts_with("strict")
+            .help("Compile to dynamic native code, which accepts everything the VM runs"),
+        Arg::new("strict")
+            .long("strict")
+            .action(clap::ArgAction::SetTrue)
+            .help("Use only the static native compiler and refuse what it cannot compile"),
+    ]
+}
+
 fn main() -> std::process::ExitCode {
+    if let Some(status) = astra_vm::interp::compiled::run_packed() {
+        std::process::exit(status);
+    }
     if let Some(status) = packed_managed() {
         std::process::exit(status);
     }
@@ -1827,8 +1850,29 @@ fn compiler_main(matches: clap::ArgMatches) {
     if grant.is_some() && (backend != "native" || ui) {
         fail("--trust, --allow-ml-kem768, --guarded-http and --allow-http-origin apply to native Mikasa programs only");
     }
-    if backend != "managed" && sub.is_some_and(|sub| flag(sub, "gui")) {
-        fail("--gui requires --backend managed");
+    let gui = sub.is_some_and(|sub| flag(sub, "gui"));
+    let build_services = !run && sub.is_some_and(|sub| flag(sub, "services"));
+    let dynamic_mode = {
+        use astra_vm::native_cli::dynamic::Mode;
+        if sub.is_some_and(|sub| flag(sub, "dynamic")) {
+            Mode::Dynamic
+        } else if sub.is_some_and(|sub| flag(sub, "strict"))
+            || env::var_os("MIKASA_STRICT").is_some_and(|v| v == "1")
+        {
+            Mode::Strict
+        } else {
+            Mode::Auto
+        }
+    };
+    if backend != "managed" && backend != "native" && gui {
+        fail("--gui requires --backend native or --backend managed");
+    }
+    if (backend != "native" || ui || grant.is_some())
+        && (build_services
+            || (gui && backend == "native")
+            || sub.is_some_and(|sub| flag(sub, "dynamic")))
+    {
+        fail("--dynamic, build --services and native --gui apply to native Mikasa programs without grant flags");
     }
     if ui
         && option(&matches, sub, "target").is_some_and(|target| {
@@ -1943,6 +1987,7 @@ fn compiler_main(matches: clap::ArgMatches) {
             fail("run native expects source, not VM bytecode; use --backend vm");
         }
         let mut services = services;
+        let trusted = grant.is_some();
         match grant {
             Some(native_grants::Grant::Trust) => {
                 if flag(sub, "locked") || wsl {
@@ -2002,19 +2047,56 @@ fn compiler_main(matches: clap::ArgMatches) {
                     fail("native services do not currently accept program arguments or target; use --wsl explicitly");
                 }
                 project.enter_root().unwrap_or_else(|error| fail(error));
-                let code = astra_vm::hosted_native_services::run(&input, wsl, timeout)
-                    .unwrap_or_else(|error| fail(error));
-                std::process::exit(i32::from(code));
+                let code = if wsl
+                    || trusted
+                    || dynamic_mode == astra_vm::native_cli::dynamic::Mode::Strict
+                {
+                    astra_vm::hosted_native_services::run(&input, wsl, timeout).map(i32::from)
+                } else {
+                    astra_vm::native_cli::dynamic::run(
+                        &input,
+                        None,
+                        path::Path::new("."),
+                        &args,
+                        true,
+                        timeout,
+                        astra_vm::native_cli::dynamic::Options {
+                            mode: dynamic_mode,
+                            services: true,
+                            gui: false,
+                        },
+                    )
+                }
+                .unwrap_or_else(|error| fail(error));
+                std::process::exit(code);
             }
             let cwd = project.root().unwrap_or(&project.cwd);
-            let code = astra_vm::native_cli::run_source_with_libraries(
-                &input,
-                native_target,
-                None,
-                cwd,
-                &args,
-                !flag(sub, "no-services") && runtime.and_then(|cfg| cfg.services) != Some(false),
-            )
+            let local =
+                !flag(sub, "no-services") && runtime.and_then(|cfg| cfg.services) != Some(false);
+            let code = if trusted || dynamic_mode == astra_vm::native_cli::dynamic::Mode::Strict {
+                astra_vm::native_cli::run_source_with_libraries(
+                    &input,
+                    native_target,
+                    None,
+                    cwd,
+                    &args,
+                    local,
+                )
+            } else {
+                astra_vm::native_cli::dynamic::run(
+                    &input,
+                    native_target,
+                    cwd,
+                    &args,
+                    local,
+                    0,
+                    astra_vm::native_cli::dynamic::Options {
+                        mode: dynamic_mode,
+                        services: false,
+                        gui: false,
+                    },
+                )
+            }
             .unwrap_or_else(|error| {
                 fail(format!(
                     "{error}; explicit alternatives: --backend vm or --backend rust"
@@ -2041,14 +2123,40 @@ fn compiler_main(matches: clap::ArgMatches) {
                 path: lockfile.as_deref(),
             });
         let configured_dir = project.output(None);
-        let built = astra_vm::native_cli::build_with_size_limit(
-            &input,
-            explicit_output.map(|_| output.as_path()),
-            native_target,
-            Some(&configured_dir),
-            lock,
-            sub.get_one::<u64>("max-bytes").copied(),
-        )
+        let limit = sub.get_one::<u64>("max-bytes").copied();
+        let chosen = explicit_output.map(|_| output.as_path());
+        let own =
+            build_services || gui || dynamic_mode == astra_vm::native_cli::dynamic::Mode::Dynamic;
+        if own && lock.is_some() {
+            fail("--locked does not combine with --dynamic, --services or --gui");
+        }
+        let built = if own
+            || (lock.is_none()
+                && !trusted
+                && dynamic_mode == astra_vm::native_cli::dynamic::Mode::Auto)
+        {
+            astra_vm::native_cli::dynamic::build(
+                &input,
+                chosen,
+                native_target,
+                Some(&configured_dir),
+                limit,
+                astra_vm::native_cli::dynamic::Options {
+                    mode: dynamic_mode,
+                    services: build_services,
+                    gui,
+                },
+            )
+        } else {
+            astra_vm::native_cli::build_with_size_limit(
+                &input,
+                chosen,
+                native_target,
+                Some(&configured_dir),
+                lock,
+                limit,
+            )
+        }
         .unwrap_or_else(|error| {
             fail(format!(
                 "{error}; explicit alternatives: --backend vm or --backend rust"
@@ -2062,6 +2170,7 @@ fn compiler_main(matches: clap::ArgMatches) {
     }
     if sub.is_some_and(|sub| {
         services
+            || build_services
             || flag(sub, "locked")
             || sub.try_get_one::<u64>("max-bytes").ok().flatten().is_some()
     }) {

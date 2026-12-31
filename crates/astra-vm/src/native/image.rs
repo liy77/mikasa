@@ -1,19 +1,12 @@
 //! Executable containers. There are no absolute addresses in the code: branches,
 //! constants and the Windows import-address table all use RIP-relative fixups.
+use super::pe::{self, u16_at, u32_at};
 use super::runtime::VECTOR_STATE_BYTES;
 use super::runtime::{
     TimeImports, WIN_CREATE_THREAD, WIN_CURRENT_THREAD, WIN_IMPORT_COUNT, WIN_QPC, WIN_QPF,
     WIN_SET_LAST_ERROR, WIN_SLEEP, WIN_SYSTEM_TIME, WIN_WAIT_THREAD,
 };
 use super::x64::{Code, Label};
-
-fn u16_at(buf: &mut [u8], off: usize, n: u16) {
-    buf[off..off + 2].copy_from_slice(&n.to_le_bytes());
-}
-
-fn u32_at(buf: &mut [u8], off: usize, n: u32) {
-    buf[off..off + 4].copy_from_slice(&n.to_le_bytes());
-}
 
 fn u64_at(buf: &mut [u8], off: usize, n: u64) {
     buf[off..off + 8].copy_from_slice(&n.to_le_bytes());
@@ -239,6 +232,8 @@ pub(super) fn pe(
     data.extend_from_slice(&(PAGE as u32).to_le_bytes());
     data.extend_from_slice(&12u32.to_le_bytes());
     data.extend_from_slice(&[0; 4]); // two IMAGE_REL_BASED_ABSOLUTE entries
+    let unwind = pe::unwind_table(&mut data, data_rva, PAGE, &code.frames());
+    let (resources, resources_size) = pe::resources(&mut data, data_rva);
     if let Some(label) = vector_budget {
         let budget = data.len().next_multiple_of(8);
         data.resize(budget + VECTOR_STATE_BYTES as usize, 0);
@@ -281,15 +276,15 @@ pub(super) fn pe(
     let image_size = (bss_rva + bank_size).next_multiple_of(PAGE);
 
     let mut out = vec![0; FILE_ALIGN];
-    out[..2].copy_from_slice(b"MZ");
-    u32_at(&mut out, 0x3c, 0x80);
-    out[0x80..0x84].copy_from_slice(b"PE\0\0");
+    pe::dos_header(&mut out);
+    out[pe::SIGNATURE..pe::SIGNATURE + 4].copy_from_slice(b"PE\0\0");
     u16_at(&mut out, 0x84, 0x8664); // AMD64
     u16_at(&mut out, 0x86, 2 + u16::from(bank_size != 0)); // section count
     u16_at(&mut out, 0x94, 240); // optional header size
     u16_at(&mut out, 0x96, 0x22); // executable, large-address-aware
     let opt = &mut out[0x98..0x98 + 240];
     u16_at(opt, 0, 0x20b); // PE32+
+    opt[2] = 14; // linker version
     u32_at(opt, 4, raw_text as u32);
     u32_at(opt, 8, raw_imports as u32);
     u32_at(opt, 12, bank_size as u32);
@@ -299,6 +294,7 @@ pub(super) fn pe(
     u32_at(opt, 32, PAGE as u32);
     u32_at(opt, 36, FILE_ALIGN as u32);
     u16_at(opt, 40, 6); // OS minimum 6.0
+    u16_at(opt, 44, 1); // image version 1.0
     u16_at(opt, 48, 6); // subsystem 6.0
     u32_at(opt, 56, image_size as u32);
     u32_at(opt, 60, FILE_ALIGN as u32);
@@ -311,6 +307,12 @@ pub(super) fn pe(
     u32_at(opt, 108, 16); // data directories
     u32_at(opt, 120, data_rva as u32); // imports
     u32_at(opt, 124, 40);
+    u32_at(opt, 128, resources as u32);
+    u32_at(opt, 132, resources_size as u32);
+    if let Some((table, size)) = unwind {
+        u32_at(opt, 136, table as u32); // exception table
+        u32_at(opt, 140, size as u32);
+    }
     u32_at(opt, 152, reloc_rva as u32);
     u32_at(opt, 156, 12);
     u32_at(opt, 208, (data_rva + iat_offset) as u32);
@@ -344,5 +346,6 @@ pub(super) fn pe(
     out.resize(raw_data, 0);
     out.extend_from_slice(&data);
     out.resize(raw_data + raw_imports, 0);
+    pe::seal(&mut out);
     Ok(out)
 }

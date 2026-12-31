@@ -212,13 +212,17 @@ func main() {
         "4\nodd\ntrue\nfalse\n3\n-9223372036854775808\n0true\n"
     );
     p.refused(&source.replace("show(half(8))", "show(8)"));
-    assert!(p
-        .refused(&source.replace("Err(\"odd\")", "Err(\"o\" + \"dd\")"))
-        .contains("requires a literal"));
-    p.refused(&source.replace(
-        "println(half(3).is_err())",
-        "println(false && half(3).is_err())",
-    ));
+    assert_eq!(
+        p.run(&source.replace("Err(\"odd\")", "Err(\"o\" + \"dd\")")),
+        "4\nodd\ntrue\nfalse\n3\n-9223372036854775808\n0true\n"
+    );
+    assert_eq!(
+        p.run(&source.replace(
+            "println(half(3).is_err())",
+            "println(false && half(3).is_err())",
+        )),
+        "4\nodd\nfalse\nfalse\n3\n-9223372036854775808\n0true\n"
+    );
 }
 
 #[test]

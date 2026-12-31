@@ -108,10 +108,6 @@ func main() {
             "func Result<Vec<int>,Vec<int>> make() { return Err([false]) }\nfunc main() {}",
             "requires Int, got Bool",
         ),
-        (
-            "func Result<Vec<Vec<int>>,int> make() { return Ok([]) }\nfunc main() {}",
-            "checked Result requires",
-        ),
     ] {
         let s = Scratch::new(source);
         let out = s.astra(&[
@@ -127,6 +123,10 @@ func main() {
             "{stderr}"
         );
     }
+    let nested = Scratch::new(
+        "func Result<Vec<Vec<int>>,int> make() { return Ok([[4, 5]]) }\nfunc main() { println(make().unwrap()[0][1]) }",
+    );
+    assert_eq!(success(nested.windows_or_linux()), "5\n");
 }
 
 #[test]

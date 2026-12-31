@@ -12,6 +12,8 @@ are supported.
   without a running Astra interpreter or broker.
 - **Hosted AOT:** actual PE/ELF code calls bounded host services. The broker or
   an explicit external renderer/device may be required; no silent VM fallback.
+- **Dynamic AOT:** programs the static compiler cannot compile become x86-64
+  code that shares the VM runtime. See [dynamic native code](#dynamic-native-code).
 - **Language / pending:** use existing language constructs or the linked
   route; importing an unsupported name is not emulated.
 
@@ -42,16 +44,34 @@ These named imports compile into the standalone executable on Linux and Windows 
 
 | Module | Standalone functions and limits |
 | --- | --- |
-| @std | `trim`, `split`, `split_words`, `join`, `to_int`. |
+| @std | Every function of `std/cstd.mika`, through named imports or `import * from @std`: `trim`, `split`, `split_words`, `split_once`, `strip_prefix`, `strip_suffix`, `join`, `to_int`, `to_float`, `exists`, `is_file`, `is_dir`, `read_file`, `write_file`, `append_file`, `list_dir`, `env`, `args`, `now_ms`, `sleep_ms`, `exit`, `die`, `panic_if`, `readln`, `input`, `read_int`, `read_float`, `rand_int`, `which`, `run`, `proc_spawn`, `proc_write_line`, `proc_try_stdout`, `proc_try_stderr`, `proc_alive`, `proc_kill`. `read_file` and `write_file` stop the program when the path cannot be read or written. `list_dir` returns the full paths of the entries. `which` searches `PATH` and, on Windows, `PATHEXT`, and returns `""` when nothing matches. Up to 64 `proc_*` processes stay open. Beside the native service gateway, the functions that need the command line, environment, standard input, randomness, processes, `read_file` or `exit` are refused. |
 | @url | `encode`, `encode_component`, `decode`, `query2`, `join`, following `std/url.mika`. The VM follows the same rules. |
 | @crypto | `base64_encode`, `base64_decode`, `hex_encode`, `hex_decode` when an import names only these. Invalid input returns empty text. Hashes and HMAC still need the host services. |
 | @fs | `read`, `read_lines`, `write`, `append`, `exists`, `is_file`, `is_dir`, `mkdir`, `remove_file`, `remove_dir`, `copy`, `rename`, `size`, `list`. `read` accepts UTF-8 files up to 16 MiB and stops the program for larger files or links. A listing holds up to 4,096 entries. |
 | @json | `get`, `get_int`, `get_bool`, `has`, `len`, `minify`, `json_compact`, `json_raw` for documents up to 256 KiB. Compact output sorts keys and keeps the spelling of numbers. |
 | @grep, @awk, @jq, @fd, @du | The functions of the [utility modules](astra-utilities.md), with the JSON and listing limits above. |
 
-`Vec<str>` supports literals, indexing, `for`, `push`, `pop().unwrap()`, `clear`, `truncate`, `len`, `is_empty`, `join`, `sorted`, `reversed`, `take`, `skip`, equality and printing. Text supports `trim`, `trim_start`, `trim_end`, `to_lowercase`, `to_uppercase`, `contains`, `starts_with`, `ends_with`, `find`, `replace`, `slice`, `char_at`, `split`, `lines` and `chars`, and `int` and `bool` support `to_string()`. `for` walks the elements present when the loop starts. Methods cannot take or return `Vec<str>`; use a function. Other uses of `Vec<str>` are refused at compile time. A path that contains a NUL byte is treated as invalid. Text created at run time shares a 16 MiB budget per process. Invalid JSON, invalid selectors and unreadable `@fd` or `@du` entries print the reason and stop the program.
+`for` walks the elements present when the loop starts. A path that contains a NUL byte is treated as invalid. Text created at run time shares a 16 MiB budget per process. Invalid JSON, invalid selectors and unreadable `@fd` or `@du` entries print the reason and stop the program.
 
 See also [generic classes](mikasa-generics.md#generic-classes), [Result parameters](astra-result.md#parameters-tests-and-values) and [command-line arguments on Windows](astra-native-streams.md).
+
+## Values and builtin methods
+
+When the established paths refuse a program, the compiler tries once more and gives the value forms of the VM a static shape. Programs accepted before keep their exact output. The checks of `#[needs(...)]` still apply, a program the ownership checker refuses for a use after a move, a conflicting loan or a change to an immutable vector stays refused (a `for` loop does not move its vector), and a native source lock does not cover these forms.
+
+| Form | Scope in Native AOT |
+| --- | --- |
+| Vectors | Elements of `int`, `bool`, `float`, `str`, tuples, records, enums, `Option`, `Result` and other vectors, with indexing, slices, `for`, equality and printing. Methods: `len`, `count`, `is_empty`, `push`, `pop`, `first`, `last`, `clear`, `truncate`, `clone`, `iter`, `into_iter`, `copied`, `cloned`, `collect`, `next`, `rev`, `reversed`, `take`, `skip`, `sorted`, `sum`, `join`, `to_string`, `map`, `filter`, `for_each`, `any`, `all`, `find`, `reduce`, `map_put`, `map_get_or`, `map_has`. `sum` takes numbers, and the `map_*` methods take pairs of `int` or `bool`. |
+| Text and numbers | `len`, `count`, `is_empty`, `trim`, `trim_start`, `trim_end`, `to_lowercase`, `to_uppercase`, `contains`, `starts_with`, `ends_with`, `find`, `replace`, `slice`, `char_at`, `split`, `lines`, `chars`, `parse`, `clone`. `len` and `count` count Unicode scalars. `parse` reads an `int`, or a `float` when the context or a literal asks for one. `int` has `abs` and `to_float`; every value has `to_string`. |
+| `Option` and `Result` | Any payload, including vectors and text built at run time: `is_some`, `is_none`, `is_ok`, `is_err`, `unwrap`, `expect`, `unwrap_or`, `unwrap_or_else`, `unwrap_or_default`, `ok`, `map`, `and_then`. Also `??`, `?`, `?.`, `if let`, `while let` and `guard let`. |
+| `match` | Literals, ranges, alternatives, guards, bindings and nested patterns of tuples, enums, `Option` and `Result`. |
+| Tuples, records, enums | Tuples and enums as values, vectors and `Option` as fields, destructuring, printing and equality. |
+| Methods | Inherent and trait implementations and classes, including methods that change their receiver or take and return vectors. |
+| Closures | Inlined where an adapter or a direct call uses them. A named function can take their place. |
+| Inference | Parameters, results and empty vectors without a declared type. |
+| `std::` paths | `std::fs::read_to_string`, `std::fs::write`, `std::env::var`, `std::env::args`, `std::path::Path::new`, `std::time::SystemTime::now`, `std::time::UNIX_EPOCH`, `std::time::Duration::from_millis`, `std::thread::sleep`, `std::process::exit`, `std::io::stdin().read_line`, `std::io::Write::flush`. |
+
+These forms stay refused at compile time: `&mut` parameters of numbers, local loans, `f32`, assignment to immutable bindings, and combinations with contracts, invariants, `unsafe`, effect types or `Drop`. An untyped `parse` of text known only at run time reads an `int`; write `parse::<f64>()` for a `float`. The [tests](../../crates/astra-vm/tests/native_values_cli.rs) compare these forms with the VM.
 
 ## Async, typed synchronization and closures
 
@@ -69,9 +89,30 @@ When the established paths refuse a program on x86-64, the compiler tries once m
 
 Other uses are refused at compile time. Native threads cannot be combined with files, streams or host services in the same program.
 
+## Dynamic native code
+
+`mikasa run` and `mikasa build` try the static compiler first. When it cannot compile a program, a second native compiler translates every statement and expression to x86-64 machine code. Control flow, integer arithmetic and conditions run inline. Other operations call the same runtime functions the VM uses, so results and runtime errors match the VM. Contracts and invariants are still evaluated by that runtime. This path runs on Windows and Linux x86-64, only for the host of the current computer.
+
+| Command | Behavior |
+| --- | --- |
+| `mikasa run FILE`, `mikasa build FILE` | Static compiler first, then the dynamic one. |
+| `--dynamic` | Only the dynamic compiler. It accepts what the VM accepts, including `unsafe`, `@pqc` (run only) and Rust imports compiled to WebAssembly. |
+| `--strict` or `MIKASA_STRICT=1` | Only the static compiler. |
+| `mikasa build --services FILE` | One executable that carries the host of its services. A program the static compiler accepts keeps its static code. |
+
+The default mode keeps refusing mistakes before the program starts: unknown names and functions, wrong argument counts, mismatched scalar types, assignment to immutable variables, duplicate functions, unknown or missing record fields, unknown enum variants, ownership and loan errors, `break` outside a loop and programs without an entry point. `Pure` functions and `unsafe` code also stay refused there, because only the static checker proves `Pure`. Rust imports, `@pqc` and `@http_guarded` keep the [explicit grants](#programs-that-need-an-explicit-grant). `mikasa check`, `--locked`, `--wsl`, grant flags and cross-target builds use only the static compiler. Set `MIKASA_DEBUG_VALUES=1` to see which path was chosen and why.
+
+Without `--services`, dynamic code may use what standalone native code does by itself, such as the classic `@std` and `@fs` functions, and library calls that compute in memory. `--no-services` also turns off those library calls. Network access, including `@http_legacy` and `@net_legacy`, and the other host services need `--services`.
+
+An executable built this way contains the Mikasa runtime, taken from `mikasa-rt` beside `mikasa` when present. It is about as large as that runtime. On Windows the code goes into a read-only, executable `.mika` section. The program data follows the last section, and a SHA-256 digest detects damage. The [tests](../../tests/dynamic_native_cli.rs) cover both modes.
+
+## Windows executables
+
+Executables from the static compiler are PE32+ images with the `MZ` header and MS-DOS stub, an unwind table for debuggers, version information, an application manifest and a valid checksum. `mikasa build --gui` marks the executable as a Windows application that opens no console.
+
 ## Coverage of the examples
 
-[aot_coverage.py](../../scripts/benchmarks/aot_coverage.py) runs `mikasa build` on every `examples/**/*.mika` that declares `func main`, without running it, and groups the refusals.
+[aot_coverage.py](../../scripts/benchmarks/aot_coverage.py) runs `mikasa build` on every `examples/**/*.mika` that declares `func main`, without running it, and groups the refusals. It sets `MIKASA_STRICT=1` to measure the static compiler; `--allow-dynamic` measures the default mode.
 
 ```sh
 python3 scripts/benchmarks/aot_coverage.py --mikasa target/release/mikasa --output coverage.json

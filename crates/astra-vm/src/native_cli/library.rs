@@ -11,8 +11,8 @@ use crate::native_contract::ast_walk::{
 use crate::native_contract::order;
 use crate::native_contract::{
     NATIVE_BOOL_TEXT, NATIVE_FS_LIST, NATIVE_FS_NAMES_GET, NATIVE_FS_NAMES_LEN, NATIVE_FS_OP,
-    NATIVE_FS_READ, NATIVE_FS_STATUS, NATIVE_INT_TEXT, NATIVE_TEXT_CUT, NATIVE_TEXT_JOIN_BYTES,
-    NATIVE_TEXT_PACK, NATIVE_TEXT_UNPACK,
+    NATIVE_FS_READ, NATIVE_FS_STATUS, NATIVE_HOST_OP, NATIVE_HOST_TEXT, NATIVE_INT_TEXT,
+    NATIVE_TEXT_CUT, NATIVE_TEXT_JOIN_BYTES, NATIVE_TEXT_PACK, NATIVE_TEXT_UNPACK,
 };
 use mikasa_syntax::{
     ast::Span,
@@ -22,6 +22,8 @@ use mikasa_syntax::{
 use std::collections::{HashMap, HashSet};
 
 const SOURCE: &str = include_str!("../../../../std/library_native.mika");
+/// The record behind the `(str, str)` of `split_once`.
+pub(crate) const PAIR: &str = "__mk_pair";
 const JSON_SOURCE: &str = include_str!("../../../../std/library_native_json.mika");
 const PREFIX: &str = "__mk_";
 /// The loader leaves this import for the functions it would otherwise merge.
@@ -34,6 +36,37 @@ const EXPORTS: &[(&str, &str, &str, bool)] = &[
     ("std", "split_words", "__mk_words", true),
     ("std", "join", "__mk_std_join", false),
     ("std", "to_int", "__mk_std_to_int", false),
+    ("std", "to_float", "__mk_std_to_float", false),
+    ("std", "read_file", "__mk_std_read_file", false),
+    ("std", "write_file", "__mk_std_write_file", false),
+    ("std", "append_file", "__mk_std_append_file", false),
+    ("std", "env", "__mk_std_env", false),
+    ("std", "now_ms", "__mk_std_now_ms", false),
+    ("std", "sleep_ms", "__mk_std_sleep_ms", false),
+    ("std", "exit", "__mk_std_exit", false),
+    ("std", "die", "__mk_std_die", false),
+    ("std", "panic_if", "__mk_std_panic_if", false),
+    ("std", "readln", "__mk_std_readln", false),
+    ("std", "input", "__mk_std_input", false),
+    ("std", "read_int", "__mk_std_read_int", false),
+    ("std", "read_float", "__mk_std_read_float", false),
+    ("std", "strip_prefix", "__mk_std_strip_prefix", false),
+    ("std", "strip_suffix", "__mk_std_strip_suffix", false),
+    ("std", "split_once", "__mk_std_split_once", false),
+    ("std", "rand_int", "__mk_std_rand_int", false),
+    ("std", "which", "__mk_std_which", false),
+    ("std", "run", "__mk_std_run", false),
+    ("std", "proc_spawn", "__mk_std_proc_spawn", false),
+    ("std", "proc_write_line", "__mk_std_proc_write_line", false),
+    ("std", "proc_try_stdout", "__mk_std_proc_try_stdout", false),
+    ("std", "proc_try_stderr", "__mk_std_proc_try_stderr", false),
+    ("std", "proc_alive", "__mk_std_proc_alive", false),
+    ("std", "proc_kill", "__mk_std_proc_kill", false),
+    ("std", "exists", "__mk_fs_exists", false),
+    ("std", "is_file", "__mk_fs_is_file", false),
+    ("std", "is_dir", "__mk_fs_is_dir", false),
+    ("std", "list_dir", "__mk_std_list_dir", true),
+    ("std", "args", "__mk_std_args", true),
     ("url", "encode", "__mk_url_encode", false),
     ("url", "encode_component", "__mk_url_encode", false),
     ("url", "decode", "__mk_url_decode", false),
@@ -87,6 +120,10 @@ const SEALED: &[(&str, &str)] = &[
     ("__mk_host_list", NATIVE_FS_LIST),
     ("__mk_host_count", NATIVE_FS_NAMES_LEN),
     ("__mk_host_name", NATIVE_FS_NAMES_GET),
+    ("__mk_host_op", NATIVE_HOST_OP),
+    ("__mk_host_answer", NATIVE_HOST_TEXT),
+    ("__mk_host_now_ms", "<native time now ms>"),
+    ("__mk_host_sleep_ms", "<native time sleep ms>"),
     // The backends find these two by name, so no source may spell them.
     ("__mk_int_text", NATIVE_INT_TEXT),
     ("__mk_bool_text", NATIVE_BOOL_TEXT),
@@ -110,6 +147,12 @@ pub(crate) fn exports(module: &str) -> Vec<String> {
         .filter(|e| e.0 == module)
         .map(|e| e.1.to_owned())
         .collect()
+}
+
+/// The marker import for what a glob of `@std` brings. Such names give way
+/// to declarations and to names imported one by one.
+pub(crate) fn glob_marker(span: Span) -> Item {
+    marker("std*", &exports("std"), span)
 }
 
 /// The marker import for exports the loader withheld.
@@ -141,9 +184,11 @@ pub(super) fn has_codecs(program: &Program) -> bool {
 }
 
 /// What [`claim`] took out of the imports.
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub(super) struct Claimed {
     exports: Vec<(&'static str, &'static str, &'static str, bool)>,
+    /// Exports of a glob import, bound only where the program calls them.
+    globbed: Vec<(&'static str, &'static str, &'static str, bool)>,
     pub(super) json: bool,
 }
 
@@ -165,6 +210,11 @@ pub(super) fn claim(program: &mut Program, locked: bool) -> Result<Claimed, Stri
         let before = names.len();
         if module == MARKER {
             for entry in names.drain(..) {
+                if let Some(name) = entry.strip_prefix("std*::") {
+                    let found = export("std", name).ok_or("invalid native library import")?;
+                    claimed.globbed.push(*found);
+                    continue;
+                }
                 let found = entry
                     .split_once("::")
                     .and_then(|(module, name)| export(module, name))
@@ -204,6 +254,25 @@ pub(super) fn claim(program: &mut Program, locked: bool) -> Result<Claimed, Stri
         });
     }
     program.items = kept;
+    let mut globbed = std::mem::take(&mut claimed.globbed);
+    if !globbed.is_empty() {
+        let mut called = HashSet::new();
+        each_body(&program.items, &mut |body| {
+            collect_calls(body, &mut called);
+        });
+        globbed.retain(|e| {
+            called.contains(e.1)
+                && !claimed.exports.iter().any(|other| other.1 == e.1)
+                && !program.items.iter().any(|item| match item {
+                    Item::Import {
+                        kind: ImportKind::Items(names),
+                        ..
+                    } => names.iter().any(|n| n == e.1),
+                    _ => function_name(item) == Some(e.1),
+                })
+        });
+        claimed.exports.extend(globbed);
+    }
     if claimed.exports.is_empty() {
         return Ok(claimed);
     }
@@ -270,8 +339,104 @@ pub(super) fn link(
     if let Some(name) = reserved(program) {
         return Err(format!("reserved function name `{name}`"));
     }
+    if claimed.exports.iter().any(|e| e.1 == "split_once") {
+        // The pair it returns needs the broader lowering of values.
+        return Err(format!("{NEEDS_VALUES} `split_once`"));
+    }
     add(program, claimed, target, true)?;
     Ok(true)
+}
+
+/// A refusal that only [`lower_values`] can lift.
+pub(super) const NEEDS_VALUES: &str = "native value lowering is needed for";
+
+fn collect_calls(body: &Block, out: &mut HashSet<String>) {
+    fn walk(e: &Expr, out: &mut HashSet<String>) {
+        if let Some(name) = callee(e) {
+            out.insert(name.to_owned());
+        }
+        ast_walk::children(e, &mut |child| walk(child, out));
+    }
+    ast_walk::block_children(body, &mut |e| walk(e, out));
+}
+
+fn bundled(claimed: &Claimed) -> Result<Vec<Item>, String> {
+    let mut library = parse(SOURCE)?;
+    library.extend(parse(
+        "func str __mk_std_join(parts: Vec<int>, separator: str) { return __mk_join(&parts, separator) }",
+    )?);
+    if claimed.json {
+        library.extend(parse(JSON_SOURCE)?);
+        library.retain(|item| !function_name(item).is_some_and(is_probe));
+    }
+    Ok(library)
+}
+
+/// Whether a program that reaches `name` uses the host runtime.
+fn uses_host(library: &[Item], name: &str) -> bool {
+    reach(library.to_vec(), vec![name.to_owned()]).is_ok_and(|items| {
+        items
+            .iter()
+            .any(|item| function_name(item) == Some("__mk_host_op"))
+    })
+}
+
+/// The last attempt for a refused program: lower every builtin method and
+/// value form this module knows. `hosted` programs run beside the service
+/// gateway, where the host runtime is unavailable.
+pub(super) fn lower_values(
+    program: &mut Program,
+    claimed: Claimed,
+    target: Target,
+    hosted: bool,
+) -> Result<(), String> {
+    if let Some(name) = reserved(program) {
+        return Err(format!("reserved function name `{name}`"));
+    }
+    let mut library = bundled(&claimed)?;
+    if claimed.json {
+        super::json::follow(program, &mut library)?;
+    }
+    if hosted {
+        // Failures beside the gateway stop the way the other libraries do.
+        library.retain(|item| function_name(item) != Some("__mk_std_stop"));
+        library.extend(parse(
+            "func void __mk_std_stop(reason: str) { __mk_fail(reason) }",
+        )?);
+    }
+    let mut imports = Vec::new();
+    for &(_, name, implementation, texts) in &claimed.exports {
+        if hosted && uses_host(&library, implementation) {
+            return Err(format!(
+                "`{name}` of @std cannot run beside the native service gateway"
+            ));
+        }
+        imports.push(crate::native_contract::values::Import {
+            name,
+            target: implementation,
+            texts,
+            takes_texts: match implementation {
+                "__mk_std_join" => Some(0),
+                "__mk_std_proc_spawn" => Some(1),
+                _ => None,
+            },
+        });
+    }
+    let mut roots = crate::native_contract::values::lower(program, &mut library, &imports, hosted)?;
+    roots.push("__mk_int_text".into());
+    roots.push("__mk_bool_text".into());
+    let mut chosen = reach(library, roots)?;
+    if hosted
+        && chosen
+            .iter()
+            .any(|item| function_name(item) == Some("__mk_host_op"))
+    {
+        return Err("host operations cannot run beside the native service gateway".into());
+    }
+    seal(&mut chosen, target)?;
+    seal(&mut program.items, target)?;
+    program.items.extend(chosen);
+    Ok(())
 }
 
 fn reserved(program: &Program) -> Option<&str> {
@@ -280,6 +445,15 @@ fn reserved(program: &Program) -> Option<&str> {
         .iter()
         .filter_map(function_name)
         .find(|name| name.starts_with(PREFIX) && !is_probe(name))
+}
+
+/// Whether [`lower_values`] is worth a try.
+pub(super) fn may_lower_values(program: &Program) -> bool {
+    reserved(program).is_none()
+        && !program
+            .items
+            .iter()
+            .any(|item| function_name(item).is_some_and(|n| n.starts_with("__mkv")))
 }
 
 /// Whether [`extend`] could accept a program the other paths refused.
@@ -328,13 +502,8 @@ fn add(
         imports.insert(name.to_owned(), implementation);
     }
     let scalars = uses_method(program, &|m| m == "to_string");
-    let mut library = parse(SOURCE)?;
-    library.extend(parse(
-        "func str __mk_std_join(parts: Vec<int>, separator: str) { return __mk_join(&parts, separator) }",
-    )?);
+    let mut library = bundled(&claimed)?;
     if claimed.json {
-        library.extend(parse(JSON_SOURCE)?);
-        library.retain(|item| !function_name(item).is_some_and(is_probe));
         super::json::follow(program, &mut library)?;
     }
     let mut roots: Vec<String> = imports.values().map(|s| (*s).to_owned()).collect();
@@ -358,6 +527,15 @@ fn each_body(items: &[Item], visit: &mut dyn FnMut(&Block)) {
         match item {
             Item::Function { body, .. } | Item::GenericFunction { body, .. } => visit(body),
             Item::Impl { items, .. } => each_body(items, visit),
+            Item::Class { members, .. } => {
+                for member in members {
+                    if let ClassMember::Constructor { body, .. }
+                    | ClassMember::Method { body, .. } = member
+                    {
+                        visit(body);
+                    }
+                }
+            }
             Item::Stmt(stmt) => visit(&block(vec![stmt.clone()], stmt.span())),
             _ => {}
         }
@@ -747,6 +925,7 @@ const TEXT_METHODS: &[(&str, usize, &str, Kind)] = &[
     ("is_empty", 0, "__mk_empty", Kind::Other),
     ("count", 0, "__mk_count", Kind::Other),
     ("slice", 2, "__mk_slice", Kind::Text),
+    ("slice", 1, "__mk_rest", Kind::Text),
     ("char_at", 1, "__mk_char_at", Kind::Text),
     ("split", 1, "__mk_split", Kind::Texts),
     ("lines", 0, "__mk_lines", Kind::Texts),
@@ -761,6 +940,8 @@ const TEXTS_METHODS: &[(&str, usize, &str, Kind)] = &[
     ("rev", 0, "__mk_reversed", Kind::Texts),
     ("take", 1, "__mk_take", Kind::Texts),
     ("skip", 1, "__mk_skip", Kind::Texts),
+    ("clone", 0, "__mk_copy", Kind::Texts),
+    ("to_string", 0, "__mk_show", Kind::Text),
 ];
 
 fn lookup(
@@ -908,6 +1089,8 @@ impl Lower {
                 Signature {
                     params: if target == "__mk_std_join" {
                         vec![Kind::Texts, Kind::Text]
+                    } else if target == "__mk_std_proc_spawn" {
+                        vec![Kind::Text, Kind::Texts, Kind::Text]
                     } else {
                         vec![]
                     },

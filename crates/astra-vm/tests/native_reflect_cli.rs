@@ -148,14 +148,22 @@ func main() { person=P { age:4, name:"Ana" }; snap=of(person); println(snap.get_
 }
 
 #[test]
-fn float_record_local_lane_support_does_not_claim_packed_returns_or_enums() {
+fn float_lanes_cross_packed_returns_and_enums() {
     let p = Temp::new();
-    for (source,needle) in [
-      ("struct P { x:f64 }\nfunc P make(){ return P {x:1.0} }\nfunc main(){ p=make(); println(p.x) }","packed record returns"),
-      ("struct P { x:f64 }\nenum E { A(P) }\nfunc main(){ println(1) }","packed enum"),
-      ("struct P { x:f32 }\nfunc main(){ p=P {x:1.0 as f32}; println(p.x) }","checked record fields"),
-    ] {
-      let out=p.run(source,&["native","-o","invalid.exe"]); assert!(!out.status.success());
-      assert!(String::from_utf8_lossy(&out.stderr).contains(needle),"{source}: {:?}",out);
-    }
+    ok(
+        p.native("struct P { x:f64 }\nfunc P make(){ return P {x:-2.5} }\nfunc main(){ p=make(); println(p.x) }"),
+        "-2.5\n",
+    );
+    ok(
+        Temp::new().native("struct P { x:f64 }\nenum E { A(P), B }\nfunc E make(n: int){ if n > 0 { return E::A(P {x:1.25}) }\n return E::B }\nfunc f64 read(e: E){ match e { E::A(p) => { return p.x }, E::B => { return 0.5 } } }\nfunc main(){ println(read(make(1))); println(read(make(0))) }"),
+        "1.25\n0.5\n",
+    );
+    let source = "struct P { x:f32 }\nfunc main(){ p=P {x:1.0 as f32}; println(p.x) }";
+    let out = p.run(source, &["native", "-o", "invalid.exe"]);
+    assert!(!out.status.success());
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("checked record fields"),
+        "{source}: {:?}",
+        out
+    );
 }

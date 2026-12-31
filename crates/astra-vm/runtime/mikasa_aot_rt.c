@@ -19,11 +19,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
+#include <crt_externs.h>
 #endif
 
 #define KIB 1024
@@ -67,6 +71,10 @@ _Noreturn static void stop(const char *reason) {
 }
 
 _Noreturn void mikasa_rt_arithmetic(void) { stop("integer overflow or division by zero"); }
+int64_t mikasa_rt_int_abs(int64_t value) {
+    if (value == INT64_MIN) mikasa_rt_arithmetic();
+    return value < 0 ? -value : value;
+}
 _Noreturn void mikasa_rt_deep(void) { stop("native stack budget exceeded"); }
 
 _Noreturn void mikasa_rt_contract(const char *function) {

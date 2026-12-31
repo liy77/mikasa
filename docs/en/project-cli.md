@@ -86,6 +86,7 @@ The nearest properties.kson with these sections defines the project root.
 The CLI wins over KSON; same-root mikasa.toml fills settings absent from KSON.
 An explicit non-native backend suppresses the inherited native services grant.
 Use `mikasa run --no-services` or `mikasa run --no-wsl` to disable a configured grant for one run. An explicit CLI timeout takes precedence.
+`mikasa build --services` writes one executable that carries its host services. `--dynamic` and `--strict` choose between the dynamic and static native compilers; see [dynamic native code](aot-stdlib-coverage.md#dynamic-native-code).
 The `services = true` setting is an explicit configuration grant of host access: use it only in reviewed projects. It is not a sandbox.
 
 Run, check and build never call prepare automatically; missing or stale native
@@ -131,7 +132,7 @@ See [the three backends](../../README.md#choose-a-backend), [Astra development t
 
 ## Text functions for command-line input
 
-The mika module also provides four pure functions on the transpiler and VM:
+The mika module also provides four pure functions on the transpiler, the VM and Native AOT:
 
 | Function | Result |
 | --- | --- |
@@ -140,7 +141,7 @@ The mika module also provides four pure functions on the transpiler and VM:
 | `strip_prefix(text, prefix)` | Text with a literal prefix removed, or None. |
 | `strip_suffix(text, suffix)` | Text with a literal suffix removed, or None. |
 
-These calls are not supported in the direct AOT subset.
+See [standard library coverage in Native AOT](aot-stdlib-coverage.md) for the other `@std` functions.
 
 ## Editor support (mikasa-lsp)
 

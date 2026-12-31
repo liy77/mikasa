@@ -728,7 +728,6 @@ func str __mk_base64_decode(text: str) {
     return __mk_strict(out)
 }
 
-
 // ---- classic @fs
 
 func bool __mk_separator(byte: int) {
@@ -983,4 +982,1068 @@ func int __mk_du(root: str) {
         }
     }
     return total
+}
+
+// ---- numbers in text
+
+func bool __mk_digit(byte: int) { return byte >= 48 && byte <= 57 }
+
+// Whether the whole text is an integer that fits 64 bits.
+func bool __mk_is_int(input: str) {
+    after = input.byte_len()
+    if after == 0 { return false }
+    mut at = 0
+    mut negative = false
+    sign = input.byte_at(0)
+    if sign == 45 || sign == 43 {
+        negative = sign == 45
+        at = 1
+    }
+    if at == after { return false }
+    mut value = 0
+    while at < after {
+        digit = input.byte_at(at) - 48
+        if digit < 0 || digit > 9 { return false }
+        if value < 0 - 922337203685477580 { return false }
+        value = value * 10
+        if value < 0 - 9223372036854775807 - 1 + digit { return false }
+        value -= digit
+        at += 1
+    }
+    return negative || value >= 0 - 9223372036854775807
+}
+
+func int __mk_int_of(input: str) {
+    after = input.byte_len()
+    mut at = 0
+    mut negative = false
+    sign = input.byte_at(0)
+    if sign == 45 || sign == 43 {
+        negative = sign == 45
+        at = 1
+    }
+    mut value = 0
+    while at < after {
+        value = value * 10 - (input.byte_at(at) - 48)
+        at += 1
+    }
+    if negative { return value }
+    return 0 - value
+}
+
+func int __mk_sign(input: str) {
+    if input.byte_len() == 0 { return 0 }
+    sign = input.byte_at(0)
+    if sign == 45 || sign == 43 { return 1 }
+    return 0
+}
+
+// Whether the text from `at` spells the lowercase ASCII word in any case.
+func bool __mk_word(input: str, at: int, word: str) {
+    if input.byte_len() - at != word.byte_len() { return false }
+    for i in 0..word.byte_len() {
+        mut byte = input.byte_at(at + i)
+        if byte >= 65 && byte <= 90 { byte += 32 }
+        if byte != word.byte_at(i) { return false }
+    }
+    return true
+}
+
+// 0 invalid, 1 decimal, 2 infinity, 3 not a number.
+func int __mk_float_form(input: str) {
+    size = input.byte_len()
+    mut at = __mk_sign(input)
+    if at == size { return 0 }
+    if __mk_word(input, at, "inf") || __mk_word(input, at, "infinity") { return 2 }
+    if __mk_word(input, at, "nan") { return 3 }
+    mut digits = 0
+    while at < size && __mk_digit(input.byte_at(at)) {
+        digits += 1
+        at += 1
+    }
+    if at < size && input.byte_at(at) == 46 {
+        at += 1
+        while at < size && __mk_digit(input.byte_at(at)) {
+            digits += 1
+            at += 1
+        }
+    }
+    if digits == 0 { return 0 }
+    if at < size && (input.byte_at(at) == 101 || input.byte_at(at) == 69) {
+        at += 1
+        if at < size && (input.byte_at(at) == 45 || input.byte_at(at) == 43) { at += 1 }
+        if at == size { return 0 }
+        while at < size {
+            if !__mk_digit(input.byte_at(at)) { return 0 }
+            at += 1
+        }
+    }
+    if at != size { return 0 }
+    return 1
+}
+
+func float __mk_ten(power: int) {
+    mut value = 1.0
+    for i in 0..power { value = value * 10.0 }
+    return value
+}
+
+// Input is a validated, non-empty JSON number. Keep decimal digits until
+// the final ties-to-even rounding. Binary64 rounding boundaries have at
+// most 768 significant decimal digits (a 54-bit numerator times 5^1075).
+// One sticky digit after 800 places preserves the side of every midpoint.
+func int __mk_float_magnitude(text: str) {
+    mut digits: Vec<int> = []
+    // Space for carries when normalizing a subnormal and reading 54 bits.
+    for pad in 0..340 { digits.push(0) }
+    mut first = 340
+    mut point = 0
+    mut fraction = false
+    mut sticky = false
+    mut cursor = 0
+    if text.byte_at(0) == 45 { cursor = 1 }
+    while cursor < text.byte_len() {
+        byte = text.byte_at(cursor)
+        cursor += 1
+        if byte == 101 || byte == 69 { break }
+        if byte == 46 {
+            fraction = true
+        } else {
+            if !fraction { point += 1 }
+            if byte == 48 && digits.len() == first {
+                point -= 1
+            } else if digits.len() < 1140 {
+                digits.push(byte - 48)
+            } else if byte != 48 {
+                sticky = true
+            }
+        }
+    }
+    if digits.len() == first { return 0 }
+    if sticky { digits.push(1) }
+    mut power = 0
+    mut negative = false
+    while cursor < text.byte_len() {
+        byte = text.byte_at(cursor)
+        if byte == 45 { negative = true }
+        if byte >= 48 && power < 1000000 {
+            power = power * 10 + byte - 48
+        }
+        cursor += 1
+    }
+    if negative { point -= power } else { point += power }
+    if point > 309 { return -1 }
+    if point < -323 { return 0 }
+
+    mut exponent = 0
+    while point > 1 || (point == 1 && digits[first] >= 2) {
+        mut carry = 0
+        for j in first..digits.len() {
+            part = carry * 10 + digits[j]
+            digits[j] = part / 2
+            carry = part % 2
+        }
+        if carry != 0 { digits.push(5) }
+        if digits[first] == 0 {
+            first += 1
+            point -= 1
+        }
+        exponent += 1
+        if exponent > 1023 { return -1 }
+    }
+
+    // Normalize towards one, then extract the significand and guard bit.
+    mut bits = 0
+    mut count = 0
+    while count < 54 {
+        if count > 0 || point == 1 || exponent == -1022 {
+            mut bit = 0
+            if first < digits.len() && point == 1 {
+                bit = 1
+                digits[first] = 0
+                while first < digits.len() && digits[first] == 0 {
+                    first += 1
+                    point -= 1
+                }
+            }
+            if count == 53 {
+                if bit == 1 && (first < digits.len() || bits % 2 == 1) { bits += 1 }
+                break
+            }
+            bits = bits * 2 + bit
+            count += 1
+        } else {
+            exponent -= 1
+        }
+        mut carry = 0
+        mut j = digits.len()
+        while j > first {
+            j -= 1
+            part = digits[j] * 2 + carry
+            digits[j] = part % 10
+            carry = part / 10
+        }
+        if carry != 0 {
+            first -= 1
+            digits[first] = carry
+            point += 1
+        }
+    }
+    // The leading bit adds one to the biased exponent for normal numbers.
+    raw = (exponent + 1022) * 4503599627370496 + bits
+    if raw >= 9218868437227405312 { return -1 }
+    return raw
+}
+
+// Bits of a valid decimal, correctly rounded. Infinity beyond the range.
+func int __mk_decimal_bits(text: str) {
+    // Few digits and a small power of ten are exact in one operation.
+    mut mantissa = 0
+    mut point = 0
+    mut fraction = false
+    mut cursor = 0
+    mut exact = true
+    size = text.byte_len()
+    while cursor < size {
+        byte = text.byte_at(cursor)
+        cursor += 1
+        if byte == 101 || byte == 69 { break }
+        if byte == 46 {
+            fraction = true
+        } else {
+            if mantissa > 900719925474099 { exact = false }
+            if exact { mantissa = mantissa * 10 + byte - 48 }
+            if fraction { point -= 1 }
+        }
+    }
+    mut power = 0
+    mut negative = false
+    while cursor < size {
+        byte = text.byte_at(cursor)
+        if byte == 45 { negative = true }
+        if byte >= 48 && power < 1000000 { power = power * 10 + byte - 48 }
+        cursor += 1
+    }
+    if negative { point -= power } else { point += power }
+    if exact && mantissa <= 9007199254740992 && point >= 0 - 22 && point <= 22 {
+        mut value = mantissa.to_float()
+        if point < 0 { value = value / __mk_ten(0 - point) } else { value = value * __mk_ten(point) }
+        return native_math_to_bits64(value)
+    }
+    bits = __mk_float_magnitude(text)
+    if bits < 0 { return 9218868437227405312 }
+    return bits
+}
+
+func float __mk_float_of(input: str, form: int) {
+    at = __mk_sign(input)
+    mut bits = 9218868437227405312
+    if form == 3 { bits = 9221120237041090560 }
+    if form == 1 { bits = __mk_decimal_bits(__mk_cut(input, at, input.byte_len())) }
+    if at == 1 && input.byte_at(0) == 45 { bits += 0 - 9223372036854775807 - 1 }
+    return native_math_from_bits64(bits)
+}
+
+func Option<float> __mk_std_to_float(input: str) {
+    text = __mk_trim(input)
+    form = __mk_float_form(text)
+    if form == 0 { return None }
+    return Some(__mk_float_of(text, form))
+}
+
+func str __mk_unparsed(text: str) { return "could not parse `" + text + "`" }
+
+func Result<int, str> __mk_parse(text: str) {
+    inner = __mk_trim(text)
+    if __mk_is_int(inner) { return Ok(__mk_int_of(inner)) }
+    return Err(__mk_unparsed(text))
+}
+
+func Result<float, str> __mk_parse_float(text: str) {
+    inner = __mk_trim(text)
+    form = __mk_float_form(inner)
+    if form == 0 { return Err(__mk_unparsed(text)) }
+    return Ok(__mk_float_of(inner, form))
+}
+
+// ---- shortest text of a float
+
+// Little-endian limbs of nine decimal digits.
+func Vec<int> __mk_big(value: int) {
+    mut out: Vec<int> = []
+    mut rest = value
+    out.push(rest % 1000000000)
+    rest = rest / 1000000000
+    while rest > 0 {
+        out.push(rest % 1000000000)
+        rest = rest / 1000000000
+    }
+    return out
+}
+
+func void __mk_big_scale(big: &mut Vec<int>, factor: int) {
+    mut carry = 0
+    for i in 0..big.len() {
+        part = big[i] * factor + carry
+        big[i] = part % 1000000000
+        carry = part / 1000000000
+    }
+    while carry > 0 {
+        big.push(carry % 1000000000)
+        carry = carry / 1000000000
+    }
+}
+
+func void __mk_big_power(big: &mut Vec<int>, base: int, times: int) {
+    mut left = times
+    while left > 0 {
+        mut factor = 1
+        while left > 0 && factor < 100000000 {
+            factor = factor * base
+            left -= 1
+        }
+        __mk_big_scale(big, factor)
+    }
+}
+
+func int __mk_limb(big: &Vec<int>, i: int) {
+    if i < big.len() { return big[i] }
+    return 0
+}
+
+func int __mk_big_compare(a: &Vec<int>, b: &Vec<int>) {
+    mut i = a.len()
+    if b.len() > i { i = b.len() }
+    while i > 0 {
+        i -= 1
+        x = __mk_limb(a, i)
+        y = __mk_limb(b, i)
+        if x < y { return -1 }
+        if x > y { return 1 }
+    }
+    return 0
+}
+
+func Vec<int> __mk_big_sum(a: &Vec<int>, b: &Vec<int>) {
+    mut out: Vec<int> = []
+    mut count = a.len()
+    if b.len() > count { count = b.len() }
+    mut carry = 0
+    for i in 0..count {
+        part = __mk_limb(a, i) + __mk_limb(b, i) + carry
+        out.push(part % 1000000000)
+        carry = part / 1000000000
+    }
+    if carry > 0 { out.push(carry) }
+    return out
+}
+
+// a -= b, with a >= b.
+func void __mk_big_less(a: &mut Vec<int>, b: &Vec<int>) {
+    mut borrow = 0
+    for i in 0..a.len() {
+        mut part = a[i] - __mk_limb(b, i) - borrow
+        borrow = 0
+        if part < 0 {
+            part += 1000000000
+            borrow = 1
+        }
+        a[i] = part
+    }
+}
+
+// The shortest decimal that reads back as the same float, without exponent.
+func str __mk_float_text(value: float) {
+    bits = native_math_to_bits64(value)
+    mut sign = ""
+    mut magnitude = bits
+    if bits < 0 {
+        sign = "-"
+        magnitude = bits - (0 - 9223372036854775807 - 1)
+    }
+    biased = magnitude / 4503599627370496
+    mut mantissa = magnitude % 4503599627370496
+    if biased == 2047 {
+        if mantissa != 0 { return "NaN" }
+        return sign + "inf"
+    }
+    if magnitude == 0 { return sign + "0" }
+    mut exponent = biased - 1075
+    if biased == 0 { exponent = 0 - 1074 } else { mantissa += 4503599627370496 }
+    even = mantissa % 2 == 0
+    narrow = mantissa == 4503599627370496 && biased > 1
+    // value r/s, halfway to the neighbours at r - low and r + high.
+    mut r = __mk_big(mantissa * 4)
+    mut s = __mk_big(4)
+    mut high = __mk_big(2)
+    mut low = __mk_big(2)
+    if narrow { low[0] = 1 }
+    if exponent >= 0 {
+        __mk_big_power(&mut r, 2, exponent)
+        __mk_big_power(&mut high, 2, exponent)
+        __mk_big_power(&mut low, 2, exponent)
+    } else {
+        __mk_big_power(&mut s, 2, 0 - exponent)
+    }
+    mut limit = 0
+    if even { limit = 0 - 1 }
+    // Estimate the decimal exponent from below, then correct it.
+    mut width = 0
+    mut probe = mantissa
+    while probe > 0 {
+        probe = probe / 2
+        width += 1
+    }
+    guess = ((exponent + width - 1) * 78913) / 262144 - 1
+    mut point = guess
+    if guess >= 0 {
+        __mk_big_power(&mut s, 10, guess)
+    } else {
+        __mk_big_power(&mut r, 10, 0 - guess)
+        __mk_big_power(&mut high, 10, 0 - guess)
+        __mk_big_power(&mut low, 10, 0 - guess)
+    }
+    top = __mk_big_sum(&r, &high)
+    while __mk_big_compare(&top, &s) > limit {
+        __mk_big_scale(&mut s, 10)
+        point += 1
+    }
+    mut digits: Vec<int> = []
+    while true {
+        __mk_big_scale(&mut r, 10)
+        __mk_big_scale(&mut high, 10)
+        __mk_big_scale(&mut low, 10)
+        mut digit = 0
+        while __mk_big_compare(&r, &s) >= 0 {
+            __mk_big_less(&mut r, &s)
+            digit += 1
+        }
+        below = __mk_big_compare(&r, &low) < 0 - limit
+        reach = __mk_big_sum(&r, &high)
+        above = __mk_big_compare(&reach, &s) > limit
+        if below || above {
+            mut up = above
+            if below && above {
+                twice = __mk_big_sum(&r, &r)
+                side = __mk_big_compare(&twice, &s)
+                up = side > 0 || (side == 0 && digit % 2 == 1)
+            }
+            if up { digit += 1 }
+            digits.push(digit)
+            break
+        }
+        digits.push(digit)
+    }
+    mut out: Vec<int> = []
+    if bits < 0 { out.push(45) }
+    count = digits.len()
+    if point <= 0 {
+        out.push(48)
+        out.push(46)
+        for i in 0..(0 - point) { out.push(48) }
+        for i in 0..count { out.push(48 + digits[i]) }
+    } else {
+        for i in 0..point {
+            if i < count { out.push(48 + digits[i]) } else { out.push(48) }
+        }
+        if count > point {
+            out.push(46)
+            for i in point..count { out.push(48 + digits[i]) }
+        }
+    }
+    return __mk_host_text(out)
+}
+
+// ---- classic @std
+
+func int __mk_host_op(code: int, a: int, b: int, text: str) { return 0 }
+func str __mk_host_answer() { return "" }
+func int __mk_host_now_ms() { return 0 }
+func void __mk_host_sleep_ms(ms: int) { unused = ms }
+
+func void __mk_std_stop(reason: str) {
+    unused = __mk_host_op(17, 0, 0, reason)
+}
+
+func str __mk_std_answer(code: int, what: str) {
+    if code == 0 - 2 { __mk_std_stop(what + ": text exceeds the 16 MiB native limit") }
+    if code < 0 { return "" }
+    return __mk_host_answer()
+}
+
+func str __mk_std_read_file(path: str) {
+    code = __mk_host_op(7, 0, 0, path)
+    if code == 0 - 2 { __mk_std_stop("read_file failed: file exceeds the 16 MiB native limit: " + path) }
+    if code == 0 - 3 { __mk_std_stop("read_file failed: " + path + " is not UTF-8") }
+    if code < 0 { __mk_std_stop("read_file failed: cannot read " + path) }
+    return __mk_host_answer()
+}
+
+func void __mk_std_write_file(path: str, content: str) {
+    if !__mk_fs_write(path, content) { __mk_std_stop("write_file failed: cannot write " + path) }
+}
+
+func void __mk_std_append_file(path: str, content: str) {
+    if !__mk_fs_append(path, content) { __mk_std_stop("append_file(" + path + "): cannot write the file") }
+}
+
+func Vec<int> __mk_std_list_dir(path: str) {
+    names = __mk_fs_list(path)
+    mut out: Vec<int> = []
+    for i in 0..names.len() {
+        out.push(__mk_host_pack(__mk_child(path, __mk_host_unpack(names[i]))))
+    }
+    return out
+}
+
+func str __mk_std_env(name: str) { return __mk_std_answer(__mk_host_op(2, 0, 0, name), "env") }
+func str __mk_std_which(name: str) { return __mk_std_answer(__mk_host_op(6, 0, 0, name), "which") }
+func str __mk_std_run(command: str) { return __mk_std_answer(__mk_host_op(10, 0, 0, command), "run") }
+
+func Vec<int> __mk_std_args() {
+    mut out: Vec<int> = []
+    count = __mk_host_op(0, 0, 0, "")
+    if count < 0 { __mk_std_stop("args: cannot read the command line") }
+    for i in 0..count {
+        code = __mk_host_op(1, i, 0, "")
+        if code < 0 { __mk_std_stop("args: an argument is not UTF-8") }
+        out.push(__mk_host_pack(__mk_host_answer()))
+    }
+    return out
+}
+
+func int __mk_std_now_ms() { return __mk_host_now_ms() }
+
+func void __mk_std_sleep_ms(ms: int) {
+    if ms > 0 { __mk_host_sleep_ms(ms) }
+}
+
+func void __mk_std_exit(code: int) {
+    unused = __mk_host_op(4, code, 0, "")
+}
+
+func void __mk_std_die(msg: str) { __mk_std_stop(msg) }
+
+func void __mk_std_panic_if(cond: bool, msg: str) {
+    if cond { __mk_std_stop(msg) }
+}
+
+func str __mk_std_readln() {
+    return __mk_trim_end(__mk_std_answer(__mk_host_op(3, 0, 0, ""), "readln"))
+}
+
+func str __mk_std_input(prompt: str) {
+    print(prompt)
+    return __mk_std_readln()
+}
+
+func int __mk_std_read_int(prompt: str) {
+    while true {
+        print(prompt)
+        code = __mk_host_op(3, 0, 0, "")
+        text = __mk_trim(__mk_std_answer(code, "read_int"))
+        if __mk_is_int(text) { return __mk_int_of(text) }
+        if code == 0 - 1 { __mk_std_stop("read_int: end of input") }
+        eprintln("invalid integer, try again")
+    }
+    return 0
+}
+
+func float __mk_std_read_float(prompt: str) {
+    while true {
+        print(prompt)
+        code = __mk_host_op(3, 0, 0, "")
+        text = __mk_trim(__mk_std_answer(code, "read_float"))
+        form = __mk_float_form(text)
+        if form != 0 { return __mk_float_of(text, form) }
+        if code == 0 - 1 { __mk_std_stop("read_float: end of input") }
+        eprintln("invalid number, try again")
+    }
+    return 0.0
+}
+
+func int __mk_std_rand_int(low: int, high: int) {
+    // The subtraction stops on overflow, as checked arithmetic does.
+    span = high - low
+    return __mk_host_op(5, low, high, "")
+}
+
+func int __mk_std_proc_spawn(program: str, args: Vec<int>, cwd: str) {
+    unused = __mk_host_op(8, 0, 0, "")
+    pushed = __mk_host_op(9, 0, 0, program)
+    for i in 0..args.len() {
+        more = __mk_host_op(9, 0, 0, __mk_host_unpack(args[i]))
+    }
+    handle = __mk_host_op(11, 0, 0, cwd)
+    if handle == 0 - 2 { __mk_std_stop("proc_spawn(" + program + "): more than 64 open processes") }
+    if handle < 0 { __mk_std_stop("proc_spawn(" + program + "): cannot start the program") }
+    return handle
+}
+
+func bool __mk_std_proc_write_line(handle: int, line: str) { return __mk_host_op(12, handle, 0, line) == 1 }
+func str __mk_std_proc_try_stdout(handle: int) { return __mk_std_answer(__mk_host_op(13, handle, 0, ""), "proc_try_stdout") }
+func str __mk_std_proc_try_stderr(handle: int) { return __mk_std_answer(__mk_host_op(14, handle, 0, ""), "proc_try_stderr") }
+func bool __mk_std_proc_alive(handle: int) { return __mk_host_op(15, handle, 0, "") == 1 }
+func int __mk_std_proc_kill(handle: int) { return __mk_host_op(16, handle, 0, "") }
+
+func Option<str> __mk_std_strip_prefix(text: str, prefix: str) {
+    if !__mk_starts_with(text, prefix) { return None }
+    return Some(__mk_cut(text, prefix.byte_len(), text.byte_len()))
+}
+
+func Option<str> __mk_std_strip_suffix(text: str, suffix: str) {
+    if !__mk_ends_with(text, suffix) { return None }
+    return Some(__mk_cut(text, 0, text.byte_len() - suffix.byte_len()))
+}
+
+struct __mk_pair { _0: str, _1: str }
+
+func Option<__mk_pair> __mk_std_split_once(text: str, separator: str) {
+    at = __mk_find_from(text, separator, 0)
+    if at < 0 { return None }
+    return Some(__mk_pair { _0: __mk_cut(text, 0, at), _1: __mk_cut(text, at + separator.byte_len(), text.byte_len()) })
+}
+
+func str __mk_rest(text: str, start: int) { return __mk_slice(text, start, -1) }
+
+// ---- vectors
+
+func Vec<int> __mk_copy(items: &Vec<int>) { return __mk_skip(items, 0) }
+
+func Option<str> __mk_texts_first(items: &Vec<int>) {
+    if items.len() == 0 { return None }
+    return Some(__mk_host_unpack(items[0]))
+}
+
+func Option<str> __mk_texts_last(items: &Vec<int>) {
+    if items.len() == 0 { return None }
+    return Some(__mk_host_unpack(items[items.len() - 1]))
+}
+
+func Option<int> __mk_vec_first(items: &Vec<int>) {
+    if items.len() == 0 { return None }
+    return Some(items[0])
+}
+
+func Option<int> __mk_vec_last(items: &Vec<int>) {
+    if items.len() == 0 { return None }
+    return Some(items[items.len() - 1])
+}
+
+func int __mk_vec_sum(items: &Vec<int>) {
+    mut total = 0
+    for i in 0..items.len() { total += items[i] }
+    return total
+}
+
+func str __mk_vec_join(items: &Vec<int>, separator: str) {
+    mut pieces: Vec<int> = []
+    for i in 0..items.len() { pieces.push(__mk_host_pack(__mk_int_text(items[i]))) }
+    return __mk_join(&pieces, separator)
+}
+
+func str __mk_vec_show(items: &Vec<int>) { return "[" + __mk_vec_join(items, ", ") + "]" }
+
+func Vec<int> __mk_vec_sorted(items: &Vec<int>) {
+    count = items.len()
+    mut out = __mk_skip(items, 0)
+    mut next: Vec<int> = []
+    mut width = 1
+    while width < count {
+        next.clear()
+        mut low = 0
+        while low < count {
+            mut middle = low + width
+            if middle > count { middle = count }
+            mut high = middle + width
+            if high > count { high = count }
+            mut left = low
+            mut right = middle
+            while left < middle || right < high {
+                if right >= high || (left < middle && out[left] <= out[right]) {
+                    next.push(out[left])
+                    left += 1
+                } else {
+                    next.push(out[right])
+                    right += 1
+                }
+            }
+            low = high
+        }
+        __mk_refill(&mut out, &next)
+        width = width * 2
+    }
+    return out
+}
+
+func Vec<bool> __mk_bools_skip(items: &Vec<bool>, limit: int) {
+    mut out: Vec<bool> = []
+    mut i = limit
+    if i < 0 { i = 0 }
+    while i < items.len() {
+        out.push(items[i])
+        i += 1
+    }
+    return out
+}
+
+func Vec<bool> __mk_bools_copy(items: &Vec<bool>) { return __mk_bools_skip(items, 0) }
+
+func Vec<bool> __mk_bools_take(items: &Vec<bool>, limit: int) {
+    mut out: Vec<bool> = []
+    mut i = 0
+    while i < items.len() && i < limit {
+        out.push(items[i])
+        i += 1
+    }
+    return out
+}
+
+func Vec<bool> __mk_bools_reversed(items: &Vec<bool>) {
+    mut out: Vec<bool> = []
+    mut i = items.len() - 1
+    while i >= 0 {
+        out.push(items[i])
+        i -= 1
+    }
+    return out
+}
+
+func Vec<bool> __mk_bools_sorted(items: &Vec<bool>) {
+    mut out: Vec<bool> = []
+    for i in 0..items.len() {
+        if !items[i] { out.push(false) }
+    }
+    for i in 0..items.len() {
+        if items[i] { out.push(true) }
+    }
+    return out
+}
+
+func Option<bool> __mk_bools_first(items: &Vec<bool>) {
+    if items.len() == 0 { return None }
+    return Some(items[0])
+}
+
+func Option<bool> __mk_bools_last(items: &Vec<bool>) {
+    if items.len() == 0 { return None }
+    return Some(items[items.len() - 1])
+}
+
+func str __mk_bools_join(items: &Vec<bool>, separator: str) {
+    mut pieces: Vec<int> = []
+    for i in 0..items.len() { pieces.push(__mk_host_pack(__mk_bool_text(items[i]))) }
+    return __mk_join(&pieces, separator)
+}
+
+func str __mk_bools_show(items: &Vec<bool>) { return "[" + __mk_bools_join(items, ", ") + "]" }
+
+func float __mk_floats_sum(items: &Vec<int>) {
+    mut total = native_math_from_bits64(0 - 9223372036854775807 - 1)
+    for i in 0..items.len() { total = total + native_math_from_bits64(items[i]) }
+    return total
+}
+
+func str __mk_floats_join(items: &Vec<int>, separator: str) {
+    mut pieces: Vec<int> = []
+    for i in 0..items.len() { pieces.push(__mk_host_pack(__mk_float_text(native_math_from_bits64(items[i])))) }
+    return __mk_join(&pieces, separator)
+}
+
+func str __mk_floats_show(items: &Vec<int>) { return "[" + __mk_floats_join(items, ", ") + "]" }
+
+func bool __mk_floats_same(left: &Vec<int>, right: &Vec<int>) {
+    if left.len() != right.len() { return false }
+    for i in 0..left.len() {
+        if native_math_from_bits64(left[i]) != native_math_from_bits64(right[i]) { return false }
+    }
+    return true
+}
+
+func Vec<int> __mk_floats_sorted(items: &Vec<int>) {
+    count = items.len()
+    mut out = __mk_skip(items, 0)
+    mut next: Vec<int> = []
+    mut width = 1
+    while width < count {
+        next.clear()
+        mut low = 0
+        while low < count {
+            mut middle = low + width
+            if middle > count { middle = count }
+            mut high = middle + width
+            if high > count { high = count }
+            mut left = low
+            mut right = middle
+            while left < middle || right < high {
+                mut keep = right >= high
+                if !keep && left < middle {
+                    keep = !(native_math_from_bits64(out[right]) < native_math_from_bits64(out[left]))
+                }
+                if keep {
+                    next.push(out[left])
+                    left += 1
+                } else {
+                    next.push(out[right])
+                    right += 1
+                }
+            }
+            low = high
+        }
+        __mk_refill(&mut out, &next)
+        width = width * 2
+    }
+    return out
+}
+
+func bool __mk_vec_same(left: &Vec<int>, right: &Vec<int>) {
+    if left.len() != right.len() { return false }
+    for i in 0..left.len() {
+        if left[i] != right[i] { return false }
+    }
+    return true
+}
+
+func bool __mk_bools_same(left: &Vec<bool>, right: &Vec<bool>) {
+    if left.len() != right.len() { return false }
+    for i in 0..left.len() {
+        if left[i] != right[i] { return false }
+    }
+    return true
+}
+
+func void __mk_bools_refill(target: &mut Vec<bool>, source: &Vec<bool>) {
+    target.clear()
+    for i in 0..source.len() { target.push(source[i]) }
+}
+
+func int __mk_span_end(count: int, start: int, end: int, inclusive: bool) {
+    mut after = end
+    if inclusive && after < 9223372036854775807 { after += 1 }
+    if start < 0 || end < 0 || start > after || after > count { __mk_fail("slice out of bounds") }
+    return after
+}
+
+func Vec<int> __mk_span(items: &Vec<int>, start: int, end: int, inclusive: bool, width: int) {
+    after = __mk_span_end(items.len() / width, start, end, inclusive)
+    mut out: Vec<int> = []
+    for i in (start * width)..(after * width) { out.push(items[i]) }
+    return out
+}
+
+func Vec<bool> __mk_bools_span(items: &Vec<bool>, start: int, end: int, inclusive: bool) {
+    after = __mk_span_end(items.len(), start, end, inclusive)
+    mut out: Vec<bool> = []
+    for i in start..after { out.push(items[i]) }
+    return out
+}
+
+// Where element `index` starts in a vector of `width` lanes per element.
+func int __mk_lane(count: int, index: int, width: int) {
+    if index < 0 || index >= count / width { __mk_fail("index " + __mk_int_text(index) + " out of bounds") }
+    return index * width
+}
+
+func Vec<int> __mk_lanes_skip(items: &Vec<int>, limit: int, width: int) {
+    count = items.len() / width
+    mut first = limit
+    if first < 0 { first = 0 }
+    if first > count { first = count }
+    return __mk_skip(items, first * width)
+}
+
+func Vec<int> __mk_lanes_take(items: &Vec<int>, limit: int, width: int) {
+    count = items.len() / width
+    mut last = limit
+    if last < 0 { last = 0 }
+    if last > count { last = count }
+    return __mk_take(items, last * width)
+}
+
+func Vec<int> __mk_lanes_reversed(items: &Vec<int>, width: int) {
+    mut out: Vec<int> = []
+    mut i = items.len() / width - 1
+    while i >= 0 {
+        for j in 0..width { out.push(items[i * width + j]) }
+        i -= 1
+    }
+    return out
+}
+
+func void __mk_lanes_shift(items: &mut Vec<int>, width: int) {
+    left = items.len() - width
+    for i in 0..left { items[i] = items[i + width] }
+    items.truncate(left)
+}
+
+func int __mk_bool_lane(value: bool) {
+    if value { return 1 }
+    return 0
+}
+
+func void __mk_assert(test: bool, reason: str) {
+    if !test { __mk_fail(reason) }
+}
+
+func void __mk_std_assert(test: bool, reason: str) {
+    if !test { __mk_std_stop(reason) }
+}
+
+func void __mk_bools_shift(items: &mut Vec<bool>) {
+    last = items.len() - 1
+    for i in 0..last { items[i] = items[i + 1] }
+    items.truncate(last)
+}
+
+// ---- vectors kept inside records, as text of 4-bit groups
+
+// Groups run from the lowest; 32..47 continue, 48..63 end a value and
+// 64..79 end a negative one.
+func str __mk_keep(items: Vec<int>) {
+    mut out: Vec<int> = []
+    for i in 0..items.len() {
+        mut rest = items[i]
+        mut last = 48
+        if rest < 0 {
+            rest = 0 - (rest + 1)
+            last = 64
+        }
+        while rest >= 16 {
+            out.push(32 + rest % 16)
+            rest = rest / 16
+        }
+        out.push(last + rest)
+    }
+    return __mk_host_text(out)
+}
+
+func Vec<int> __mk_kept(text: str) {
+    mut out: Vec<int> = []
+    mut value = 0
+    mut scale = 1
+    for i in 0..text.byte_len() {
+        byte = text.byte_at(i)
+        value += (byte % 16) * scale
+        if byte < 48 {
+            scale = scale * 16
+        } else {
+            if byte >= 64 { value = 0 - value - 1 }
+            out.push(value)
+            value = 0
+            scale = 1
+        }
+    }
+    return out
+}
+
+func str __mk_keep_bools(items: Vec<bool>) {
+    mut out: Vec<int> = []
+    for i in 0..items.len() { out.push(48 + __mk_bool_lane(items[i])) }
+    return __mk_host_text(out)
+}
+
+func Vec<bool> __mk_kept_bools(text: str) {
+    mut out: Vec<bool> = []
+    for i in 0..text.byte_len() { out.push(text.byte_at(i) == 49) }
+    return out
+}
+
+// Other values sort by the text they print as.
+func Vec<int> __mk_sorted_by(items: &Vec<int>, keys: &Vec<int>, lanes: int) {
+    count = keys.len()
+    mut out: Vec<int> = []
+    for i in 0..count { out.push(i) }
+    mut width = 1
+    mut next: Vec<int> = []
+    while width < count {
+        next.clear()
+        mut low = 0
+        while low < count {
+            mut middle = low + width
+            if middle > count { middle = count }
+            mut high = middle + width
+            if high > count { high = count }
+            mut left = low
+            mut right = middle
+            while left < middle || right < high {
+                mut take_left = right >= high
+                if !take_left && left < middle {
+                    take_left = !__mk_less(__mk_host_unpack(keys[out[right]]), __mk_host_unpack(keys[out[left]]))
+                }
+                if take_left {
+                    next.push(out[left])
+                    left += 1
+                } else {
+                    next.push(out[right])
+                    right += 1
+                }
+            }
+            low = high
+        }
+        __mk_refill(&mut out, &next)
+        width = width * 2
+    }
+    mut sorted: Vec<int> = []
+    for i in 0..count {
+        for j in 0..lanes { sorted.push(items[out[i] * lanes + j]) }
+    }
+    return sorted
+}
+
+func int __mk_map_find(items: &Vec<int>, key: int) {
+    mut i = 0
+    while i < items.len() {
+        if items[i] == key { return i }
+        i += 2
+    }
+    return -1
+}
+
+func int __mk_map_get(items: &Vec<int>, key: int, other: int) {
+    at = __mk_map_find(items, key)
+    if at < 0 { return other }
+    return items[at + 1]
+}
+
+func void __mk_map_put(items: &mut Vec<int>, key: int, value: int) {
+    at = __mk_map_find(items, key)
+    if at >= 0 {
+        items[at + 1] = value
+    } else if items.len() < 8192 {
+        items.push(key)
+        items.push(value)
+    }
+}
+
+// ---- the `std::` paths of the VM
+
+func str __mk_rs_line() { return __mk_std_answer(__mk_host_op(3, 0, 0, ""), "read_line") }
+
+func Result<str, str> __mk_rs_var(name: str) {
+    code = __mk_host_op(2, 0, 0, name)
+    if code < 0 { return Err("NotPresent") }
+    return Ok(__mk_host_answer())
+}
+
+func Result<str, str> __mk_rs_read(path: str) {
+    code = __mk_host_op(7, 0, 0, path)
+    if code < 0 { return Err("cannot read " + path) }
+    return Ok(__mk_host_answer())
+}
+
+func Result<void, str> __mk_rs_write(path: str, content: str) {
+    if !__mk_fs_write(path, content) { return Err("cannot write " + path) }
+    return Ok(())
+}
+
+func Vec<int> __mk_rs_args() {
+    mut out: Vec<int> = [__mk_host_pack("astra")]
+    rest = __mk_std_args()
+    for i in 0..rest.len() { out.push(rest[i]) }
+    return out
+}
+
+func int __mk_rs_since(now: int, before: int) {
+    if now < before { return 0 }
+    return now - before
 }

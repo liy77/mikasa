@@ -2,6 +2,9 @@
 use std::{path::PathBuf, process::ExitCode};
 
 fn main() -> ExitCode {
+    if let Some(status) = astra_vm::interp::compiled::run_packed() {
+        std::process::exit(status);
+    }
     let mut args = std::env::args_os().skip(1);
     let (mut timeout, mut program) = (0, None);
     while let Some(arg) = args.next() {

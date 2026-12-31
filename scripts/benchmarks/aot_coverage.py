@@ -137,7 +137,10 @@ def main(argv=None):
     parser.add_argument("--authorize", action="store_true",
                         help="retry refused examples with --trust, --guarded-http or --allow-ml-kem768; "
                              "--trust compiles their Rust code")
+    parser.add_argument("--allow-dynamic", action="store_true",
+                        help="measure the default mode, which may use the dynamic native compiler")
     args = parser.parse_args(argv)
+    os.environ["MIKASA_STRICT"] = "0" if args.allow_dynamic else "1"
     mikasa = str(Path(args.mikasa).resolve())
     root = args.root.resolve()
     files = [f for f in examples(root) if args.filter in f]
@@ -164,7 +167,7 @@ def main(argv=None):
             "date": datetime.date.today().isoformat(),
             "revision": rev.stdout.strip() or "unknown",
             "platform": f"{platform.system()} {platform.machine()}",
-            "command": "mikasa build <example> -o <tmp>" + (", retried with an explicit grant" if args.authorize else ""),
+            "command": ("" if args.allow_dynamic else "MIKASA_STRICT=1 ") + "mikasa build <example> -o <tmp>" + (", retried with an explicit grant" if args.authorize else ""),
             "selection": "examples/**/*.mika declaring func main",
             "compiler": {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()},
             **report,

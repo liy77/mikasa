@@ -2417,7 +2417,7 @@ const CSTD_SRC: &str = include_str!("../../../std/cstd.mika");
 /// `cstd` functions whose bodies use Rust-std builder/iterator chains (or `<<`
 /// shifts) the interpreter can't walk — these stay implemented natively in
 /// [`crate::stdlib`] and are NOT merged from the source.
-const CSTD_NATIVE: &[&str] = &[
+pub(crate) const CSTD_NATIVE: &[&str] = &[
     "run",
     "list_dir",
     "append_file",
@@ -3737,6 +3737,10 @@ fn collect(
                 if mikasa_syntax::ext::is_stdlib(module) {
                     if let Item::Import { kind, .. } = &item {
                         merge_cstd(kind, out, visited)?;
+                        if let (true, ImportKind::Glob) = (visited.direct_library, kind) {
+                            out.push(crate::native_cli::library::glob_marker(Default::default()));
+                            continue;
+                        }
                         if let (true, ImportKind::Items(names)) = (visited.direct_library, kind) {
                             let names: Vec<String> = names
                                 .iter()
@@ -4210,6 +4214,13 @@ fn merge_cstd(
                 .iter()
                 .any(|o| matches!(o, Item::Function { name: n, .. } if n == name))
             {
+                if visited.direct_library
+                    && matches!(kind, ImportKind::Glob)
+                    && crate::native_cli::library::provides("std", name)
+                {
+                    // The glob marker binds it; a later named import may too.
+                    return true;
+                }
                 if visited.direct_library
                     && wanted.is_some()
                     && crate::native_cli::library::provides("std", name)

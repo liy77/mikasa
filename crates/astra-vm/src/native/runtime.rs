@@ -8,6 +8,7 @@ use super::Target;
 
 mod files;
 mod float;
+mod host_code;
 mod os_ext_code;
 mod stream;
 mod strings;
@@ -138,6 +139,15 @@ impl Runtime {
 
     pub(super) fn time_imports(&self) -> TimeImports {
         self.time.as_ref().map(Time::imports).unwrap_or_default()
+    }
+
+    pub fn host_entry(&mut self, c: &mut Code, text: bool) -> Result<Label, String> {
+        if self.hosted_stream {
+            return Err("`@std` host operations are not allowed in hosted stdin/stdout".into());
+        }
+        let cut = self.string_wide(c, false);
+        self.fs_entry(c, FsOp::Status);
+        Ok(self.files.as_mut().unwrap().host(c, cut, text))
     }
 
     pub fn fs_entry(&mut self, c: &mut Code, op: FsOp) -> Label {
@@ -273,6 +283,20 @@ impl Runtime {
         start: Label,
         start_pos: usize,
     ) -> Option<(Label, u32)> {
+        let mut entry = entry;
+        if let (Target::LinuxX64, Some(slot)) =
+            (self.target, self.files.as_ref().and_then(Files::host_slot))
+        {
+            // Arguments and environment sit above the return address of this call.
+            c.bind(entry);
+            c.emit(&[0x48, 0x8d, 0x44, 0x24, 8]); // lea rax,[rsp+8]
+            c.emit(&[0x48, 0x8d, 0x0d]); // lea rcx,[rip+data]
+            c.relative(slot.0);
+            c.emit(&[0x48, 0x89, 0x81]); // mov [rcx+slot],rax
+            c.emit(&slot.1.to_le_bytes());
+            entry = c.label();
+            c.jump(entry);
+        }
         match &self.stream {
             Some(stream)
                 if self.target == Target::LinuxX64
@@ -302,6 +326,10 @@ impl Runtime {
         self.stream
             .as_ref()
             .is_some_and(|stream| stream.uses(StreamOp::Service))
+    }
+
+    pub fn has_host(&self) -> bool {
+        self.files.as_ref().and_then(Files::host_slot).is_some()
     }
 
     pub fn has_stream(&self) -> bool {

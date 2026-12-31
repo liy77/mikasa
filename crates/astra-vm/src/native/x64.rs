@@ -73,6 +73,8 @@ pub(super) struct Code {
     // Byte ranges that turned out to be unnecessary, removed with the
     // compaction of branches. They hold no labels and no branches.
     dead: Vec<(usize, usize)>,
+    // Frames built by `prologue`, for the unwind table of a PE image.
+    frames: Vec<(Label, Option<Label>, bool)>,
 }
 
 impl Code {
@@ -448,7 +450,30 @@ impl Code {
         }
     }
 
+    /// Ends the function whose frame the last `prologue` built.
+    pub fn end_frame(&mut self) {
+        let end = self.label();
+        self.bind(end);
+        if let Some(frame) = self.frames.last_mut() {
+            frame.1 = Some(end);
+        }
+    }
+
+    /// The finished frames, in address order.
+    pub fn frames(&self) -> Vec<super::pe::Frame> {
+        self.frames
+            .iter()
+            .filter_map(|&(start, end, saved)| {
+                let (start, end) = (self.labels[start.0]?, self.labels[end?.0]?);
+                (start < end).then_some(super::pe::Frame { start, end, saved })
+            })
+            .collect()
+    }
+
     pub fn prologue(&mut self, stack_error: Label, register_slots: bool) -> usize {
+        let start = self.label();
+        self.bind(start);
+        self.frames.push((start, None, register_slots));
         self.register_slots = register_slots;
         if self.register_slots {
             // Preserve the caller's four registers before establishing RBP.
