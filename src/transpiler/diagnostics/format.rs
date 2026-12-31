@@ -148,8 +148,14 @@ pub fn format_mika(src: &str) -> String {
             blank_run = 0;
         }
 
-        out.push(c as char);
-        i += 1;
+        if c.is_ascii() {
+            out.push(c as char);
+            i += 1;
+        } else {
+            let ch = src[i..].chars().next().unwrap_or('\u{fffd}');
+            out.push(ch);
+            i += ch.len_utf8();
+        }
 
         if c == b'{' {
             depth += 1;
@@ -173,27 +179,39 @@ fn write_indent(out: &mut String, depth: i32) {
 }
 
 /// Format `src` with the right engine for `path`.
-pub fn format_source(path: &str, src: &str) -> String {
+pub fn format_source(path: &str, src: &str) -> Result<String, String> {
     if crate::transpiler::ui::is_mui_file(path) {
-        mui_fmt::format_mui(src)
+        mui_fmt::format_mui(src).map_err(|e| e.to_string())
     } else {
-        format_mika(src)
+        Ok(format_mika(src))
     }
 }
 
 /// `mikasa fmt <paths…>`: format each Mikasa / MocidaUI file (recurses dirs).
 pub fn format_command(paths: &[String], check: bool, to_stdout: bool) -> i32 {
     let mut files: Vec<String> = Vec::new();
+    let mut errors = 0usize;
     for p in paths {
-        collect(Path::new(p), &mut files);
+        let path = Path::new(p);
+        if !path.exists() {
+            pretty::fail(&format!("{p}: no such file or directory"));
+            errors += 1;
+        } else if path.is_file() && !is_formattable(p) {
+            pretty::fail(&format!("{p}: not a Mikasa or MocidaUI file"));
+            errors += 1;
+        } else {
+            collect(path, &mut files);
+        }
     }
     if files.is_empty() {
+        if errors > 0 {
+            return 1;
+        }
         pretty::warn("no Mikasa / MocidaUI files found to format");
         return 0;
     }
 
     let mut changed = 0usize;
-    let mut errors = 0usize;
     for f in &files {
         let src = match fs::read_to_string(f) {
             Ok(s) => s,
@@ -203,7 +221,14 @@ pub fn format_command(paths: &[String], check: bool, to_stdout: bool) -> i32 {
                 continue;
             }
         };
-        let formatted = format_source(f, &src);
+        let formatted = match format_source(f, &src) {
+            Ok(formatted) => formatted,
+            Err(e) => {
+                pretty::fail(&format!("{f}: {e} (file left unchanged)"));
+                errors += 1;
+                continue;
+            }
+        };
 
         if to_stdout {
             print!("{formatted}");
@@ -224,11 +249,11 @@ pub fn format_command(paths: &[String], check: bool, to_stdout: bool) -> i32 {
         }
     }
 
-    if to_stdout {
-        return 0;
-    }
     if errors > 0 {
         return 1;
+    }
+    if to_stdout {
+        return 0;
     }
     if check && changed > 0 {
         pretty::warn(&format!("{changed} file(s) need formatting"));
@@ -277,7 +302,37 @@ fn collect(path: &Path, out: &mut Vec<String>) {
 
 #[cfg(test)]
 mod tests {
-    use super::format_mika;
+    use super::{format_command, format_mika};
+
+    #[test]
+    fn keeps_non_ascii_identifiers() {
+        assert_eq!(format_mika("ação = 1\n"), "ação = 1\n");
+    }
+
+    #[test]
+    fn formats_mui_files_in_directories() {
+        let dir = std::env::temp_dir().join(format!("mikasa-format-mui-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("ui")).unwrap();
+        let file = dir.join("ui").join("app.mui");
+        std::fs::write(&file, "view A() {\nText(\"a\",size:12)\n}\n").unwrap();
+        let paths = [dir.to_string_lossy().into_owned()];
+
+        assert_eq!(format_command(&paths, true, false), 1);
+        assert_eq!(format_command(&paths, false, false), 0);
+        assert_eq!(
+            std::fs::read_to_string(&file).unwrap(),
+            "view A() {\n  Text(\"a\", size: 12)\n}\n"
+        );
+        assert_eq!(format_command(&paths, true, false), 0);
+
+        std::fs::write(&file, "view A() {\n").unwrap();
+        assert_eq!(format_command(&paths, false, false), 1);
+        assert_eq!(format_command(&paths, false, true), 1);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), "view A() {\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(format_command(&paths, false, false), 1);
+    }
 
     #[test]
     fn indents_blocks() {

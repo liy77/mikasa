@@ -269,8 +269,14 @@ pub fn eval_dim_mixed(e: &Expr, dims: &DimEnv, signals: &HashMap<String, String>
             ExprKind::Ident(ns) => resolve_metric(dims, ns, field),
             _ => None,
         },
-        ExprKind::Unary { op: UnOp::Neg, expr } => Some(-eval(expr)?),
-        ExprKind::Unary { op: UnOp::Not, expr } => truth(eval(expr)? == 0.0),
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            expr,
+        } => Some(-eval(expr)?),
+        ExprKind::Unary {
+            op: UnOp::Not,
+            expr,
+        } => truth(eval(expr)? == 0.0),
         ExprKind::Ternary { cond, then, els } => eval(if eval(cond)? == 0.0 { els } else { then }),
         ExprKind::NullCoalesce { lhs, rhs } => eval(lhs).or_else(|| eval(rhs)),
         ExprKind::Call { callee, args, .. } => match &callee.kind {
@@ -320,7 +326,11 @@ pub fn eval_dim_reactive(e: &Expr, env: &ReactiveEnv) -> (Option<f32>, Vec<Strin
     (v, deps)
 }
 
-fn eval_dim_reactive_inner(e: &Expr, env: &HashMap<String, String>, deps: &mut impl Deps) -> Option<f32> {
+fn eval_dim_reactive_inner(
+    e: &Expr,
+    env: &HashMap<String, String>,
+    deps: &mut impl Deps,
+) -> Option<f32> {
     match &e.kind {
         ExprKind::Literal(Literal::Int(i)) => Some(*i as f32),
         ExprKind::Literal(Literal::Float(f)) => Some(*f as f32),
@@ -812,7 +822,11 @@ pub fn parse_css_color(tok: &str) -> Option<Rgba> {
         return parse_hex(hex);
     }
     // Numbers and shadow keywords are the usual other tokens.
-    if !t.as_bytes().first().is_some_and(|b| b.eq_ignore_ascii_case(&b'r')) {
+    if !t
+        .as_bytes()
+        .first()
+        .is_some_and(|b| b.eq_ignore_ascii_case(&b'r'))
+    {
         return None;
     }
     let lower = t.to_ascii_lowercase();
@@ -890,11 +904,16 @@ pub fn enum_value(prop: &Prop) -> Option<Cow<'_, str>> {
         },
         _ => return None,
     };
-    Some(if text.bytes().all(|b| b.is_ascii() && !b.is_ascii_uppercase()) {
-        Cow::Borrowed(text.as_str())
-    } else {
-        Cow::Owned(text.to_lowercase())
-    })
+    Some(
+        if text
+            .bytes()
+            .all(|b| b.is_ascii() && !b.is_ascii_uppercase())
+        {
+            Cow::Borrowed(text.as_str())
+        } else {
+            Cow::Owned(text.to_lowercase())
+        },
+    )
 }
 
 /// The keyword of a prop: its [`enum_member`] or else its [`string_prop`],

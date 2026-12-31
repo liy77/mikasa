@@ -10,6 +10,7 @@
 //! Lexing reuses Mikasa's own tokenizer so MUI and Mikasa stay in lockstep.
 
 pub mod ast;
+pub mod format;
 pub mod loader;
 pub mod style;
 

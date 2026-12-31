@@ -171,6 +171,23 @@ update.
 `astra-gui` carregar a UI e o sibling `backend.mika` **interpretado pelo Astra**
 (`gui_seed` / `gui_watch` / `gui_on` / `gui_poll`). Zero Rust no app.
 
+## Formatação
+
+`mikasa format` arruma arquivos `.mui` e arquivos `.mika` que contêm um documento MocidaUI.
+
+```sh
+mikasa format ui/app.mui      # reescreve um arquivo
+mikasa format ui              # todos os .mui e .mika dentro de ui/
+mikasa format --check ui      # sai com 1 se algum arquivo mudaria
+mikasa format --stdout app.mui
+```
+
+- Os blocos recebem recuo de dois espaços, e o espaçamento em volta de `,`, `:` e operadores é normalizado. Várias linhas em branco seguidas viram uma.
+- Uma lista de propriedades com mais de 120 colunas é dividida em uma propriedade por linha. Propriedades separadas só por quebras de linha continuam em linhas separadas.
+- Comentários, textos, cores e palavras-chave são copiados sem alteração. As quebras de linha dentro de handlers, os finais de linha CRLF e a marca de ordem de bytes são mantidos.
+
+O formatador muda apenas espaços em branco e confere se o resultado gera o mesmo documento. Se um arranjo o alteraria, as quebras de linha originais são mantidas ou só o recuo é ajustado. Um arquivo com delimitadores desbalanceados, texto ou comentário sem fechamento, ou que não possa ser formatado com segurança é informado e fica intacto, e o comando sai com 1.
+
 ## Suporte no editor (mui-lsp)
 
 O `mui-lsp` atende arquivos `.mui` e os arquivos `.mika` que declaram uma `view` ou `App`. Os demais `.mika` ficam com o `mikasa-lsp`. A extensão `editors/vscode-mui` usa `mui.lsp.path` ou localiza o `mui-lsp` ao lado do servidor do Mikasa, em `$MIKASA_PATH/bin`, em `~/.mikasa/bin` ou no `PATH`.

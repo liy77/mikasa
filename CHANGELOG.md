@@ -6,6 +6,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- `mui_syntax::format`, the formatter behind `mikasa format` for `.mui` files. See [formatting](docs/en/mui.md#formatting).
 - Dynamic native AOT: `mikasa run` and `mikasa build` compile programs the static compiler cannot handle into x86-64 code that shares the VM runtime. `--dynamic` forces it and `--strict` (or `MIKASA_STRICT=1`) disables it. `mikasa build --services` writes a self-contained executable with its host services. See [dynamic native code](docs/en/aot-stdlib-coverage.md#dynamic-native-code).
 - Direct AOT accepts every function of classic `@std`, including `is_dir`, `list_dir`, `env`, `readln` and `proc_spawn`, and the value forms of the VM: vectors of any element, `Option` and `Result` methods, `match` patterns, tuples, methods, closures and `std::` paths. See [values and builtin methods](docs/en/aot-stdlib-coverage.md#values-and-builtin-methods).
 - Windows executables carry the MS-DOS header and stub, an unwind table, version information, an application manifest and a checksum. `mikasa build --gui` works with the native backend.
@@ -34,6 +35,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - `@http`: connection reuse, HTTP/2, `start`/`wait`/`read_line` for streamed and side by side requests, `download`, `body_file`, `append_body`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connect_ahead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
 
 ### Changed
+- `mikasa format` exits with 1 for a missing or unsupported path and for a `.mui` file it cannot format safely.
 - Native threads: each of the 64 worker slots reuses one OS thread, and a blocked thread spins briefly before sleeping in the kernel until the state it waits for changes. Reads of an `int` or `bool` Arc take no lock. See [concurrency](docs/en/concurrency.md).
 - Native: text checkpoints are left out where no text is made, locals are updated in place, operands are read later when that is safe, and common vector operations are inlined inside loops.
 - `@task` jobs run on a pool of reused threads, and hosted launches notice a finished program sooner. See [tasks](docs/en/native_services_tasks.md).
@@ -56,6 +58,8 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - Removed checked-in generated Rust output. Rebuild it locally when needed.
 
 ### Fixed
+- `mikasa format` no longer drops code after comments in `.mui` handlers or produces a different result on each run.
+- `mikasa format` keeps non-ASCII characters outside strings in `.mika` files.
 - Native: `ensures` is checked when a `void` function reaches its end and on a `return` inside an expression or `match` arm.
 - Native: struct `invariant` checks follow parameters, aliases and function results. Compound assignment, `++`, `--` and `&mut` on such fields are refused.
 - Native: operands keep their left-to-right order around mutating calls, `Result` arguments and calls that return records or `Vec<str>`. A call in a `while` condition runs on every iteration, and one on the right of `&&` or `||` runs only when needed.

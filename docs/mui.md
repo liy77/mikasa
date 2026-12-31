@@ -149,6 +149,23 @@ astra.mika ──parse──► mui-syntax AST
 
 **External apps (MoonLight, …):** `ASTRA_MUI_PATH=/path/app.mika` makes `astra-gui` load the UI and the sibling `backend.mika`, **interpreted by Astra** (`gui_seed` / `gui_watch` / `gui_on` / `gui_poll`). No Rust is required in the app.
 
+## Formatting
+
+`mikasa format` tidies `.mui` files and `.mika` files that hold a MocidaUI document.
+
+```sh
+mikasa format ui/app.mui      # rewrite one file
+mikasa format ui              # every .mui and .mika file below ui/
+mikasa format --check ui      # exit 1 if a file would change
+mikasa format --stdout app.mui
+```
+
+- Blocks are indented by two spaces, and spacing around `,`, `:` and operators is normalized. Runs of blank lines become one.
+- A property list longer than 120 columns is split into one property per line. Properties separated only by line breaks stay on separate lines.
+- Comments, strings, colors and keywords are copied unchanged. Line breaks inside handlers, CRLF line endings and a byte order mark are kept.
+
+The formatter only changes whitespace and checks that the result parses to the same document. If a layout would change it, the original line breaks are kept or only the indentation is adjusted. A file with unbalanced brackets, an unterminated string or comment, or one that cannot be formatted safely is reported and left unchanged, and the command exits with 1.
+
 ## Editor support (mui-lsp)
 
 `mui-lsp` serves `.mui` files and the `.mika` files that declare a `view` or `App`. Other `.mika` files are left to `mikasa-lsp`. The `editors/vscode-mui` extension uses `mui.lsp.path` or discovers `mui-lsp` beside the Mikasa server, in `$MIKASA_PATH/bin`, in `~/.mikasa/bin` or on `PATH`.

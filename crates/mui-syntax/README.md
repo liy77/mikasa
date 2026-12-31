@@ -27,6 +27,14 @@ and conditions, such as
 arithmetic, comparisons, `&&`, `||`, `!`, ternaries, `??` and the `min`, `max`,
 `clamp` and `floor` calls. Unknown names yield `None`.
 
+## Formatting
+
+`format::format(source)` returns the document with normalized indentation and
+spacing, or a `FormatError` with a line and a message. It moves only
+whitespace, keeps comments and literals, and compares the parsed documents
+before returning. Unbalanced or unterminated source is refused. This is the
+engine behind `mikasa format` for `.mui` files.
+
 ## Consumers
 
 | Crate | Uses mui-syntax for |
@@ -41,6 +49,7 @@ arithmetic, comparisons, `&&`, `||`, `!`, ternaries, `??` and the `min`, `max`,
 src/
 ├── lib.rs              `parse(source) -> Document` (never panics; errors in Document::errors)
 ├── ast.rs              Document, View, Element, Node, Prop, Handler, MuiValue, …
+├── format.rs           whitespace-only source formatter
 ├── loader.rs           cross-file component imports (Registry)
 └── style.rs            color / anchor / shadow parsing (Rgba, Anchor, ShadowSpec)
 ```
