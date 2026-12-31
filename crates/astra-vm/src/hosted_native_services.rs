@@ -156,7 +156,7 @@ fn broker<R: Read>(
                     && !(1180..=1187).contains(&op)
                     && !(1210..=1226).contains(&op)
                     && !(1230..=1239).contains(&op)
-                    && !(1270..=1273).contains(&op)
+                    && !(1270..=1274).contains(&op)
                     && !(1240..=1246).contains(&op)
                     && !(1250..=1261).contains(&op)
                     && !(1290..=1299).contains(&op)
@@ -684,7 +684,7 @@ mod tests {
 
     #[test]
     fn named_uikit_and_terminal_opcodes_reach_the_host() {
-        for op in (1240i64..=1243).chain(1270..=1273) {
+        for op in (1240i64..=1243).chain(1270..=1274) {
             let mut input = ACK.to_vec();
             input.extend(CALL);
             for word in [op, 0, 0, 0, 0] {

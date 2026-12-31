@@ -6,6 +6,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- `@uikit` `Window.replace_content(draft, timeout)` shows new content inside a running window. See [replacing content](docs/en/native-uikit.md#replacing-content).
 - `mui_syntax::format`, the formatter behind `mikasa format` for `.mui` files. See [formatting](docs/en/mui.md#formatting).
 - Dynamic native AOT: `mikasa run` and `mikasa build` compile programs the static compiler cannot handle into x86-64 code that shares the VM runtime. `--dynamic` forces it and `--strict` (or `MIKASA_STRICT=1`) disables it. `mikasa build --services` writes a self-contained executable with its host services. See [dynamic native code](docs/en/aot-stdlib-coverage.md#dynamic-native-code).
 - Direct AOT accepts every function of classic `@std`, including `is_dir`, `list_dir`, `env`, `readln` and `proc_spawn`, and the value forms of the VM: vectors of any element, `Option` and `Result` methods, `match` patterns, tuples, methods, closures and `std::` paths. See [values and builtin methods](docs/en/aot-stdlib-coverage.md#values-and-builtin-methods).
@@ -35,6 +36,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 - `@http`: connection reuse, HTTP/2, `start`/`wait`/`read_line` for streamed and side by side requests, `download`, `body_file`, `append_body`, forms and multipart, `json`, `bearer`, `query`, gzip, proxy, system certificates and `connect_ahead`, in the VM, the JIT, hosted AOT and precise projects. The fixed limits on open handles, headers and bodies are gone; `limit(bytes)` sets one for untrusted servers.
 
 ### Changed
+- The GUI installer runs in a single window in English or Portuguese, lists the package contents, offers free alternative destinations, shows real progress, and explains errors and first steps. `MIKASA_INSTALL_LANG` selects the language.
 - `mikasa format` exits with 1 for a missing or unsupported path and for a `.mui` file it cannot format safely.
 - Native threads: each of the 64 worker slots reuses one OS thread, and a blocked thread spins briefly before sleeping in the kernel until the state it waits for changes. Reads of an `int` or `bool` Arc take no lock. See [concurrency](docs/en/concurrency.md).
 - Native: text checkpoints are left out where no text is made, locals are updated in place, operands are read later when that is safe, and common vector operations are inlined inside loops.

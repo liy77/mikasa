@@ -34,12 +34,25 @@ installer source/manifest or untrusted renderer is executable code.
   [MocidaUI](https://liy77.github.io/mikasa/docs/native-uikit/)). Missing renderer is an error, never a
   silent headless install or VM fallback.
 
-The GUI displays the SDK source and destination, and requires the real
-**Install** button's event before writing anything. Cancel, closing the
-confirmation window, or renderer failure before installation leave the
-destination untouched. A separate native progress window remains open during
-verification and copying; it is indeterminate, not a live per-file log.
-The terminal reports detailed errors. The final success/failure is separate.
+The GUI shows the SDK version, the included tools with their sizes, the
+source and the destination. Nothing is written before the real **Install**
+button's event. Cancel, closing the window, or renderer failure before
+installation leave the destination untouched.
+
+- If the destination already exists, it is marked as unavailable and a free
+  sibling such as `.mikasa-0.26.12` is selected. Without
+  `MIKASA_INSTALL_DIR`, a per-user install also offers
+  `%LOCALAPPDATA%\Programs\Mikasa` or `$HOME/mikasa-sdk`.
+- Verification and copying run in the same window, with a progress bar and
+  the current file. Closing the window during this step does not stop the
+  installation. A renderer without hot reload gets a separate window per
+  screen and an indeterminate progress bar.
+- The last screen opens the installed folder and copies the commands that
+  set up a terminal session. On failure it shows the error and lets you
+  choose another destination. The terminal also reports every error.
+- The interface follows the system language (English or Brazilian
+  Portuguese). `MIKASA_INSTALL_LANG=en` or `pt` overrides it, and the button
+  in the sidebar switches it.
 
 The default is a per-user SDK at `%USERPROFILE%/.mikasa` (Windows) or
 `$HOME/.mikasa` (Linux). The target directory must not exist; its parent
@@ -147,3 +160,9 @@ checkout and verified build artifacts. Large-file SHA-256 uses the OS's
 `certutil.exe` (Windows) or `/usr/bin/sha256sum` (Linux), and Linux SDK
 executables receive their mode with the explicit OS `chmod` utility; none
 of those calls uses a shell or interpolates commands.
+
+The interface itself lives in `installer_ui.mika`. On Windows it reads the
+display language with `reg.exe`, opens the folder with `explorer.exe` and
+copies text through a fixed PowerShell command that receives the text in an
+environment variable. On Linux it uses `/usr/bin/xdg-open` and
+`/usr/bin/wl-copy` or `/usr/bin/xclip` when they exist.

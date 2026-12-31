@@ -488,6 +488,8 @@ class Window {
     int event_value() { return native_service(1232,self.handle,0,0,0) }
     int dropped_events() { return native_service(1233,self.handle,0,0,0) }
     int show() { return native_service(835,self.handle,0,0,0) }
+    // Shows the content built in `draft` inside this running window.
+    int replace_content(draft: Window, timeout: int) { return native_service(1274,self.handle,draft.handle,timeout,0) }
     int wait(timeout: int) { return native_service(836,self.handle,timeout,0,0) }
     int capture(path: &str, timeout: int) {
         size = path.byte_len()

@@ -7,7 +7,7 @@ use std::{
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
         atomic::{AtomicU64, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, Mutex,
     },
     thread,
     time::{Duration, Instant},
@@ -912,6 +912,7 @@ impl Drop for WorkDir {
             let _ = fs::remove_file(path);
         }
         let _ = fs::remove_file(self.0.join("app.mika"));
+        let _ = fs::remove_file(self.0.join("next.mika"));
         let _ = fs::remove_file(self.0.join("capture.png"));
         let _ = fs::remove_dir(&self.0);
     }
@@ -1002,12 +1003,75 @@ struct SignalPipe {
 struct Renderer {
     child: Child,
     dir: WorkDir,
-    events: Option<mpsc::Receiver<(i64, i64)>>,
+    events: Option<mpsc::Receiver<(u64, i64, i64)>>,
     dropped: Arc<AtomicU64>,
     reader: Option<thread::JoinHandle<()>>,
     signals: Option<SignalPipe>,
+    content: Arc<Mutex<Content>>,
+    shown: Arc<AtomicU64>,
+}
+/// Events accepted from the document currently on screen. Each replacement
+/// gets a new generation, so a click on the previous content is ignored.
+struct Content {
+    generation: u64,
+    events: BTreeSet<i64>,
+    /// The replacement the renderer has not acknowledged yet.
+    next: Option<(u64, BTreeSet<i64>)>,
+}
+fn event_prefix(generation: u64) -> String {
+    if generation == 0 {
+        "__MIKASA_UI_EVENT__:".into()
+    } else {
+        format!("__MIKASA_UI_EVENT_{generation}__:")
+    }
 }
 impl Renderer {
+    /// Hand a new document to the renderer's hot reload and wait until that
+    /// document reports that it is running.
+    fn replace(&mut self, source: &str, generation: u64, events: BTreeSet<i64>, ms: i64) -> i64 {
+        let path = self.dir.0.join("app.mika");
+        let staged = self.dir.0.join("next.mika");
+        let Ok(previous) = fs::read(&path) else {
+            return IO;
+        };
+        let publish = |bytes: &[u8]| -> std::io::Result<()> {
+            fs::write(&staged, bytes)?;
+            fs::rename(&staged, &path)
+        };
+        match self.content.lock() {
+            Ok(mut content) => content.next = Some((generation, events)),
+            Err(_) => return IO,
+        }
+        let mut result = IO;
+        if publish(source.as_bytes()).is_ok() {
+            let deadline = Instant::now() + Duration::from_millis(ms as u64);
+            loop {
+                if self.shown.load(Ordering::Acquire) == generation {
+                    result = 0;
+                    break;
+                }
+                if !matches!(self.child.try_wait(), Ok(None)) {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    result = TIMEOUT;
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        if result == 0 {
+            return 0;
+        }
+        if let Ok(mut content) = self.content.lock() {
+            if content.generation == generation {
+                return 0;
+            }
+            content.next = None;
+        }
+        let _ = publish(&previous);
+        result
+    }
     fn request_signal(&mut self, id: i64, value: Option<i32>) -> i64 {
         let Some(pipe) = self.signals.as_mut() else {
             return STATE;
@@ -1280,6 +1344,60 @@ impl Tree {
             self.body
         )
     }
+    fn replaceable(&self) -> bool {
+        self.external_mui.is_none()
+            && self.signal_ids.is_empty()
+            && self.string_signal_ids.is_empty()
+            && self.native_scenes == 0
+    }
+    /// This content inside the window of `host`, tagged with `generation`.
+    fn replacement(&self, host: &Tree, generation: u64) -> String {
+        let tag = |text: &str| {
+            text.replace("mika_ui_value_", &format!("mika_ui_value_{generation}_"))
+                .replace(
+                    "mika_ui_previous_",
+                    &format!("mika_ui_previous_{generation}_"),
+                )
+                .replace(
+                    "\"__MIKASA_UI_EVENT__:",
+                    &format!("\"{}", event_prefix(generation)),
+                )
+        };
+        // Generated handlers follow the last quoted text of each line.
+        let mut body = String::with_capacity(self.body.len());
+        for line in self.body.lines() {
+            let at = line
+                .rfind("onClick: { println!(\"__MIKASA_UI_EVENT__:")
+                .or_else(|| {
+                    let at = line.rfind("onChange: { |v| mika_ui_value_")?;
+                    line[..at]
+                        .rfind("value: mika_ui_value_")
+                        .or_else(|| line[..at].rfind("selected: mika_ui_value_"))
+                });
+            match at {
+                Some(at) if line.ends_with("})") || line.ends_with("}) {") => {
+                    body.push_str(&line[..at]);
+                    body.push_str(&tag(&line[at..]));
+                }
+                _ => body.push_str(line),
+            }
+            body.push('\n');
+        }
+        let content = format!(
+            "{}{} {} {{\n{body} }}\n",
+            tag(&self.declarations),
+            tag(&self.timers),
+            self.root
+        );
+        let ack = format!("mika_ui_shown_{generation}");
+        format!(
+            "App() {{\n name: {}\n width: {}\n height: {}\n background: #{:06x}\n mainContent: UIKitRoot\n}}\nview UIKitRoot() {{\n mut {ack} = signal(0)\n Timer(interval: 20, onTick: {{ if {ack} == 0 {{ {ack} = 1; println!(\"__MIKASA_UI_SHOWN__:{generation}\") }} }})\n{content}}}\n",
+            quote(&host.title),
+            host.width,
+            host.height,
+            self.background,
+        )
+    }
     fn ready(&self) -> bool {
         self.external_mui.is_some() || (self.depth == 0 && self.count > 0)
     }
@@ -1456,10 +1574,17 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
     };
     let dropped = Arc::new(AtomicU64::new(0));
     let (signal_tx, signal_rx) = mpsc::sync_channel(4);
+    let content = Arc::new(Mutex::new(Content {
+        generation: 0,
+        events: tree.event_ids.clone(),
+        next: None,
+    }));
+    let shown = Arc::new(AtomicU64::new(0));
     let (events, reader) = if let Some(stdout) = child.stdout.take() {
         let (tx, rx) = mpsc::sync_channel(256);
         let dropped_thread = dropped.clone();
-        let expected = tree.event_ids.clone();
+        let content = content.clone();
+        let shown = shown.clone();
         let reader = thread::spawn(move || {
             let mut input = BufReader::new(stdout);
             let mut oversized = false;
@@ -1496,9 +1621,29 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
                         break;
                     }
                 }
+                let line = line.trim_end_matches(['\r', '\n']);
+                if !line.starts_with("__MIKASA_UI_") {
+                    continue;
+                }
+                let Ok(mut content) = content.lock() else {
+                    break;
+                };
+                if let Some(generation) = line.strip_prefix("__MIKASA_UI_SHOWN__:") {
+                    if content
+                        .next
+                        .as_ref()
+                        .is_some_and(|(next, _)| generation.parse() == Ok(*next))
+                    {
+                        if let Some((next, events)) = content.next.take() {
+                            content.generation = next;
+                            content.events = events;
+                            shown.store(next, Ordering::Release);
+                        }
+                    }
+                    continue;
+                }
                 let Some((id, value)) = line
-                    .trim_end_matches(['\r', '\n'])
-                    .strip_prefix("__MIKASA_UI_EVENT__:")
+                    .strip_prefix(event_prefix(content.generation).as_str())
                     .and_then(|s| s.split_once(':'))
                 else {
                     continue;
@@ -1506,10 +1651,10 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
                 let (Ok(id), Ok(value)) = (id.parse::<i64>(), value.parse::<i64>()) else {
                     continue;
                 };
-                if !expected.contains(&id) {
+                if !content.events.contains(&id) {
                     continue;
                 }
-                match tx.try_send((id, value)) {
+                match tx.try_send((content.generation, id, value)) {
                     Ok(()) => {}
                     Err(mpsc::TrySendError::Full(_)) => {
                         dropped_thread.fetch_add(1, Ordering::Relaxed);
@@ -1530,6 +1675,8 @@ fn launch(tree: &Tree, shot: bool) -> std::io::Result<Renderer> {
         dropped,
         reader,
         signals: None,
+        content,
+        shown,
     };
     if let Some(ready) = strict_ready {
         if ready.recv_timeout(Duration::from_secs(8)).is_err()
@@ -2667,7 +2814,11 @@ impl UiState {
                 .recv_timeout(Duration::from_millis(timeout as u64))
                 .ok()
         };
-        if let Some((event, value)) = event {
+        let generation = t
+            .renderer
+            .as_ref()
+            .map_or(0, |r| r.shown.load(Ordering::Acquire));
+        if let Some((_, event, value)) = event.filter(|(from, ..)| *from == generation) {
             t.last_event = value;
             event
         } else {
@@ -2717,6 +2868,42 @@ impl UiState {
                 IO
             }
         }
+    }
+    /// Show the content built in `draft` inside the running window `id`.
+    /// The draft stays usable; the window keeps its handle, title and size.
+    pub(crate) fn replace_content(&mut self, id: i64, draft: i64, ms: i64) -> i64 {
+        static GENERATION: AtomicU64 = AtomicU64::new(1);
+        if !(100..=MAX_WAIT).contains(&ms) {
+            return INVALID;
+        }
+        let (Some(host), Some(next)) = (self.windows.get(&id), self.windows.get(&draft)) else {
+            return HANDLE;
+        };
+        if host.renderer.is_none()
+            || !next.editable()
+            || !next.ready()
+            || !host.replaceable()
+            || !next.replaceable()
+        {
+            return STATE;
+        }
+        let generation = GENERATION.fetch_add(1, Ordering::Relaxed);
+        let source = next.replacement(host, generation);
+        let events = next.event_ids.clone();
+        let Some(host) = self.windows.get_mut(&id) else {
+            return HANDLE;
+        };
+        let Some(renderer) = host.renderer.as_mut() else {
+            return STATE;
+        };
+        if !matches!(renderer.child.try_wait(), Ok(None)) {
+            return IO;
+        }
+        let result = renderer.replace(&source, generation, events, ms);
+        if result == 0 {
+            host.last_event = 0;
+        }
+        result
     }
     pub(crate) fn wait(&mut self, id: i64, ms: i64) -> i64 {
         if !(0..=MAX_WAIT).contains(&ms) {
@@ -3644,6 +3831,9 @@ impl Window {
     pub fn show(&self) -> i64 {
         with_ui(|ui| ui.show(self.handle))
     }
+    pub fn replace_content(&self, draft: Window, timeout: i64) -> i64 {
+        with_ui(|ui| ui.replace_content(self.handle, draft.handle, timeout))
+    }
     pub fn wait(&self, timeout: i64) -> i64 {
         with_ui(|ui| ui.wait(self.handle, timeout))
     }
@@ -3879,6 +4069,34 @@ pub fn desktop_glass(x: i64, y: i64, width: i64, height: i64) -> DesktopGlass {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn replacement_content_is_tagged_and_checked() {
+        let mut ui = UiState::default();
+        let host = ui.create("Host", 400, 300);
+        let draft = ui.create("Draft", 200, 100);
+        assert_eq!(
+            ui.convenience(draft, 4, "mika_ui_value_1", [100, 40, 7, 0]),
+            0
+        );
+        assert_eq!(ui.convenience(draft, 5, "", [0, 10, 5, 8]), 0);
+        assert_eq!(ui.replace_content(host, draft, 1000), STATE);
+        assert_eq!(ui.replace_content(host, 99, 1000), HANDLE);
+        assert_eq!(ui.replace_content(host, draft, 5), INVALID);
+        let source = ui.windows[&draft].replacement(&ui.windows[&host], 3);
+        assert!(
+            source.contains("name: \"Host\"\n width: 400\n height: 300"),
+            "{source}"
+        );
+        assert!(source.contains("__MIKASA_UI_EVENT_3__:7:1"), "{source}");
+        assert!(source.contains("__MIKASA_UI_EVENT_3__:8:"), "{source}");
+        assert!(source.contains("__MIKASA_UI_SHOWN__:3"), "{source}");
+        assert!(
+            source.contains("mut mika_ui_value_3_1 = signal(5)"),
+            "{source}"
+        );
+        assert!(source.contains("\"mika_ui_value_1\""), "{source}");
+        assert!(!source.contains("__MIKASA_UI_EVENT__:"), "{source}");
+    }
     #[test]
     fn integer_signal_source_and_protocol_are_checked() {
         let mut ui = UiState::default();

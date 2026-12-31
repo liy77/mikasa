@@ -249,10 +249,33 @@ A mesma API de construção funciona por serviços hospedados (VM/AOT e Rust ger
 | `poll_event(timeout: int) -> int` | Próximo ID; 0 sem evento; timeout 0–120000 ms. |
 | `event_value() -> int` | Valor do último evento recebido, inicializado em 0. |
 | `dropped_events() -> int` | Quantidade descartada por fila cheia após a abertura. |
+| `replace_content(draft: Window, timeout: int) -> int` | Mostra o conteúdo de `draft` nesta janela aberta. |
 
 ### Eventos do host real
 
-Um `eventId` positivo e único habilita clique do botão ou mudança de slider inteiro/aba/segmento. `poll_event(timeout_ms)` retorna o ID (0 sem evento); `event_value()` retorna o último valor (1 no clique, inteiro atual do slider, índice de seleção começando em zero). Alterações são consolidadas por um timer de sinal real do MUI a cada 50 ms. Cada janela tem uma fila independente de 256 eventos; `dropped_events()` retorna perdas por lotação. Não há callbacks de Mikasa atravessando o processo do renderer. Inputs funcionam localmente, mas leitura arbitrária de texto, mudanças externas ao vivo e closures de callback arbitrárias não foram implementadas. Falhas de renderização continuam sendo expostas por `status()`/`wait()` e `capture()`.
+Um `eventId` positivo e único habilita clique do botão ou mudança de slider inteiro/aba/segmento. `poll_event(timeout_ms)` retorna o ID (0 sem evento); `event_value()` retorna o último valor (1 no clique, inteiro atual do slider, índice de seleção começando em zero). Alterações são consolidadas por um timer de sinal real do MUI a cada 50 ms. Cada janela tem uma fila independente de 256 eventos; `dropped_events()` retorna perdas por lotação. Não há callbacks de Mikasa atravessando o processo do renderer. Inputs funcionam localmente, mas leitura arbitrária de texto, mudanças ao vivo em um único widget e closures de callback arbitrárias não foram implementadas. Falhas de renderização continuam sendo expostas por `status()`/`wait()` e `capture()`.
+
+### Troca de conteúdo
+
+`app.replace_content(draft, timeout)` mostra o conteúdo montado em `draft` dentro da janela `app` já aberta, para que um assistente ou uma tela de progresso fique na mesma janela. `draft` é uma segunda `Window` que ainda não foi exibida. A janela aberta mantém o handle, o título e o tamanho; `draft` não é consumido e deve ser fechado por quem chamou.
+
+```mikasa
+import { Window } from @uikit
+func main() {
+    app = Window::new("Setup", 480, 240)
+    app.button_event("Start", 200, 44, 1)
+    if app.show() == 0 && app.poll_event(30000) == 1 {
+        next = Window::new("Setup", 480, 240)
+        next.text("Working...", 20, 16777215)
+        next.progress(40, 100, 400, 10)
+        if app.replace_content(next, 5000) == 0 { app.wait(2000) }
+        next.close()
+    }
+    app.close()
+}
+```
+
+A chamada espera até `timeout` (100–120000 ms) pela confirmação do renderer e retorna 0 em caso de sucesso. Ela depende do hot reload do `mui-dev`, que leva cerca de meio segundo. Depois disso, `poll_event` entrega só os eventos do novo conteúdo, e o estado local dos widgets recomeça. Em caso de falha, o conteúdo anterior permanece: -3 para timeout inválido, -7 quando `app` não está aberta ou `draft` está incompleto ou já foi exibido, -1 quando a janela fechou ou o arquivo não pôde ser gravado, e -12 quando o tempo esgota. Janelas com sinais, cenas 3D ou um `.mui` externo são recusadas com -7. Abra uma nova janela quando o renderer não oferecer suporte.
 
 ### Preferências tipadas
 

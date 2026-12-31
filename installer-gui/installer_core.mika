@@ -7,6 +7,55 @@ import { Command } from @process
 import { System } from @system
 import { File, env_get_into } from @io
 
+// Installer state shared between modules: 0 bytes done, 1 last error,
+// 2 current file, 3-15 interface state.
+static mut STATE: int = 0
+
+func Buffer state_table() {
+    if STATE == 0 {
+        t = Buffer::alloc(128)
+        t.fill(0)
+        STATE = t.handle
+    }
+    return Buffer { handle: STATE }
+}
+pub func int state_get(slot: int) { return state_table().read_int64_le(slot*8) }
+pub func void state_set(slot: int, value: int) { state_table().write_int64_le(slot*8,value) }
+pub func string state_text(slot: int) {
+    h = state_get(slot)
+    if h == 0 { return "" }
+    b = Buffer { handle: h }
+    return b.to_string()
+}
+pub func void state_keep(slot: int, value: string) {
+    h = state_get(slot)
+    if h != 0 {
+        old = Buffer { handle: h }
+        old.free()
+    }
+    state_set(slot,0)
+    if value != "" { state_set(slot,Buffer::from(value).handle) }
+}
+
+// Reports a failure on the console and keeps it for the interface.
+pub func bool fail(message: string) {
+    eprintln(message)
+    state_keep(1,message)
+    return false
+}
+pub func string last_error() { return state_text(1) }
+pub func void reset_progress() {
+    state_set(0,0)
+    state_keep(1,"")
+    state_keep(2,"")
+}
+pub func int progress_done() { return state_get(0) }
+pub func string progress_file() { return state_text(2) }
+func void advance(relative: string, size: int) {
+    state_set(0,state_get(0)+size)
+    state_keep(2,relative)
+}
+
 pub func string environment(name: string) {
     data = Buffer::alloc(32768)
     n = env_get_into(name,data)
@@ -94,16 +143,15 @@ func bool digest_matches(path: string, size: int, digest: string) {
 
 pub func bool verify_file(root: string, relative: string, size: int, digest: string) {
     if !digest_matches(root + "/" + relative,size,digest) {
-        eprintln("Invalid or missing payload: " + relative)
-        return false
+        return fail("Invalid or missing payload: " + relative)
     }
+    advance(relative,size)
     return true
 }
 
 pub func bool ensure_dir(root: string, relative: string) {
     if Fs::mkdir(root + "/" + relative,false) != 0 {
-        eprintln("Cannot create: " + relative)
-        return false
+        return fail("Cannot create: " + relative)
     }
     return true
 }
@@ -111,12 +159,10 @@ pub func bool ensure_dir(root: string, relative: string) {
 pub func bool copy_verified_file(source: string, destination: string, relative: string, size: int, digest: string, executable: bool) {
     output = destination + "/" + relative
     if Fs::copy(source + "/" + relative,output) != size {
-        eprintln("Copy failed: " + relative)
-        return false
+        return fail("Copy failed: " + relative)
     }
     if !digest_matches(output,size,digest) {
-        eprintln("Copied file failed integrity verification: " + relative)
-        return false
+        return fail("Copied file failed integrity verification: " + relative)
     }
     if executable && System::platform() == "linux" {
         chmod = Command::new("/usr/bin/chmod").arg("755").arg("--").arg(output)
@@ -128,10 +174,10 @@ pub func bool copy_verified_file(source: string, destination: string, relative: 
         }
         chmod.close()
         if !ok {
-            eprintln("Cannot make installed SDK executable: " + relative)
-            return false
+            return fail("Cannot make installed SDK executable: " + relative)
         }
     }
+    advance(relative,size)
     return true
 }
 
@@ -141,12 +187,10 @@ pub func bool prepare_destination(destination: string) {
     if destination == "" { return false }
     info = Fs::stat(destination)
     if info.code != -2 {
-        eprintln("Destination already exists or cannot be inspected; no files were changed.")
-        return false
+        return fail("Destination already exists or cannot be inspected; no files were changed.")
     }
     if Fs::mkdir(destination,false) != 0 {
-        eprintln("Cannot create installation destination; select an existing parent directory.")
-        return false
+        return fail("Cannot create installation destination; select an existing parent directory.")
     }
     return true
 }
@@ -181,8 +225,7 @@ pub func bool receipt_matches(destination: string, id: string) {
 // redirected component (symlink/reparse point) is not a regular directory.
 pub func bool verify_directory(path: string, count: int) {
     if !Fs::stat(path).is_directory() {
-        eprintln("Not a regular directory: " + path)
-        return false
+        return fail("Not a regular directory: " + path)
     }
     data = Buffer::alloc(65536)
     n = Fs::list_into(path,data)
@@ -196,8 +239,7 @@ pub func bool verify_directory(path: string, count: int) {
     mut entries = 0
     for i in 0..bytes.len() { if bytes[i] == 0 { entries += 1 } }
     if entries != count {
-        eprintln("Unexpected directory entries: " + path)
-        return false
+        return fail("Unexpected directory entries: " + path)
     }
     return true
 }
@@ -206,6 +248,13 @@ pub func bool verify_directory(path: string, count: int) {
 // separators and redirected parent components. There is no canonicalizing
 // away symlinks before a potentially destructive operation.
 pub func bool valid_destination(path: string) {
+    if destination_allowed(path) { return true }
+    return fail("Use an absolute install destination with existing, non-redirected parent directories.")
+}
+
+pub func bool destination_free(path: string) { return Fs::stat(path).code == -2 }
+
+pub func bool destination_allowed(path: string) {
     data = Buffer::from(path)
     bytes = data.to_bytes()
     windows = System::platform() == "windows"
@@ -271,6 +320,5 @@ pub func bool valid_destination(path: string) {
         }
     }
     data.free()
-    if !ok { eprintln("Use an absolute install destination with existing, non-redirected parent directories.") }
     return ok
 }

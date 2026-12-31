@@ -152,6 +152,7 @@ pub(crate) fn invoke(
             let value = text(bank, words[2], words[3])?;
             state.signal_set_named_string(id, name, value)
         }
+        1274 => state.replace_content(id, a, b),
         1470 => state.glass_create(id, a, b, c),
         1471 => state.glass_radius(id, a),
         1472 => state.glass_show(id),

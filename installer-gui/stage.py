@@ -7,8 +7,10 @@ installer itself is ordinary .mika source executed as checked native AOT.
 import argparse
 import hashlib
 import json
+import re
 import shutil
 import stat
+import subprocess
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -82,6 +84,43 @@ def literal(text: str) -> str:
     return json.dumps(text)
 
 
+def sdk_version(payload: Path) -> str:
+    """The CalVer stamped into the staged compiler, or "" if it cannot run here."""
+    for name in ("mikasa.exe", "mikasa"):
+        tool = payload / "bin" / name
+        if not tool.is_file():
+            continue
+        try:
+            out = subprocess.run([str(tool.resolve()), "--version"], capture_output=True, timeout=30, cwd=payload.parent)
+        except (OSError, subprocess.SubprocessError):
+            return ""
+        found = re.search(rb"mikasa v([0-9][0-9A-Za-z.+-]*)", out.stdout, re.I)
+        return found.group(1).decode() if found else ""
+    return ""
+
+
+def batched(name: str, params: str, steps: list[tuple[int, str]], budget: int) -> list[str]:
+    """Split ordered steps into batches of similar cost for progress updates."""
+    batches, current, cost = [], [], 0
+    for weight, line in steps:
+        current.append(line)
+        cost += weight
+        if cost >= budget:
+            batches.append(current)
+            current, cost = [], 0
+    if current:
+        batches.append(current)
+    lines = []
+    for i, batch in enumerate(batches):
+        lines += [f"func bool {name}_{i}({params}) {{", *batch, "    return true", "}"]
+    args = ",".join(p.split(":")[0] for p in params.split(", "))
+    lines.append(f"pub func int {name}_count() {{ return {len(batches)} }}")
+    lines.append(f"pub func bool {name}(index: int, {params}) {{")
+    lines += [f"    if index == {i} {{ return {name}_{i}({args}) }}" for i in range(len(batches))]
+    lines += ["    return false", "}"]
+    return lines
+
+
 def manifest(payload: Path, output: Path) -> None:
     dirs, files = [], []
     for entry in sorted(payload.rglob("*")):
@@ -108,7 +147,19 @@ def manifest(payload: Path, output: Path) -> None:
         'import { verify_file, ensure_dir, copy_verified_file, verify_directory, receipt_matches } from "./installer_core.mika"',
         "pub func bool payload_ready() { return true }",
         f'pub func string payload_id() {{ return "{package_id}" }}',
-        "pub func bool verify_payload(source: string, installed: bool) {",
+        f"pub func string payload_version() {{ return {literal(sdk_version(payload))} }}",
+        f"pub func int payload_bytes() {{ return {sum(row[1] for row in files)} }}",
+        f"pub func int payload_files() {{ return {len(files)} }}",
+        "pub func int payload_tool_bytes(index: int) {",
+    ]
+    for i, tool in enumerate(TOOLS):
+        folder = "lson" if tool == "lson" else "bin"
+        size = sum(row[1] for row in files if row[0] in (f"{folder}/{tool}", f"{folder}/{tool}.exe"))
+        lines.append(f"    if index == {i} {{ return {size} }}")
+    lines += [
+        "    return 0",
+        "}",
+        "pub func bool verify_layout(source: string, installed: bool) {",
         "    mut root_count = " + str(counts[""]),
         "    if installed { root_count += 1 }",
         "    if !verify_directory(source,root_count) { return false }",
@@ -117,14 +168,33 @@ def manifest(payload: Path, output: Path) -> None:
         lines.append(f"    if !verify_directory(source + {literal('/' + name)},{counts[name]}) {{ return false }}")
     if files:
         lines.append("    if installed && !receipt_matches(source,payload_id()) { return false }")
-    for name, size, sha, executable in files:
-        lines.append(f'    if !verify_file(source,{literal(name)},{size},"{sha}") {{ return false }}')
-    lines += ["    return true", "}", "pub func bool install_payload(source: string, destination: string) {"]
-    for name in sorted(dirs, key=lambda d: (d.count("/"), d)):
-        lines.append(f"    if !ensure_dir(destination,{literal(name)}) {{ return false }}")
-    for name, size, sha, executable in files:
-        lines.append(f'    if !copy_verified_file(source,destination,{literal(name)},{size},"{sha}",{str(executable).lower()}) {{ return false }}')
-    lines += ["    return true", "}", "pub func bool uninstall_payload(destination: string) {"]
+    lines += ["    return true", "}"]
+    # Each file has a fixed cost, so many small files also advance the bar.
+    weight = lambda size: size + 65536
+    budget = max(1, sum(weight(row[1]) for row in files) // 12)
+    lines += batched("verify_batch", "source: string", [
+        (weight(size), f'    if !verify_file(source,{literal(name)},{size},"{sha}") {{ return false }}')
+        for name, size, sha, _ in files
+    ], budget)
+    lines += batched("install_batch", "source: string, destination: string", [
+        (0, f"    if !ensure_dir(destination,{literal(name)}) {{ return false }}")
+        for name in sorted(dirs, key=lambda d: (d.count("/"), d))
+    ] + [
+        (weight(size), f'    if !copy_verified_file(source,destination,{literal(name)},{size},"{sha}",{str(executable).lower()}) {{ return false }}')
+        for name, size, sha, executable in files
+    ], budget)
+    lines += [
+        "pub func bool verify_payload(source: string, installed: bool) {",
+        "    if !verify_layout(source,installed) { return false }",
+        "    for i in 0..verify_batch_count() { if !verify_batch(i,source) { return false } }",
+        "    return true",
+        "}",
+        "pub func bool install_payload(source: string, destination: string) {",
+        "    for i in 0..install_batch_count() { if !install_batch(i,source,destination) { return false } }",
+        "    return true",
+        "}",
+        "pub func bool uninstall_payload(destination: string) {",
+    ]
     for name, size, sha, executable in reversed(files):
         lines.append(f'    if !verify_file(destination,{literal(name)},{size},"{sha}") {{ return false }}')
         lines.append(f"    if Fs::remove_file(destination + {literal('/' + name)}) != 0 {{ return false }}")
@@ -162,7 +232,7 @@ def stage(bin_dir: Path, out: Path, target: str, renderer_dir: Path | None = Non
         copy_regular(ROOT / name, payload / name)
     copy_tree(ROOT / "std", payload / "std")
     # No stale Rust backend, Cargo manifest, absolute dev path or foreign import.
-    for name in ("installer.mika", "installer_core.mika", "README.md"):
+    for name in ("installer.mika", "installer_core.mika", "installer_ui.mika", "README.md"):
         copy_regular(HERE / name, out / name)
     copy_tree(HERE / "assets", out / "assets")
     manifest(payload, out / "payload.mika")

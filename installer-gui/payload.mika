@@ -1,9 +1,18 @@
 // Packaging replaces this deliberately non-installable development manifest.
 pub func bool payload_ready() { return false }
 pub func string payload_id() { return "" }
-pub func bool verify_payload(source: string, installed: bool) {
+pub func string payload_version() { return "" }
+pub func int payload_bytes() { return 0 }
+pub func int payload_files() { return 0 }
+pub func int payload_tool_bytes(index: int) { return 0 }
+pub func bool verify_layout(source: string, installed: bool) {
     eprintln("No staged SDK. Run installer-gui/stage.py first.")
     return false
 }
+pub func int verify_batch_count() { return 0 }
+pub func bool verify_batch(index: int, source: string) { return false }
+pub func int install_batch_count() { return 0 }
+pub func bool install_batch(index: int, source: string, destination: string) { return false }
+pub func bool verify_payload(source: string, installed: bool) { return verify_layout(source,installed) }
 pub func bool install_payload(source: string, destination: string) { return false }
 pub func bool uninstall_payload(destination: string) { return false }

@@ -249,10 +249,33 @@ The same builder API is available through hosted services (VM/AOT and generated 
 | `poll_event(timeout: int) -> int` | Next ID; 0 for no event; timeout 0–120000 ms. |
 | `event_value() -> int` | Last received event value, initialized to 0. |
 | `dropped_events() -> int` | Count of queue overflow since launch. |
+| `replace_content(draft: Window, timeout: int) -> int` | Shows the content of `draft` in this running window. |
 
 ### Actual host events
 
-A positive, unique `eventId` enables a button click or integer slider/tab/segmented selection change. `poll_event(timeout_ms)` returns its ID (0 if no event); `event_value()` returns the last event value (1 for a click, current integer for slider, selected zero-based index for tabs/segments). Value changes are coalesced using a real MUI signal timer at 50 ms. Each window owns a separate bounded 256-event queue; `dropped_events()` reports overflow. No callback closures cross the renderer process. The host is the authority: input widgets work locally, but arbitrary text readback, live external changes, and arbitrary callback closures are not implemented. Render failures still surface through `status()`/`wait()` and `capture()`.
+A positive, unique `eventId` enables a button click or integer slider/tab/segmented selection change. `poll_event(timeout_ms)` returns its ID (0 if no event); `event_value()` returns the last event value (1 for a click, current integer for slider, selected zero-based index for tabs/segments). Value changes are coalesced using a real MUI signal timer at 50 ms. Each window owns a separate bounded 256-event queue; `dropped_events()` reports overflow. No callback closures cross the renderer process. The host is the authority: input widgets work locally, but arbitrary text readback, live changes to a single widget, and arbitrary callback closures are not implemented. Render failures still surface through `status()`/`wait()` and `capture()`.
+
+### Replacing content
+
+`app.replace_content(draft, timeout)` shows the content built in `draft` inside the running window `app`, so a wizard or a progress screen stays in one window. `draft` is a second `Window` that has not been shown. The running window keeps its handle, title and size; `draft` is not consumed and should be closed by the caller.
+
+```mikasa
+import { Window } from @uikit
+func main() {
+    app = Window::new("Setup", 480, 240)
+    app.button_event("Start", 200, 44, 1)
+    if app.show() == 0 && app.poll_event(30000) == 1 {
+        next = Window::new("Setup", 480, 240)
+        next.text("Working...", 20, 16777215)
+        next.progress(40, 100, 400, 10)
+        if app.replace_content(next, 5000) == 0 { app.wait(2000) }
+        next.close()
+    }
+    app.close()
+}
+```
+
+The call waits up to `timeout` (100–120000 ms) for the renderer to confirm the new content and returns 0 on success. It relies on the hot reload of `mui-dev`, which takes about half a second. After that, `poll_event` delivers only the events of the new content, and local widget state starts over. On failure the previous content stays: -3 for an invalid timeout, -7 when `app` is not running or `draft` is incomplete or already shown, -1 when the window closed or the file could not be written, and -12 on timeout. Windows with signals, 3D scenes or an external `.mui` are refused with -7. Fall back to opening a new window when the renderer does not support it.
 
 ### Typed preferences
 

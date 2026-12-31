@@ -1,0 +1,807 @@
+// Screens of the graphical installer. Every screen is drawn into a draft
+// window and then shown in place of the previous content.
+import { Window } from @uikit
+import { Buffer } from @buffer
+import { Fs } from @fs
+import { Command } from @process
+import { System } from @system
+import { environment, state_get, state_set, state_text, state_keep, last_error, progress_done, progress_file, destination_free, destination_allowed } from "./installer_core.mika"
+import { payload_id, payload_version, payload_bytes, payload_files, payload_tool_bytes } from "./payload.mika"
+
+// State slots: 3 language (1 = Portuguese), 4 window on screen,
+// 5 renderer cannot replace content, 6 rejected widget, 7 selected choice,
+// 8 feedback, 9 time of the last progress update, 10-12 destination choices,
+// 13 number of choices, 14 install phase, 15 destination was created.
+
+// Event ids. 1 and 2 are part of the tested protocol.
+pub func int event_install() { return 1 }
+pub func int event_close() { return 2 }
+pub func int event_language() { return 3 }
+pub func int event_copy() { return 4 }
+pub func int event_open() { return 5 }
+pub func int event_retry() { return 6 }
+pub func int event_choice() { return 10 }
+
+// Palette taken from the logo: black, white feathers and the red scarf.
+func string c_bg() { return "#121214" }
+func string c_side() { return "#000000" }
+func string c_card() { return "#1a1a1e" }
+func string c_raised() { return "#26262c" }
+func string c_hover() { return "#32323a" }
+func string c_line() { return "#2c2c33" }
+func string c_text() { return "#f4f4f5" }
+func string c_soft() { return "#b4b4bd" }
+func string c_mute() { return "#8b8b96" }
+func string c_red() { return "#d7192d" }
+func string c_red_hover() { return "#ea2a3e" }
+func string c_red_soft() { return "#ff6b78" }
+func string c_green() { return "#5fd38d" }
+func string c_amber() { return "#f0b45a" }
+
+func bool on_windows() { return System::platform() == "windows" }
+
+pub func string tr(en: string, pt: string) {
+    if state_get(3) == 1 { return pt }
+    return en
+}
+func string num(v: int) { return "${v}" }
+func string dollar() { return "$" }
+
+// ---- Text helpers ----
+
+func string part(text: string, first: int, after: int) {
+    if after <= first { return "" }
+    b = Buffer::from(text)
+    out = b.text_range(first,after)
+    b.free()
+    return out
+}
+
+func bool starts_with(text: string, prefix: string) {
+    n = prefix.byte_len()
+    if text.byte_len() < n { return false }
+    for i in 0..n { if text.byte_at(i) != prefix.byte_at(i) { return false } }
+    return true
+}
+
+func int find(text: string, needle: string) {
+    n = text.byte_len()
+    m = needle.byte_len()
+    if m == 0 || n < m { return -1 }
+    for i in 0..(n-m+1) {
+        mut same = true
+        for k in 0..m {
+            if text.byte_at(i+k) != needle.byte_at(k) {
+                same = false
+                break
+            }
+        }
+        if same { return i }
+    }
+    return -1
+}
+
+// Replaces every occurrence of the ASCII bytes in `from` by `to`.
+func string swap_bytes(text: string, from: string, to: int) {
+    n = text.byte_len()
+    if n == 0 { return "" }
+    b = Buffer::from(text)
+    for i in 0..n {
+        for k in 0..from.byte_len() {
+            if b.get(i) == from.byte_at(k) { b.set(i,to) }
+        }
+    }
+    out = b.to_string()
+    b.free()
+    return out
+}
+
+// Doubles every `quote` byte, or puts `escape` before it.
+func string escape_byte(text: string, quote: int, escape: int) {
+    n = text.byte_len()
+    if n == 0 { return "" }
+    b = Buffer::alloc(n*2)
+    mut at = 0
+    for i in 0..n {
+        c = text.byte_at(i)
+        if c == quote {
+            b.set(at,escape)
+            at += 1
+        }
+        b.set(at,c)
+        at += 1
+    }
+    out = b.text_range(0,at)
+    b.free()
+    return out
+}
+
+func string native_path(path: string) {
+    if on_windows() { return swap_bytes(path,"/",92) }
+    return path
+}
+
+func int char_start(text: string, index: int) {
+    mut i = index
+    while i > 0 && i < text.byte_len() && text.byte_at(i) >= 128 && text.byte_at(i) < 192 { i -= 1 }
+    return i
+}
+
+// Keeps both ends of a long path visible.
+func string shorten(text: string, limit: int) {
+    n = text.byte_len()
+    if n <= limit { return text }
+    head = char_start(text,limit/3)
+    tail = char_start(text,n-(limit-limit/3-3))
+    return part(text,0,head) + "..." + part(text,tail,n)
+}
+
+func string size_text(bytes: int) {
+    if bytes <= 0 { return "0 KB" }
+    if bytes < 1048576 {
+        mut kb = (bytes+1023)/1024
+        if kb < 1 { kb = 1 }
+        return num(kb) + " KB"
+    }
+    tenths = (bytes*10+524288)/1048576
+    if tenths >= 1000 { return num((tenths+5)/10) + " MB" }
+    return num(tenths/10) + tr(".",",") + num(tenths%10) + " MB"
+}
+
+func string files_text() {
+    if payload_files() == 1 { return tr("1 file","1 arquivo") }
+    return num(payload_files()) + tr(" files"," arquivos")
+}
+
+// ---- Host helpers ----
+
+func string powershell() { return environment("SystemRoot") + "\\System32\\WindowsPowerShell\\v1.0\\powershell.exe" }
+
+// Runs a fixed PowerShell script. Data travels in an environment variable.
+func int run_powershell(script: string, data: string) {
+    cmd = Command::new(powershell())
+    _c = cmd.arg("-NoProfile").arg("-NonInteractive").arg("-Command").arg(script).env("MIKASA_INSTALLER_DATA",data)
+    child = cmd.output(15000)
+    mut code = -1
+    if child.valid() {
+        code = child.status()
+        child.close()
+    }
+    cmd.close()
+    return code
+}
+
+func string windows_locale() {
+    root = environment("SystemRoot")
+    if root == "" { return "" }
+    cmd = Command::new(root + "\\System32\\reg.exe")
+    _c = cmd.arg("query").arg("HKCU\\Control Panel\\International").arg("/v").arg("LocaleName")
+    child = cmd.output(5000)
+    mut out = ""
+    if child.valid() {
+        if child.status() == 0 && child.stdout_len() > 0 {
+            at = find(child.stdout(),"REG_SZ")
+            if at >= 0 {
+                text = child.stdout()
+                mut i = at+6
+                while i < text.byte_len() && text.byte_at(i) == 32 { i += 1 }
+                out = part(text,i,text.byte_len())
+            }
+        }
+        child.close()
+    }
+    cmd.close()
+    return out
+}
+
+pub func void detect_language() {
+    mut lang = environment("MIKASA_INSTALL_LANG")
+    if lang == "" {
+        if on_windows() { lang = windows_locale() }
+        else {
+            lang = environment("LC_ALL")
+            if lang == "" { lang = environment("LC_MESSAGES") }
+            if lang == "" { lang = environment("LANG") }
+        }
+    }
+    state_set(3,0)
+    if starts_with(lang,"pt") || starts_with(lang,"PT") { state_set(3,1) }
+}
+
+pub func void toggle_language() { state_set(3,1-state_get(3)) }
+
+func string clipboard_tool() {
+    if on_windows() { return powershell() }
+    if environment("WAYLAND_DISPLAY") != "" && Fs::stat("/usr/bin/wl-copy").is_file() { return "/usr/bin/wl-copy" }
+    if environment("DISPLAY") != "" && Fs::stat("/usr/bin/xclip").is_file() { return "/usr/bin/xclip" }
+    return ""
+}
+
+func bool copy_text(text: string) {
+    if on_windows() { return run_powershell("Set-Clipboard -Value " + dollar() + "env:MIKASA_INSTALLER_DATA",text) == 0 }
+    tool = clipboard_tool()
+    if tool == "" { return false }
+    cmd = Command::new(tool)
+    if tool == "/usr/bin/xclip" { _c = cmd.arg("-selection").arg("clipboard") }
+    _d = cmd.stdin(text)
+    child = cmd.output(5000)
+    mut ok = false
+    if child.valid() {
+        ok = child.status() == 0
+        child.close()
+    }
+    cmd.close()
+    return ok
+}
+
+func string folder_tool() {
+    if on_windows() { return environment("SystemRoot") + "\\explorer.exe" }
+    if Fs::stat("/usr/bin/xdg-open").is_file() { return "/usr/bin/xdg-open" }
+    return ""
+}
+
+func bool open_folder(path: string) {
+    tool = folder_tool()
+    if tool == "" { return false }
+    cmd = Command::new(tool)
+    _c = cmd.arg(native_path(path))
+    child = cmd.output(4000)
+    mut ok = false
+    if child.valid() {
+        // explorer.exe reports 1 even when it opened the folder.
+        ok = child.status() == 0 || (on_windows() && child.status() == 1)
+        child.close()
+    }
+    cmd.close()
+    return ok
+}
+
+// ---- Destination choices ----
+
+func string sibling(path: string, name: string) {
+    mut i = path.byte_len()-1
+    while i > 0 && path.byte_at(i) != 47 && !(on_windows() && path.byte_at(i) == 92) { i -= 1 }
+    return part(path,0,i+1) + name
+}
+
+func void add_choice(path: string) {
+    n = state_get(13)
+    if n >= 3 || path == "" { return }
+    for i in 0..n { if native_path(state_text(10+i)) == native_path(path) { return } }
+    if !destination_allowed(path) { return }
+    state_keep(10+n,path)
+    state_set(13,n+1)
+}
+
+func string free_sibling(path: string) {
+    mut base = path + "-" + payload_version()
+    if payload_version() == "" { base = path + "-sdk" }
+    if destination_free(base) { return base }
+    for i in 2..20 {
+        next = base + "-" + num(i)
+        if destination_free(next) { return next }
+    }
+    return ""
+}
+
+// The requested destination comes first; the others are always free.
+pub func void prepare_choices(requested: string, custom: bool) {
+    state_set(13,0)
+    state_keep(10,requested)
+    state_set(13,1)
+    add_choice(free_sibling(requested))
+    if !custom {
+        mut other = sibling(requested,"mikasa-sdk")
+        if on_windows() {
+            local = environment("LOCALAPPDATA")
+            if local != "" { other = local + "\\Programs\\Mikasa" }
+        }
+        if !destination_free(other) { other = free_sibling(other) }
+        add_choice(other)
+    }
+    state_set(7,0)
+    if !destination_free(requested) && state_get(13) > 1 { state_set(7,1) }
+}
+
+pub func string chosen() { return state_text(10+state_get(7)) }
+
+pub func bool choose(index: int) {
+    if index < 0 || index >= state_get(13) { return false }
+    if !destination_free(state_text(10+index)) { return false }
+    state_set(7,index)
+    return true
+}
+
+// After a failure the requested folder may be partly written.
+pub func void refresh_choices() {
+    requested = state_text(10)
+    mut other = ""
+    if state_get(13) == 3 { other = state_text(12) }
+    state_set(13,1)
+    add_choice(free_sibling(requested))
+    if other != "" {
+        if !destination_free(other) { other = free_sibling(other) }
+        add_choice(other)
+    }
+    state_set(7,0)
+    if !destination_free(requested) && state_get(13) > 1 { state_set(7,1) }
+}
+
+// ---- Drawing ----
+
+func string q(key: string, value: string) { return "\"" + key + "\":\"" + value + "\"" }
+func string n(key: string, value: int) { return "\"" + key + "\":" + num(value) }
+func string raw(key: string, value: string) { return "\"" + key + "\":" + value }
+func string box(x: int, y: int, w: int, h: int) { return n("x",x) + "," + n("y",y) + "," + n("width",w) + "," + n("height",h) }
+
+func void check(code: int, what: string) {
+    if code != 0 {
+        state_set(6,code)
+        eprintln("Installer interface error " + num(code) + ": " + what)
+    }
+}
+
+func void put(app: Window, kind: string, label: string, props: string) {
+    check(app.widget_json(kind,label,"{" + props + "}"),kind + " " + props)
+}
+
+func void rect(app: Window, x: int, y: int, w: int, h: int, fill: string, radius: int) {
+    put(app,"Rectangle","",box(x,y,w,h) + "," + q("background",fill) + "," + n("radius",radius))
+}
+
+func void card(app: Window, x: int, y: int, w: int, h: int, fill: string, edge: string) {
+    put(app,"Rectangle","",box(x,y,w,h) + "," + q("background",fill) + "," + n("radius",10) + "," + q("borderColor",edge) + "," + n("borderWidth",1))
+}
+
+func string font(size: int, color: string, weight: string) {
+    return "," + n("size",size) + "," + q("color",color) + "," + q("weight",weight)
+}
+
+func void label(app: Window, text: string, x: int, y: int, w: int, h: int, size: int, color: string, weight: string) {
+    put(app,"Text",text,box(x,y,w,h) + font(size,color,weight) + "," + q("vAlign","center") + "," + q("wrap","ellipsis"))
+}
+
+func void label_at(app: Window, text: string, x: int, y: int, w: int, h: int, size: int, color: string, weight: string, align: string) {
+    put(app,"Text",text,box(x,y,w,h) + font(size,color,weight) + "," + q("vAlign","center") + "," + q("hAlign",align) + "," + q("wrap","none"))
+}
+
+func void para(app: Window, text: string, x: int, y: int, w: int, h: int, size: int, color: string) {
+    put(app,"Text",text,box(x,y,w,h) + font(size,color,"normal") + "," + q("vAlign","top") + "," + q("wrap","word") + "," + raw("lineHeight","1.35"))
+}
+
+func void button(app: Window, text: string, x: int, y: int, w: int, h: int, event: int, primary: bool) {
+    mut fill = c_raised()
+    mut hover = c_hover()
+    mut ink = c_text()
+    if primary {
+        fill = c_red()
+        hover = c_red_hover()
+        ink = "#ffffff"
+    }
+    put(app,"Button",text,box(x,y,w,h) + "," + n("size",14) + "," + q("weight","semibold") + "," + q("background",fill) + "," + q("hoverBackground",hover) + "," + q("textColor",ink) + "," + n("radius",8) + "," + n("borderWidth",0) + "," + q("cursor","pointer") + "," + q("id","e" + num(event)) + "," + n("eventId",event))
+}
+
+func void disabled(app: Window, text: string, x: int, y: int, w: int, h: int) {
+    put(app,"Button",text,box(x,y,w,h) + "," + n("size",14) + "," + q("weight","semibold") + "," + q("background",c_raised()) + "," + q("textColor",c_mute()) + "," + n("radius",8) + "," + n("borderWidth",0) + "," + raw("enabled","false"))
+}
+
+func string step_name(i: int) {
+    if i == 0 { return tr("Setup","Preparar") }
+    if i == 1 { return tr("Install","Instalar") }
+    return tr("Finish","Concluir")
+}
+
+// Sidebar with the logo and the three steps. `step` is the active one.
+func Window frame(step: int, failed: bool, switchable: bool) {
+    app = Window::new(tr("Mikasa Setup","Instalador do Mikasa"),900,600)
+    state_set(6,0)
+    if !app.valid() {
+        state_set(6,-1)
+        return app
+    }
+    check(app.background(1184276),"background")
+    check(app.root_layout("Stack","{\"freeLayout\":true,\"width\":900,\"height\":600,\"gap\":0,\"padding\":0}"),"root")
+    rect(app,0,0,248,600,c_side(),0)
+    rect(app,248,0,1,600,c_line(),0)
+    icon = System::current_directory() + "/assets/mikasa-128.png"
+    if Fs::stat(icon).is_file() { put(app,"Image",icon,box(28,28,88,88) + "," + q("fillMode","fit")) }
+    label(app,"Mikasa",28,124,200,34,26,c_text(),"bold")
+    mut version = "SDK"
+    if payload_version() != "" { version = "SDK " + payload_version() }
+    label(app,version,28,158,200,20,13,c_mute(),"normal")
+    for i in 0..3 {
+        y = 222+i*44
+        if i < 2 { rect(app,39,y+28,2,16,c_line(),0) }
+        mut fill = c_side()
+        mut edge = "#3a3a42"
+        mut ink = c_mute()
+        mut name = c_mute()
+        mut weight = "normal"
+        if i < step {
+            fill = c_raised()
+            edge = c_raised()
+            ink = c_soft()
+            name = c_soft()
+        }
+        if i == step {
+            fill = c_red()
+            if step == 2 && !failed { fill = "#1f8a4c" }
+            edge = fill
+            ink = "#ffffff"
+            name = c_text()
+            weight = "semibold"
+        }
+        put(app,"Rectangle","",box(28,y+2,24,24) + "," + q("background",fill) + "," + n("radius",12) + "," + q("borderColor",edge) + "," + n("borderWidth",1))
+        label_at(app,num(i+1),28,y+2,24,24,12,ink,"semibold","center")
+        label(app,step_name(i),64,y,160,28,14,name,weight)
+    }
+    mut platform = "Linux x64"
+    if on_windows() { platform = "Windows x64" }
+    label(app,platform,28,544,110,28,12,c_mute(),"normal")
+    if switchable {
+        put(app,"Button",tr("Português","English"),box(136,544,88,28) + "," + n("size",12) + "," + q("weight","medium") + "," + q("background",c_card()) + "," + q("hoverBackground",c_hover()) + "," + q("textColor",c_soft()) + "," + n("radius",6) + "," + n("borderWidth",0) + "," + q("cursor","pointer") + "," + q("id","e3") + "," + n("eventId",3))
+    }
+    rect(app,249,524,651,1,c_line(),0)
+    return app
+}
+
+func void heading(app: Window, title: string, subtitle: string) {
+    label(app,title,284,32,580,36,26,c_text(),"bold")
+    label(app,subtitle,284,70,580,22,14,c_soft(),"normal")
+}
+
+func string tool_name(i: int) {
+    if i == 0 { return "mikasa" }
+    if i == 1 { return "astra" }
+    if i == 2 { return "mikasa-lsp" }
+    if i == 3 { return "mui-lsp" }
+    if i == 4 { return "lson" }
+    return "std"
+}
+
+func string tool_role(i: int) {
+    if i == 0 { return tr("Compiler and command line","Compilador e linha de comando") }
+    if i == 1 { return tr("Runtime and native services","Runtime e serviços nativos") }
+    if i == 2 { return tr("Editor support for Mikasa","Suporte a Mikasa no editor") }
+    if i == 3 { return tr("Editor support for MocidaUI","Suporte a MocidaUI no editor") }
+    if i == 4 { return tr("Encrypted configuration tool","Ferramenta de configuração cifrada") }
+    return tr("Standard library","Biblioteca padrão")
+}
+
+func int tool_bytes(i: int) {
+    if i < 5 { return payload_tool_bytes(i) }
+    mut rest = payload_bytes()
+    for k in 0..5 { rest -= payload_tool_bytes(k) }
+    return rest
+}
+
+func Window setup_screen(source: string) {
+    app = frame(0,false,true)
+    heading(app,tr("Install Mikasa","Instalar o Mikasa"),tr("The compiler, runtime and tools for writing Mikasa programs.","O compilador, o runtime e as ferramentas para programar em Mikasa."))
+    label(app,tr("Included","Incluído no pacote"),284,112,300,20,14,c_text(),"semibold")
+    label_at(app,files_text() + " · " + size_text(payload_bytes()),564,112,300,20,13,c_mute(),"normal","right")
+    card(app,284,140,580,174,c_card(),c_line())
+    rect(app,574,154,1,146,c_line(),0)
+    for i in 0..6 {
+        x = 300+(i%2)*290
+        y = 150+(i/2)*54
+        label(app,tool_name(i),x,y+4,170,20,14,c_text(),"semibold")
+        label_at(app,size_text(tool_bytes(i)),x+170,y+4,88,20,12,c_mute(),"normal","right")
+        label(app,tool_role(i),x,y+24,258,18,12,c_soft(),"normal")
+    }
+    label(app,tr("Install location","Local da instalação"),284,330,210,20,14,c_text(),"semibold")
+    count = state_get(13)
+    if !destination_free(state_text(10)) {
+        label_at(app,tr("Existing folders are never overwritten","Pastas existentes nunca são sobrescritas"),500,330,364,20,12,c_mute(),"normal","right")
+    }
+    for i in 0..count {
+        path = state_text(10+i)
+        y = 358+i*42
+        shown = shorten(native_path(path),64)
+        if !destination_free(path) {
+            rect(app,284,y,580,36,c_line(),8)
+            rect(app,285,y+1,578,34,c_bg(),7)
+            label(app,shown,294,y,425,36,13,c_mute(),"normal")
+            label_at(app,tr("Already exists","Já existe"),724,y,124,36,12,c_amber(),"medium","right")
+        } else {
+            mut fill = c_card()
+            mut hover = c_raised()
+            mut edge = c_line()
+            mut text = shown
+            if i == state_get(7) {
+                fill = "#3a171c"
+                hover = "#461b22"
+                edge = c_red()
+                text = shown + tr("   ·   selected","   ·   selecionado")
+            }
+            rect(app,284,y,580,36,edge,8)
+            put(app,"Button",text,box(285,y+1,578,34) + "," + n("size",13) + "," + q("textAlign","left") + "," + q("background",fill) + "," + q("hoverBackground",hover) + "," + q("textColor",c_text()) + "," + n("radius",7) + "," + n("borderWidth",0) + "," + q("cursor","pointer") + "," + q("id","e" + num(10+i)) + "," + n("eventId",10+i))
+        }
+    }
+    label(app,tr("Source: ","Origem: ") + shorten(native_path(source),70),284,364+count*42,580,20,12,c_mute(),"normal")
+    label(app,tr("Every file is verified before and after copying.","Cada arquivo é verificado antes e depois da cópia."),284,542,300,40,12,c_mute(),"normal")
+    button(app,tr("Cancel","Cancelar"),608,542,112,40,2,false)
+    if destination_free(chosen()) { button(app,tr("Install","Instalar"),732,542,132,40,1,true) }
+    else { disabled(app,tr("Install","Instalar"),732,542,132,40) }
+    return app
+}
+
+func string phase_name(i: int) {
+    if i == 0 { return tr("Verify the package","Verificar o pacote") }
+    if i == 1 { return tr("Copy and check the files","Copiar e conferir os arquivos") }
+    return tr("Finish the installation","Finalizar a instalação")
+}
+
+func Window progress_screen(destination: string, live: bool) {
+    app = frame(1,false,false)
+    heading(app,tr("Installing Mikasa","Instalando o Mikasa"),shorten(native_path(destination),72))
+    mut total = payload_bytes()*2
+    if total < 1 { total = 1 }
+    mut percent = progress_done()*100/total
+    if percent > 99 { percent = 99 }
+    if state_get(14) == 2 { percent = 100 }
+    card(app,284,124,580,150,c_card(),c_line())
+    if live {
+        label(app,phase_name(state_get(14)),308,146,400,28,16,c_text(),"semibold")
+        label_at(app,num(percent) + "%",708,146,132,28,20,c_text(),"bold","right")
+        put(app,"ProgressBar","",box(308,192,532,10) + "," + n("value",percent) + "," + n("max",100) + "," + q("trackColor","#34343c") + "," + q("fillColor",c_red()) + "," + n("radius",5))
+        mut file = progress_file()
+        if state_get(14) > 0 && progress_done() <= payload_bytes() { file = tr("Creating folders","Criando as pastas") }
+        else if file == "" { file = tr("Checking the folder layout","Conferindo a estrutura de pastas") }
+        label(app,shorten(file,60),308,222,380,20,12,c_mute(),"normal")
+        mut moved = progress_done()
+        if state_get(14) > 0 { moved -= payload_bytes() }
+        label_at(app,size_text(moved) + " / " + size_text(payload_bytes()),688,222,152,20,12,c_mute(),"normal","right")
+        for i in 0..3 {
+            y = 300+i*40
+            phase = state_get(14)
+            mut ink = c_mute()
+            mut status = tr("Waiting","Aguardando")
+            mut tone = c_mute()
+            if i < phase {
+                ink = c_soft()
+                status = tr("Done","Concluído")
+                tone = c_green()
+                rect(app,290,y+9,10,10,c_green(),5)
+            } else if i == phase {
+                ink = c_text()
+                status = tr("In progress","Em andamento")
+                tone = c_red_soft()
+                put(app,"Spinner","",n("x",287) + "," + n("y",y+6) + "," + n("radius",9) + "," + n("thickness",2) + "," + q("color",c_red_soft()))
+            } else { rect(app,290,y+9,10,10,"#3a3a42",5) }
+            label(app,phase_name(i),318,y,380,28,14,ink,"medium")
+            label_at(app,status,704,y,160,28,12,tone,"medium","right")
+        }
+    } else {
+        label(app,tr("Verifying and installing...","Verificando e instalando..."),308,146,500,28,16,c_text(),"semibold")
+        put(app,"ProgressBar","",box(308,192,532,10) + "," + raw("indeterminate","true") + "," + q("trackColor","#34343c") + "," + q("fillColor",c_red()) + "," + n("radius",5))
+    }
+    label(app,tr("Keep this window open until the installation finishes.","Mantenha esta janela aberta até a instalação terminar."),284,542,580,40,12,c_mute(),"normal")
+    return app
+}
+
+// Commands that make the installed SDK available in a new terminal.
+func string setup_line(destination: string, i: int) {
+    path = native_path(destination)
+    if on_windows() {
+        if i == 0 { return dollar() + "env:MIKASA_PATH = '" + escape_byte(path,39,39) + "'" }
+        return dollar() + "env:Path = \"" + dollar() + "env:MIKASA_PATH\\bin;" + dollar() + "env:Path\""
+    }
+    if i == 0 { return "export MIKASA_PATH=" + shell_quote(path) }
+    return "export PATH=\"" + dollar() + "MIKASA_PATH/bin:" + dollar() + "PATH\""
+}
+
+func string shell_quote(text: string) {
+    n = text.byte_len()
+    if n == 0 { return "''" }
+    b = Buffer::alloc(n*4+2)
+    b.set(0,39)
+    mut at = 1
+    for i in 0..n {
+        c = text.byte_at(i)
+        if c == 39 {
+            at += b.write("'\\''",at)
+        } else {
+            b.set(at,c)
+            at += 1
+        }
+    }
+    b.set(at,39)
+    out = b.text_range(0,at+1)
+    b.free()
+    return out
+}
+
+func string setup_commands(destination: string) {
+    return setup_line(destination,0) + "\n" + setup_line(destination,1) + "\nmikasa --version"
+}
+
+func string feedback() {
+    f = state_get(8)
+    if f == 1 { return tr("Copied to the clipboard.","Copiado para a área de transferência.") }
+    if f == 2 { return tr("Could not copy to the clipboard.","Não foi possível copiar.") }
+    if f == 3 { return tr("Could not open the folder.","Não foi possível abrir a pasta.") }
+    return ""
+}
+
+func void feedback_line(app: Window, fallback: string) {
+    mut text = feedback()
+    mut ink = c_mute()
+    if text == "" { text = fallback }
+    else if state_get(8) == 1 { ink = c_green() }
+    else { ink = c_amber() }
+    label(app,text,284,542,270,40,12,ink,"normal")
+}
+
+func Window success_screen(destination: string) {
+    app = frame(2,false,true)
+    heading(app,tr("Mikasa is installed","O Mikasa está instalado"),files_text() + tr(" installed and verified ("," instalados e verificados (") + size_text(payload_bytes()) + ").")
+    card(app,284,116,580,76,"#14231b","#23432f")
+    label(app,tr("Installed in","Instalado em"),304,128,400,20,12,c_green(),"semibold")
+    label(app,shorten(native_path(destination),54),304,152,410,22,14,c_text(),"medium")
+    if folder_tool() != "" { button(app,tr("Open folder","Abrir pasta"),726,136,120,36,5,false) }
+    label(app,tr("Try it in a terminal","Experimente no terminal"),284,216,580,22,15,c_text(),"semibold")
+    mut hint = tr("Add the first two lines to your shell profile to keep them.","Adicione as duas primeiras linhas ao perfil do seu shell para mantê-las.")
+    if on_windows() { hint = tr("Run these commands in PowerShell. They apply to that window only.","Execute estes comandos no PowerShell. Eles valem só para aquela janela.") }
+    label(app,hint,284,240,580,20,13,c_soft(),"normal")
+    card(app,284,272,580,104,c_side(),c_line())
+    label(app,shorten(setup_line(destination,0),74),302,288,544,22,13,"#e6e6ea","normal")
+    label(app,setup_line(destination,1),302,313,544,22,13,"#e6e6ea","normal")
+    label(app,"mikasa --version",302,338,544,22,13,c_red_soft(),"normal")
+    mut below = 396
+    if clipboard_tool() != "" {
+        button(app,tr("Copy commands","Copiar comandos"),284,390,164,36,4,false)
+        below = 446
+    }
+    if on_windows() {
+        para(app,tr("To keep Mikasa available everywhere, add MIKASA_PATH and %MIKASA_PATH%\\bin in the Windows Environment Variables dialog. The README.md in this package has the steps.","Para usar o Mikasa em qualquer terminal, adicione MIKASA_PATH e %MIKASA_PATH%\\bin nas Variáveis de Ambiente do Windows. O README.md deste pacote explica os passos."),284,below,580,60,13,c_mute())
+    } else {
+        para(app,tr("You can also run the tools directly from the bin folder. The README.md in this package explains how to uninstall.","Você também pode executar as ferramentas direto da pasta bin. O README.md deste pacote explica como desinstalar."),284,below,580,60,13,c_mute())
+    }
+    feedback_line(app,tr("Package ","Pacote ") + part(payload_id(),0,12))
+    button(app,tr("Finish","Concluir"),732,542,132,40,2,true)
+    return app
+}
+
+func string error_hint(message: string) {
+    if starts_with(message,"Invalid or missing payload") || starts_with(message,"Unexpected directory") || starts_with(message,"Not a regular directory") {
+        return tr("The package is damaged or incomplete. Download it again and extract all of its files.","O pacote está danificado ou incompleto. Baixe de novo e extraia todos os arquivos.")
+    }
+    if starts_with(message,"Destination already exists") {
+        return tr("That folder already exists or cannot be read. Choose another location.","Essa pasta já existe ou não pode ser lida. Escolha outro local.")
+    }
+    if starts_with(message,"Cannot create") {
+        return tr("The folder could not be created. Check your permissions or choose another location.","Não foi possível criar a pasta. Confira suas permissões ou escolha outro local.")
+    }
+    if starts_with(message,"Copy failed") || starts_with(message,"Copied file") {
+        return tr("A file could not be copied. Check the free disk space and try another location.","Não foi possível copiar um arquivo. Confira o espaço livre em disco e tente outro local.")
+    }
+    return tr("The installation stopped before it finished.","A instalação parou antes de terminar.")
+}
+
+func string error_detail() {
+    if last_error() == "" { return "No further details were reported." }
+    return last_error()
+}
+
+func Window failure_screen(destination: string) {
+    app = frame(2,true,true)
+    heading(app,tr("Installation failed","A instalação falhou"),shorten(native_path(destination),72))
+    para(app,error_hint(last_error()),284,118,580,48,15,c_text())
+    card(app,284,172,580,128,"#261417","#5a2229")
+    label(app,tr("Details","Detalhes"),304,186,400,20,12,c_red_soft(),"semibold")
+    put(app,"Text",shorten(error_detail(),220),box(304,212,540,76) + font(13,"#e6e6ea","normal") + "," + q("vAlign","top") + "," + q("wrap","word") + "," + raw("lineHeight","1.35"))
+    mut below = 320
+    if clipboard_tool() != "" {
+        button(app,tr("Copy details","Copiar detalhes"),284,314,150,36,4,false)
+        below = 370
+    }
+    mut note = tr("Nothing was written to the destination.","Nada foi gravado no destino.")
+    if state_get(15) == 1 { note = tr("The new folder may be incomplete. You can delete it. Other installations were not changed.","A nova pasta pode estar incompleta e pode ser apagada. Outras instalações não foram alteradas.") }
+    para(app,note,284,below,580,48,13,c_soft())
+    feedback_line(app,"")
+    button(app,tr("Close","Fechar"),580,542,112,40,2,false)
+    button(app,tr("Try again","Tentar de novo"),704,542,160,40,6,true)
+    return app
+}
+
+// ---- Presentation ----
+
+func Window current() { return Window { handle: state_get(4) } }
+
+pub func void close_ui() {
+    if state_get(4) > 0 { current().close() }
+    state_set(4,0)
+}
+
+func bool present(draft: Window) {
+    if state_get(6) != 0 {
+        if draft.valid() { draft.close() }
+        return false
+    }
+    if state_get(4) > 0 && state_get(5) == 0 {
+        if current().replace_content(draft,6000) == 0 {
+            draft.close()
+            return true
+        }
+        // A renderer without hot reload gets one window per screen.
+        if current().status() == 1 { state_set(5,1) }
+    }
+    close_ui()
+    if draft.show() != 0 {
+        draft.close()
+        return false
+    }
+    state_set(4,draft.handle)
+    return true
+}
+
+pub func bool show_setup(source: string) {
+    state_set(8,0)
+    return present(setup_screen(source))
+}
+
+pub func bool show_progress(destination: string) {
+    state_set(14,0)
+    state_set(15,0)
+    if state_get(5) == 0 && state_get(4) > 0 {
+        draft = progress_screen(destination,true)
+        if state_get(6) != 0 {
+            if draft.valid() { draft.close() }
+            return false
+        }
+        code = current().replace_content(draft,6000)
+        draft.close()
+        state_set(9,System::monotonic_millis())
+        if code == 0 { return true }
+        state_set(5,1)
+    }
+    state_set(5,1)
+    return present(progress_screen(destination,false))
+}
+
+// Each refresh waits for the renderer, so updates are spaced out.
+pub func void update_progress(destination: string, phase: int) {
+    changed = phase != state_get(14)
+    state_set(14,phase)
+    if phase == 1 { state_set(15,1) }
+    if state_get(5) != 0 || state_get(4) <= 0 { return }
+    if current().status() != 1 { return }
+    if !changed && System::monotonic_millis()-state_get(9) < 700 { return }
+    if phase == 2 { return }
+    draft = progress_screen(destination,true)
+    if state_get(6) == 0 { _shown = current().replace_content(draft,4000) }
+    if draft.valid() { draft.close() }
+    state_set(9,System::monotonic_millis())
+}
+
+pub func bool show_result(ok: bool, destination: string) {
+    if ok { return present(success_screen(destination)) }
+    return present(failure_screen(destination))
+}
+
+pub func void result_action(action: int, ok: bool, destination: string) {
+    if action == 4 {
+        mut text = error_detail()
+        if ok { text = setup_commands(destination) }
+        state_set(8,2)
+        if copy_text(text) { state_set(8,1) }
+    }
+    if action == 5 {
+        state_set(8,0)
+        if !open_folder(destination) { state_set(8,3) }
+    }
+}
+
+// Waits for a click. 0 means the window was closed, -1 a protocol error.
+pub func int next_event() {
+    app = current()
+    mut action = 0
+    while action == 0 && app.status() == 1 {
+        action = app.poll_event(500)
+        if action < 0 { return -1 }
+    }
+    if action > 0 && (app.event_value() != 1 || app.dropped_events() != 0) { return -1 }
+    if action == 0 && app.status() < 0 { return -1 }
+    return action
+}
