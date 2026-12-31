@@ -21,7 +21,7 @@ are supported.
 | @time | [Direct-native clocks, Duration, Instant and SystemTime](native-time.md). |
 | @collections, @iter, @slice | [Native scalar collections and iterators](native-collections.md); typed lanes and bounded source helpers, not arbitrary closure iterators. |
 | @fs, @io, @env | [Filesystem/I/O](native-fs-classes.md) and [native I/O](native_services_io.md); @env aliases the checked host environment API. Standalone byte-bank I/O uses its documented [specific API](astra-native-streams.md). |
-| @thread, @mpsc, @sync, @atomic | [Direct x64 named threads, channels, synchronization and atomics](concurrency.md); arbitrary Rust types and Ordering enum remain Rust-backed. |
+| @thread, @mpsc, @sync, @atomic | [Direct x64 named threads, channels, synchronization and atomics](concurrency.md), plus the typed `int` subset [below](#async-typed-synchronization-and-closures). |
 | @process | [Hosted process and command API](native-process.md) with explicit process operations. |
 | @net | [Native networking](native_services_net.md); host services and separate standalone socket subset. |
 | @system, @os, @arch | Hosted [System](native_services_system.md), [platform classes](system-platform-classes.md) and [CPU](native-cpu.md). Thirty target-gated ABI queries are real host calls, not arbitrary platform syscalls. |
@@ -30,7 +30,7 @@ are supported.
 | @cmp, @num, @convert | [Portable checked scalar operations](stdlib-numeric.md). |
 | @hash, @str, @string, @char, @ascii | [Portable text and checksums](portable-text.md): byte/Unicode scalar validation, parsing, noncryptographic checksums. |
 | @array, @vec, @option, @result, @default, @ops | [Portable value and container helpers](portable-std.md); supported scalar and vector lanes, not unrestricted Rust generic types. |
-| @task, @future | [Hosted Task/Promise operations](native_services_tasks.md); not arbitrary Rust Future, executors, or Pin. |
+| @task, @future | [Hosted Task/Promise operations](native_services_tasks.md) and [standalone async](#async-typed-synchronization-and-closures); not arbitrary Rust Future, executors, or Pin. |
 | @fmt, @primitive, @error, @panic | [Portable scalar formatting to UTF-8 bytes, bounds/classification, explicit error codes and checked fatal termination](portable-std.md). No generic formatting/error traits or Rust panic unwinding. |
 
 Use the exact AOT examples linked above, and choose the target/profile explicitly.
@@ -53,26 +53,42 @@ These named imports compile into the standalone executable on Linux and Windows 
 
 See also [generic classes](mikasa-generics.md#generic-classes), [Result parameters](astra-result.md#parameters-tests-and-values) and [command-line arguments on Windows](astra-native-streams.md).
 
+## Async, typed synchronization and closures
+
+When the established paths refuse a program on x86-64, the compiler tries once more with the forms below. Programs accepted before keep their exact output. A native source lock and `#[needs(...)]` do not cover these forms.
+
+| Form | Scope in Native AOT |
+| --- | --- |
+| `async func`, `await`, `.await` | Top-level functions returning `int`, `bool`, `str` or nothing. Awaiting a call runs it in place. |
+| `spawn`, `join!`, `timeout`, `select!`, `sleep`, `yield_now`, `tokio::sync::Barrier` | Each concurrent future runs on its own OS thread, up to 64 at a time, with up to 8 `int`, `bool` or `str` inputs. A future that loses a race or misses its deadline stops at its next await point, and the caller waits for it to stop. `select!` takes the first ready branch in source order. `timeout` reports `Err("deadline has elapsed")`. |
+| `async` beside `@async` | `Task::hash` also takes text, `wait_async(ms)` waits like `wait(ms)`, and a spawned block may sleep and then resolve or reject one promise. |
+| `AtomicInt`, `AtomicI64`, `AtomicBool`, `Ordering` | `load`, `store`, `swap`, `fetch_add`, `fetch_sub`, `fetch_min`, `fetch_max` and `compare_exchange`. Invalid orderings are refused; every valid one runs as sequentially consistent. |
+| `Arc`, `Mutex<int>`, `RwLock<int>`, `OnceLock<int>`, `channel()`, `spawn_with` | Guards are released at the end of their block. A channel holds 64 messages and then blocks the sender. Objects live until the process ends, in about 12,000 shared cells. |
+| `.map(\|x\| ...)`, `.filter(\|x\| ...)` | Vectors of `int`, `bool` or `str` with a one-expression closure. |
+| `json { "key": value }` | An immutable flat object of `int`, `bool` and `str`, read with literal keys. In a program with such a literal, `shared = c` shares the class instance `c`. |
+
+Other uses are refused at compile time. Native threads cannot be combined with files, streams or host services in the same program.
+
 ## Coverage of the examples
 
 [aot_coverage.py](../../scripts/benchmarks/aot_coverage.py) runs `mikasa build` on every `examples/**/*.mika` that declares `func main`, without running it, and groups the refusals.
 
 ```sh
 python3 scripts/benchmarks/aot_coverage.py --mikasa target/release/mikasa --output coverage.json
+python3 scripts/benchmarks/aot_coverage.py --mikasa target/release/mikasa --authorize --output granted.json
 ```
 
-On Windows x86-64, revision `4fad3236` built 238 of 269 examples and refused 31. With the support described above, 252 build and 17 are refused ([before](../benchmarks/native-aot-coverage-before-2026-12-30.json), [after](../benchmarks/native-aot-coverage-2026-12-30.json)). That count left out six examples whose `main` declares a return type. Counting them, 256 of 275 build and 19 are refused ([receipt](../benchmarks/native-aot-coverage-typed-main-2026-12-30.json)). A successful build includes programs that need host services at run time. The [tests](../../crates/astra-vm/tests/native_aot_coverage.rs) run the newly supported examples.
+On Windows x86-64, revision `4fad3236` built 238 of 269 examples and refused 31. With the support described above, 252 build and 17 are refused ([before](../benchmarks/native-aot-coverage-before-2026-12-30.json), [after](../benchmarks/native-aot-coverage-2026-12-30.json)). That count left out six examples whose `main` declares a return type. Counting them, 256 of 275 build and 19 are refused ([receipt](../benchmarks/native-aot-coverage-typed-main-2026-12-30.json)). With async, typed synchronization and closures, 261 of 275 build without a grant, and all 275 build with `--authorize` ([receipt](../benchmarks/native-aot-coverage-granted-2026-12-30.json)). A successful build includes programs that need host services at run time. The [tests](../../crates/astra-vm/tests/native_aot_coverage.rs) run the newly supported examples.
 
-## Intentional refusals
+## Programs that need an explicit grant
 
-These examples stay refused by ordinary `mikasa build`. Use the route named for each one.
+These examples stay refused by ordinary `mikasa build` and `mikasa run`. Only a flag on the command line grants access; sources and project files cannot. `aot_coverage.py --authorize` retries refused examples with the matching flag, prepares Rust adapters in a temporary copy and records which examples needed a grant.
 
-| Examples | Reason | Route |
+| Examples | Reason | Grant |
 | --- | --- | --- |
-| `cli-reference/guarded.mika`, `mikasa/guarded-http.mika`, `mikasa/stdlib-http-guarded.mika` | `@http_guarded` needs an origin granted at launch. | `mikasa aot-guarded --allow-http-origin ORIGIN FILE` or [another guarded launcher](astra-guarded-http.md). |
-| `mikasa/ml-kem-768.mika`, `ml-kem-768-jit.mika`, `ml-kem-768-hosted-aot.mika` | `@pqc` keys stay in a host. | `--backend vm` or `--backend rust`; `astra jit-pqc` and `astra native-hosted-pqc` with `--allow-ml-kem768` for the closed examples. |
-| `native/rust-imports/*.mika`, `cli-reference/rust-main.mika`, `mikasa/rust-interop*/` | Building never compiles Rust without consent. | `mikasa rust bind PATH --trust`, as described in [native packages](native-packages.md). |
-| `native/cargo-libm/main.mika` | The `@cargo` adapter must be installed first. | `mikasa cargo bind @cargo/libm ... --trust`. |
-| `mikasa/atomic-sync.mika` | Rust concurrency types such as `AtomicInt` and `Ordering`. | `--backend rust`, or the [named native functions](concurrency.md). |
-| `mikasa/async.mika`, `mikasa/async_tokio_concurrent.mika`, `mikasa/async_tokio_tasks.mika` | Tokio-style `async`, `spawn` blocks and `join!` outside the portable subset. | `--backend rust`, or the [portable `@async` subset](native_services_tasks.md) as in `native/task_await_syntax.mika`. |
-| `native/managed.mika` | Demonstrates shared references and dynamic values of the managed backend. | `mikasa run --backend managed FILE`. |
+| `cli-reference/guarded.mika`, `mikasa/guarded-http.mika`, `mikasa/stdlib-http-guarded.mika` | `@http_guarded` needs an origin granted at launch. | `mikasa run --allow-http-origin ORIGIN FILE`; `mikasa build --guarded-http FILE`. See [guarded HTTP](astra-guarded-http.md). |
+| `mikasa/ml-kem-768.mika`, `ml-kem-768-jit.mika`, `ml-kem-768-hosted-aot.mika` | `@pqc` keys stay in a host. | `mikasa run --allow-ml-kem768 FILE` or `mikasa build --allow-ml-kem768 FILE`. See [hosted PQC](astra-hosted-native-pqc.md). |
+| `native/rust-imports/*.mika`, `cli-reference/rust-main.mika`, `mikasa/rust-interop*/` | Building never compiles Rust without consent. | `mikasa run --trust FILE` or `mikasa build --trust FILE`, as described in [native packages](native-packages.md). |
+| `native/cargo-libm/main.mika` | The `@cargo` adapter must be installed first. | `mikasa run --trust FILE`, which installs `adapter/Cargo.toml` with `exports.json`. |
+
+All four routes produce hosted AOT. The image written by `build` needs its launcher, so use `mikasa run` with the same flag to execute it. The [grant tests](../../tests/native_grants_cli.rs) run these routes.

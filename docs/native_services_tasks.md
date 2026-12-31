@@ -143,3 +143,5 @@ Invalid byte-bank ranges trap before access. All waits 0..60000 ms; 0 is nonbloc
 ### Wait for multiple tasks
 
 `Task::race_many([a.id(),b.id(),c.id()], timeout_ms)` accepts 1–64 IDs from Task or Promise.task(). It returns a 1-based index of the first observed terminal state in list order, 0 on timeout, or a negative error. `Task::all_many(ids, timeout_ms)` returns 1 once every task is terminal (including cancellation/rejection), or 0 at timeout. All IDs are validated before selecting an outcome. IDs are aliases, not ownership; neither operation implicitly closes or cancels tasks. [Example](../examples/native/task_groups.mika).
+
+On x86-64, hosted AOT also accepts text in `Task::hash`, `wait_async(ms)` and a spawned block that sleeps and then settles one promise. Standalone `async` without `@async` is described in [AOT coverage](en/aot-stdlib-coverage.md).

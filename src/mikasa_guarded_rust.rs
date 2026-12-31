@@ -43,6 +43,13 @@ struct Plan {
     failure: Vec<PrintPart>,
 }
 
+/// The closed worker image. It holds neither the request nor a grant.
+pub(crate) fn build_aot(file: &Path, target: astra_vm::native::Target) -> Result<Vec<u8>> {
+    let plan = plan(&read_source(file)?)?;
+    astra_vm::guarded_http::aot::compile_guest(&plan.success, &plan.failure, target)
+        .map_err(|_| "could not compile the bounded native worker")
+}
+
 pub fn run(file: PathBuf, origin: Option<String>, ip: Option<IpAddr>) -> i32 {
     // Main is Tokio-driven. The shared grant owns a synchronous request runtime.
     let result = std::thread::spawn(move || execute(&file, origin.as_deref(), ip))

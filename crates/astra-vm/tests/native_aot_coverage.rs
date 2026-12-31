@@ -495,6 +495,99 @@ fn refreshed_examples_and_documented_refusals() {
         stdout(p.astra(&["check", "--native", "--target", target, "main.mika"]));
     }
     assert!(p
-        .refused(include_str!("../../../examples/mikasa/async.mika"))
+        .refused("func main() { await thing() }\n")
         .contains("--backend rust"));
+}
+
+#[test]
+fn async_and_synchronization_examples_run_natively() {
+    let p = Project::new();
+    assert_eq!(
+        p.run(include_str!("../../../examples/mikasa/async.mika")),
+        "-- sleep / spawn --\nspawned task done\n-- join! --\njoined = 5 + 8\n-- timeout --\nfast  = 1\nslow  = timed out\ngreet = hello, mikasa\n"
+    );
+    assert_eq!(
+        p.run(include_str!(
+            "../../../examples/mikasa/async_tokio_concurrent.mika"
+        )),
+        "async Tokio: 42\n"
+    );
+    assert_eq!(
+        p.run(include_str!("../../../examples/mikasa/atomic-sync.mika")),
+        "2000\ntrue\n5\n7\ntrue\n12\n21\ntrue\ntrue\n30\n2000\n42\n"
+    );
+    assert_eq!(
+        p.run(include_str!("../../../examples/native/managed.mika")),
+        "2\nANA, BIA\n4\n42\nAna\n"
+    );
+    p.put(
+        "main.mika",
+        include_str!("../../../examples/mikasa/async_tokio_tasks.mika"),
+    );
+    assert_eq!(
+        stdout(p.astra(&["native-services", "--timeout-seconds", "30", "main.mika"])),
+        "Tokio Task and Promise: 42\n"
+    );
+}
+
+#[test]
+fn native_tasks_keep_order_and_stop_losers() {
+    let p = Project::new();
+    let source = r#"
+async func int slow(n: int) {
+    sleep(20000)
+    println("never")
+    return n
+}
+async func int quick(n: int) {
+    sleep(1)
+    return n
+}
+async func bool flip(b: bool) { return !b }
+async func str name() { return "n=${-12}" }
+func int first() {
+    println("first")
+    return 1
+}
+async func main() {
+    mut total = 0
+    for i in 0..100 {
+        (a, b) = join!(quick(i), quick(1))
+        total += a + b
+    }
+    println(total)
+    r = timeout(10, async {
+        (a, b) = join!(slow(1), slow(2))
+        return a + b
+    })
+    println(r.is_err())
+    t = spawn(flip(true))
+    println(first() + quick(2).await)
+    println((await t).unwrap())
+    println(name().await)
+}
+"#;
+    assert_eq!(p.run(source), "5050\ntrue\nfirst\n3\nfalse\nn=-12\n");
+    assert!(p
+        .refused("async func float f() { return 1.5 }\nasync func main() { x = f().await }\n")
+        .contains("native async functions return"));
+    assert!(p
+        .refused("import { AtomicInt, Ordering } from @atomic\nfunc main() { a = AtomicInt::new(1)\n println(a.load(Ordering::Release)) }\n")
+        .contains("Ordering::Acquire"));
+    assert!(p
+        .refused("import { Mutex } from @sync\nfunc main() { a = Mutex::new(1)\n println(a) }\n")
+        .contains("unsupported use"));
+    p.traps(
+        "import { channel } from @sync\nimport { Sender, spawn_with } from @sync\nfunc int w(tx: Sender<int>) { return 0 }\nfunc main() {\n (tx, rx) = channel()\n h = spawn_with(tx, w)\n h.join().unwrap()\n println(rx.recv().unwrap())\n}\n",
+        "",
+    );
+}
+
+#[test]
+fn closures_and_json_literals_run_natively() {
+    let p = Project::new();
+    assert_eq!(
+        p.run("func main() {\n v = [1, 2, 3, 4]\n w = v.filter(|n| n % 2 == 0).map(|n| n * 10)\n println(w[0] + w[1])\n s = [\"a\", \"bb\"].map(|t| t.byte_len())\n println(s[1])\n j = json { \"ok\": true, \"n\": 3 }\n println(j[\"ok\"])\n println(j[\"n\"])\n}\n"),
+        "60\n2\ntrue\n3\n"
+    );
 }

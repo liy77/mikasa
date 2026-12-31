@@ -298,6 +298,20 @@ fn execute(
     Err("hosted PQC executable stopped before completing its bounded run".into())
 }
 
+/// Compile only the checked profile. The image holds opaque handles and
+/// does nothing useful without the broker of [`run`].
+pub fn build(
+    path: &Path,
+    allow_ml_kem768: bool,
+    target: native::Target,
+) -> Result<Vec<u8>, String> {
+    if !allow_ml_kem768 {
+        return Err("hosted native PQC not authorized; pass --allow-ml-kem768".into());
+    }
+    let plan = pqc_profile::lower(&pqc_profile::read_source(path)?)?;
+    prepare(&plan, target)
+}
+
 /// Compile and run only the checked profile. An explicit host authorization
 /// must precede even source lookup. This is not a generic native-code sandbox.
 pub fn run(path: &Path, allow_ml_kem768: bool, wsl: bool, trace: bool) -> Result<(), String> {

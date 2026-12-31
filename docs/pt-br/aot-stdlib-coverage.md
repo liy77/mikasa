@@ -21,7 +21,7 @@ traits, genéricos, ponteiros ou ABI arbitrários do Rust.
 | @time | [Relógios, Duration, Instant e SystemTime](native-time.md) nativos diretos. |
 | @collections, @iter, @slice | [Coleções e iteradores escalares nativos](native-collections.md); tipos limitados e funções portáteis, não iteradores arbitrários com closures. |
 | @fs, @io, @env | [Filesystem](native-fs-classes.md) e [I/O nativo](native_services_io.md); @env é alias do ambiente seguro do host. I/O independente com banco de bytes usa sua [API específica](astra-native-streams.md). |
-| @thread, @mpsc, @sync, @atomic | [Threads, canais, sincronização e atômicos nomeados x64](concurrency.md) nativos diretos; tipos Rust arbitrários e enum Ordering permanecem no perfil Rust. |
+| @thread, @mpsc, @sync, @atomic | [Threads, canais, sincronização e atômicos nomeados x64](concurrency.md) nativos diretos, além do subconjunto tipado de `int` [abaixo](#async-sincronização-tipada-e-closures). |
 | @process | [Comandos e processos hospedados](native-process.md) com operações explícitas. |
 | @net | [Rede nativa](native_services_net.md); serviços do host e outro subconjunto de sockets independentes. |
 | @system, @os, @arch | [System](native_services_system.md), [classes por plataforma](system-platform-classes.md) e [CPU](native-cpu.md) hospedados. Trinta consultas ABI específicas de alvo executam chamadas reais do host, não syscalls arbitrárias. |
@@ -30,7 +30,7 @@ traits, genéricos, ponteiros ou ABI arbitrários do Rust.
 | @cmp, @num, @convert | [Operações escalares portáteis verificadas](stdlib-numeric.md). |
 | @hash, @str, @string, @char, @ascii | [Texto portátil e checksums](portable-text.md): validação de bytes e escalares Unicode, parsing e checksums não criptográficos. |
 | @array, @vec, @option, @result, @default, @ops | [Auxiliares de valores e contêineres portáteis](portable-std.md); tipos escalares e vetores suportados, sem genéricos Rust irrestritos. |
-| @task, @future | [Operações Task/Promise hospedadas](native_services_tasks.md); sem Future, executores ou Pin arbitrários do Rust. |
+| @task, @future | [Operações Task/Promise hospedadas](native_services_tasks.md) e [async independente](#async-sincronização-tipada-e-closures); sem Future, executores ou Pin arbitrários do Rust. |
 | @fmt, @primitive, @error, @panic | [Formatação escalar portátil para bytes UTF-8, limites/classificação, códigos de erro e término fatal verificado](portable-std.md). Sem traits genéricos de formatação/erro nem unwind do Rust. |
 
 Use os exemplos AOT indicados acima e escolha explicitamente o alvo e perfil.
@@ -53,26 +53,42 @@ Estes imports nomeados são compilados no executável independente em Linux e Wi
 
 Veja também [classes genéricas](mikasa-generics.md), [parâmetros Result](astra-result.md) e [argumentos de linha de comando no Windows](astra-native-streams.md).
 
+## Async, sincronização tipada e closures
+
+Quando os caminhos estabelecidos recusam um programa em x86-64, o compilador tenta de novo com as formas abaixo. Programas aceitos antes mantêm exatamente a mesma saída. O lock de fontes nativo e `#[needs(...)]` não cobrem essas formas.
+
+| Forma | Alcance no AOT nativo |
+| --- | --- |
+| `async func`, `await`, `.await` | Funções de topo que retornam `int`, `bool`, `str` ou nada. Esperar uma chamada a executa no mesmo lugar. |
+| `spawn`, `join!`, `timeout`, `select!`, `sleep`, `yield_now`, `tokio::sync::Barrier` | Cada future concorrente roda em sua própria thread do sistema, até 64 ao mesmo tempo, com até 8 entradas `int`, `bool` ou `str`. Uma future que perde a disputa ou estoura o prazo para no próximo ponto de espera, e quem chamou aguarda essa parada. `select!` escolhe o primeiro ramo pronto na ordem do código. `timeout` informa `Err("deadline has elapsed")`. |
+| `async` junto de `@async` | `Task::hash` também aceita texto, `wait_async(ms)` espera como `wait(ms)`, e um bloco em `spawn` pode dormir e depois resolver ou rejeitar uma promise. |
+| `AtomicInt`, `AtomicI64`, `AtomicBool`, `Ordering` | `load`, `store`, `swap`, `fetch_add`, `fetch_sub`, `fetch_min`, `fetch_max` e `compare_exchange`. Ordenações inválidas são recusadas; toda ordenação válida roda como sequencialmente consistente. |
+| `Arc`, `Mutex<int>`, `RwLock<int>`, `OnceLock<int>`, `channel()`, `spawn_with` | Guards são liberados no fim do bloco. Um canal guarda 64 mensagens e depois bloqueia quem envia. Os objetos vivem até o fim do processo, em cerca de 12.000 células compartilhadas. |
+| `.map(\|x\| ...)`, `.filter(\|x\| ...)` | Vetores de `int`, `bool` ou `str` com uma closure de uma expressão. |
+| `json { "key": value }` | Objeto plano e imutável de `int`, `bool` e `str`, lido com chaves literais. Em um programa com esse literal, `shared = c` compartilha a instância de classe `c`. |
+
+Outros usos são recusados na compilação. Threads nativas não podem ser combinadas com arquivos, streams ou serviços do host no mesmo programa.
+
 ## Cobertura dos exemplos
 
 [aot_coverage.py](../../scripts/benchmarks/aot_coverage.py) roda `mikasa build` em cada `examples/**/*.mika` que declara `func main`, sem executá-lo, e agrupa as recusas.
 
 ```sh
 python3 scripts/benchmarks/aot_coverage.py --mikasa target/release/mikasa --output coverage.json
+python3 scripts/benchmarks/aot_coverage.py --mikasa target/release/mikasa --authorize --output granted.json
 ```
 
-No Windows x86-64, a revisão `4fad3236` compilava 238 de 269 exemplos e recusava 31. Com o suporte descrito acima, 252 compilam e 17 são recusados ([antes](../benchmarks/native-aot-coverage-before-2026-12-30.json), [depois](../benchmarks/native-aot-coverage-2026-12-30.json)). Essa contagem deixou de fora seis exemplos cujo `main` declara tipo de retorno. Com eles, 256 de 275 compilam e 19 são recusados ([recibo](../benchmarks/native-aot-coverage-typed-main-2026-12-30.json)). Um build bem-sucedido inclui programas que precisam de serviços do host na execução. Os [testes](../../crates/astra-vm/tests/native_aot_coverage.rs) executam os exemplos recém-suportados.
+No Windows x86-64, a revisão `4fad3236` compilava 238 de 269 exemplos e recusava 31. Com o suporte descrito acima, 252 compilam e 17 são recusados ([antes](../benchmarks/native-aot-coverage-before-2026-12-30.json), [depois](../benchmarks/native-aot-coverage-2026-12-30.json)). Essa contagem deixou de fora seis exemplos cujo `main` declara tipo de retorno. Com eles, 256 de 275 compilam e 19 são recusados ([recibo](../benchmarks/native-aot-coverage-typed-main-2026-12-30.json)). Com async, sincronização tipada e closures, 261 de 275 compilam sem autorização, e todos os 275 compilam com `--authorize` ([recibo](../benchmarks/native-aot-coverage-granted-2026-12-30.json)). Um build bem-sucedido inclui programas que precisam de serviços do host na execução. Os [testes](../../crates/astra-vm/tests/native_aot_coverage.rs) executam os exemplos recém-suportados.
 
-## Recusas intencionais
+## Programas que exigem autorização explícita
 
-Estes exemplos continuam recusados pelo `mikasa build` comum. Use o caminho indicado para cada um.
+Estes exemplos continuam recusados pelo `mikasa build` e pelo `mikasa run` comuns. Só uma opção na linha de comando concede acesso; fontes e arquivos de projeto não podem. `aot_coverage.py --authorize` tenta de novo os exemplos recusados com a opção correspondente, prepara adaptadores Rust em uma cópia temporária e registra quais exemplos precisaram de autorização.
 
-| Exemplos | Motivo | Caminho |
+| Exemplos | Motivo | Autorização |
 | --- | --- | --- |
-| `cli-reference/guarded.mika`, `mikasa/guarded-http.mika`, `mikasa/stdlib-http-guarded.mika` | `@http_guarded` exige uma origem autorizada na execução. | `mikasa aot-guarded --allow-http-origin ORIGEM ARQUIVO` ou [outro lançador protegido](astra-guarded-http.md). |
-| `mikasa/ml-kem-768.mika`, `ml-kem-768-jit.mika`, `ml-kem-768-hosted-aot.mika` | As chaves de `@pqc` ficam em um host. | `--backend vm` ou `--backend rust`; `astra jit-pqc` e `astra native-hosted-pqc` com `--allow-ml-kem768` para os exemplos fechados. |
-| `native/rust-imports/*.mika`, `cli-reference/rust-main.mika`, `mikasa/rust-interop*/` | O build nunca compila Rust sem consentimento. | `mikasa rust bind CAMINHO --trust`, conforme [pacotes nativos](native-packages.md). |
-| `native/cargo-libm/main.mika` | O adaptador `@cargo` precisa ser instalado antes. | `mikasa cargo bind @cargo/libm ... --trust`. |
-| `mikasa/atomic-sync.mika` | Tipos de concorrência do Rust, como `AtomicInt` e `Ordering`. | `--backend rust` ou as [funções nativas nomeadas](concurrency.md). |
-| `mikasa/async.mika`, `mikasa/async_tokio_concurrent.mika`, `mikasa/async_tokio_tasks.mika` | `async`, blocos `spawn` e `join!` no estilo Tokio, fora do subconjunto portátil. | `--backend rust` ou o [subconjunto portátil de `@async`](native_services_tasks.md), como em `native/task_await_syntax.mika`. |
-| `native/managed.mika` | Demonstra referências compartilhadas e valores dinâmicos do backend gerenciado. | `mikasa run --backend managed ARQUIVO`. |
+| `cli-reference/guarded.mika`, `mikasa/guarded-http.mika`, `mikasa/stdlib-http-guarded.mika` | `@http_guarded` exige uma origem autorizada na execução. | `mikasa run --allow-http-origin ORIGEM ARQUIVO`; `mikasa build --guarded-http ARQUIVO`. Veja [HTTP protegido](astra-guarded-http.md). |
+| `mikasa/ml-kem-768.mika`, `ml-kem-768-jit.mika`, `ml-kem-768-hosted-aot.mika` | As chaves de `@pqc` ficam em um host. | `mikasa run --allow-ml-kem768 ARQUIVO` ou `mikasa build --allow-ml-kem768 ARQUIVO`. Veja [PQC hospedado](astra-hosted-native-pqc.md). |
+| `native/rust-imports/*.mika`, `cli-reference/rust-main.mika`, `mikasa/rust-interop*/` | O build nunca compila Rust sem consentimento. | `mikasa run --trust ARQUIVO` ou `mikasa build --trust ARQUIVO`, conforme [pacotes nativos](native-packages.md). |
+| `native/cargo-libm/main.mika` | O adaptador `@cargo` precisa ser instalado antes. | `mikasa run --trust ARQUIVO`, que instala `adapter/Cargo.toml` com `exports.json`. |
+
+Os quatro caminhos geram AOT hospedado. A imagem gravada por `build` depende do lançador, então use `mikasa run` com a mesma opção para executá-la. Os [testes de autorização](../../tests/native_grants_cli.rs) executam esses caminhos.

@@ -1,0 +1,457 @@
+// Runtime of the lowered async, atomic and synchronization forms.
+// Cells start at 3280, after those of native_sync.mika.
+//   3280 table lock, 3281 event counter, 3282 next free object cell
+//   3300.. 64 tasks of 16 cells
+//   4400.. objects, never freed
+// Task cells: 0 state (0 free, 1 running, 2 finished), 1 cancelled, 2 thread,
+// 3 owner identity, 4 parent (base, 0 for none), 5 result, 6 generation,
+// 8..15 arguments.
+
+func void __mika_x_fail() { x_fail() }
+
+func void __mika_x_lock(cell: int) {
+    if x_cas(cell, 0, 1) { return }
+    loop {
+        if x_load(cell) == 0 {
+            if x_cas(cell, 0, 1) { return }
+        } else {
+            x_wait(cell, 1)
+        }
+    }
+}
+func void __mika_x_unlock(cell: int) { x_store(cell, 0) }
+
+func int __mika_x_add(cell: int, delta: int) {
+    loop {
+        old = x_load(cell)
+        if x_cas(cell, old, old + delta) { return old }
+    }
+    return 0
+}
+func int __mika_x_swap(cell: int, value: int) {
+    loop {
+        old = x_load(cell)
+        if x_cas(cell, old, value) { return old }
+    }
+    return 0
+}
+func int __mika_x_word(value: bool) {
+    if value { return 1 }
+    return 0
+}
+func bool __mika_x_flag(value: int) { return value != 0 }
+
+func void __mika_x_event() { _seen = __mika_x_add(3281, 1) }
+
+func int __mika_x_object(size: int) {
+    __mika_x_lock(3280)
+    mut at = x_load(3282)
+    if at == 0 { at = 4400 }
+    if at + size > 16384 { x_fail() }
+    x_store(3282, at + size)
+    __mika_x_unlock(3280)
+    return at
+}
+
+// ---- tasks
+
+func int __mika_x_current() {
+    me = x_tid()
+    if me == 1 { return 0 }
+    for i in 0..64 {
+        base = 3300 + i * 16
+        if x_load(base + 3) == me { return base }
+    }
+    return 0
+}
+
+func bool __mika_x_cancelled() {
+    mut base = __mika_x_current()
+    while base != 0 {
+        if x_load(base + 1) != 0 { return true }
+        base = x_load(base + 4)
+    }
+    return false
+}
+
+func int __mika_x_task(child: bool) {
+    mut parent = 0
+    if child { parent = __mika_x_current() }
+    for i in 0..64 {
+        base = 3300 + i * 16
+        if x_cas(base, 0, 1) {
+            x_store(base + 1, 0)
+            x_store(base + 2, 0)
+            x_store(base + 3, 0)
+            x_store(base + 4, parent)
+            x_store(base + 5, 0)
+            return base
+        }
+    }
+    x_fail()
+    return 0
+}
+
+func void __mika_x_put(base: int, index: int, value: int) { x_store(base + 8 + index, value) }
+func int __mika_x_get(base: int, index: int) { return x_load(base + 8 + index) }
+func void __mika_x_put_text(base: int, index: int, value: str) { x_text_store(base + 8 + index, value) }
+func str __mika_x_get_text(base: int, index: int) { return x_text_load(base + 8 + index) }
+
+func int __mika_x_started(base: int, thread: int) {
+    x_store(base + 2, thread)
+    return base
+}
+func void __mika_x_enter(base: int) { x_store(base + 3, x_tid()) }
+func int __mika_x_leave(base: int, value: int) {
+    x_store(base + 5, value)
+    x_store(base + 3, 0)
+    x_store(base, 2)
+    __mika_x_event()
+    return 0
+}
+func int __mika_x_leave_text(base: int, value: str) {
+    x_text_store(base + 5, value)
+    x_store(base + 3, 0)
+    x_store(base, 2)
+    __mika_x_event()
+    return 0
+}
+
+func void __mika_x_wait(base: int) {
+    while x_load(base) == 1 {
+        seen = x_load(3281)
+        if x_load(base) != 1 { return }
+        if __mika_x_cancelled() { return }
+        x_wait(3281, seen)
+    }
+}
+
+func int __mika_x_take(base: int) {
+    _joined = x_join(x_load(base + 2))
+    value = x_load(base + 5)
+    x_store(base + 4, 0)
+    x_store(base, 0)
+    return value
+}
+func str __mika_x_take_text(base: int) {
+    _joined = x_join(x_load(base + 2))
+    value = x_text_load(base + 5)
+    x_store(base + 4, 0)
+    x_store(base, 0)
+    return value
+}
+
+// Cancels a task and waits until it stops.
+func void __mika_x_stop(base: int) {
+    x_store(base + 1, 1)
+    __mika_x_event()
+    _joined = x_join(x_load(base + 2))
+    x_store(base + 4, 0)
+    x_store(base, 0)
+}
+
+func int __mika_x_deadline(ms: int) {
+    if ms < 0 || ms > 9000000000000 { x_fail() }
+    return x_now() + ms * 1000000
+}
+
+// Sleeps up to a millisecond, or until the deadline.
+func void __mika_x_nap(deadline: int) {
+    left = deadline - x_now()
+    if left <= 0 { return }
+    if left > 1000000 { x_sleep(1000000) } else { x_sleep(left) }
+}
+
+func void __mika_x_sleep(ms: int) {
+    deadline = __mika_x_deadline(ms)
+    if __mika_x_current() == 0 {
+        x_sleep(ms * 1000000)
+        return
+    }
+    while x_now() < deadline {
+        if __mika_x_cancelled() { return }
+        __mika_x_nap(deadline)
+    }
+}
+
+func void __mika_x_yield() { x_yield() }
+
+// True when the task finished in time. Otherwise the task is stopped.
+func bool __mika_x_within(base: int, deadline: int) {
+    while x_load(base) == 1 {
+        if x_now() >= deadline || __mika_x_cancelled() {
+            __mika_x_stop(base)
+            return false
+        }
+        __mika_x_nap(deadline)
+    }
+    return true
+}
+
+func Result<int,str> __mika_x_timeout(base: int, ms: int) {
+    if __mika_x_within(base, __mika_x_deadline(ms)) { return Ok(__mika_x_take(base)) }
+    return Err("deadline has elapsed")
+}
+func Result<bool,str> __mika_x_timeout_bool(base: int, ms: int) {
+    if __mika_x_within(base, __mika_x_deadline(ms)) { return Ok(__mika_x_take(base) != 0) }
+    return Err("deadline has elapsed")
+}
+func Result<str,str> __mika_x_timeout_text(base: int, ms: int) {
+    if __mika_x_within(base, __mika_x_deadline(ms)) { return Ok(__mika_x_take_text(base)) }
+    return Err("deadline has elapsed")
+}
+
+func int __mika_x_checked(ms: int) {
+    if ms < 0 || ms > 9000000000000 { x_fail() }
+    return ms
+}
+
+// ---- barrier: lock, parties, arrivals, generation
+func int __mika_x_barrier(parties: int) {
+    if parties < 1 { x_fail() }
+    base = __mika_x_object(4)
+    x_store(base + 1, parties)
+    return base
+}
+func void __mika_x_barrier_wait(base: int) {
+    __mika_x_lock(base)
+    generation = x_load(base + 3)
+    arrivals = x_load(base + 2) + 1
+    if arrivals == x_load(base + 1) {
+        x_store(base + 2, 0)
+        x_store(base + 3, generation + 1)
+        __mika_x_unlock(base)
+        __mika_x_event()
+        return
+    }
+    x_store(base + 2, arrivals)
+    __mika_x_unlock(base)
+    loop {
+        seen = x_load(3281)
+        if x_load(base + 3) != generation { return }
+        if __mika_x_cancelled() {
+            __mika_x_lock(base)
+            if x_load(base + 3) == generation { x_store(base + 2, x_load(base + 2) - 1) }
+            __mika_x_unlock(base)
+            return
+        }
+        x_wait(3281, seen)
+    }
+}
+
+// ---- atomics
+func int __mika_x_atomic(value: int) {
+    base = __mika_x_object(1)
+    x_store(base, value)
+    return base
+}
+func int __mika_x_load(base: int) { return x_load(base) }
+func void __mika_x_store(base: int, value: int) { x_store(base, value) }
+func int __mika_x_fetch_sub(base: int, value: int) { return __mika_x_add(base, 0 - value) }
+func int __mika_x_fetch_max(base: int, value: int) {
+    loop {
+        old = x_load(base)
+        mut next = old
+        if value > old { next = value }
+        if x_cas(base, old, next) { return old }
+    }
+    return 0
+}
+func int __mika_x_fetch_min(base: int, value: int) {
+    loop {
+        old = x_load(base)
+        mut next = old
+        if value < old { next = value }
+        if x_cas(base, old, next) { return old }
+    }
+    return 0
+}
+func bool __mika_x_exchange(base: int, current: int, next: int) { return x_cas(base, current, next) }
+func int __mika_x_exchange_or_fail(base: int, current: int, next: int) {
+    if !x_cas(base, current, next) { x_fail() }
+    return current
+}
+
+// ---- mutex: owner, value
+func int __mika_x_mutex(value: int) {
+    base = __mika_x_object(2)
+    x_store(base + 1, value)
+    return base
+}
+func int __mika_x_hold(base: int) {
+    me = x_tid()
+    loop {
+        owner = x_load(base)
+        if owner == 0 {
+            if x_cas(base, 0, me) { return base }
+        } else {
+            if owner == me { x_fail() }
+            x_wait(base, owner)
+        }
+    }
+    return base
+}
+func void __mika_x_release(base: int) {
+    if !x_cas(base, x_tid(), 0) { x_fail() }
+}
+func int __mika_x_held(base: int) { return x_load(base + 1) }
+func void __mika_x_set_held(base: int, value: int) { x_store(base + 1, value) }
+func int __mika_x_peek(base: int) {
+    _held = __mika_x_hold(base)
+    value = x_load(base + 1)
+    __mika_x_release(base)
+    return value
+}
+
+// ---- rwlock: readers, or minus the writer; value
+func int __mika_x_read(base: int) {
+    loop {
+        state = x_load(base)
+        if state >= 0 {
+            if x_cas(base, state, state + 1) { return base }
+        } else {
+            if state == 0 - x_tid() { x_fail() }
+            x_wait(base, state)
+        }
+    }
+    return base
+}
+func void __mika_x_read_end(base: int) { _old = __mika_x_add(base, -1) }
+func int __mika_x_write(base: int) {
+    me = 0 - x_tid()
+    loop {
+        state = x_load(base)
+        if state == 0 {
+            if x_cas(base, 0, me) { return base }
+        } else {
+            if state == me { x_fail() }
+            x_wait(base, state)
+        }
+    }
+    return base
+}
+func void __mika_x_write_end(base: int) {
+    if !x_cas(base, 0 - x_tid(), 0) { x_fail() }
+}
+func int __mika_x_rw_peek(base: int) {
+    _held = __mika_x_read(base)
+    value = x_load(base + 1)
+    __mika_x_read_end(base)
+    return value
+}
+
+// ---- once: state, value
+func int __mika_x_once() { return __mika_x_object(2) }
+func bool __mika_x_once_set(base: int, value: int) {
+    if !x_cas(base, 0, 1) {
+        while x_load(base) == 1 { x_wait(base, 1) }
+        return false
+    }
+    x_store(base + 1, value)
+    x_store(base, 2)
+    return true
+}
+func void __mika_x_once_must(base: int, value: int) {
+    if !__mika_x_once_set(base, value) { x_fail() }
+}
+func bool __mika_x_once_has(base: int) { return x_load(base) == 2 }
+func int __mika_x_once_get(base: int) {
+    if x_load(base) != 2 { x_fail() }
+    return x_load(base + 1)
+}
+
+// ---- channel: lock, head, length, senders, receiver open, 64 messages
+func int __mika_x_channel() {
+    base = __mika_x_object(69)
+    x_store(base + 3, 1)
+    x_store(base + 4, 1)
+    return base
+}
+func int __mika_x_sender_clone(base: int) {
+    _old = __mika_x_add(base + 3, 1)
+    return base
+}
+func void __mika_x_sender_drop(base: int) {
+    _old = __mika_x_add(base + 3, -1)
+    __mika_x_event()
+}
+func void __mika_x_receiver_drop(base: int) {
+    x_store(base + 4, 0)
+    __mika_x_event()
+}
+func bool __mika_x_send(base: int, value: int) {
+    loop {
+        seen = x_load(3281)
+        __mika_x_lock(base)
+        if x_load(base + 4) == 0 {
+            __mika_x_unlock(base)
+            return false
+        }
+        count = x_load(base + 2)
+        if count < 64 {
+            x_store(base + 5 + (x_load(base + 1) + count) % 64, value)
+            x_store(base + 2, count + 1)
+            __mika_x_unlock(base)
+            __mika_x_event()
+            return true
+        }
+        __mika_x_unlock(base)
+        x_wait(3281, seen)
+    }
+    return false
+}
+func void __mika_x_send_must(base: int, value: int) {
+    if !__mika_x_send(base, value) { x_fail() }
+}
+func int __mika_x_recv(base: int, wait: bool) {
+    loop {
+        seen = x_load(3281)
+        senders = x_load(base + 3)
+        __mika_x_lock(base)
+        count = x_load(base + 2)
+        if count > 0 {
+            head = x_load(base + 1)
+            value = x_load(base + 5 + head)
+            x_store(base + 1, (head + 1) % 64)
+            x_store(base + 2, count - 1)
+            __mika_x_unlock(base)
+            __mika_x_event()
+            return value
+        }
+        __mika_x_unlock(base)
+        if !wait || senders == 0 { x_fail() }
+        x_wait(3281, seen)
+    }
+    return 0
+}
+
+// ---- text built outside print calls
+func str __mika_x_cat(left: str, right: str) {
+    mut bytes: Vec<int> = []
+    for i in 0..left.byte_len() { bytes.push(left.byte_at(i)) }
+    for i in 0..right.byte_len() { bytes.push(right.byte_at(i)) }
+    return x_bytes(bytes)
+}
+func str __mika_x_int_text(value: int) {
+    mut bytes: Vec<int> = []
+    mut digits: Vec<int> = []
+    mut rest = value
+    if rest > 0 { rest = 0 - rest }
+    digits.push(48 - rest % 10)
+    rest = rest / 10
+    while rest < 0 {
+        digits.push(48 - rest % 10)
+        rest = rest / 10
+    }
+    if value < 0 { bytes.push(45) }
+    mut i = digits.len() - 1
+    while i >= 0 {
+        bytes.push(digits[i])
+        i -= 1
+    }
+    return x_bytes(bytes)
+}
+func str __mika_x_bool_text(value: bool) {
+    if value { return "true" }
+    return "false"
+}

@@ -107,6 +107,8 @@ Astra's direct machine-code emitter:
 mikasa aot-guarded --allow-http-origin http://127.0.0.1:8080 examples/mikasa/guarded-http.mika
 ```
 
+`mikasa run --allow-http-origin ORIGIN FILE` starts the same launcher. `mikasa run --guarded-http FILE` runs it with every request denied, and `mikasa build --guarded-http FILE` writes the worker image, which holds no grant and cannot run alone.
+
 The default child is a native Windows PE on Windows or a Linux ELF on
 Linux, both x86-64. From Windows, pass `--wsl` only to explicitly select a
 Linux ELF in the installed Ubuntu WSL distro. An unavailable target or WSL

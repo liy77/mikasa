@@ -14,6 +14,8 @@ const SLOTS: i32 = 64;
 const STRIDE: i32 = 128;
 const STACK_BYTES: i32 = 1024 * 1024;
 const CELLS: i32 = 3280;
+/// With room for the objects of `native_cli/extended/runtime.mika`.
+const EXTENDED_CELLS: i32 = 16384;
 
 // One record per thread; record 0 belongs to the main thread.
 const STATE: i32 = 0x00; // 0 free, 1 live, 2 being joined
@@ -173,6 +175,7 @@ pub(super) struct Threads {
     wait: Label,
     notify: Label,
     pub(super) uses_spawn: bool,
+    cells: i32,
 }
 
 impl Threads {
@@ -189,11 +192,12 @@ impl Threads {
             wait: c.label(),
             notify: c.label(),
             uses_spawn: false,
+            cells: CELLS,
         }
     }
 
     pub(super) fn data(&self) -> (Label, u32) {
-        (self.bank, (CELL_START + CELLS * 8) as u32)
+        (self.bank, (CELL_START + self.cells * 8) as u32)
     }
 
     pub(super) fn windows_imports(&self) -> u64 {
@@ -732,7 +736,11 @@ impl<'ast> Compiler<'ast> {
                 self.code.load(slots[0]);
             }
         };
-        self.code.accumulate(super::Accumulate::Compare, CELLS);
+        if self.layout.get(crate::native_cli::extended::BANK).is_some() {
+            threads.cells = EXTENDED_CELLS;
+        }
+        self.code
+            .accumulate(super::Accumulate::Compare, threads.cells);
         self.code.branch(Cond::AboveEqual, threads.error);
         self.code.emit(&[0x48, 0x8d, 0x15]);
         self.code.relative(threads.bank);

@@ -588,14 +588,19 @@ fn scan_public_scalar(source: &str, standalone: bool) -> Result<Vec<Export>, Str
         if !matches!(f.vis, Visibility::Public(_))
             || s.unsafety.is_some()
             || s.asyncness.is_some()
-            || s.abi.is_some()
+            || s.abi.as_ref().is_some_and(|abi| {
+                !matches!(
+                    abi.name.as_ref().map(|n| n.value()).as_deref(),
+                    None | Some("C" | "Rust")
+                )
+            })
             || s.variadic.is_some()
             || !s.generics.params.is_empty()
             || s.generics.where_clause.is_some()
             || s.inputs.len() > 3
-            || f.attrs
-                .iter()
-                .any(|a| a.path().is_ident("cfg") || a.path().is_ident("cfg_attr"))
+            || f.attrs.iter().any(|a| {
+                a.path().is_ident("cfg") || (a.path().is_ident("cfg_attr") && !only_exports(a))
+            })
         {
             continue;
         }
@@ -628,6 +633,88 @@ fn scan_public_scalar(source: &str, standalone: bool) -> Result<Vec<Export>, Str
     }
     Ok(exports)
 }
+/// Whether a `cfg_attr` only decides how the symbol is exported. The
+/// generated wrapper calls the function by name, so that does not matter.
+fn only_exports(attr: &syn::Attribute) -> bool {
+    use syn::punctuated::Punctuated;
+    let Ok(parts) = attr.parse_args_with(Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated)
+    else {
+        return false;
+    };
+    parts.len() > 1
+        && parts.iter().skip(1).all(|part| match part {
+            syn::Meta::Path(p) => p.is_ident("no_mangle"),
+            syn::Meta::List(l) if l.path.is_ident("unsafe") => l
+                .parse_args::<syn::Path>()
+                .is_ok_and(|p| p.is_ident("no_mangle")),
+            _ => false,
+        })
+}
+
+/// Downloads the locked dependencies of a Cargo library, without building.
+pub fn fetch_locked(manifest: &Path) -> Result<(), String> {
+    if manifest.file_name().and_then(|n| n.to_str()) != Some("Cargo.toml") {
+        return Ok(());
+    }
+    let manifest = manifest
+        .canonicalize()
+        .map_err(|e| format!("Cargo manifest: {e}"))?;
+    let out = Command::new("cargo")
+        .args(["fetch", "--locked", "--quiet", "--manifest-path"])
+        .arg(cargo_path(&manifest))
+        .output()
+        .map_err(|e| format!("could not start cargo: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "cargo fetch --locked failed: {}",
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    }
+    Ok(())
+}
+
+/// Installs the adapter kept beside the project as `adapter/Cargo.toml` and
+/// `exports.json`. Only a caller holding `--trust` reaches this.
+pub fn bind_beside(project: &Path, alias: &str) -> Result<PathBuf, String> {
+    let hint = format!(
+        "@cargo/{alias}: --trust looks for adapter/Cargo.toml and exports.json in {}; otherwise run `mikasa cargo bind @cargo/{alias} --manifest FILE --exports FILE --trust`",
+        cargo_path(project).display()
+    );
+    let manifest = project.join("adapter").join("Cargo.toml");
+    let exports = project.join("exports.json");
+    for file in [&manifest, &exports] {
+        if !file
+            .canonicalize()
+            .is_ok_and(|p| p.starts_with(project) && p.is_file())
+        {
+            return Err(hint);
+        }
+    }
+    let text = fs::read_to_string(&manifest).map_err(|e| format!("adapter manifest: {e}"))?;
+    let parsed =
+        toml::from_str::<toml::Value>(&text).map_err(|e| format!("adapter manifest: {e}"))?;
+    let same = |name: &str| name.replace('_', "-") == alias.replace('_', "-");
+    let depends = parsed
+        .get("dependencies")
+        .and_then(toml::Value::as_table)
+        .is_some_and(|deps| {
+            deps.iter().any(|(key, dep)| {
+                same(
+                    dep.get("package")
+                        .and_then(toml::Value::as_str)
+                        .unwrap_or(key),
+                )
+            })
+        });
+    if !depends {
+        return Err(format!(
+            "@cargo/{alias}: adapter/Cargo.toml does not depend on `{alias}`"
+        ));
+    }
+    fetch_locked(&manifest)?;
+    bind(project, alias, &manifest, &exports, true)
+}
+
 fn lane_for_native(ty: &syn::Type) -> Option<&'static str> {
     let syn::Type::Path(p) = ty else { return None };
     if p.qself.is_some() || p.path.segments.len() != 1 {
@@ -929,6 +1016,28 @@ pub fn bind_rust(project: &Path, input: &Path, trust: bool) -> Result<PathBuf, S
         &serde_json::to_vec(&receipt).map_err(|e| e.to_string())?,
     )?;
     Ok(wrapper)
+}
+
+#[cfg(test)]
+mod scan_tests {
+    #[test]
+    fn safe_c_abi_functions_are_exported() {
+        let found = super::scan_public_scalar(
+            r#"
+            #[no_mangle] pub extern "C" fn a(x: i64) -> i64 { x }
+            #[cfg_attr(target_arch = "wasm32", no_mangle)] pub extern "C" fn b(x: i64) -> i64 { x }
+            #[cfg_attr(unix, unsafe(no_mangle))] pub fn c() -> i64 { 1 }
+            pub unsafe extern "C" fn d(x: i64) -> i64 { x }
+            pub extern "stdcall" fn e(x: i64) -> i64 { x }
+            #[cfg(unix)] pub fn f() -> i64 { 1 }
+            #[cfg_attr(unix, cfg(windows))] pub fn g() -> i64 { 1 }
+            "#,
+            true,
+        )
+        .unwrap();
+        let names: Vec<_> = found.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["a", "b", "c"]);
+    }
 }
 
 #[cfg(test)]

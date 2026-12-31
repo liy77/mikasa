@@ -309,6 +309,14 @@ pub(super) fn extend(program: &mut Program, target: Target) -> Result<bool, Stri
     Ok(vectors)
 }
 
+/// Lower every text operation, for programs of the extended lowering.
+pub(super) fn extend_fully(program: &mut Program, target: Target) -> Result<(), String> {
+    if let Some(name) = reserved(program) {
+        return Err(format!("reserved function name `{name}`"));
+    }
+    add(program, Claimed::default(), target, true)
+}
+
 fn add(
     program: &mut Program,
     claimed: Claimed,

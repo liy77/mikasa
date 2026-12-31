@@ -34,6 +34,31 @@ class Coverage(unittest.TestCase):
         self.assertEqual((5, 1, 4), (report["total"], report["ok"], report["rejected"]))
         self.assertEqual([2, 2], [len(g["examples"]) for g in report["groups"]])
 
+    def test_grants_follow_the_diagnostic(self):
+        self.assertEqual("--trust", cov.grant_for("mikasa: Rust native adapter not prepared for this target: x"))
+        self.assertEqual("--trust", cov.grant_for("mikasa: @cargo/libm: native adapter for windows-x86_64 not installed; x"))
+        self.assertEqual("--guarded-http", cov.grant_for("do not support the `http_guarded` host library"))
+        self.assertEqual("--allow-ml-kem768", cov.grant_for("mikasa: pqc is not supported by the direct native"))
+        self.assertIsNone(cov.grant_for("mikasa: unknown name"))
+        report = cov.summarize([
+            {"example": "a", "ok": True},
+            {"example": "b", "ok": True, "grant": "--trust"},
+        ])
+        self.assertEqual((2, 1, {"b": "--trust"}), (report["ok"], report["ok_without_grant"], report["granted"]))
+        self.assertNotIn("granted", cov.summarize([{"example": "a", "ok": True}]))
+
+    def test_staging_copies_the_project(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as scratch:
+            root = Path(tmp)
+            (root / "examples" / "p" / "src").mkdir(parents=True)
+            (root / "examples" / "p" / ".mikasa").mkdir()
+            (root / "examples" / "p" / "properties.kson").write_text("")
+            (root / "examples" / "p" / "src" / "a.mika").write_text("func main() {}")
+            entry = cov.staged(root, "examples/p/src/a.mika", scratch, 0)
+            self.assertTrue(entry.is_file())
+            self.assertTrue((entry.parents[1] / "properties.kson").is_file())
+            self.assertFalse((entry.parents[1] / ".mikasa").exists())
+
     def test_empty_output(self):
         self.assertEqual("(no output)", cov.diagnostic("", "examples/a.mika"))
 

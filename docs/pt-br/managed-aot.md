@@ -93,3 +93,5 @@ func main() {
 `HostGlass`, de `@uikit`, pinta Liquid Glass sobre a área de trabalho em janelas transparentes. `follow(window, message)` acompanha o que está atrás de `window` e envia `message` quando muda, `stop()` encerra, `behind()` retorna 1 para fundo claro, 0 para escuro e -1 sem acompanhamento, e `auto_ink(mode)` escolhe a cor do texto. `compose`, `capture` e `shape` trabalham sobre memória nativa de pixels.
 
 Veja o [exemplo executável](../../examples/native/managed.mika).
+
+O Mikasa Native também executa esse exemplo, dentro dos limites em [cobertura AOT](aot-stdlib-coverage.md).

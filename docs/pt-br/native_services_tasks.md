@@ -143,3 +143,5 @@ Intervalos inválidos do banco causam trap antes do acesso. Todo timeout é 0..6
 ### Esperar grupos de tarefas
 
 `Task::race_many([a.id(),b.id(),c.id()], timeout_ms)` aceita de 1 a 64 IDs de Task ou Promise convertida com `task()`. Retorna o índice de 1 a N do primeiro estado terminal observado na ordem da lista, 0 em timeout, ou código negativo de erro. `Task::all_many(ids, timeout_ms)` retorna 1 quando todos estão terminais (incluindo cancelamento/rejeição), 0 em timeout. Todos os IDs são verificados antes de selecionar um resultado. IDs são aliases, não propriedade: não há cancelamento ou fechamento implícito. [Exemplo](../../examples/native/task_groups.mika).
+
+Em x86-64, o AOT hospedado também aceita texto em `Task::hash`, `wait_async(ms)` e um bloco em `spawn` que dorme e depois conclui uma promise. O `async` independente, sem `@async`, está descrito em [cobertura AOT](aot-stdlib-coverage.md).

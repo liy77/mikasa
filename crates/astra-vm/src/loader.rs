@@ -61,6 +61,8 @@ struct Visited<'target> {
     direct_library: bool,
     /// Also replace the codecs of `@crypto`, which otherwise need a host.
     direct_codecs: bool,
+    /// Lowering tried only for a program the established paths refused.
+    extended: Option<crate::native_cli::extended::Seen>,
     /// Names a glob import of a bundled utility brought in.
     utility_globs: Vec<(&'static str, Vec<String>)>,
     cstd: Option<Vec<Option<Item>>>,
@@ -110,6 +112,7 @@ impl<'target> Visited<'target> {
             bundled_walk: false,
             direct_library: false,
             direct_codecs: false,
+            extended: None,
             utility_globs: Vec::new(),
             cstd: None,
             target,
@@ -300,12 +303,25 @@ impl<'target> Visited<'target> {
             }
         }
         let mapping = (lowered.len() == selected.len()).then_some(&expansion);
-        let mut program = parse_checked_mapped(
-            &source,
-            path.display(),
-            self.target.backend == "native",
-            mapping,
-        )?;
+        let prepared = match &mut self.extended {
+            Some(seen) if record_user && self.declarations.is_empty() => {
+                crate::native_cli::extended::prepare(&source, seen)
+                    .map_err(|e| format!("{}: {e}", path.display()))?
+            }
+            _ => None,
+        };
+        let mut program = if let (Some(text), Some(seen)) = (prepared, &mut self.extended) {
+            let mut program = parse_checked_for(&text, path.display(), true, None, true)?;
+            crate::native_cli::extended::imports(&mut program, seen)?;
+            program
+        } else {
+            parse_checked_mapped(
+                &source,
+                path.display(),
+                self.target.backend == "native",
+                mapping,
+            )?
+        };
         if record_user {
             let mut own = Default::default();
             mikasa_syntax::old_names::declared(&program.items, &mut own);
@@ -630,6 +646,16 @@ fn parse_checked_mapped(
     allow_native_default: bool,
     mapping: Option<&mikasa_syntax::macros::Expansion<'_>>,
 ) -> Result<Program, String> {
+    parse_checked_for(source, name, allow_native_default, mapping, false)
+}
+
+fn parse_checked_for(
+    source: &str,
+    name: impl Display,
+    allow_native_default: bool,
+    mapping: Option<&mikasa_syntax::macros::Expansion<'_>>,
+    extended: bool,
+) -> Result<Program, String> {
     if !allow_native_default {
         if let Some(span) = mikasa_syntax::derives::first_explicit(source) {
             let span = mapping.map_or(span, |m| m.original_span(span));
@@ -653,7 +679,7 @@ fn parse_checked_mapped(
                 TokenKind::Comment | TokenKind::String | TokenKind::InterpolatedString
             )
     });
-    if let Some((_, range)) = await_token {
+    if let (Some((_, range)), false) = (await_token, extended) {
         let imported = prog.items.iter_mut().find_map(|item| match item {
             Item::Import {
                 path,
@@ -2637,6 +2663,9 @@ pub(crate) fn resolve_direct_source(
     let mut visited = Visited::new(path, target);
     visited.direct_library = true;
     visited.direct_codecs = !hosted;
+    if crate::native_cli::extended::active() && target.arch == "x86_64" {
+        visited.extended = Some(Default::default());
+    }
     resolve_native_source_with_trace(path, target, &mut visited)
 }
 
@@ -2774,6 +2803,12 @@ fn collect_configured(
     let mut rs_imports: Vec<RsImport> = Vec::new();
     collect(items, base, &mut merged, visited, Some(&mut rs_imports))?;
     separate_entry_names(&mut merged, visited, &own, &imported, path)?;
+    if let Some(seen) = visited.extended.take() {
+        if !visited.declarations.is_empty() {
+            return Err("extended native lowering does not cover #[needs]".into());
+        }
+        seen.finish(&mut merged);
+    }
     let mut program = Program {
         items: merged,
         errors: Vec::new(),
@@ -2928,7 +2963,17 @@ fn merge_prepared_rust(
         .find(|p| p.join("properties.kson").is_file())
         .unwrap_or(parent);
     let wrapper =
-        crate::native_rust_import::lookup(project, input, visited.target.os, visited.target.arch)?;
+        crate::native_rust_import::lookup(project, input, visited.target.os, visited.target.arch);
+    crate::native_rust_import::note(|| {
+        let input = input.canonicalize().ok()?;
+        (wrapper.is_err() && input.starts_with(project)).then(|| {
+            crate::native_rust_import::Missing::Rust {
+                project: project.to_path_buf(),
+                input,
+            }
+        })
+    });
+    let wrapper = wrapper?;
     if let Some(watch) = &mut visited.watched {
         watch.observe_rust_adapter(project, input, visited.target, &wrapper);
     }
@@ -3183,7 +3228,14 @@ fn collect(
                     "adapter-{}-{}.mika",
                     visited.target.os, visited.target.arch
                 ));
-                if !visited.is_file(&adapter) {
+                let installed = visited.is_file(&adapter);
+                crate::native_rust_import::note(|| {
+                    (!installed).then(|| crate::native_rust_import::Missing::Cargo {
+                        project: root.to_path_buf(),
+                        alias: alias.to_owned(),
+                    })
+                });
+                if !installed {
                     return Err(format!(
                         "{module}: native adapter for {}-{} not installed; explicitly build a trusted Cargo C-ABI adapter first",
                         visited.target.os, visited.target.arch

@@ -21,6 +21,7 @@ mod cargo_native_adapter;
 mod cli_project;
 mod cli_project_kson;
 mod mikasa_guarded_rust;
+mod native_grants;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ReportFormat {
     Text,
@@ -157,6 +158,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                     .help("Serve a MocidaUI file as a WASM site on PORT (default 3000). Example: mikasa run --listen=3000 app.mui"),
                 program_args_flag(),
             ])
+            .args(native_grants::run_flags())
         )
         .subcommand(ClapCommand::new("run-guarded-rust")
             .about("Compile and run one guarded HTTP expression as native Rust (restricted subset)")
@@ -365,6 +367,7 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("max-bytes").long("max-bytes").value_name("BYTES").value_parser(clap::value_parser!(u64).range(1..)).help("Refuse native executable exceeding this size"))
             .arg(Arg::new("gui").long("gui").action(clap::ArgAction::SetTrue)
                 .help("Build a Windows GUI executable without a console (--backend managed)"))
+            .args(native_grants::build_flags())
             .arg(Arg::new("locked").long("locked").action(clap::ArgAction::SetTrue).help("Verify native source lock"))
             .arg(Arg::new("lockfile").long("lockfile").requires("locked").value_name("FILE").value_parser(clap::value_parser!(path::PathBuf)))
             .arg(Arg::new("verbose").short('V').long("verbose")
@@ -1665,6 +1668,10 @@ fn compiler_main(matches: clap::ArgMatches) {
         .and_then(|sub| sub.try_get_one::<String>("backend").ok().flatten())
         .map(String::as_str);
     let runtime = project.runtime();
+    let grant = sub.and_then(native_grants::Grant::of);
+    let closed = grant
+        .as_ref()
+        .is_some_and(|g| *g != native_grants::Grant::Trust);
     // A CLI backend choice beats a configured service-enabled native run.
     // Check/build never restore packages or inherit the run-only services grant.
     let configured_services = run
@@ -1695,6 +1702,7 @@ fn compiler_main(matches: clap::ArgMatches) {
         .unwrap_or(120);
     if run
         && !services
+        && !closed
         && sub.is_some_and(|sub| {
             flag(sub, "wsl")
                 || sub
@@ -1816,6 +1824,9 @@ fn compiler_main(matches: clap::ArgMatches) {
             "native"
         }
     });
+    if grant.is_some() && (backend != "native" || ui) {
+        fail("--trust, --allow-ml-kem768, --guarded-http and --allow-http-origin apply to native Mikasa programs only");
+    }
     if backend != "managed" && sub.is_some_and(|sub| flag(sub, "gui")) {
         fail("--gui requires --backend managed");
     }
@@ -1930,6 +1941,57 @@ fn compiler_main(matches: clap::ArgMatches) {
         let native_target = selected_native_target(&project, explicit_target);
         if is_artifact {
             fail("run native expects source, not VM bytecode; use --backend vm");
+        }
+        let mut services = services;
+        match grant {
+            Some(native_grants::Grant::Trust) => {
+                if flag(sub, "locked") || wsl {
+                    fail("--trust does not combine with --locked or --wsl");
+                }
+                let used = native_grants::prepare(&input, native_target)
+                    .unwrap_or_else(|error| fail(error));
+                // The same explicit trust covers loading what was prepared.
+                services |= run
+                    && used
+                    && !flag(sub, "no-services")
+                    && runtime.and_then(|cfg| cfg.services) != Some(false);
+            }
+            Some(grant) => {
+                if flag(sub, "locked")
+                    || flag(sub, "services")
+                    || flag(sub, "no-services")
+                    || sub
+                        .try_get_one::<u64>("timeout-seconds")
+                        .ok()
+                        .flatten()
+                        .is_some()
+                {
+                    fail("closed hosted profiles do not accept --locked, --services, --no-services or --timeout-seconds");
+                }
+                if run {
+                    if explicit_output.is_some() || explicit_target.is_some() || !args.is_empty() {
+                        fail("closed hosted profiles run without output, target or program arguments");
+                    }
+                    std::process::exit(
+                        grant
+                            .run(&input, flag(sub, "wsl"))
+                            .unwrap_or_else(|error| fail(error)),
+                    );
+                }
+                let output = explicit_output.map(|path| project.invocation_path(path));
+                let built = grant
+                    .build(
+                        &input,
+                        output.as_deref(),
+                        native_target,
+                        &project.output(None),
+                        sub.get_one::<u64>("max-bytes").copied(),
+                    )
+                    .unwrap_or_else(|error| fail(error));
+                println!("compiled: {}", built.display());
+                return;
+            }
+            None => {}
         }
         if run {
             if explicit_output.is_some() {

@@ -143,6 +143,8 @@ enum Job {
     Sleep(Duration, i64),
     Sum(i64, i64),
     Hash(Vec<u8>),
+    /// Settles a promise after a delay.
+    Settle(i64, Duration, Outcome),
 }
 impl Job {
     fn run(self, id: i64, shared: &Shared) -> Option<Outcome> {
@@ -158,6 +160,27 @@ impl Job {
                     return None;
                 }
                 Some(Outcome::Complete(value))
+            }
+            Self::Settle(target, duration, outcome) => {
+                if shared
+                    .wait_until(duration, |states| {
+                        (states.get(&id) != Some(&Outcome::Pending)).then_some(())
+                    })
+                    .is_some()
+                {
+                    return None;
+                }
+                let mut states = shared.lock();
+                let settled = match states.get_mut(&target) {
+                    None => BAD_HANDLE,
+                    Some(state) if *state == Outcome::Pending => {
+                        *state = outcome;
+                        1
+                    }
+                    Some(_) => 0,
+                };
+                shared.changed.notify_all();
+                Some(Outcome::Complete(settled))
             }
             Self::Sum(first, last) => {
                 let count = i128::from(last) - i128::from(first) + 1;
@@ -329,6 +352,7 @@ impl TaskState {
             960 | 961 | 962 | 970 | 975 => [c, d, 0],
             963 | 965 | 966 | 971 => [b, c, d],
             964 | 967 | 968 => [d, 0, 0],
+            976 => [0; 3],
             969 | 972 | 973 | 974 => [a, b, c],
             _ => return Err("native tasks: unknown operation".into()),
         };
@@ -430,6 +454,21 @@ impl TaskState {
                     return Ok(INVALID);
                 }
                 self.settle(a, Outcome::Rejected(b))
+            }
+            976 => {
+                let Some(delay) = duration(b) else {
+                    return Ok(INVALID);
+                };
+                let outcome = match d {
+                    0 => Outcome::Complete(c),
+                    1 if c < 0 => Outcome::Rejected(c),
+                    _ => return Ok(INVALID),
+                };
+                match self.handles.get(&a) {
+                    None => BAD_HANDLE,
+                    Some(false) => WRONG_STATE,
+                    Some(_) => self.create(Some(Job::Settle(a, delay, outcome))),
+                }
             }
             _ => unreachable!(),
         };

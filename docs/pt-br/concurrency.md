@@ -57,6 +57,8 @@ com rejeição explícita de Ordering, tipos genéricos e ponteiros.
 
 [Exemplo completo](../../examples/mikasa/atomic-sync.mika).
 
+O Mikasa Native também executa esse exemplo. Ele suporta um subconjunto desses tipos com valores `int`, descrito em [cobertura AOT](aot-stdlib-coverage.md).
+
 
 ## Banco atômico AOT direto (Linux/Windows x86-64)
 

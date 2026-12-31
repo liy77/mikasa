@@ -14,6 +14,8 @@ astra native-hosted-pqc --allow-ml-kem768 --trace examples/mikasa/ml-kem-768-hos
 astra native-hosted-pqc --wsl --allow-ml-kem768 --trace examples/mikasa/ml-kem-768-hosted-aot.mika
 ~~~
 
+`mikasa run --allow-ml-kem768 FILE` starts the same profile. `mikasa build --allow-ml-kem768 FILE` writes its image, which holds only opaque handles and cannot run alone.
+
 The narrow syntax is the same as in [the hosted JIT PQC profile](astra-jit-pqc.md).
 One plain `main`, immutable typed bindings, named provider operations,
 `assert_keys_equal` and literal output are accepted. The host flag is

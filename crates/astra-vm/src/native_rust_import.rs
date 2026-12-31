@@ -158,6 +158,38 @@ fn bind_diagnostic(reason: &str, input: &Path, windows: bool) -> String {
     )
 }
 
+/// An adapter the loader looked for and could not use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Missing {
+    /// A `.rs` file or `Cargo.toml` inside `project`.
+    Rust { project: PathBuf, input: PathBuf },
+    /// The `@cargo/ALIAS` adapter of `project`.
+    Cargo { project: PathBuf, alias: String },
+}
+
+thread_local! {
+    static WATCH: std::cell::RefCell<Option<(Option<Missing>, bool)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Records what the loader finds while `work` runs.
+pub(crate) fn watch(work: impl FnOnce()) -> (Option<Missing>, bool) {
+    WATCH.with(|w| *w.borrow_mut() = Some((None, false)));
+    work();
+    WATCH.with(|w| w.borrow_mut().take()).unwrap_or_default()
+}
+
+pub(crate) fn note(missing: impl FnOnce() -> Option<Missing>) {
+    WATCH.with(|w| {
+        if let Some((first, used)) = w.borrow_mut().as_mut() {
+            *used = true;
+            if first.is_none() {
+                *first = missing();
+            }
+        }
+    });
+}
+
 pub(crate) fn lookup(
     project: &Path,
     input: &Path,

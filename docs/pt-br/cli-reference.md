@@ -205,6 +205,16 @@ Options:
           Native service execution timeout; 0 runs until the program ends (default: 120 seconds)
       --listen [<PORT>]
           Serve a MocidaUI file as a WASM site on PORT (default 3000). Example: mikasa run --listen=3000 app.mui
+      --trust
+          Prepare missing Rust and Cargo adapters of this native build or run; their code and build scripts run with your privileges
+      --allow-ml-kem768
+          Authorize the closed hosted ML-KEM-768 profile for @pqc
+      --guarded-http
+          Run the closed hosted @http_guarded profile; requests are denied without --allow-http-origin
+      --allow-http-origin <ORIGIN>
+          Grant one HTTP origin to the closed hosted @http_guarded profile
+      --http-connect-ip <IP>
+          Address pinned to the hostname of --allow-http-origin
   -h, --help
           Print help
 ```
@@ -1481,6 +1491,9 @@ Options:
       --target <TARGET>    Native windows-x86_64/linux-x86_64, or an object for ios-arm64/ios-simulator-arm64/macos-arm64/linux-arm64/android-arm64/freebsd-arm64/netbsd-arm64/openbsd-arm64; napi addon; Rust target with --backend rust
       --max-bytes <BYTES>  Refuse native executable exceeding this size
       --gui                Build a Windows GUI executable without a console (--backend managed)
+      --trust              Prepare missing Rust and Cargo adapters of this native build or run; their code and build scripts run with your privileges
+      --allow-ml-kem768    Authorize the closed hosted ML-KEM-768 profile for @pqc
+      --guarded-http       Build the closed hosted worker of an @http_guarded program; it carries no grant
       --locked             Verify native source lock
       --lockfile <FILE>
   -V, --verbose            Enable verbose output

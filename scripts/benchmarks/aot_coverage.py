@@ -4,6 +4,10 @@
 Each example is compiled with `mikasa build FILE -o OUT` and never executed.
 Outputs go to a temporary directory. Failures are grouped by their first
 diagnostic line.
+
+With --authorize, a refused example is built again with the explicit grant
+its diagnostic calls for. Rust adapters are prepared in a temporary copy, so
+the checkout stays untouched.
 """
 import argparse
 import concurrent.futures
@@ -13,6 +17,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -22,6 +27,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 MAIN = re.compile(r"^\s*(?:pub\s+)?(?:async\s+)?func\s+(?:[^\s(]+\s+)?main\s*\(", re.M)
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+GRANTS = [
+    (re.compile(r"Rust native adapter|native adapter for \S+ not installed"), "--trust"),
+    (re.compile(r"`http_guarded` host library"), "--guarded-http"),
+    (re.compile(r"pqc is not supported"), "--allow-ml-kem768"),
+]
+
+
+def grant_for(message):
+    return next((flag for pattern, flag in GRANTS if pattern.search(message)), None)
+
+
+def staged(root, example, scratch, index):
+    """Copy the project of an example and return the copy's entry."""
+    source = root / example
+    project = next((p for p in source.parents if root in p.parents and (p / "properties.kson").is_file()), source.parent)
+    copy = Path(scratch) / f"project{index}"
+    shutil.copytree(project, copy, ignore=shutil.ignore_patterns(".mikasa", "target"))
+    return copy / source.relative_to(project)
 
 
 def examples(root):
@@ -52,11 +75,22 @@ def group_key(message):
     return re.sub(r"\b\d+:\d+\b", "N:N", key)
 
 
-def build(mikasa, root, example, scratch, index, timeout):
+def build(mikasa, root, example, scratch, index, timeout, authorize=False):
+    result = attempt(mikasa, root, example, example, [], scratch, index, timeout)
+    flag = grant_for(result["error"]) if authorize and not result["ok"] else None
+    if not flag:
+        return result
+    entry = str(staged(root, example, scratch, index)) if flag == "--trust" else example
+    result = attempt(mikasa, root, example, entry, [flag], scratch, index, timeout)
+    result["grant"] = flag
+    return result
+
+
+def attempt(mikasa, root, example, entry, flags, scratch, index, timeout):
     out = Path(scratch) / f"out{index}{'.exe' if os.name == 'nt' else ''}"
     try:
         proc = subprocess.run(
-            [mikasa, "build", example, "-o", str(out)],
+            [mikasa, "build", *flags, entry, "-o", str(out)],
             cwd=root, stdin=subprocess.DEVNULL, capture_output=True, timeout=timeout,
         )
     except subprocess.TimeoutExpired:
@@ -78,7 +112,10 @@ def summarize(results):
         if not item["ok"]:
             groups[group_key(item["error"])].append(item["example"])
     ok = sum(item["ok"] for item in results)
+    granted = {item["example"]: item["grant"] for item in results if item["ok"] and "grant" in item}
+    extra = {"ok_without_grant": ok - len(granted), "granted": granted} if granted else {}
     return {
+        **extra,
         "total": len(results),
         "ok": ok,
         "rejected": len(results) - ok,
@@ -97,6 +134,9 @@ def main(argv=None):
     parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1))
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--filter", default="")
+    parser.add_argument("--authorize", action="store_true",
+                        help="retry refused examples with --trust, --guarded-http or --allow-ml-kem768; "
+                             "--trust compiles their Rust code")
     args = parser.parse_args(argv)
     mikasa = str(Path(args.mikasa).resolve())
     root = args.root.resolve()
@@ -104,9 +144,13 @@ def main(argv=None):
     with tempfile.TemporaryDirectory(prefix="aot-coverage-") as scratch:
         with concurrent.futures.ThreadPoolExecutor(args.jobs) as pool:
             results = list(pool.map(
-                lambda pair: build(mikasa, root, pair[1], scratch, pair[0], args.timeout),
+                lambda pair: build(mikasa, root, pair[1], scratch, pair[0], args.timeout, args.authorize),
                 enumerate(files)))
     report = summarize(results)
+    if args.authorize:
+        report.setdefault("ok_without_grant", report["ok"])
+        report.setdefault("granted", {})
+        print(f"{len(report['granted'])} built with an explicit grant")
     for group in report["groups"]:
         print(f"[{len(group['examples'])}] {group['error']}")
         for name in group["examples"]:
@@ -120,7 +164,7 @@ def main(argv=None):
             "date": datetime.date.today().isoformat(),
             "revision": rev.stdout.strip() or "unknown",
             "platform": f"{platform.system()} {platform.machine()}",
-            "command": "mikasa build <example> -o <tmp>",
+            "command": "mikasa build <example> -o <tmp>" + (", retried with an explicit grant" if args.authorize else ""),
             "selection": "examples/**/*.mika declaring func main",
             "compiler": {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()},
             **report,

@@ -93,3 +93,5 @@ func main() {
 `HostGlass` from `@uikit` paints Liquid Glass over the live desktop for see-through windows. `follow(window, message)` watches what is behind `window` and posts `message` when it changes, `stop()` ends that, `behind()` returns 1 for a light backdrop, 0 for a dark one and -1 while idle, and `auto_ink(mode)` picks the ink. `compose`, `capture` and `shape` work on native pixel memory.
 
 See the [runnable example](../examples/native/managed.mika).
+
+Mikasa Native also runs this example, within the limits in [AOT coverage](en/aot-stdlib-coverage.md).

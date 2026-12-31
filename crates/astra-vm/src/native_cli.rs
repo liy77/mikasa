@@ -3,6 +3,7 @@
 
 mod atomic;
 mod csv_text;
+pub(crate) mod extended;
 mod fs;
 mod json;
 pub(crate) mod library;
@@ -98,6 +99,63 @@ fn artifact(
     trace: Option<SourceTrace>,
     require_service: bool,
 ) -> Result<(NativeArtifact, Option<Manifest>), String> {
+    if trace.is_none() {
+        return match plain_artifact(file, target, None, require_service) {
+            Err(refused) => {
+                extended_artifact(file, target, require_service, refused).map(|made| (made, None))
+            }
+            done => done,
+        };
+    }
+    plain_artifact(file, target, trace, require_service)
+}
+
+/// A second attempt, for refused programs only, with the extended lowering.
+fn extended_artifact(
+    file: &Path,
+    target: Target,
+    require_service: bool,
+    refused: String,
+) -> Result<NativeArtifact, String> {
+    let Ok(source) = std::fs::read_to_string(file) else {
+        return Err(refused);
+    };
+    if !extended::candidate(&source) {
+        return Err(refused);
+    }
+    let config = config(file, target)?;
+    let once = |hosted: bool| {
+        let resolved = match extended::enabled(|| {
+            crate::loader::resolve_direct_source(file, config, hosted)
+        }) {
+            Ok(resolved) => resolved,
+            Err(e) => return (false, Err(e)),
+        };
+        if !extended::marked(&resolved.program) {
+            return (false, Err(refused.clone()));
+        }
+        let codecs = library::has_codecs(&resolved.program);
+        (codecs, compile(resolved, target, false, require_service))
+    };
+    let attempt = match once(require_service) {
+        (true, Err(first)) => once(true).1.map_err(|_| first),
+        (_, done) => done,
+    };
+    attempt.map_err(|e| {
+        if e.contains(extended::DIAGNOSTIC) {
+            e
+        } else {
+            refused
+        }
+    })
+}
+
+fn plain_artifact(
+    file: &Path,
+    target: Target,
+    trace: Option<SourceTrace>,
+    require_service: bool,
+) -> Result<(NativeArtifact, Option<Manifest>), String> {
     let config = config(file, target)?;
     let (resolved, manifest) = match trace {
         Some(trace) => {
@@ -145,9 +203,16 @@ fn kept_artifact(
     let Some(place) = place else {
         return artifact(file, target, None, require_service).map(|(bytes, _)| bytes);
     };
+    let config = config(file, target)?;
     let (resolved, seen) =
-        crate::loader::resolve_kept_native_source(file, config(file, target)?, require_service)?;
-    let made = compile_direct(resolved, file, target, false, require_service)?;
+        match crate::loader::resolve_kept_native_source(file, config, require_service) {
+            Ok(found) => found,
+            Err(refused) => return extended_artifact(file, target, require_service, refused),
+        };
+    let made = match compile_direct(resolved, file, target, false, require_service) {
+        Ok(made) => made,
+        Err(refused) => return extended_artifact(file, target, require_service, refused),
+    };
     if let Some(inputs) = seen.inputs() {
         place.store(&inputs, &made);
     }
@@ -163,6 +228,7 @@ fn compile(
     if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
         return Err("Rust and WebAssembly imports are not supported by the native backend".into());
     }
+    let extended = extended::lower(&mut resolved.program)?;
     let claimed = library::claim(&mut resolved.program, locked)?;
     let native_text = text_data::link(&mut resolved.program, locked)?;
     let native_csv = csv_text::link(&mut resolved.program, locked)?;
@@ -172,7 +238,11 @@ fn compile(
     let native_sync = crate::native_contract::link_sync(&mut resolved.program, locked)?;
     let native_time = time::link(&mut resolved.program, locked)?;
     let native_library = library::link(&mut resolved.program, claimed, target)?;
-    let linked = native_text
+    if extended && !native_library {
+        library::extend_fully(&mut resolved.program, target)?;
+    }
+    let linked = extended
+        || native_text
         || native_csv
         || native_json
         || native_fs
@@ -373,6 +443,67 @@ pub fn build_with_size_limit(
             (verify(file, target, lock)?.bytes, extension)
         }
     };
+    let out = write_image(
+        file,
+        output,
+        configured_output,
+        max_bytes,
+        &bytes,
+        extension,
+    )?;
+    if object.is_some() {
+        write_object_runtime(&out)?;
+    }
+    Ok(out)
+}
+
+/// Writes the image of a closed hosted profile that the caller authorized.
+/// `make` receives the selected target and returns the checked image.
+pub fn build_closed(
+    file: &Path,
+    output: Option<&Path>,
+    name: Option<&str>,
+    configured_output: Option<&Path>,
+    max_bytes: Option<u64>,
+    make: impl FnOnce(Target) -> Result<Vec<u8>, String>,
+) -> Result<PathBuf, String> {
+    check_source_path(file)?;
+    let target = target(name)?;
+    let bytes = make(target)?;
+    let extension = match target {
+        Target::LinuxX64 => "native",
+        Target::WindowsX64 => "exe",
+    };
+    write_image(
+        file,
+        output,
+        configured_output,
+        max_bytes,
+        &bytes,
+        extension,
+    )
+}
+
+/// The first Rust or Cargo adapter that `file` still needs, and whether it
+/// uses any adapter. Nothing is compiled or executed here.
+pub fn missing_adapter(
+    file: &Path,
+    name: Option<&str>,
+) -> Result<(Option<crate::native_rust_import::Missing>, bool), String> {
+    let config = config(file, target(name)?)?;
+    Ok(crate::native_rust_import::watch(|| {
+        let _ = crate::loader::resolve_direct_source(file, config, false);
+    }))
+}
+
+fn write_image(
+    file: &Path,
+    output: Option<&Path>,
+    configured_output: Option<&Path>,
+    max_bytes: Option<u64>,
+    bytes: &[u8],
+    extension: &str,
+) -> Result<PathBuf, String> {
     if let Some(limit) = max_bytes.filter(|limit| bytes.len() as u64 > *limit) {
         return Err(format!(
             "native output is {} bytes and exceeds the {}-byte limit; no output written",
@@ -408,13 +539,10 @@ pub fn build_with_size_limit(
     let mut handle = options
         .open(&out)
         .map_err(|e| format!("cannot create {}: {e}", out.display()))?;
-    if let Err(e) = handle.write_all(&bytes).and_then(|_| handle.flush()) {
+    if let Err(e) = handle.write_all(bytes).and_then(|_| handle.flush()) {
         drop(handle);
         let _ = std::fs::remove_file(&out);
         return Err(format!("cannot write {}: {e}", out.display()));
-    }
-    if object.is_some() {
-        write_object_runtime(&out)?;
     }
     Ok(out)
 }

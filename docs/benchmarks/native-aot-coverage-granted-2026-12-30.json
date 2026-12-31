@@ -1,0 +1,35 @@
+{
+  "schema": "mikasa-aot-coverage/1",
+  "date": "2026-12-30",
+  "revision": "c2d43f3f0d6c9079a7d99092d11205a18394d6f0",
+  "platform": "Windows AMD64",
+  "command": "mikasa build <example> -o <tmp>, retried with an explicit grant",
+  "selection": "examples/**/*.mika declaring func main",
+  "compiler": {
+    "bytes": 141103104,
+    "sha256": "75256424295378efd51db60fdb9b2998e535a297b5dc4f2dd8e488cab36a96ae",
+    "flags": "cargo build -p mikasa (dev profile, unstripped)",
+    "working_tree": true
+  },
+  "ok_without_grant": 261,
+  "granted": {
+    "examples/cli-reference/guarded.mika": "--guarded-http",
+    "examples/cli-reference/rust-main.mika": "--trust",
+    "examples/mikasa/guarded-http.mika": "--guarded-http",
+    "examples/mikasa/ml-kem-768-hosted-aot.mika": "--allow-ml-kem768",
+    "examples/mikasa/ml-kem-768-jit.mika": "--allow-ml-kem768",
+    "examples/mikasa/ml-kem-768.mika": "--allow-ml-kem768",
+    "examples/mikasa/rust-interop/main.mika": "--trust",
+    "examples/mikasa/rust-interop-cargo/main.mika": "--trust",
+    "examples/mikasa/rust-interop-wasm/main.mika": "--trust",
+    "examples/mikasa/rust-interop-wasm/sieve.mika": "--trust",
+    "examples/mikasa/stdlib-http-guarded.mika": "--guarded-http",
+    "examples/native/cargo-libm/main.mika": "--trust",
+    "examples/native/rust-imports/main.mika": "--trust",
+    "examples/native/rust-imports/namespace.mika": "--trust"
+  },
+  "total": 275,
+  "ok": 275,
+  "rejected": 0,
+  "groups": []
+}

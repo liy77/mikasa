@@ -57,6 +57,8 @@ for a worker or a receiver that cannot make progress.
 See [the runnable example](../examples/mikasa/atomic-sync.mika) for counters,
 flags, locks, one-time initialization and channel communication.
 
+Mikasa Native also runs this example. It supports a subset of these types over `int` values, described in [AOT coverage](en/aot-stdlib-coverage.md).
+
 | Backend | Support |
 | --- | --- |
 | Rust transpilation | Real Rust atomics, sharing, threads and synchronization on supported host targets |
