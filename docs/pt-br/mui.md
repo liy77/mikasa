@@ -176,9 +176,9 @@ update.
 `mikasa format` arruma arquivos `.mui` e arquivos `.mika` que contêm um documento MocidaUI.
 
 ```sh
-mikasa format ui/app.mui      # reescreve um arquivo
-mikasa format ui              # todos os .mui e .mika dentro de ui/
-mikasa format --check ui      # sai com 1 se algum arquivo mudaria
+mikasa format ui/app.mui      # rewrite one file
+mikasa format ui              # every .mui and .mika file below ui/
+mikasa format --check ui      # exit 1 if a file would change
 mikasa format --stdout app.mui
 ```
 
