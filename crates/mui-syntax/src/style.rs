@@ -5,6 +5,7 @@
 //! which props exist or how they're interpreted. Each getter pulls a typed
 //! value out of an [`Element`]'s props; `None` means "not set, use the default".
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::ast::{Element, MuiValue, Node, Prop, PropValue};
@@ -93,7 +94,17 @@ impl Anchor {
 }
 
 fn find<'a>(el: &'a Element, name: &str) -> Option<&'a Prop> {
-    el.props.iter().find(|p| p.name == name)
+    prop(el, name)
+}
+
+/// The first prop called `name`. Renderers look up dozens of props for every
+/// element, so names of another length are passed over without comparing them.
+#[inline]
+pub fn prop<'a>(el: &'a Element, name: &str) -> Option<&'a Prop> {
+    let len = name.len();
+    el.props
+        .iter()
+        .find(|p| p.name.len() == len && p.name.as_bytes() == name.as_bytes())
 }
 
 /// Runtime-evaluable env: a snapshot of the live signal table at evaluation
@@ -108,7 +119,12 @@ pub struct ReactiveEnv {
 /// A numeric prop, reactive to signals when `env` is Some. With `env = None`
 /// only literals resolve (preserves the static-only contract of the old API).
 pub fn f32_prop_reactive(el: &Element, name: &str, env: Option<&ReactiveEnv>) -> Option<f32> {
-    let e = match &find(el, name)?.value {
+    f32_value(find(el, name)?, env)
+}
+
+/// [`f32_prop_reactive`] for a prop already found.
+pub fn f32_value(prop: &Prop, env: Option<&ReactiveEnv>) -> Option<f32> {
+    let e = match &prop.value {
         PropValue::Expr(e) => e,
         _ => return None,
     };
@@ -117,13 +133,28 @@ pub fn f32_prop_reactive(el: &Element, name: &str, env: Option<&ReactiveEnv>) ->
     if let Some(v) = literal_f32(e) {
         return Some(v);
     }
-    match env {
-        Some(env) => {
-            let (v, _deps) = eval_dim_reactive(e, env);
-            v
-        }
-        None => None,
+    eval_dim_value(e, &env?.signals)
+}
+
+/// The value [`eval_dim_reactive`] gives, read straight from a signal table
+/// and without collecting the names it read. For renderers that evaluate
+/// props on every frame and track invalidation elsewhere.
+pub fn eval_dim_value(e: &Expr, signals: &HashMap<String, String>) -> Option<f32> {
+    eval_dim_reactive_inner(e, signals, &mut ())
+}
+
+/// Where an evaluation notes the signals it read.
+trait Deps {
+    fn read(&mut self, name: &str);
+}
+impl Deps for Vec<String> {
+    fn read(&mut self, name: &str) {
+        self.push(name.to_owned());
     }
+}
+impl Deps for () {
+    #[inline]
+    fn read(&mut self, _: &str) {}
 }
 
 /// Back-compat wrapper: static-only numeric prop (literal int/float).
@@ -198,15 +229,76 @@ pub fn eval_dim(e: &Expr, env: &DimEnv) -> Option<f32> {
             let ExprKind::Ident(name) = &callee.kind else {
                 return None;
             };
-            let values = args
-                .iter()
-                .map(|a| eval_dim(a, env))
-                .collect::<Option<Vec<f32>>>()?;
-            match (name.as_str(), values.as_slice()) {
-                ("min", [first, rest @ ..]) => Some(rest.iter().fold(*first, |m, v| m.min(*v))),
-                ("max", [first, rest @ ..]) => Some(rest.iter().fold(*first, |m, v| m.max(*v))),
-                ("clamp", [v, lo, hi]) => Some(v.max(*lo).min(*hi)),
-                ("floor", [v]) => Some(v.floor()),
+            eval_call(name, args, |a| eval_dim(a, env))
+        }
+        _ => None,
+    }
+}
+
+/// The functions a dimension may call, evaluated without collecting their arguments.
+fn eval_call(name: &str, args: &[Expr], eval: impl Fn(&Expr) -> Option<f32>) -> Option<f32> {
+    match (name, args) {
+        ("min" | "max", [first, rest @ ..]) => {
+            let mut m = eval(first)?;
+            for a in rest {
+                let v = eval(a)?;
+                m = if name == "min" { m.min(v) } else { m.max(v) };
+            }
+            Some(m)
+        }
+        ("clamp", [v, lo, hi]) => Some(eval(v)?.max(eval(lo)?).min(eval(hi)?)),
+        ("floor", [v]) => Some(eval(v)?.floor()),
+        _ => None,
+    }
+}
+
+/// Evaluates a dimension that mixes window metrics and signals in one
+/// expression, such as `Window.height - (open > 0 ? 60 : 0)` or
+/// `max(200, Window.width - side)`. Besides what [`eval_dim`] and
+/// [`eval_dim_reactive`] accept, it reads comparisons, `&&`, `||`, `!`,
+/// unary minus and `%`. Comparisons and logic give `1.0` or `0.0`.
+pub fn eval_dim_mixed(e: &Expr, dims: &DimEnv, signals: &HashMap<String, String>) -> Option<f32> {
+    let eval = |e: &Expr| eval_dim_mixed(e, dims, signals);
+    let truth = |b: bool| Some(if b { 1.0 } else { 0.0 });
+    match &e.kind {
+        ExprKind::Literal(Literal::Int(i)) => Some(*i as f32),
+        ExprKind::Literal(Literal::Float(f)) => Some(*f as f32),
+        ExprKind::Literal(Literal::Bool(b)) => truth(*b),
+        ExprKind::Ident(name) => signals.get(name)?.parse().ok(),
+        ExprKind::Member { base, field, .. } => match &base.kind {
+            ExprKind::Ident(ns) => resolve_metric(dims, ns, field),
+            _ => None,
+        },
+        ExprKind::Unary { op: UnOp::Neg, expr } => Some(-eval(expr)?),
+        ExprKind::Unary { op: UnOp::Not, expr } => truth(eval(expr)? == 0.0),
+        ExprKind::Ternary { cond, then, els } => eval(if eval(cond)? == 0.0 { els } else { then }),
+        ExprKind::NullCoalesce { lhs, rhs } => eval(lhs).or_else(|| eval(rhs)),
+        ExprKind::Call { callee, args, .. } => match &callee.kind {
+            ExprKind::Ident(name) => eval_call(name, args, eval),
+            _ => None,
+        },
+        ExprKind::Binary { op, lhs, rhs } => {
+            let side = |e: &Expr| eval(e).or_else(|| literal_f32_or_str(e));
+            let a = side(lhs)?;
+            match op {
+                BinOp::And if a == 0.0 => return truth(false),
+                BinOp::Or if a != 0.0 => return truth(true),
+                _ => {}
+            }
+            let b = side(rhs)?;
+            match op {
+                BinOp::Add => Some(a + b),
+                BinOp::Sub => Some(a - b),
+                BinOp::Mul => Some(a * b),
+                BinOp::Div if b != 0.0 => Some(a / b),
+                BinOp::Rem if b != 0.0 => Some(a % b),
+                BinOp::Eq => truth(a == b),
+                BinOp::Ne => truth(a != b),
+                BinOp::Lt => truth(a < b),
+                BinOp::Le => truth(a <= b),
+                BinOp::Gt => truth(a > b),
+                BinOp::Ge => truth(a >= b),
+                BinOp::And | BinOp::Or => truth(b != 0.0),
                 _ => None,
             }
         }
@@ -224,11 +316,11 @@ pub fn eval_dim(e: &Expr, env: &DimEnv) -> Option<f32> {
 /// return `1.0` / `0.0` so they can drive `Ternary` conditions.
 pub fn eval_dim_reactive(e: &Expr, env: &ReactiveEnv) -> (Option<f32>, Vec<String>) {
     let mut deps = Vec::new();
-    let v = eval_dim_reactive_inner(e, env, &mut deps);
+    let v = eval_dim_reactive_inner(e, &env.signals, &mut deps);
     (v, deps)
 }
 
-fn eval_dim_reactive_inner(e: &Expr, env: &ReactiveEnv, deps: &mut Vec<String>) -> Option<f32> {
+fn eval_dim_reactive_inner(e: &Expr, env: &HashMap<String, String>, deps: &mut impl Deps) -> Option<f32> {
     match &e.kind {
         ExprKind::Literal(Literal::Int(i)) => Some(*i as f32),
         ExprKind::Literal(Literal::Float(f)) => Some(*f as f32),
@@ -236,9 +328,9 @@ fn eval_dim_reactive_inner(e: &Expr, env: &ReactiveEnv, deps: &mut Vec<String>) 
             // A bare name that's also a signal in the env is reactive; any
             // other ident (an unqualified function, a constant, a typo) resolves
             // to None rather than silently treating it as 0.
-            let v = env.signals.get(name).and_then(|s| s.parse::<f32>().ok());
+            let v = env.get(name).and_then(|s| s.parse::<f32>().ok());
             if v.is_some() {
-                deps.push(name.clone());
+                deps.read(name);
             }
             v
         }
@@ -295,7 +387,12 @@ fn literal_f32_or_str(e: &Expr) -> Option<f32> {
 /// arithmetic — not just literals. `Window.width` with no arithmetic parses as
 /// a `Type.Member` enum, so that case is resolved too.
 pub fn dim_prop(el: &Element, name: &str, env: &DimEnv) -> Option<f32> {
-    match &find(el, name)?.value {
+    dim_value(find(el, name)?, env)
+}
+
+/// [`dim_prop`] for a prop already found.
+pub fn dim_value(prop: &Prop, env: &DimEnv) -> Option<f32> {
+    match &prop.value {
         PropValue::Expr(e) => eval_dim(e, env),
         PropValue::Mui(MuiValue::Enum {
             ty: Some(ty),
@@ -316,7 +413,7 @@ pub fn dim_prop_reactive(el: &Element, name: &str, env: &ReactiveEnv) -> Option<
         PropValue::Expr(e) => e,
         _ => return None,
     };
-    eval_dim_reactive(e, env).0
+    eval_dim_value(e, &env.signals)
 }
 
 /// The `id:` of an element as a name — a bare ident (`id: left_panel`) or a
@@ -391,7 +488,12 @@ pub fn bool_prop(el: &Element, name: &str) -> Option<bool> {
 /// Resolves `#rrggbb` / `#rrggbbaa` (and, once the parser emits them, `rgba()`)
 /// to [`Rgba`].
 pub fn color_prop(el: &Element, name: &str) -> Option<Rgba> {
-    match &find(el, name)?.value {
+    color_value(find(el, name)?)
+}
+
+/// [`color_prop`] for a prop already found.
+pub fn color_value(prop: &Prop) -> Option<Rgba> {
+    match &prop.value {
         PropValue::Mui(MuiValue::Color { r, g, b, a }) => Some(Rgba {
             r: *r,
             g: *g,
@@ -430,7 +532,13 @@ pub const FONT_UNDERLINE: i32 = 1 << 2;
 pub const FONT_STRIKETHROUGH: i32 = 1 << 3;
 
 fn add_style_token(bits: &mut i32, token: &str) {
-    match token.trim().to_ascii_lowercase().as_str() {
+    let token = token.trim();
+    let lower = if token.bytes().any(|b| b.is_ascii_uppercase()) {
+        Cow::Owned(token.to_ascii_lowercase())
+    } else {
+        Cow::Borrowed(token)
+    };
+    match &*lower {
         "bold" | "700" => *bits |= FONT_BOLD,
         "italic" | "oblique" => *bits |= FONT_ITALIC,
         "underline" => *bits |= FONT_UNDERLINE,
@@ -447,13 +555,13 @@ fn add_style_token(bits: &mut i32, token: &str) {
 /// call). Mirrored bit-for-bit by both the runtime and the codegen.
 pub fn font_style_bits(el: &Element) -> i32 {
     let mut bits = 0;
-    if let Some(w) = enum_member(el, "weight") {
+    if let Some(w) = enum_ref(el, "weight") {
         add_style_token(&mut bits, &w);
     }
-    if let Some(s) = enum_member(el, "fontStyle") {
+    if let Some(s) = enum_ref(el, "fontStyle") {
         add_style_token(&mut bits, &s);
     }
-    if let Some(s) = string_prop(el, "fontStyle") {
+    if let Some(s) = string_ref(el, "fontStyle") {
         for tok in s.split([' ', '|', ',']) {
             add_style_token(&mut bits, tok);
         }
@@ -480,8 +588,8 @@ pub fn font_family(el: &Element) -> Option<String> {
 
 /// A numeric array prop value, e.g. `padding: [10, 20]`. Returns the f32 values
 /// when EVERY element is a number literal; `None` otherwise.
-fn array_f32(el: &Element, name: &str) -> Option<Vec<f32>> {
-    let PropValue::Expr(e) = &find(el, name)?.value else {
+fn array_f32(prop: &Prop) -> Option<Vec<f32>> {
+    let PropValue::Expr(e) = &prop.value else {
         return None;
     };
     let ExprKind::Array(items) = &e.kind else {
@@ -514,10 +622,27 @@ pub fn box_spacing_reactive(
     base: &str,
     env: Option<&ReactiveEnv>,
 ) -> Option<(f32, f32, f32, f32)> {
+    // One walk over the props finds every form; the first of each name wins.
+    const FORMS: [&str; 7] = ["", "X", "Y", "Top", "Right", "Bottom", "Left"];
+    let mut found: [Option<&Prop>; 7] = [None; 7];
+    let mut any = false;
+    for p in &el.props {
+        let Some(rest) = p.name.strip_prefix(base) else {
+            continue;
+        };
+        if let Some(i) = FORMS.iter().position(|f| *f == rest) {
+            found[i].get_or_insert(p);
+            any = true;
+        }
+    }
+    if !any {
+        return None;
+    }
+    let value = |i: usize| found[i].and_then(|p| f32_value(p, env));
     let mut set = false;
     let (mut l, mut t, mut r, mut b) = (0.0_f32, 0.0, 0.0, 0.0);
 
-    if let Some(a) = array_f32(el, base) {
+    if let Some(a) = found[0].and_then(array_f32) {
         set = true;
         match a.as_slice() {
             [x] => (l, t, r, b) = (*x, *x, *x, *x),
@@ -526,35 +651,25 @@ pub fn box_spacing_reactive(
             [tt, rr, bb, ll, ..] => (l, t, r, b) = (*ll, *tt, *rr, *bb),
             [] => set = false,
         }
-    } else if let Some(n) = f32_prop_reactive(el, base, env) {
+    } else if let Some(n) = value(0) {
         set = true;
         (l, t, r, b) = (n, n, n, n);
     }
-    if let Some(x) = f32_prop_reactive(el, &format!("{base}X"), env) {
+    if let Some(x) = value(1) {
         set = true;
         l = x;
         r = x;
     }
-    if let Some(y) = f32_prop_reactive(el, &format!("{base}Y"), env) {
+    if let Some(y) = value(2) {
         set = true;
         t = y;
         b = y;
     }
-    if let Some(v) = f32_prop_reactive(el, &format!("{base}Top"), env) {
-        set = true;
-        t = v;
-    }
-    if let Some(v) = f32_prop_reactive(el, &format!("{base}Right"), env) {
-        set = true;
-        r = v;
-    }
-    if let Some(v) = f32_prop_reactive(el, &format!("{base}Bottom"), env) {
-        set = true;
-        b = v;
-    }
-    if let Some(v) = f32_prop_reactive(el, &format!("{base}Left"), env) {
-        set = true;
-        l = v;
+    for (i, side) in [&mut t, &mut r, &mut b, &mut l].into_iter().enumerate() {
+        if let Some(v) = value(i + 3) {
+            set = true;
+            *side = v;
+        }
     }
 
     if set {
@@ -574,13 +689,19 @@ pub fn box_spacing(el: &Element, base: &str) -> Option<(f32, f32, f32, f32)> {
 /// Interpolated parts (`${expr}`) are dropped — use the runtime's text
 /// rendering for those; this is for static config (`src:`, `shadow:` …).
 pub fn string_prop(el: &Element, name: &str) -> Option<String> {
-    let PropValue::Expr(e) = &find(el, name)?.value else {
-        return None;
-    };
-    str_from_expr(e)
+    string_ref(el, name).map(Cow::into_owned)
 }
 
-fn str_from_expr(e: &Expr) -> Option<String> {
+/// [`string_prop`] that borrows the text from the document when it can.
+pub fn string_ref<'a>(el: &'a Element, name: &str) -> Option<Cow<'a, str>> {
+    string_value(find(el, name)?)
+}
+
+/// [`string_ref`] for a prop already found.
+pub fn string_value(prop: &Prop) -> Option<Cow<'_, str>> {
+    let PropValue::Expr(e) = &prop.value else {
+        return None;
+    };
     if let ExprKind::Literal(Literal::Str(t)) = &e.kind {
         return Some(join_lit_parts(&t.parts));
     }
@@ -595,14 +716,20 @@ fn str_from_expr(e: &Expr) -> Option<String> {
     None
 }
 
-fn join_lit_parts(parts: &[StrPart]) -> String {
-    parts
-        .iter()
-        .filter_map(|p| match p {
-            StrPart::Lit(s) => Some(s.clone()),
-            StrPart::Expr(_) => None,
-        })
-        .collect()
+fn join_lit_parts(parts: &[StrPart]) -> Cow<'_, str> {
+    let mut lits = parts.iter().filter_map(|p| match p {
+        StrPart::Lit(s) => Some(s.as_str()),
+        StrPart::Expr(_) => None,
+    });
+    let first = lits.next().unwrap_or("");
+    let Some(second) = lits.next() else {
+        return Cow::Borrowed(first);
+    };
+    let mut out = String::with_capacity(first.len() + second.len());
+    out.push_str(first);
+    out.push_str(second);
+    out.extend(lits);
+    Cow::Owned(out)
 }
 
 /// Parse the `shadow:` prop. Accepts a CSS-like string
@@ -634,7 +761,8 @@ pub fn shadow(el: &Element) -> Option<ShadowSpec> {
 /// carry a `px` suffix; the color is any `rgb()/rgba()/#hex` token. Missing
 /// numeric fields default to 0; a missing color defaults to 25% black.
 pub fn parse_css_shadow(s: &str) -> Option<ShadowSpec> {
-    let mut nums: Vec<f32> = Vec::new();
+    let mut nums = [0.0_f32; 4];
+    let mut count = 0;
     let mut color: Option<Rgba> = None;
     let mut inset = false;
     for tok in s.split_whitespace() {
@@ -652,17 +780,20 @@ pub fn parse_css_shadow(s: &str) -> Option<ShadowSpec> {
         }
         let cleaned = t.trim_end_matches("px");
         if let Ok(n) = cleaned.parse::<f32>() {
-            nums.push(n);
+            if count < nums.len() {
+                nums[count] = n;
+            }
+            count += 1;
         }
     }
-    if nums.is_empty() && color.is_none() && !inset {
+    if count == 0 && color.is_none() && !inset {
         return None;
     }
     Some(ShadowSpec {
-        dx: nums.first().copied().unwrap_or(0.0),
-        dy: nums.get(1).copied().unwrap_or(0.0),
-        blur: nums.get(2).copied().unwrap_or(0.0),
-        spread: nums.get(3).copied().unwrap_or(0.0),
+        dx: nums[0],
+        dy: nums[1],
+        blur: nums[2],
+        spread: nums[3],
         color: color.unwrap_or(Rgba {
             r: 0,
             g: 0,
@@ -679,6 +810,10 @@ pub fn parse_css_color(tok: &str) -> Option<Rgba> {
     let t = tok.trim();
     if let Some(hex) = t.strip_prefix('#') {
         return parse_hex(hex);
+    }
+    // Numbers and shadow keywords are the usual other tokens.
+    if !t.as_bytes().first().is_some_and(|b| b.eq_ignore_ascii_case(&b'r')) {
+        return None;
     }
     let lower = t.to_ascii_lowercase();
     let inner = lower
@@ -733,22 +868,48 @@ fn parse_hex(hex: &str) -> Option<Rgba> {
 /// expression interpolation (e.g. `method: "${kind}"`) is rejected —
 /// material names must be a compile-time constant.
 pub fn enum_member(el: &Element, name: &str) -> Option<String> {
-    use mikasa_syntax::expr::{Literal, StrPart};
-    match &find(el, name)?.value {
-        PropValue::Mui(MuiValue::Enum { member, .. }) => Some(member.to_lowercase()),
+    enum_ref(el, name).map(Cow::into_owned)
+}
+
+/// [`enum_member`] that borrows the text when it is lowercase already.
+pub fn enum_ref<'a>(el: &'a Element, name: &str) -> Option<Cow<'a, str>> {
+    enum_value(find(el, name)?)
+}
+
+/// [`enum_ref`] for a prop already found.
+pub fn enum_value(prop: &Prop) -> Option<Cow<'_, str>> {
+    let text = match &prop.value {
+        PropValue::Mui(MuiValue::Enum { member, .. }) => member,
         PropValue::Expr(e) => match &e.kind {
-            ExprKind::Ident(n) => Some(n.to_lowercase()),
-            ExprKind::Literal(Literal::Str(tpl)) => {
-                if tpl.parts.len() == 1 {
-                    if let StrPart::Lit(s) = &tpl.parts[0] {
-                        return Some(s.to_lowercase());
-                    }
-                }
-                None
-            }
-            _ => None,
+            ExprKind::Ident(n) => n,
+            ExprKind::Literal(Literal::Str(tpl)) => match tpl.parts.as_slice() {
+                [StrPart::Lit(s)] => s,
+                _ => return None,
+            },
+            _ => return None,
         },
-        _ => None,
+        _ => return None,
+    };
+    Some(if text.bytes().all(|b| b.is_ascii() && !b.is_ascii_uppercase()) {
+        Cow::Borrowed(text.as_str())
+    } else {
+        Cow::Owned(text.to_lowercase())
+    })
+}
+
+/// The keyword of a prop: its [`enum_member`] or else its [`string_prop`],
+/// in lowercase ASCII, or empty when neither is set.
+pub fn keyword<'a>(el: &'a Element, name: &str) -> Cow<'a, str> {
+    let Some(p) = find(el, name) else {
+        return Cow::Borrowed("");
+    };
+    if let Some(word) = enum_value(p) {
+        return word;
+    }
+    match string_value(p) {
+        Some(s) if s.bytes().any(|b| b.is_ascii_uppercase()) => Cow::Owned(s.to_ascii_lowercase()),
+        Some(s) => s,
+        None => Cow::Borrowed(""),
     }
 }
 

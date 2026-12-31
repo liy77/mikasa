@@ -6,6 +6,7 @@ CalVer scheme (`0.YY.M`, stamped from the build date).
 ## [Unreleased]
 
 ### Added
+- `mui-syntax` style readers for renderers that run every frame: `prop`, `f32_value`, `dim_value`, `color_value`, `eval_dim_value` and the borrowing `string_ref`, `enum_ref` and `keyword` avoid repeated lookups and allocations. `eval_dim_mixed` evaluates dimensions that combine window metrics, signals and conditions. See [style evaluation](crates/mui-syntax/README.md#style-evaluation).
 - `scripts/benchmarks/threads/compare.py` compares two `astra` builds on thread, synchronization and code generation fixtures. See [measured speedup](docs/en/concurrency.md#measured-speedup).
 - Releases ship `mikasa-tools`, the standalone `grep`, `awk`, `sed`, `jq`, `fd` and `du` executable. `scripts/bench_native_cli.py --mikasa-tools` measures it.
 - Cargo features `gpu`, `image`, `pdf`, `db` and `quic` (together `services`) for `astra` and `mikasa`. The default build stays complete. The optional `compact-sdk-cgu1` profile and `scripts/benchmarks/sdk_size.py` help build and measure smaller tools. See [smaller SDK](docs/en/compact-sdk.md).

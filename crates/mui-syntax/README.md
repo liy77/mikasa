@@ -12,6 +12,21 @@ Lexing **reuses Mikasa's own tokenizer**, so MUI and Mikasa stay in lockstep:
 embedded Mikasa expressions (`${...}`, handlers, signal initializers) parse with
 exactly the same rules as a `.crs` file.
 
+## Style evaluation
+
+A renderer that reads the same properties on every frame can look each one up
+once with `style::prop` and pass it to `f32_value`, `dim_value`, `color_value`,
+`string_value` or `enum_value`. `string_ref`, `enum_ref` and `keyword` return a
+`Cow<str>` that borrows plain text, and `eval_dim_value` evaluates a reactive
+dimension without collecting its dependencies. The named readers
+(`f32_prop_reactive`, `string_prop`, `box_spacing`, …) give the same results.
+
+`eval_dim_mixed` evaluates an expression that combines window metrics, signals
+and conditions, such as
+`Window.height - 60 - (pending > 0 && page != 5 ? 60 : 0)`. It supports
+arithmetic, comparisons, `&&`, `||`, `!`, ternaries, `??` and the `min`, `max`,
+`clamp` and `floor` calls. Unknown names yield `None`.
+
 ## Consumers
 
 | Crate | Uses mui-syntax for |
