@@ -572,6 +572,30 @@ async func main() {
 }
 "#;
     assert_eq!(p.run(source), "5050\ntrue\nfirst\n3\nfalse\nn=-12\n");
+    assert_eq!(
+        p.run(
+            r#"
+import { channel } from @sync
+async func int blocked() {
+    sleep(1)
+    (_tx, rx) = channel()
+    return rx.recv().unwrap()
+}
+async func int ready() {
+    sleep(5)
+    return 42
+}
+async func main() {
+    winner = select!(
+        left = blocked() => left,
+        right = ready() => right,
+    )
+    println(winner)
+}
+"#
+        ),
+        "42\n"
+    );
     assert!(p
         .refused("async func float f() { return 1.5 }\nasync func main() { x = f().await }\n")
         .contains("native async functions return"));

@@ -281,6 +281,7 @@ func int __mika_x_mutex(value: int) {
 func int __mika_x_hold(base: int) {
     me = x_tid()
     loop {
+        if __mika_x_cancelled() { return 0 }
         owner = x_load(base)
         if owner == 0 {
             if x_cas(base, 0, me) { return base }
@@ -306,6 +307,7 @@ func int __mika_x_peek(base: int) {
 // ---- rwlock: readers, or minus the writer; value
 func int __mika_x_read(base: int) {
     loop {
+        if __mika_x_cancelled() { return 0 }
         state = x_load(base)
         if state >= 0 {
             if x_cas(base, state, state + 1) { return base }
@@ -320,6 +322,7 @@ func void __mika_x_read_end(base: int) { _old = __mika_x_add(base, -1) }
 func int __mika_x_write(base: int) {
     me = 0 - x_tid()
     loop {
+        if __mika_x_cancelled() { return 0 }
         state = x_load(base)
         if state == 0 {
             if x_cas(base, 0, me) { return base }
@@ -344,7 +347,10 @@ func int __mika_x_rw_peek(base: int) {
 func int __mika_x_once() { return __mika_x_object(2) }
 func bool __mika_x_once_set(base: int, value: int) {
     if !x_cas(base, 0, 1) {
-        while x_load(base) == 1 { x_wait(base, 1) }
+        while x_load(base) == 1 {
+            if __mika_x_cancelled() { return false }
+            x_wait(base, 1)
+        }
         return false
     }
     x_store(base + 1, value)
@@ -381,6 +387,7 @@ func void __mika_x_receiver_drop(base: int) {
 }
 func bool __mika_x_send(base: int, value: int) {
     loop {
+        if __mika_x_cancelled() { return false }
         seen = x_load(3281)
         __mika_x_lock(base)
         if x_load(base + 4) == 0 {
@@ -405,6 +412,7 @@ func void __mika_x_send_must(base: int, value: int) {
 }
 func int __mika_x_recv(base: int, wait: bool) {
     loop {
+        if __mika_x_cancelled() { return 0 }
         seen = x_load(3281)
         senders = x_load(base + 3)
         __mika_x_lock(base)
