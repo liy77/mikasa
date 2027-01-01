@@ -156,6 +156,32 @@ pub(crate) struct CRegistry {
     extra: CExtra,
 }
 
+/// A Rust import bridge built in the compiler's cache, or its copy beside the executable.
+fn resolve_trusted_library(path: &Path) -> Result<std::path::PathBuf, String> {
+    if path.is_file() {
+        return path
+            .canonicalize()
+            .map_err(|err| format!("C: library path unavailable: {err}"));
+    }
+    let lossy = path.to_string_lossy();
+    if lossy.contains("mikasa-interop") {
+        if let Some(name) = path.file_name() {
+            if let Some(beside) = std::env::current_exe()
+                .ok()
+                .and_then(|exe| exe.parent().map(|dir| dir.join(name)))
+            {
+                if beside.is_file() {
+                    return beside
+                        .canonicalize()
+                        .map_err(|err| format!("C: library path unavailable: {err}"));
+                }
+            }
+        }
+    }
+    path.canonicalize()
+        .map_err(|err| format!("C: library path unavailable: {err}"))
+}
+
 impl CRegistry {
     fn next_id(&self) -> Result<i64, String> {
         self.next
@@ -171,24 +197,7 @@ impl CRegistry {
         if !path.is_absolute() {
             return Err("C: an explicit absolute trusted library path is required".into());
         }
-        // A library built for a Rust import travels beside the executable.
-        let beside = path
-            .to_string_lossy()
-            .contains("/mikasa-interop/")
-            .then(|| {
-                std::env::current_exe()
-                    .ok()?
-                    .parent()?
-                    .join(path.file_name()?)
-                    .into()
-            })
-            .flatten()
-            .filter(|p: &std::path::PathBuf| p.is_file());
-        let path = beside
-            .as_deref()
-            .unwrap_or(path)
-            .canonicalize()
-            .map_err(|err| format!("C: library path unavailable: {err}"))?;
+        let path = resolve_trusted_library(path)?;
         if !path.is_file() {
             return Err("C: library path is not a regular file".into());
         }
@@ -1282,6 +1291,51 @@ mod abi_tests {
             )
         };
         assert_eq!(CLane::I32.decode(there), -42);
+    }
+
+    #[test]
+    fn interop_library_uses_build_path_when_it_still_exists() {
+        let dir = std::env::temp_dir().join(format!(
+            "mikasa-interop-resolve-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let primary = dir.join("mika_bridge_example.so");
+        std::fs::write(&primary, b"primary").unwrap();
+        if let Some(exe) = std::env::current_exe().ok() {
+            if let Some(parent) = exe.parent() {
+                let beside = parent.join(primary.file_name().unwrap());
+                let _ = std::fs::remove_file(&beside);
+                std::fs::write(&beside, b"beside").unwrap();
+                let resolved = resolve_trusted_library(&primary).unwrap();
+                assert_eq!(resolved, primary.canonicalize().unwrap());
+                let _ = std::fs::remove_file(&beside);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn interop_library_falls_back_beside_the_executable() {
+        let dir = std::env::temp_dir().join(format!(
+            "mikasa-interop-fallback-{}",
+            std::process::id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let primary = dir.join("mika_bridge_missing.so");
+        if let Some(exe) = std::env::current_exe().ok() {
+            if let Some(parent) = exe.parent() {
+                let beside = parent.join(primary.file_name().unwrap());
+                let _ = std::fs::remove_file(&beside);
+                std::fs::write(&beside, b"beside").unwrap();
+                let resolved = resolve_trusted_library(&primary).unwrap();
+                assert_eq!(resolved, beside.canonicalize().unwrap());
+                let _ = std::fs::remove_file(&beside);
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
