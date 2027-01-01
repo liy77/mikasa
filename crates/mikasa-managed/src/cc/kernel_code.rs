@@ -62,6 +62,11 @@ pub fn marked(source: &str) -> HashSet<String> {
     out
 }
 
+/// Whether `#[kernel]` functions become x86-64 machine code on this system.
+pub fn native() -> bool {
+    cfg!(all(target_arch = "x86_64", not(target_os = "macos")))
+}
+
 pub fn is_kernel(c: &Compiler, f: usize) -> bool {
     let f = &c.funcs[f];
     f.owner.is_none() && c.modules[f.module].kernels.contains(&f.name)

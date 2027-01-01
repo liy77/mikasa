@@ -6,7 +6,7 @@ mod entry;
 mod gen;
 #[cfg(not(feature = "scalar"))]
 mod kernel_code;
-mod llvm;
+pub(crate) mod llvm;
 mod prep;
 #[cfg(feature = "scalar")]
 mod scalar;

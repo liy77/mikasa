@@ -184,7 +184,8 @@ struct G<'a> {
 }
 
 fn function(c: &mut Compiler, i: usize) -> Res<()> {
-    if kernel_code::is_kernel(c, i) {
+    // Where there is no native kernel code, a kernel is an ordinary function.
+    if kernel_code::native() && kernel_code::is_kernel(c, i) {
         return kernel_code::wrapper(c, i);
     }
     let f = &c.funcs[i];

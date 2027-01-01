@@ -238,8 +238,8 @@ pub fn enter_thread() {
 /// The registers a call preserves. Compiled code may keep a value only in one of them, so
 /// they are written to the stack before it is scanned.
 #[inline(always)]
-fn registers() -> [u64; 8] {
-    let mut kept = [0u64; 8];
+fn registers() -> [u64; 12] {
+    let mut kept = [0u64; 12];
     #[cfg(target_arch = "x86_64")]
     // SAFETY: only stores to `kept`.
     unsafe {
@@ -252,6 +252,20 @@ fn registers() -> [u64; 8] {
             "mov [{at} + 40], r13",
             "mov [{at} + 48], r14",
             "mov [{at} + 56], r15",
+            at = in(reg) kept.as_mut_ptr(),
+            options(nostack, preserves_flags),
+        );
+    }
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: only stores to `kept`.
+    unsafe {
+        std::arch::asm!(
+            "stp x19, x20, [{at}]",
+            "stp x21, x22, [{at}, #16]",
+            "stp x23, x24, [{at}, #32]",
+            "stp x25, x26, [{at}, #48]",
+            "stp x27, x28, [{at}, #64]",
+            "str x29, [{at}, #80]",
             at = in(reg) kept.as_mut_ptr(),
             options(nostack, preserves_flags),
         );
@@ -1552,9 +1566,12 @@ fn enter_with(code: usize, ctx: usize, env: u64, argc: u64, argv: usize) -> V {
     out
 }
 
+/// Only programs linked through LLVM run here, and they reach the context by its symbol.
 #[cfg(not(all(windows, target_arch = "x86_64")))]
-fn enter_with(_: usize, _: usize, _: u64, _: u64, _: usize) -> V {
-    NULL
+fn enter_with(code: usize, _: usize, env: u64, argc: u64, argv: usize) -> V {
+    // SAFETY: `code` is the address of a function of the linked program, which takes these.
+    let entry: extern "C" fn(u64, u64, usize) -> V = unsafe { std::mem::transmute(code) };
+    entry(env, argc, argv)
 }
 
 pub fn known_builtin(name: &str) -> bool {

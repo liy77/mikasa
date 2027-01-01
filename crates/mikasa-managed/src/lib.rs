@@ -20,9 +20,12 @@ pub fn supported() -> bool {
 
 /// Whether `build-llvm` can build for this system.
 pub fn llvm_supported() -> bool {
-    cfg!(all(
-        any(windows, target_os = "linux"),
-        target_arch = "x86_64"
+    cfg!(any(
+        all(any(windows, target_os = "linux"), target_arch = "x86_64"),
+        all(
+            target_os = "macos",
+            any(target_arch = "x86_64", target_arch = "aarch64")
+        )
     ))
 }
 
@@ -38,7 +41,7 @@ pub fn run_packed(image: &[u8]) -> Option<i32> {
 pub fn cli() -> Result<i32, Box<dyn std::error::Error>> {
     use std::env;
     if !llvm_supported() {
-        return Err("managed code currently requires Windows or Linux x64".into());
+        return Err("the LLVM backend supports Windows x64, Linux x64 and macOS".into());
     }
     let exe = env::current_exe()?;
     if let Some(status) = run_packed(&fs::read(&exe)?) {
@@ -192,6 +195,20 @@ const SYSTEM_LIBS: &[&str] = &[
     "d3dcompiler",
 ];
 
+/// Frameworks of macOS that the runtime library calls.
+const MAC_FRAMEWORKS: &[&str] = &[
+    "Foundation",
+    "CoreFoundation",
+    "CoreServices",
+    "Security",
+    "SystemConfiguration",
+    "IOKit",
+    "Metal",
+    "QuartzCore",
+    "CoreGraphics",
+    "AppKit",
+];
+
 /// Compiles `source` to LLVM IR and links it with the runtime library into `out`.
 pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), String> {
     use std::fmt::Write;
@@ -216,7 +233,7 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
          }}\n",
         len = meta.len(),
         entry = concat!("mikasa_linked_main_", env!("MIKASA_BUILD_ID")),
-        image = if cfg!(windows) { "__ImageBase" } else { "__ehdr_start" }
+        image = cc::llvm::image_symbol()
     );
     // A runtime with a host, such as MocidaUI, names the function that registers it.
     if let Ok(init) = std::env::var("MIKASA_RT_INIT") {
@@ -249,6 +266,11 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
         command
             .args(["-fuse-ld=lld", "-Wl,/OPT:REF", "-Wl,/OPT:ICF"])
             .args(SYSTEM_LIBS.iter().map(|l| format!("-l{l}")));
+    } else if cfg!(target_os = "macos") {
+        command.args(["-Wl,-dead_strip", "-lc++", "-lobjc", "-liconv"]);
+        for framework in MAC_FRAMEWORKS {
+            command.args(["-framework", framework]);
+        }
     } else {
         command.args(["-Wl,--gc-sections", "-Wl,-s", "-lpthread", "-ldl", "-lm"]);
     }

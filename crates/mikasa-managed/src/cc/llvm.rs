@@ -102,6 +102,17 @@ impl Body<'_> {
     }
 }
 
+/// The symbol the linker puts at the start of the program.
+pub fn image_symbol() -> &'static str {
+    if cfg!(windows) {
+        "__ImageBase"
+    } else if cfg!(target_os = "macos") {
+        "_mh_execute_header"
+    } else {
+        "__ehdr_start"
+    }
+}
+
 /// `table` lists the labels the runtime metadata refers to, by position.
 pub fn emit(
     ins: &[Ins],
@@ -111,6 +122,10 @@ pub fn emit(
 ) -> Result<String, String> {
     let triple = if cfg!(windows) {
         "x86_64-pc-windows-msvc"
+    } else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+        "arm64-apple-macosx11.0.0"
+    } else if cfg!(target_os = "macos") {
+        "x86_64-apple-macosx10.15.0"
     } else {
         "x86_64-unknown-linux-gnu"
     };
@@ -180,8 +195,9 @@ pub fn emit(
         functions.join(", ")
     );
     // The metadata names a function by its distance from the start of the image.
-    if !cfg!(windows) {
-        ir = ir.replace("@__ImageBase", "@__ehdr_start");
+    let image = image_symbol();
+    ir = ir.replace("@__ImageBase", &format!("@{image}"));
+    if cfg!(target_os = "linux") {
         ir = ir.replace(
             "@__ehdr_start = external constant i8",
             "@__ehdr_start = external hidden constant i8",
@@ -290,11 +306,7 @@ fn one(b: &mut Body, i: &Ins) -> Result<(), String> {
             b.open = false;
         }
         Ins::Offset(d, l) => {
-            let image = if cfg!(windows) {
-                "__ImageBase"
-            } else {
-                "__ehdr_start"
-            };
+            let image = image_symbol();
             let at = b.def(format!("ptrtoint ptr @f{l} to i64"));
             let base = b.def(format!("ptrtoint ptr @{image} to i64"));
             let v = b.def(format!("sub i64 {at}, {base}"));

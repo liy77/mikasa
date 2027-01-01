@@ -1,0 +1,64 @@
+name: LLVM AOT
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - crates/mikasa-managed/**
+      - scripts/llvm-examples.sh
+      - .github/workflows/llvm-aot.yml
+
+jobs:
+  examples:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest, macos-15-intel]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: llvm-aot-${{ matrix.os }}-${{ hashFiles('**/Cargo.lock') }}
+      - name: Build and run every example
+        shell: bash
+        run: bash scripts/llvm-examples.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: outputs-${{ matrix.os }}
+          path: |
+            target/llvm-examples/run
+            target/llvm-examples/results.txt
+
+  compare:
+    name: Same output on every system
+    needs: examples
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Compare with Linux
+        run: |
+          status=0
+          for system in windows-latest macos-latest macos-15-intel; do
+            differ=0
+            for file in outputs-ubuntu-latest/run/*; do
+              other=outputs-$system/run/$(basename "$file")
+              [ -f "$other" ] || continue
+              cmp -s <(tr -d '\r' <"$file") <(tr -d '\r' <"$other") || { echo "$system differs: $(basename "$file")"; differ=$((differ + 1)); }
+            done
+            echo "$system: $differ outputs differ"
+            [ $differ = 0 ] || status=1
+          done
+          exit $status
