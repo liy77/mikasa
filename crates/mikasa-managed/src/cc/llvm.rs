@@ -109,9 +109,14 @@ pub fn emit(
     table: &[usize],
     kernels: &[usize],
 ) -> Result<String, String> {
-    let mut ir = String::from(
-        "target triple = \"x86_64-pc-windows-msvc\"\n\
-         @__ImageBase = external constant i8\n\
+    let triple = if cfg!(windows) {
+        "x86_64-pc-windows-msvc"
+    } else {
+        "x86_64-unknown-linux-gnu"
+    };
+    let mut ir = format!("target triple = \"{triple}\"\n");
+    ir.push_str(
+        "@__ImageBase = external constant i8\n\
          @mikasa_ctx = global ptr null\n\
          declare {i64, i1} @llvm.sadd.with.overflow.i64(i64, i64)\n\
          declare {i64, i1} @llvm.ssub.with.overflow.i64(i64, i64)\n\
@@ -167,20 +172,21 @@ pub fn emit(
         ir.push_str(&b.out);
         ir.push_str("}\n");
     }
-    let rvas: Vec<String> = table
-        .iter()
-        .map(|l| {
-            format!(
-                "i32 trunc (i64 sub (i64 ptrtoint (ptr @f{l} to i64), i64 ptrtoint (ptr @__ImageBase to i64)) to i32)"
-            )
-        })
-        .collect();
+    let functions: Vec<String> = table.iter().map(|l| format!("ptr @f{l}")).collect();
     let _ = writeln!(
         ir,
-        "@mikasa_funcs = constant [{} x i32] [{}]",
-        rvas.len(),
-        rvas.join(", ")
+        "@mikasa_funcs = constant [{} x ptr] [{}]",
+        functions.len(),
+        functions.join(", ")
     );
+    // The metadata names a function by its distance from the start of the image.
+    if !cfg!(windows) {
+        ir = ir.replace("@__ImageBase", "@__ehdr_start");
+        ir = ir.replace(
+            "@__ehdr_start = external constant i8",
+            "@__ehdr_start = external hidden constant i8",
+        );
+    }
     Ok(ir)
 }
 
@@ -284,12 +290,15 @@ fn one(b: &mut Body, i: &Ins) -> Result<(), String> {
             b.open = false;
         }
         Ins::Offset(d, l) => {
-            b.set(
-                d,
-                &format!(
-                    "sub (i64 ptrtoint (ptr @f{l} to i64), i64 ptrtoint (ptr @__ImageBase to i64))"
-                ),
-            );
+            let image = if cfg!(windows) {
+                "__ImageBase"
+            } else {
+                "__ehdr_start"
+            };
+            let at = b.def(format!("ptrtoint ptr @f{l} to i64"));
+            let base = b.def(format!("ptrtoint ptr @{image} to i64"));
+            let v = b.def(format!("sub i64 {at}, {base}"));
+            b.set(d, &v);
         }
         Ins::Raw => {
             return Err("`#[kernel]` functions are not supported by the LLVM backend".into())

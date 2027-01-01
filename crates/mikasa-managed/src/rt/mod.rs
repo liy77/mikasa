@@ -201,15 +201,68 @@ pub fn enter_thread() {
         GetCurrentThreadStackLimits(&mut lo, &mut hi);
         hi
     };
-    #[cfg(not(windows))]
-    let top = 0usize;
+    #[cfg(target_os = "linux")]
+    let top = unsafe {
+        extern "C" {
+            fn pthread_self() -> usize;
+            fn pthread_getattr_np(thread: usize, attr: *mut [u64; 8]) -> i32;
+            fn pthread_attr_getstack(
+                attr: *const [u64; 8],
+                low: *mut usize,
+                size: *mut usize,
+            ) -> i32;
+            fn pthread_attr_destroy(attr: *mut [u64; 8]) -> i32;
+        }
+        let mut attr = [0u64; 8];
+        let (mut low, mut size) = (0, 0);
+        assert_eq!(
+            pthread_getattr_np(pthread_self(), &mut attr),
+            0,
+            "stack bounds"
+        );
+        pthread_attr_getstack(&attr, &mut low, &mut size);
+        pthread_attr_destroy(&mut attr);
+        low + size
+    };
+    #[cfg(target_os = "macos")]
+    let top = unsafe {
+        extern "C" {
+            fn pthread_self() -> usize;
+            fn pthread_get_stackaddr_np(thread: usize) -> usize;
+        }
+        pthread_get_stackaddr_np(pthread_self())
+    };
     TOP.with(|t| t.set(top));
+}
+
+/// The registers a call preserves. Compiled code may keep a value only in one of them, so
+/// they are written to the stack before it is scanned.
+#[inline(always)]
+fn registers() -> [u64; 8] {
+    let mut kept = [0u64; 8];
+    #[cfg(target_arch = "x86_64")]
+    // SAFETY: only stores to `kept`.
+    unsafe {
+        std::arch::asm!(
+            "mov [{at}], rbx",
+            "mov [{at} + 8], rbp",
+            "mov [{at} + 16], rsi",
+            "mov [{at} + 24], rdi",
+            "mov [{at} + 32], r12",
+            "mov [{at} + 40], r13",
+            "mov [{at} + 48], r14",
+            "mov [{at} + 56], r15",
+            at = in(reg) kept.as_mut_ptr(),
+            options(nostack, preserves_flags),
+        );
+    }
+    kept
 }
 
 /// Runs blocking work while other managed threads go on.
 pub fn blocking<T>(f: impl FnOnce() -> T) -> T {
-    let here = 0u64;
-    let lo = &here as *const u64 as usize;
+    let kept = registers();
+    let lo = std::hint::black_box(&kept).as_ptr() as usize;
     let id = TID.with(|t| *t);
     let top = TOP.with(|t| t.get());
     rt().stacks.push((id, lo, top));
@@ -256,9 +309,8 @@ fn safepoint() {
     if !heap::due() {
         return;
     }
-    // Spill callee-saved registers onto this stack.
-    let spill = [0u64; 16];
-    std::hint::black_box(&spill);
+    let kept = registers();
+    let spill = std::hint::black_box(&kept);
     let r = rt();
     let mut roots = r.globals.clone();
     roots.extend_from_slice(&r.consts);

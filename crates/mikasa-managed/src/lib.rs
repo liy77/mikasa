@@ -18,6 +18,14 @@ pub fn supported() -> bool {
     cfg!(all(windows, target_arch = "x86_64"))
 }
 
+/// Whether `build-llvm` can build for this system.
+pub fn llvm_supported() -> bool {
+    cfg!(all(
+        any(windows, target_os = "linux"),
+        target_arch = "x86_64"
+    ))
+}
+
 /// Runs the program packed into `image`, when there is one.
 pub fn run_packed(image: &[u8]) -> Option<i32> {
     if !supported() {
@@ -29,8 +37,8 @@ pub fn run_packed(image: &[u8]) -> Option<i32> {
 /// Runs the program packed into this executable, or the command line of the compiler.
 pub fn cli() -> Result<i32, Box<dyn std::error::Error>> {
     use std::env;
-    if !supported() {
-        return Err("managed code currently requires Windows x64".into());
+    if !llvm_supported() {
+        return Err("managed code currently requires Windows or Linux x64".into());
     }
     let exe = env::current_exe()?;
     if let Some(status) = run_packed(&fs::read(&exe)?) {
@@ -45,7 +53,13 @@ pub fn cli() -> Result<i32, Box<dyn std::error::Error>> {
     if let ("build-llvm", [out]) = (cmd.as_str(), rest) {
         let runtime = env::var_os("MIKASA_RT_LIB")
             .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| exe.with_file_name("mikasa_managed.lib"));
+            .unwrap_or_else(|| {
+                exe.with_file_name(if cfg!(windows) {
+                    "mikasa_managed.lib"
+                } else {
+                    "libmikasa_managed.a"
+                })
+            });
         build_llvm(Path::new(source), Path::new(out), &runtime)?;
         return Ok(0);
     }
@@ -113,11 +127,11 @@ pub(crate) static CONTEXT_SLOT: std::sync::atomic::AtomicUsize =
 /// Every pointer comes from the generated module that is linked with this runtime: `meta`
 /// holds `len` bytes, `funcs` holds `count` addresses relative to `base`, and `context`
 /// is the variable the generated code reads.
-#[no_mangle]
+#[export_name = concat!("mikasa_linked_main_", env!("MIKASA_BUILD_ID"))]
 pub unsafe extern "C" fn mikasa_linked_main(
     meta: *const u8,
     len: usize,
-    funcs: *const u32,
+    funcs: *const *const u8,
     count: usize,
     base: *const u8,
     context: *mut usize,
@@ -128,7 +142,7 @@ pub unsafe extern "C" fn mikasa_linked_main(
         eprintln!("this program carries damaged metadata");
         return 101;
     };
-    let at = |i: u32| table[i as usize];
+    let at = |i: u32| (table[i as usize] as usize - base as usize) as u32;
     meta.entry = at(meta.entry);
     for f in &mut meta.funcs {
         f.0 = at(f.0);
@@ -174,6 +188,8 @@ const SYSTEM_LIBS: &[&str] = &[
     "runtimeobject",
     "propsys",
     "msvcrt",
+    "opengl32",
+    "d3dcompiler",
 ];
 
 /// Compiles `source` to LLVM IR and links it with the runtime library into `out`.
@@ -193,12 +209,14 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
     let _ = write!(
         ir,
         "@mikasa_meta = constant [{len} x i8] c\"{text}\"\n\
-         declare i32 @mikasa_linked_main(ptr, i64, ptr, i64, ptr, ptr)\n\
+         declare i32 @{entry}(ptr, i64, ptr, i64, ptr, ptr)\n\
          define i32 @main() {{\n\
-         \x20 %r = call i32 @mikasa_linked_main(ptr @mikasa_meta, i64 {len}, ptr @mikasa_funcs, i64 {count}, ptr @__ImageBase, ptr @mikasa_ctx)\n\
+         \x20 %r = call i32 @{entry}(ptr @mikasa_meta, i64 {len}, ptr @mikasa_funcs, i64 {count}, ptr @{image}, ptr @mikasa_ctx)\n\
          \x20 ret i32 %r\n\
          }}\n",
-        len = meta.len()
+        len = meta.len(),
+        entry = concat!("mikasa_linked_main_", env!("MIKASA_BUILD_ID")),
+        image = if cfg!(windows) { "__ImageBase" } else { "__ehdr_start" }
     );
     // A runtime with a host, such as MocidaUI, names the function that registers it.
     if let Ok(init) = std::env::var("MIKASA_RT_INIT") {
@@ -226,9 +244,14 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
         .arg(runtime)
         .arg("-o")
         .arg(out)
-        .args(["-O2", "-fuse-ld=lld", "-Wno-override-module"])
-        .args(["-Wl,/OPT:REF", "-Wl,/OPT:ICF"])
-        .args(SYSTEM_LIBS.iter().map(|l| format!("-l{l}")));
+        .args(["-O2", "-Wno-override-module"]);
+    if cfg!(windows) {
+        command
+            .args(["-fuse-ld=lld", "-Wl,/OPT:REF", "-Wl,/OPT:ICF"])
+            .args(SYSTEM_LIBS.iter().map(|l| format!("-l{l}")));
+    } else {
+        command.args(["-Wl,--gc-sections", "-Wl,-s", "-lpthread", "-ldl", "-lm"]);
+    }
     // Further linker arguments of the runtime library, separated by `;`.
     if let Ok(more) = std::env::var("MIKASA_LINK_ARGS") {
         command.args(more.split(';').filter(|a| !a.is_empty()));
@@ -237,7 +260,12 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
         .status()
         .map_err(|e| format!("cannot run {}: {e}", clang.display()))?;
     if !status.success() {
-        return Err("clang could not build the program".into());
+        return Err(format!(
+            "clang could not build the program. If `mikasa_linked_main_{}` is undefined, \
+             {} was built from other sources: build it again",
+            env!("MIKASA_BUILD_ID"),
+            runtime.display()
+        ));
     }
     if std::env::var_os("MIKASA_KEEP_IR").is_none() {
         let _ = fs::remove_file(module);

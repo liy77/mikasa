@@ -16,6 +16,7 @@ Set `backend` to `managed` in the `$runtime` section of `properties.kson` to use
 ## Values
 
 - Class instances and `Vec`s are shared references. Mutating a copy taken from a field or a `Vec` changes the original. `clone()` makes a shallow copy.
+- A `struct` behaves as a class, as it does in the VM: assigning it shares the value. `impl` blocks of structs and classes add methods; traits are not available.
 - Strings are immutable. `find` and `slice` use byte offsets, and `find` returns -1 when nothing matches.
 - Closures such as `|n| n * 2` capture their surroundings and can be passed to `map`, `filter` and `sort_by`.
 - `json` values are read with `value["key"]`.
@@ -99,6 +100,8 @@ Mikasa Native also runs this example, within the limits in [AOT coverage](en/aot
 ## Building through LLVM
 
 `mikasa-managed build-llvm app.mika app.exe` lowers the same program to LLVM IR and links it with the runtime as a static library, so the executable carries no compiler. It is experimental and Windows x64 only; see [requirements](../REQUIREMENTS.md).
+
+The runtime library must be built from the same sources as `mikasa-managed`; a different one does not link. Linux x64 support is in progress.
 
 | Variable | Use |
 | --- | --- |

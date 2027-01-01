@@ -334,6 +334,12 @@ impl Asm {
             line(format!("mikasa_k{label}:"));
             line("pushq %r15".into());
             line("movq mikasa_ctx(%rip), %r15".into());
+            // Kernels take their arguments where Windows passes them.
+            if !cfg!(windows) {
+                line("movq %rdi, %rcx".into());
+                line("movq %rdx, %r8".into());
+                line("movq %rsi, %rdx".into());
+            }
             line(format!("callq Lk{start}"));
             line("popq %r15".into());
             line("retq".into());

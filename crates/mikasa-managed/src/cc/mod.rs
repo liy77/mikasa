@@ -504,7 +504,7 @@ impl Compiler {
                         self.aliases.insert((m, name.clone()), value.clone());
                     }
                     Item::Class { name, .. } => self.add_class(m, name),
-                    Item::Struct { name, .. } if self.is_bundled(m) => self.add_class(m, name),
+                    Item::Struct { name, .. } => self.add_class(m, name),
                     Item::Enum { name, variants, .. } => {
                         let id = self.enums.len();
                         let mut map = HashMap::new();
@@ -537,11 +537,10 @@ impl Compiler {
                         }
                     }
                     Item::Trait { .. } if self.is_bundled(m) => {}
-                    Item::Struct { span, .. }
-                    | Item::Impl { span, .. }
-                    | Item::Trait { span, .. } => {
+                    Item::Impl { target, .. } if !target.contains(" for ") => {}
+                    Item::Impl { span, .. } | Item::Trait { span, .. } => {
                         return Err(format!(
-                            "{}: use a class in the managed AOT profile",
+                            "{}: traits are not available in the managed AOT profile",
                             self.at(m, span.start)
                         ));
                     }
@@ -614,7 +613,12 @@ impl Compiler {
                     Item::Impl { target, items, .. } => {
                         let head = target.split('<').next().unwrap_or(&target).trim();
                         let Some(Sym::Class(c)) = self.lookup(m, head) else {
-                            continue;
+                            if self.is_bundled(m) {
+                                continue;
+                            }
+                            return Err(format!(
+                                "`impl {head}`: only structs and classes take methods in the managed AOT profile"
+                            ));
                         };
                         for f in items {
                             if let Item::Function {
