@@ -54,6 +54,8 @@ jobs:
           for system in windows-latest macos-latest macos-15-intel; do
             differ=0
             for file in outputs-ubuntu-latest/run/*; do
+              # These print what the system itself says: paths, clocks, devices, sockets.
+              case $file in *gallery_pick*|*astra-utilities*|*dev-tools_services*|*native_ai*|*native_c_*|*native_gpu*|*platform_resources*|*process_terminal*|*quic_endpoint*|*system_abi*|*system_paths*|*native_time*|*uikit_*|*native_ws_*) continue ;; esac
               other=outputs-$system/run/$(basename "$file")
               [ -f "$other" ] || continue
               cmp -s <(tr -d '\r' <"$file") <(tr -d '\r' <"$other") || { echo "$system differs: $(basename "$file")"; differ=$((differ + 1)); }

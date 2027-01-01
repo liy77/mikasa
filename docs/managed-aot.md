@@ -99,9 +99,9 @@ Mikasa Native also runs this example, within the limits in [AOT coverage](en/aot
 
 ## Building through LLVM
 
-`mikasa-managed build-llvm app.mika app.exe` lowers the same program to LLVM IR and links it with the runtime as a static library, so the executable carries no compiler. It is experimental: Windows x64, and Linux x64 in progress; see [requirements](../REQUIREMENTS.md).
+`mikasa-managed build-llvm app.mika app.exe` lowers the same program to LLVM IR and links it with the runtime as a static library, so the executable carries no compiler. It is experimental and runs on Windows x64, Linux x64 and macOS (arm64 and x64); see [requirements](../REQUIREMENTS.md).
 
-The runtime library must be built from the same sources as `mikasa-managed`; a different one does not link. Linux x64 support is in progress.
+The runtime library must be built from the same sources as `mikasa-managed`; a different one does not link.
 
 | Variable | Use |
 | --- | --- |
@@ -112,5 +112,12 @@ The runtime library must be built from the same sources as `mikasa-managed`; a d
 | `MIKASA_KEEP_IR` | Keeps the `.ll` file next to the output. |
 
 Each optional service is a feature of the runtime library (`gpu`, `image`, `pdf`, `db`, `quic`), so a program links only what it imports. Calling a service the library was built without fails when the program runs. Do not use the `lean` feature for programs that call C or other host services.
+
+## Language support
+
+- `async`, `await`, `spawn`, `join!`, `select!` and `timeout`: each future is a task on its own thread, started where it is created. `select!` and `join!` take the arities the examples use (two arms; two or three futures).
+- `Fx` plans, closures, boxes and scoped heaps.
+- `invariant` blocks of a struct, checked on every field write.
+- Rust imports: `.rs` files, Cargo packages and `@cargo` adapters whose functions take and return one of `i32`, `i64`, `f32` or `f64`, with up to three arguments. Set `MIKASA_TRUST_RUST=1` to allow the build. The built program loads the library from the build cache, so it does not yet move to another computer.
 
 `#[kernel]` functions keep the machine code of the managed backend; LLVM does not optimize them.

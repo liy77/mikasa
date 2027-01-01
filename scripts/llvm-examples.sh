@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds every example through LLVM, runs it, and keeps its output in OUT.
-# Fails when a program that was built does not run to the end.
+# Fails when a program does not build, or stops early without being listed below.
 set -u
 cd "$(dirname "$0")/.."
 export out=${1:-target/llvm-examples}
@@ -17,6 +17,12 @@ esac
 export MIKASA_RT_LIB="$PWD/$target/compact-sdk-cgu1/$library"
 [[ $target = /* ]] && MIKASA_RT_LIB="$target/compact-sdk-cgu1/$library"
 export bin="$target/release/$bin"
+# The examples that import Rust are this repository's own code.
+export MIKASA_TRUST_RUST=1
+
+# These stop early by design: they need arguments, a server, a window, a C
+# library named by an absolute path, or they fail a contract on purpose.
+expected='astra-utilities|contracts-score-bug|gallery/pick|native/(ai|ai_chat|grep|zlib_filter|http_streaming|ws_multi_server)\.|native/c_(abi|ffi|ffi_extended|link|link_repr)\.|native/uikit_'
 
 rm -rf "$out"
 mkdir -p "$out/run"
@@ -45,4 +51,4 @@ find examples -name '*.mika' | LC_ALL=C sort |
 echo "built and ran: $(grep -c '^OK' "$out/results.txt")"
 echo "not built:     $(grep -c '^BUILD' "$out/results.txt")"
 echo "failed to run: $(grep -c '^RUN' "$out/results.txt")"
-! grep -q '^RUN' "$out/results.txt"
+! grep '^BUILD' "$out/results.txt" && ! grep '^RUN' "$out/results.txt" | grep -Ev "$expected"

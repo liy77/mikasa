@@ -18,8 +18,11 @@ Experimental. · Experimental.
 | System · Sistema | State · Estado |
 | --- | --- |
 | Windows x86-64 | Supported · Suportado |
-| Linux x86-64 | In progress: many examples build and run, not all · Em andamento: muitos exemplos rodam, não todos |
-| macOS | Not supported yet · Ainda não suportado |
+| Linux x86-64 | Supported · Suportado |
+| macOS arm64 | Supported · Suportado |
+| macOS x86-64 | Supported · Suportado |
+
+The [LLVM AOT workflow](.github/workflows/llvm-aot.yml) builds and runs the examples on these four systems. · O workflow compila e roda os exemplos nos quatro sistemas.
 
 Windows:
 
@@ -32,8 +35,16 @@ Linux (tested on Ubuntu with clang 21):
 - `clang` on `PATH` or named by `MIKASA_CLANG`
 - GCC's linker and the C development files (`build-essential`)
 
+macOS:
+
+- `clang` from the Xcode command line tools, or named by `MIKASA_CLANG`
+
+Programs that import Rust also need `cargo`, and `MIKASA_TRUST_RUST=1` after
+you review that code. · Programas que importam Rust também precisam de `cargo`
+e de `MIKASA_TRUST_RUST=1` depois da revisão.
+
 The runtime static library (`mikasa_managed.lib` on Windows,
-`libmikasa_managed.a` on Linux), built once from the same sources as
+`libmikasa_managed.a` elsewhere), built once from the same sources as
 `mikasa-managed`:
 
 ```sh
