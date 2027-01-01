@@ -4,6 +4,7 @@ pub mod bank;
 pub(crate) mod guarded;
 mod heap;
 mod host;
+mod invariant;
 mod json;
 mod libs;
 pub(crate) mod memory;
@@ -987,13 +988,21 @@ pub fn field(base: V, name: u32) -> V {
     fail(format!("{} has no field {n}", kind(base)))
 }
 
+fn record_write(class: u32, values: &mut [V], at: usize, v: V) {
+    let info = &rt().meta.classes[class as usize];
+    if info.rules.is_empty() {
+        values[at] = v;
+    } else if !invariant::write(class, values, at, v) {
+        fail(format!("type invariant failed for {}", info.name));
+    }
+}
+
 fn set_field(base: V, name: u32, v: V) {
     let r = rt();
     if is_ptr(base) {
         if let Obj::Record(c, xs) = obj(base) {
             if let Some(p) = slot_of(r, *c, name) {
-                xs[p] = v;
-                return;
+                return record_write(*c, xs, p, v);
             }
         }
     }
@@ -1003,8 +1012,7 @@ fn set_field(base: V, name: u32, v: V) {
         match obj(base) {
             Obj::Record(c, xs) => {
                 if let Some(p) = r.fields[*c as usize].get(&name) {
-                    xs[*p] = v;
-                    return;
+                    return record_write(*c, xs, *p, v);
                 }
             }
             Obj::Tuple(xs) | Obj::List(xs) => {
@@ -1235,11 +1243,14 @@ extern "C" fn dispatch(o: u64, a: u64, b: u64, c: u64) -> V {
             alloc(Obj::Map(m))
         }
         op::RECORD => {
-            let defaults = rt().meta.classes[a as usize].defaults.clone();
-            alloc(Obj::Record(
-                a as u32,
-                defaults.into_iter().map(default_of).collect(),
-            ))
+            let info = &rt().meta.classes[a as usize];
+            // A checked record starts empty: its rules apply once every field is in.
+            let values = if info.rules.is_empty() {
+                info.defaults.clone().into_iter().map(default_of).collect()
+            } else {
+                vec![NULL; info.fields.len()]
+            };
+            alloc(Obj::Record(a as u32, values))
         }
         op::VARIANT => alloc(Obj::Variant(a as u32, args(b, c).to_vec())),
         op::IS_VARIANT => {

@@ -145,6 +145,8 @@ pub struct ClassInfo {
     pub name: String,
     pub fields: Vec<String>,
     pub defaults: Vec<Default>,
+    /// The predicates of an `invariant` block.
+    pub rules: Vec<mikasa_syntax::expr::Expr>,
     /// method name id -> function offset
     pub methods: Vec<(u32, u32)>,
 }

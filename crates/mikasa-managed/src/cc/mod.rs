@@ -72,6 +72,7 @@ pub struct Class {
     pub methods: HashMap<String, usize>,
     pub statics: HashMap<String, usize>,
     pub ctor: Option<usize>,
+    pub rules: Vec<mikasa_syntax::expr::Expr>,
 }
 
 pub struct EnumDef {
@@ -548,6 +549,7 @@ impl Compiler {
                     }
                     Item::Class { name, .. } => self.add_class(m, name),
                     Item::Struct { name, .. } => self.add_class(m, name),
+                    Item::InvariantStruct(spec) => self.add_class(m, &spec.name),
                     Item::Enum { name, variants, .. } => {
                         let id = self.enums.len();
                         let mut map = HashMap::new();
@@ -580,12 +582,6 @@ impl Compiler {
                         }
                     }
                     Item::Trait { .. } if self.is_bundled(m) => {}
-                    Item::InvariantStruct(spec) => {
-                        return Err(format!(
-                            "{}: type invariants are not available in the managed AOT profile",
-                            self.at(m, spec.span.start)
-                        ));
-                    }
                     Item::Impl { target, .. } if !target.contains(" for ") => {}
                     Item::Impl { span, .. } | Item::Trait { span, .. } => {
                         return Err(format!(
@@ -649,6 +645,23 @@ impl Compiler {
                             "{}: top-level statements other than bindings belong in main",
                             self.at(m, s.span().start)
                         ));
+                    }
+                    Item::InvariantStruct(spec) => {
+                        mikasa_syntax::invariants::validate(&spec)
+                            .map_err(|e| format!("{}: {}", self.at(m, e.span.start), e.message))?;
+                        let Some(Sym::Class(c)) = self.modules[m].scope.get(&spec.name).cloned()
+                        else {
+                            unreachable!()
+                        };
+                        for (f, t) in &spec.fields {
+                            let t = match t {
+                                mikasa_syntax::invariants::Scalar::Int => Ty::Int,
+                                mikasa_syntax::invariants::Scalar::Float => Ty::Float,
+                                mikasa_syntax::invariants::Scalar::Bool => Ty::Bool,
+                            };
+                            self.classes[c].fields.push((f.clone(), t));
+                        }
+                        self.classes[c].rules = spec.predicates.clone();
                     }
                     Item::Struct { name, fields, .. } => {
                         let Some(Sym::Class(c)) = self.modules[m].scope.get(&name).cloned() else {
@@ -920,6 +933,7 @@ impl Compiler {
             methods: HashMap::new(),
             statics: HashMap::new(),
             ctor: None,
+            rules: Vec::new(),
         });
         self.define(m, name, Sym::Class(id));
     }
@@ -1097,6 +1111,7 @@ fn lower(entry: &Path, tests: bool, llvm: bool) -> Res<(Compiler, Meta)> {
             name: cl.name.clone(),
             fields: cl.fields.iter().map(|f| f.0.clone()).collect(),
             defaults: cl.fields.iter().map(|f| f.1.default()).collect(),
+            rules: cl.rules.clone(),
             methods,
         });
     }

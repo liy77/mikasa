@@ -2627,6 +2627,17 @@ impl<'a> G<'a> {
     }
 
     fn record_of(&mut self, k: usize, _name: &str, fields: &[(String, Expr)], _at: u32) -> Res<Ty> {
+        let class = &self.c.classes[k];
+        // A checked record is only checked once whole.
+        if !class.rules.is_empty()
+            && !class
+                .fields
+                .iter()
+                .all(|(f, _)| fields.iter().any(|x| &x.0 == f))
+        {
+            let message = format!("{} needs every field", class.name);
+            return self.err(_at, message);
+        }
         self.c.reach.classes.insert(k);
         self.a().imm(RDX, k as u64);
         self.dispatch(op::RECORD);
