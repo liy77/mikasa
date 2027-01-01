@@ -101,7 +101,11 @@ Mikasa Native also runs this example, within the limits in [AOT coverage](en/aot
 
 `mikasa-managed build-llvm app.mika app.exe` lowers the same program to LLVM IR and links it with the runtime as a static library, so the executable carries no compiler. It is experimental and runs on Windows x64, Linux x64 and macOS (arm64 and x64); see [requirements](../REQUIREMENTS.md).
 
-The same compiler is `mikasa build --backend llvm` and `mikasa run --backend llvm` (or `backend = "llvm"` in the project configuration). It needs clang and the runtime static library, taken from `MIKASA_RT_LIB` or from beside `mikasa`; without them it stops with an error and does not fall back to another backend.
+The same compiler is `mikasa build --backend llvm` and `mikasa run --backend llvm` (or `backend = "llvm"` in the project configuration). It needs clang and the runtime static library, taken from `MIKASA_RT_LIB` or from beside `mikasa`; without them it stops with an error.
+
+LLVM AOT is also what `mikasa build` and `mikasa run` use when no `--backend` is given. If clang or the runtime library is missing, or LLVM rejects the program, every compilation prints a warning saying why and uses the native compiler. Flags only the native compiler knows (`--dynamic`, `--strict`, `--target`, `--services`, `--gui` and the grants) also select it, as does `MIKASA_LLVM=0`.
+
+A library named `mikasa_managed_lean.lib` (`libmikasa_managed_lean.a`) beside the runtime library, built with `--no-default-features --features lean`, is linked for programs that import no library.
 
 A program with Rust imports is built with their libraries (`mika_bridge_*`, or the adapter) copied beside the executable. Ship them together.
 

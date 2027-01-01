@@ -1160,9 +1160,25 @@ fn doctor() -> i32 {
     i32::from(result.is_err())
 }
 
-fn build_llvm(input: &path::Path, output: &path::Path) {
+/// The runtime library LLVM AOT links with, or why this machine cannot use it.
+fn llvm_toolchain() -> Result<path::PathBuf, String> {
     if !mikasa_managed::llvm_supported() {
-        fail("the LLVM backend supports Windows x64, Linux x64 and macOS");
+        return Err("the LLVM backend supports Windows x64, Linux x64 and macOS".into());
+    }
+    let clang = mikasa_managed::clang();
+    let found = std::process::Command::new(&clang)
+        .arg("--version")
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if !found {
+        let how = if cfg!(windows) {
+            "winget install LLVM.LLVM"
+        } else if cfg!(target_os = "macos") {
+            "brew install llvm"
+        } else {
+            "apt install clang lld"
+        };
+        return Err(format!("clang was not found; install it with `{how}`"));
     }
     let name = if cfg!(windows) {
         "mikasa_managed.lib"
@@ -1177,28 +1193,33 @@ fn build_llvm(input: &path::Path, output: &path::Path) {
                 .with_file_name(name)
         });
     if !runtime.is_file() {
-        fail(format!(
+        return Err(format!(
             "no runtime library at {}; put {name} beside mikasa or set MIKASA_RT_LIB",
             runtime.display()
         ));
     }
-    mikasa_managed::build_llvm(input, output, &runtime).unwrap_or_else(|error| fail(error));
+    Ok(runtime)
+}
+
+fn build_llvm(input: &path::Path, output: &path::Path) -> Result<(), String> {
+    mikasa_managed::build_llvm(input, output, &llvm_toolchain()?)
 }
 
 /// Builds the program in a directory of its own and runs it.
-fn run_llvm(input: &path::Path, args: Vec<String>) -> i32 {
+fn run_llvm(input: &path::Path, args: &[String]) -> Result<i32, String> {
     let dir = env::temp_dir().join(format!("mikasa-llvm-{}", std::process::id()));
-    fs::create_dir_all(&dir).unwrap_or_else(|error| fail(error));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let exe = dir
         .join("program")
         .with_extension(env::consts::EXE_EXTENSION);
-    build_llvm(input, &exe);
-    let status = std::process::Command::new(&exe).args(args).status();
+    let status = build_llvm(input, &exe).and_then(|()| {
+        std::process::Command::new(&exe)
+            .args(args)
+            .status()
+            .map_err(|e| e.to_string())
+    });
     let _ = fs::remove_dir_all(&dir);
-    status
-        .unwrap_or_else(|error| fail(error))
-        .code()
-        .unwrap_or(1)
+    Ok(status?.code().unwrap_or(1))
 }
 
 fn run_managed(
@@ -1984,6 +2005,36 @@ fn compiler_main(matches: clap::ArgMatches) {
         if flag(sub, "owned") {
             fail("--owned requires --backend vm");
         }
+        // LLVM AOT is the default. Flags only the other native compiler knows keep it,
+        // and so does a machine without the LLVM toolchain, with a warning each time.
+        if requested_backend.is_none()
+            && backend == "native"
+            && explicit_target.is_none()
+            && !(services || native_build_flags || gui || build_services || is_artifact)
+            && grant.is_none()
+            && project.rust_target().is_none()
+            && dynamic_mode == astra_vm::native_cli::dynamic::Mode::Auto
+            && !(flag(sub, "compress") || flag(sub, "shared-runtime"))
+            && env::var_os("MIKASA_LLVM").is_none_or(|v| v != "0")
+        {
+            let built = if run {
+                run_llvm(&input, &args).map(|status| std::process::exit(status))
+            } else {
+                let output = backend_output(
+                    &project,
+                    &input,
+                    explicit_output,
+                    env::consts::EXE_EXTENSION,
+                );
+                fs::create_dir_all(output.parent().unwrap_or(path::Path::new(".")))
+                    .unwrap_or_else(|error| fail(error));
+                build_llvm(&input, &output).map(|()| println!("compiled: {}", output.display()))
+            };
+            match built {
+                Ok(()) => return,
+                Err(why) => eprintln!("warning: building without LLVM: {why}"),
+            }
+        }
         if backend == "llvm" {
             if explicit_target.is_some() || services || native_build_flags || gui {
                 fail("LLVM AOT does not accept --target, --gui, --locked, --max-bytes or service flags");
@@ -1992,7 +2043,7 @@ fn compiler_main(matches: clap::ArgMatches) {
                 if explicit_output.is_some() {
                     fail("run does not create output; use mikasa build --backend llvm");
                 }
-                std::process::exit(run_llvm(&input, args));
+                std::process::exit(run_llvm(&input, &args).unwrap_or_else(|error| fail(error)));
             }
             let output = backend_output(
                 &project,
@@ -2002,7 +2053,7 @@ fn compiler_main(matches: clap::ArgMatches) {
             );
             fs::create_dir_all(output.parent().unwrap_or(path::Path::new(".")))
                 .unwrap_or_else(|error| fail(error));
-            build_llvm(&input, &output);
+            build_llvm(&input, &output).unwrap_or_else(|error| fail(error));
             println!("compiled: {}", output.display());
             return;
         }

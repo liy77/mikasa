@@ -1091,13 +1091,16 @@ pub fn compile(entry: &Path, tests: bool) -> Res<(Vec<u8>, Meta)> {
 }
 
 /// The program as LLVM IR. Code offsets in the metadata index `@mikasa_funcs`.
-pub fn compile_llvm(entry: &Path, tests: bool) -> Res<(String, Meta)> {
+/// The IR, its metadata, and whether the program runs on the lean runtime.
+pub fn compile_llvm(entry: &Path, tests: bool) -> Res<(String, Meta, bool)> {
     let (c, meta) = lower(entry, tests, true)?;
     let a = &c.asm;
     let kernels: Vec<usize> = a.kernels.iter().map(|k| k.2).collect();
     let mut ir = llvm::emit(&a.ins, &a.frames, &a.table.borrow(), &kernels)?;
     ir.push_str(&a.kernel_assembly());
-    Ok((ir, meta))
+    // The lean runtime serves only programs that import no library.
+    let lean = c.libs.is_empty();
+    Ok((ir, meta, lean))
 }
 
 fn lower(entry: &Path, tests: bool, llvm: bool) -> Res<(Compiler, Meta)> {

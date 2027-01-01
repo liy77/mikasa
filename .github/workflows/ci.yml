@@ -14,6 +14,8 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
+  # Tests exercise the default backend without the LLVM toolchain beside the binary.
+  MIKASA_LLVM: "0"
 
 # Newer pushes on the same ref supersede older runs.
 concurrency:

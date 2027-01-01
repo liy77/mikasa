@@ -225,10 +225,35 @@ const MAC_FRAMEWORKS: &[&str] = &[
     "AppKit",
 ];
 
+/// `MIKASA_CLANG`, the usual Windows installation, or `clang` on the path.
+pub fn clang() -> std::path::PathBuf {
+    std::env::var_os("MIKASA_CLANG")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            let installed = Path::new(r"C:\Program Files\LLVM\bin\clang.exe");
+            if installed.is_file() {
+                installed.to_owned()
+            } else {
+                "clang".into()
+            }
+        })
+}
+
 /// Compiles `source` to LLVM IR and links it with the runtime library into `out`.
 pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), String> {
     use std::fmt::Write;
-    let (mut ir, meta) = cc::compile_llvm(source, false).map_err(|e| e.to_string())?;
+    let (mut ir, meta, lean) = cc::compile_llvm(source, false).map_err(|e| e.to_string())?;
+    // A smaller library beside the runtime serves the programs that need no heavy service.
+    let small = runtime.with_file_name(if cfg!(windows) {
+        "mikasa_managed_lean.lib"
+    } else {
+        "libmikasa_managed_lean.a"
+    });
+    let runtime = if lean && small.is_file() {
+        small.as_path()
+    } else {
+        runtime
+    };
     let meta = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
     let mut text = String::with_capacity(meta.len() * 3);
     for b in &meta {
@@ -262,16 +287,7 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
     cc::ship_libraries(out)?;
     let module = out.with_extension("ll");
     fs::write(&module, ir).map_err(|e| format!("{}: {e}", module.display()))?;
-    let clang = std::env::var_os("MIKASA_CLANG")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| {
-            let installed = Path::new(r"C:\Program Files\LLVM\bin\clang.exe");
-            if installed.is_file() {
-                installed.to_owned()
-            } else {
-                "clang".into()
-            }
-        });
+    let clang = clang();
     let mut command = std::process::Command::new(&clang);
     command
         .arg(&module)
