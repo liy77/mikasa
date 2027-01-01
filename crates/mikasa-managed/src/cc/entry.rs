@@ -83,6 +83,7 @@ mod tests {
             path: "entry.mika".into(),
             source: source.into(),
             items: p.items,
+            defaults: Default::default(),
             scope: HashMap::new(),
             kernels: std::collections::HashSet::new(),
         });

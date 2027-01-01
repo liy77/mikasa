@@ -2592,6 +2592,9 @@ impl<'a> G<'a> {
                         if let Some(&id) = self.c.classes[k].methods.get(f) {
                             return self.call_func(id, args, at);
                         }
+                        if f == "default" && args.is_empty() && self.derives_default(k) {
+                            return self.default_record(k);
+                        }
                         self.err(at, format!("{} has no {f}", self.c.classes[k].name))
                     }
                     (Some(Sym::Enum(e)), [v]) => {
@@ -2632,6 +2635,27 @@ impl<'a> G<'a> {
             let t = self.field_ty(k, f);
             self.expr_as(v, &t)?;
             let id = self.c.name_id(f);
+            self.set_field(r, id);
+        }
+        self.load(r);
+        Ok(Ty::Class(k))
+    }
+
+    /// Whether the declaration of class `k` derives `Default`.
+    fn derives_default(&self, k: usize) -> bool {
+        let name = &self.c.classes[k].name;
+        self.c.modules.iter().any(|m| m.defaults.contains(name))
+    }
+
+    fn default_record(&mut self, k: usize) -> Res<Ty> {
+        self.c.reach.classes.insert(k);
+        self.a().imm(RDX, k as u64);
+        self.dispatch(op::RECORD);
+        let r = self.keep();
+        for (f, t) in self.c.classes[k].fields.clone() {
+            self.a().imm(RDX, t.default().code());
+            self.dispatch(op::DEFAULT);
+            let id = self.c.name_id(&f);
             self.set_field(r, id);
         }
         self.load(r);

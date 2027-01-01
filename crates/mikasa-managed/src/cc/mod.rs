@@ -49,6 +49,8 @@ pub struct Module {
     pub items: Vec<Item>,
     pub scope: HashMap<String, Sym>,
     pub kernels: HashSet<String>,
+    /// Types that derive `Default`.
+    pub defaults: HashSet<String>,
 }
 
 pub struct Func {
@@ -123,6 +125,37 @@ pub struct Compiler {
     own: Vec<HashSet<String>>,
 }
 
+/// Names of the types declared with `#[derive(.., Default, ..)]`.
+fn derived_defaults(source: &str) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let mut derived = false;
+    for line in source.lines() {
+        let mut line = line.trim();
+        while let Some((attribute, rest)) = line.strip_prefix("#[").and_then(|l| l.split_once(']'))
+        {
+            derived |= attribute.starts_with("derive") && attribute.contains("Default");
+            line = rest.trim();
+        }
+        if line.is_empty() || line.starts_with("//") {
+            continue;
+        }
+        let line = line.strip_prefix("pub ").unwrap_or(line);
+        if let Some(rest) = line
+            .strip_prefix("struct ")
+            .or_else(|| line.strip_prefix("class "))
+        {
+            let name = rest
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .next();
+            if derived {
+                out.extend(name.map(str::to_owned));
+            }
+        }
+        derived = false;
+    }
+    out
+}
+
 fn parse_source(path: &Path, raw: &str, backend: &str) -> Res<Module> {
     let dir = path.parent().unwrap_or(Path::new("."));
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
@@ -147,6 +180,7 @@ fn parse_source(path: &Path, raw: &str, backend: &str) -> Res<Module> {
         path: path.to_owned(),
         source: src,
         items: p.items,
+        defaults: derived_defaults(raw),
         scope: HashMap::new(),
         #[cfg(not(feature = "scalar"))]
         kernels: kernel_code::marked(&lowered),
