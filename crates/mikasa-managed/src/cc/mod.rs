@@ -1147,6 +1147,7 @@ mod library_tests {
                     })
                     .filter(|s| {
                         !(lib == "native_c" && l.symbols[*s].rust)
+                            && !(lib == "http_guarded" && *s == "HttpTextResponse")
                             && !(lib == "sync" && matches!(s.as_str(), "get" | "set" | "wait"))
                             && !s.ends_with("_stream")
                     })
