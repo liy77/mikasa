@@ -825,6 +825,50 @@ fn walk(
     Ok(true)
 }
 
+const PREFILTER_LIMIT: u64 = 4 << 20;
+
+/// Keeps, in order, the files that can hold the literal. Opening files one at
+/// a time dominates a tree search; unreadable and large files are kept so the
+/// ordinary path reports or streams them.
+fn holding(
+    files: Vec<(PathBuf, Option<u64>)>,
+    finder: &memmem::Finder<'_>,
+) -> Vec<(PathBuf, Option<u64>)> {
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    if threads < 2 || files.len() < 16 {
+        return files;
+    }
+    let next = AtomicUsize::new(0);
+    let keep: Vec<_> = files.iter().map(|_| AtomicBool::new(true)).collect();
+    std::thread::scope(|scope| {
+        for _ in 0..threads.min(16) {
+            scope.spawn(|| {
+                let mut bytes = Vec::new();
+                loop {
+                    let index = next.fetch_add(1, Ordering::Relaxed);
+                    let Some((path, size)) = files.get(index) else {
+                        break;
+                    };
+                    if size.is_none_or(|size| size > PREFILTER_LIMIT) {
+                        continue;
+                    }
+                    bytes.clear();
+                    let read = File::open(path).and_then(|mut file| file.read_to_end(&mut bytes));
+                    if read.is_ok() && finder.find(&bytes).is_none() {
+                        keep[index].store(false, Ordering::Relaxed);
+                    }
+                }
+            });
+        }
+    });
+    files
+        .into_iter()
+        .zip(keep)
+        .filter_map(|(file, keep)| keep.into_inner().then_some(file))
+        .collect()
+}
+
 // A binary-safe, case-sensitive literal does not require regex matching per
 // line. regex's engine still supplies SIMD-accelerated search for complex
 // patterns and Unicode-insensitive fixed strings.
@@ -1023,7 +1067,7 @@ impl Grep {
             || (after + before > 0 && !self.count && !self.quiet);
         let mut separate = false;
         for path in paths {
-            let result = walk(&path, self.hidden, &self.exclude, &mut |file, size| {
+            let mut visit = |file: &Path, size: Option<u64>| {
                 if special {
                     selected |= open_records(file, &stdin, |reader: &mut dyn BufRead| {
                         self.special(
@@ -1120,7 +1164,35 @@ impl Grep {
                     writeln!(out, "{count}")?;
                 }
                 Ok(!self.quiet || !selected)
-            });
+            };
+            // A count prints files without matches too, so none may be skipped.
+            let prefilter = match &matcher {
+                Match::Literal(finder)
+                    if !self.invert_match
+                        && !self.count
+                        && !self.pattern.is_empty()
+                        && !self.pattern.contains('\r')
+                        && path.is_dir() =>
+                {
+                    Some(finder)
+                }
+                _ => None,
+            };
+            let result = if let Some(finder) = prefilter {
+                let mut files = Vec::new();
+                let walked = walk(&path, self.hidden, &self.exclude, &mut |file, size| {
+                    files.push((file.to_path_buf(), size));
+                    Ok(true)
+                });
+                holding(files, finder)
+                    .into_iter()
+                    .try_fold(true, |more, (file, size)| {
+                        Ok::<_, io::Error>(more && visit(&file, size)?)
+                    })
+                    .and_then(|more| walked.map(|_| more))
+            } else {
+                walk(&path, self.hidden, &self.exclude, &mut visit)
+            };
             match result {
                 Ok(false) => break,
                 Ok(true) => {}

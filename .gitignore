@@ -54,3 +54,4 @@ mocida-rs
 # Staged GitHub Pages artifact
 /site/dist/
 /site/image-playground/target/
+.mikasa/
