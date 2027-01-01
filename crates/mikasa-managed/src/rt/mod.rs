@@ -665,7 +665,10 @@ pub fn compare(a: V, b: V) -> std::cmp::Ordering {
         return (a != NULL).cmp(&(b != NULL));
     }
     if is_ptr(a) && is_ptr(b) {
-        if let (Obj::Variant(i, x), Obj::Variant(j, y)) = (obj(a), obj(b)) {
+        // Records order by their fields, as a derived `Ord` does.
+        if let (Obj::Variant(i, x), Obj::Variant(j, y)) | (Obj::Record(i, x), Obj::Record(j, y)) =
+            (obj(a), obj(b))
+        {
             return (*i).cmp(&*j).then_with(|| {
                 x.iter()
                     .zip(y.iter())
