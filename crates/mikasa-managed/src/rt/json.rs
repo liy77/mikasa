@@ -43,7 +43,7 @@ pub fn to_json(v: V) -> V {
             }
         }
         Obj::Bytes(b) => list(b.iter().map(|x| int(*x as i64)).collect()),
-        Obj::Err(e) => to_json(*e),
+        Obj::Err(e) | Obj::Okay(e) => to_json(*e),
         Obj::Closure(..) | Obj::Native(_) | Obj::Cell(_) | Obj::Iter(_) => NULL,
         _ => v,
     }

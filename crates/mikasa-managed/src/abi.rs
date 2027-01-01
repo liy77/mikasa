@@ -89,6 +89,9 @@ pub mod op {
     pub const CONCAT: u64 = 41; // argv, argc
     pub const FORMAT: u64 = 42; // argv, argc
     pub const ERR: u64 = 43;
+    /// `Ok(v)` is `v` itself, except around another result, which it has to box.
+    pub const OK: u64 = 73;
+    pub const OK_VALUE: u64 = 74;
     pub const IS_ERR: u64 = 44;
     pub const ERR_VALUE: u64 = 45;
     pub const ITER: u64 = 46;

@@ -114,6 +114,7 @@ fn to_host(v: V) -> Value {
             }
         }
         Obj::Err(e) => Value::err(to_host(*e)),
+        Obj::Okay(v) => to_host(*v),
         Obj::Bytes(b) => Value::Vec(Rc::new(RefCell::new(
             b.iter().map(|x| Value::Int(*x as i64)).collect(),
         ))),

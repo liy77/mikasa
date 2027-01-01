@@ -1,0 +1,22 @@
+func Result<Result<int,int>,int> pick(n: int) {
+    if n == 0 { return Err(1) }
+    if n == 1 { return Ok(Err(1)) }
+    return Ok(Ok(5))
+}
+func string name(n: int) {
+    return match pick(n) {
+        Ok(inner) => match inner { Ok(v) => "ok ok ${v}", Err(e) => "ok err ${e}" },
+        Err(e) => "err ${e}",
+    }
+}
+func Result<int,int> through(n: int) {
+    inner = pick(n)?
+    return inner
+}
+func main() {
+    for n in 0..3 { println(name(n)) }
+    println(pick(1).is_ok(), pick(0).is_ok(), pick(1) == pick(0), pick(1) == pick(1))
+    println(pick(1).unwrap().is_err())
+    println(through(1).is_err(), through(2).unwrap())
+    println(pick(1))
+}

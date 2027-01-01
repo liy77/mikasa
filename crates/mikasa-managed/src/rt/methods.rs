@@ -232,6 +232,24 @@ fn json_method(v: V, name: &str, args: &[V]) -> Option<V> {
 }
 
 pub fn builtin(v: V, name: &str, args: &[V]) -> Option<V> {
+    let inner = super::ok_value(v);
+    if inner != v {
+        match name {
+            "__res_map" => return Some(super::okay(call(a(args, 0), &[inner]))),
+            "__res_and_then" => return Some(call(a(args, 0), &[inner])),
+            "__res_or" | "__res_or_else" => return Some(v),
+            "ok"
+            | "unwrap"
+            | "expect"
+            | "unwrap_or"
+            | "unwrap_or_else"
+            | "unwrap_or_default"
+            | "__res_unwrap"
+            | "__res_unwrap_or"
+            | "__res_unwrap_or_else" => return Some(inner),
+            _ => {}
+        }
+    }
     match name {
         "opt_map" => {
             return Some(if v == NULL || is_err(v) {
@@ -268,9 +286,14 @@ pub fn builtin(v: V, name: &str, args: &[V]) -> Option<V> {
                 v
             })
         }
-        "__res_map" | "__res_and_then" => {
-            return Some(if is_err(v) { v } else { call(a(args, 0), &[v]) })
+        "__res_map" => {
+            return Some(if is_err(v) {
+                v
+            } else {
+                super::okay(call(a(args, 0), &[v]))
+            })
         }
+        "__res_and_then" => return Some(if is_err(v) { v } else { call(a(args, 0), &[v]) }),
         "__res_or" => return Some(if is_err(v) { a(args, 0) } else { v }),
         "__res_or_else" => {
             return Some(if is_err(v) {

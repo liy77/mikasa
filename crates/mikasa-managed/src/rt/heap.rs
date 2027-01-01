@@ -16,6 +16,8 @@ pub enum Obj {
     Closure(usize, Vec<V>),
     Cell(V),
     Err(V),
+    /// An `Ok` holding a result.
+    Okay(V),
     Bytes(Vec<u8>),
     Iter(Iter),
     Range(i64, i64),
@@ -190,7 +192,7 @@ fn children(o: &Obj, out: &mut Vec<V>) {
                 out.push(*v);
             }
         }
-        Obj::Cell(v) | Obj::Err(v) => out.push(*v),
+        Obj::Cell(v) | Obj::Err(v) | Obj::Okay(v) => out.push(*v),
         Obj::Iter(it) => out.extend_from_slice(&it.items),
         Obj::Native(n) => n.roots(out),
         _ => {}

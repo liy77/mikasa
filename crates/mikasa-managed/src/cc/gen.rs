@@ -1418,7 +1418,15 @@ impl<'a> G<'a> {
                         self.op1(op::IS_ERR);
                         self.jump_if(no);
                         if let Some(q) = elems.first() {
-                            self.pattern(q, s, &t.inner(), no)?;
+                            let inner = t.inner();
+                            let s = if may_be_result(&inner) {
+                                self.load(s);
+                                self.op1(op::OK_VALUE);
+                                self.keep()
+                            } else {
+                                s
+                            };
+                            self.pattern(q, s, &inner, no)?;
                         }
                     }
                     "Err" if !qualified => {
@@ -1699,7 +1707,11 @@ impl<'a> G<'a> {
                 self.a().jmp(x);
                 self.a().bind(ok);
                 self.load(s);
-                t.inner()
+                let inner = t.inner();
+                if !opt && may_be_result(&inner) {
+                    self.op1(op::OK_VALUE);
+                }
+                inner
             }
             E::Unary { op: u, expr } => {
                 let t = self.expr(expr)?;
@@ -1785,6 +1797,9 @@ impl<'a> G<'a> {
                 self.jump_if(other);
                 self.load(s);
                 if matches!(t, Ty::Res(..)) {
+                    if may_be_result(&t.inner()) {
+                        self.op1(op::OK_VALUE);
+                    }
                     self.a().jmp(end);
                 } else {
                     self.a().cmp_imm(RAX, NULL as i32);
@@ -2518,6 +2533,9 @@ impl<'a> G<'a> {
                 match n.as_str() {
                     "Some" | "Ok" if args.len() == 1 => {
                         let t = self.expr(&args[0])?;
+                        if n == "Ok" && may_be_result(&t) {
+                            self.op1(op::OK);
+                        }
                         return Ok(if n == "Some" {
                             Ty::opt(t)
                         } else {
@@ -3255,4 +3273,9 @@ fn assign_op(o: AssignOp) -> Option<u64> {
         AssignOp::Shl => op::SHL,
         AssignOp::Shr => op::SHR,
     })
+}
+
+/// Whether a value of this type could itself be an `Ok` or an `Err`.
+fn may_be_result(t: &Ty) -> bool {
+    matches!(t, Ty::Any | Ty::Res(..))
 }

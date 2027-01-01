@@ -406,6 +406,20 @@ pub fn list(xs: Vec<V>) -> V {
 pub fn tuple(xs: Vec<V>) -> V {
     alloc(Obj::Tuple(xs))
 }
+/// `Ok(v)`: a box only when `v` is itself an `Ok` or an `Err`.
+pub fn okay(v: V) -> V {
+    if is_ptr(v) && matches!(obj(v), Obj::Err(_) | Obj::Okay(_)) {
+        alloc(Obj::Okay(v))
+    } else {
+        v
+    }
+}
+pub fn ok_value(v: V) -> V {
+    match is_ptr(v).then(|| obj(v)) {
+        Some(Obj::Okay(inner)) => *inner,
+        _ => v,
+    }
+}
 pub fn err(v: V) -> V {
     alloc(Obj::Err(v))
 }
@@ -521,6 +535,7 @@ pub fn kind(v: V) -> String {
             Obj::Closure(..) => "closure".into(),
             Obj::Cell(_) => "cell".into(),
             Obj::Err(_) => "error".into(),
+            Obj::Okay(_) => "ok".into(),
             Obj::Bytes(_) => "bytes".into(),
             Obj::Iter(_) => "iterator".into(),
             Obj::Range(..) => "range".into(),
@@ -599,6 +614,7 @@ pub fn show(v: V) -> String {
             }
         }
         Obj::Err(e) => format!("Err({})", quote(*e)),
+        Obj::Okay(v) => format!("Ok({})", quote(*v)),
         Obj::Bytes(b) => format!("<{} bytes>", b.len()),
         Obj::Range(a, b) => format!("{a}..{b}"),
         _ => format!("<{}>", kind(v)),
@@ -639,7 +655,7 @@ pub fn equal(a: V, b: V) -> bool {
                     .iter()
                     .all(|(k, v)| y.get(*k).is_some_and(|w| equal(*v, w)))
         }
-        (Obj::Err(x), Obj::Err(y)) => equal(*x, *y),
+        (Obj::Err(x), Obj::Err(y)) | (Obj::Okay(x), Obj::Okay(y)) => equal(*x, *y),
         (Obj::Bytes(x), Obj::Bytes(y)) => x == y,
         (Obj::Range(p, q), Obj::Range(r, s)) => p == r && q == s,
         _ => false,
@@ -1335,6 +1351,8 @@ extern "C" fn dispatch(o: u64, a: u64, b: u64, c: u64) -> V {
         op::CONCAT => string(args(a, b).iter().map(|v| show(*v)).collect::<String>()),
         op::FORMAT => format(args(a, b)),
         op::ERR => err(a),
+        op::OK => okay(a),
+        op::OK_VALUE => ok_value(a),
         op::IS_ERR => boolean(is_err(a)),
         op::ERR_VALUE => match obj(a) {
             Obj::Err(e) => *e,
