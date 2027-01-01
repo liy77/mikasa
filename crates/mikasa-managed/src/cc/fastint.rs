@@ -17,6 +17,7 @@ struct Emit<'a> {
     /// Functions of the same module that may be called: name to label and arity.
     callees: &'a HashMap<&'a str, (usize, usize)>,
     vars: HashMap<String, usize>,
+    scopes: Vec<HashMap<String, usize>>,
     slots: usize,
     next: usize,
     out: String,
@@ -67,6 +68,14 @@ impl Emit<'_> {
     fn slot(&mut self) -> usize {
         self.slots += 1;
         self.slots - 1
+    }
+    fn push_scope(&mut self) {
+        self.scopes.push(self.vars.clone());
+    }
+    fn pop_scope(&mut self) {
+        if let Some(saved) = self.scopes.pop() {
+            self.vars = saved;
+        }
     }
     fn store(&mut self, slot: usize, value: &str) {
         self.line(format!("store i64 {value}, ptr %s{slot}"));
@@ -224,19 +233,27 @@ impl Emit<'_> {
             Stmt::Let {
                 name,
                 mutable,
+                ty,
                 value: Some(value),
                 ..
             } => {
+                if *mutable && self.vars.contains_key(name) {
+                    return None;
+                }
                 let v = self.int(value)?;
-                let slot = match self.vars.get(name) {
-                    // A second `mut` of a name may be a shadow; leave that alone.
-                    Some(_) if *mutable => return None,
-                    Some(&slot) => slot,
-                    None => {
-                        let slot = self.slot();
-                        self.vars.insert(name.clone(), slot);
-                        slot
+                let slot = if !*mutable && ty.is_none() {
+                    match self.vars.get(name) {
+                        Some(&slot) => slot,
+                        None => {
+                            let slot = self.slot();
+                            self.vars.insert(name.clone(), slot);
+                            slot
+                        }
                     }
+                } else {
+                    let slot = self.slot();
+                    self.vars.insert(name.clone(), slot);
+                    slot
                 };
                 self.store(slot, &v);
             }
@@ -325,13 +342,18 @@ impl Emit<'_> {
     }
     /// A block in statement position: a trailing value would be dropped silently.
     fn block(&mut self, b: &mikasa_syntax::expr::Block) -> Option<()> {
-        for s in &b.stmts {
-            self.stmt(s)?;
-        }
-        match &b.tail {
-            None => Some(()),
-            Some(_) => None,
-        }
+        self.push_scope();
+        let ok = (|| {
+            for s in &b.stmts {
+                self.stmt(s)?;
+            }
+            match &b.tail {
+                None => Some(()),
+                Some(_) => None,
+            }
+        })();
+        self.pop_scope();
+        ok
     }
 }
 
@@ -347,6 +369,7 @@ fn one(f: &Func, callees: &HashMap<&str, (usize, usize)>) -> Option<String> {
     let mut e = Emit {
         callees,
         vars: HashMap::new(),
+        scopes: Vec::new(),
         slots: 0,
         next: 0,
         out: String::new(),
