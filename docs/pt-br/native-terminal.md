@@ -205,3 +205,7 @@ colunas. Estilos inválidos falham explicitamente; pipes não recebem ANSI.
 `read_key` entrega Ctrl+A..Ctrl+Z como 1..26 (Ctrl+C é -6).
 `Key` também nomeia home, end, page_up, page_down e delete.
 Com o mouse ligado, `read_key` também entrega F1..F24 como 0x110010+n e combinações: a tecla especial mais 0x200000 (Shift), 0x400000 (Alt), 0x800000 (Ctrl); Ctrl+Espaço é 0x800020, Ctrl+/ é 0x80002F Ctrl+Shift+letra é 0x200000+1..26 e Alt+letra é 0x400000 mais a letra minúscula.
+
+## Reaproveitar linhas desenhadas
+
+Dentro de um quadro, `term.reuse(key)` repete o que foi desenhado antes com essa chave e devolve `1`; senão devolve `0`, e `term.keep()` guarda o que for desenhado em seguida. A chave deve conter tudo o que muda os bytes, inclusive a posição.

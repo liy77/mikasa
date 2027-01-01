@@ -176,6 +176,7 @@ impl<'target> Visited<'target> {
     }
 
     fn read_file(&mut self, path: &Path) -> Result<Vec<u8>, String> {
+        crate::build_cache::note(path);
         if let Some(owned) = &mut self.owned_files {
             let bytes = match owned {
                 OwnedFiles::Capture(capture) => capture.read(path)?,
@@ -2732,6 +2733,7 @@ fn resolve_native_source_with_trace(
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {
+    crate::build_cache::note(path);
     std::fs::read(path).map_err(|e| format!("could not read {}: {e}", path.display()))
 }
 

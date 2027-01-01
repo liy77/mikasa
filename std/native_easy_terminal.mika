@@ -19,6 +19,29 @@ func int __terminal_style(op: int,stream: int,text: &str,words: Vec<int>) {
     desc.free(); data.free()
     return code
 }
+// Colors and flags travel in one word (negated to tell it from a buffer offset):
+// a full screen styles hundreds of pieces of text, too many to allocate for.
+func int __terminal_styled(stream: int,text: &str,fg: int,bg: int,flags: int) {
+    if fg < -1 || bg < -1 || fg >= 67108863 || bg >= 67108863 || flags < 0 || flags > 63 { return -1 }
+    n = text.byte_len()
+    if n > 65536 { return -9 }
+    data = Buffer::from(text)
+    if !data.valid() { return -9 }
+    style = (fg+1)*4294967296 + (bg+1)*64 + flags
+    code = native_service(1104,stream,__mika_buffer_base(data,n),n,0-style-1)
+    data.free()
+    return code
+}
+/// 1 when the drawing kept under `key` was replayed into the frame.
+func int __terminal_reuse(stream: int,text: &str) {
+    n = text.byte_len()
+    if n > 65536 { return 0 }
+    data = Buffer::from(text)
+    if !data.valid() { return 0 }
+    result = native_service(1247,stream,__mika_buffer_base(data,n),n,0)
+    data.free()
+    return result
+}
 func int __terminal_widget(op: int,stream: int,text: &str,width: int) {
     n = text.byte_len()
     if n > 65536 { return -9 }
@@ -123,7 +146,7 @@ class Terminal {
     int height() { return native_service(1102,self.stream,1,0,0) }
     int write(text: &str) { return __terminal_text(self.stream,text,0) }
     int write_line(text: &str) { return __terminal_text(self.stream,text,1) }
-    int styled(text: &str, foreground: int, background: int, flags: int) { return __terminal_style(1104,self.stream,text,[foreground,background,flags]) }
+    int styled(text: &str, foreground: int, background: int, flags: int) { return __terminal_styled(self.stream,text,foreground,background,flags) }
     int rgb(text: &str,r: int,g: int,b: int,flags: int) { return __terminal_style(1105,self.stream,text,[r,g,b,flags]) }
     int clear() { return native_service(1106,self.stream,0,0,0) }
     int clear_line() { return native_service(1106,self.stream,1,0,0) }
@@ -136,6 +159,8 @@ class Terminal {
     int main_screen() { return native_service(1106,self.stream,8,0,0) }
     int begin_frame() { return native_service(1106,self.stream,9,0,0) }
     int end_frame() { return native_service(1106,self.stream,10,0,0) }
+    int reuse(key: string) { return __terminal_reuse(self.stream,key) }
+    int keep() { return native_service(1106,self.stream,13,0,0) }
     int enable_mouse() { return native_service(1106,self.stream,11,0,0) }
     int disable_mouse() { return native_service(1106,self.stream,12,0,0) }
     int cursor_to(row: int,column: int) { return native_service(1107,self.stream,row,column,0) }

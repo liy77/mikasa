@@ -49,12 +49,17 @@ struct Frame {
     size: (i64, i64),
     /// Whether the open frame's stream takes ANSI and color, read once.
     ansi: (bool, bool),
+    /// Rows drawn before, by the key the program gave them.
+    kept: std::collections::BTreeMap<String, Vec<u8>>,
+    pending: Option<(String, usize)>,
 }
 static FRAME: std::sync::Mutex<Frame> = std::sync::Mutex::new(Frame {
     open: None,
     shown: Vec::new(),
     size: (0, 0),
     ansi: (false, false),
+    kept: std::collections::BTreeMap::new(),
+    pending: None,
 });
 /// `(interactive, colors)`: asked of the system once per frame, not per cell.
 fn abilities(stream: i64) -> (bool, bool) {
@@ -169,6 +174,7 @@ fn delta(shown: &[u8], next: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 const FRAME_LIMIT: usize = 4 << 20;
+const KEPT_ROWS: usize = 4096;
 fn frame_state() -> std::sync::MutexGuard<'static, Frame> {
     FRAME
         .lock()
@@ -189,6 +195,52 @@ fn write(stream: i64, bytes: &[u8], styled: bool, ansi_only: bool) -> i64 {
         frame_state().shown.clear();
     }
     send(stream, bytes, styled, ansi_only)
+}
+/// Appends what `key` drew before to the open frame and returns 1, or marks
+/// where its drawing starts and returns 0; `keep_row` then remembers it. A key
+/// must name everything that changes the bytes, the position included.
+pub(crate) fn reuse_row(stream: i64, key: &str) -> i64 {
+    let mut frame = frame_state();
+    let Frame {
+        open,
+        kept,
+        pending,
+        ..
+    } = &mut *frame;
+    *pending = None;
+    let Some((held, buffer)) = open.as_mut() else {
+        return 0;
+    };
+    if *held != stream {
+        return 0;
+    }
+    if let Some(bytes) = kept.get(key) {
+        if buffer.len() + bytes.len() > FRAME_LIMIT {
+            return LIMIT;
+        }
+        buffer.extend_from_slice(bytes);
+        return 1;
+    }
+    *pending = Some((key.to_owned(), buffer.len()));
+    0
+}
+fn keep_row(stream: i64) -> i64 {
+    let mut frame = frame_state();
+    let Frame {
+        open,
+        kept,
+        pending,
+        ..
+    } = &mut *frame;
+    if let (Some((held, buffer)), Some((key, start))) = (open.as_ref(), pending.take()) {
+        if *held == stream && start <= buffer.len() {
+            if kept.len() >= KEPT_ROWS {
+                kept.clear();
+            }
+            kept.insert(key, buffer[start..].to_vec());
+        }
+    }
+    0
 }
 fn begin_frame(stream: i64) -> i64 {
     let ansi = (interactive(stream), colors(stream));
@@ -340,7 +392,7 @@ pub(crate) fn terminal_action(stream: i64, action: i64) -> i64 {
         6 => "\x1b8",
         7 => "\x1b[?1049h\x1b[2J\x1b[H",
         8 => "\x1b[?1049l",
-        9..=12 => "",
+        9..=13 => "",
         _ => return BAD,
     };
     if !interactive(stream) {
@@ -349,6 +401,7 @@ pub(crate) fn terminal_action(stream: i64, action: i64) -> i64 {
     match action {
         9 => return begin_frame(stream),
         10 => return end_frame(stream),
+        13 => return keep_row(stream),
         11 => return set_mouse(stream, true),
         12 => return set_mouse(stream, false),
         // The other screen starts empty, so the next frame must be sent.
@@ -1278,6 +1331,18 @@ impl Terminal {
 }
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_kept_row_is_replayed_into_a_later_frame() {
+        let open = || frame_state().open = Some((1, Vec::new()));
+        open();
+        assert_eq!(reuse_row(1, "row"), 0);
+        assert_eq!(write(1, b"abc", false, false), 0);
+        assert_eq!(keep_row(1), 0);
+        open();
+        assert_eq!(reuse_row(1, "row"), 1);
+        assert_eq!(frame_state().open.take().unwrap().1, b"abc");
+    }
+
     #[test]
     fn a_frame_sends_only_the_rows_that_changed() {
         let frame = |second: &str| {

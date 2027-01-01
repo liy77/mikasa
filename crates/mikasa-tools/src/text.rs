@@ -56,6 +56,9 @@ pub struct Grep {
     /// Include dot-prefixed files when traversing directories.
     #[arg(long)]
     hidden: bool,
+    /// Skip files and directories with this name; repeat for more than one.
+    #[arg(long, value_name = "NAME")]
+    exclude: Vec<String>,
     /// Print only the parts that match, each on its own line.
     #[arg(short = 'o', long, conflicts_with_all = ["invert_match", "count"])]
     only_matching: bool,
@@ -794,6 +797,7 @@ fn open_records<R>(
 fn walk(
     path: &Path,
     hidden: bool,
+    exclude: &[String],
     visit: &mut impl FnMut(&Path, Option<u64>) -> io::Result<bool>,
 ) -> io::Result<bool> {
     if path == Path::new("-") {
@@ -809,10 +813,12 @@ fn walk(
     let mut children = fs::read_dir(path)?.collect::<Result<Vec<_>, _>>()?;
     children.sort_unstable_by_key(|entry| entry.file_name());
     for child in children {
-        if !hidden && child.file_name().to_string_lossy().starts_with('.') {
+        let name = child.file_name();
+        let name = name.to_string_lossy();
+        if !hidden && name.starts_with('.') || exclude.iter().any(|skip| *skip == name) {
             continue;
         }
-        if !walk(&child.path(), hidden, visit)? {
+        if !walk(&child.path(), hidden, exclude, visit)? {
             return Ok(false);
         }
     }
@@ -901,6 +907,7 @@ impl Grep {
             with_filename: false,
             no_filename: false,
             hidden: false,
+            exclude: Vec::new(),
             only_matching: false,
             files_with_matches: false,
             after_context: None,
@@ -1016,7 +1023,7 @@ impl Grep {
             || (after + before > 0 && !self.count && !self.quiet);
         let mut separate = false;
         for path in paths {
-            let result = walk(&path, self.hidden, &mut |file, size| {
+            let result = walk(&path, self.hidden, &self.exclude, &mut |file, size| {
                 if special {
                     selected |= open_records(file, &stdin, |reader: &mut dyn BufRead| {
                         self.special(

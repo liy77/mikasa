@@ -22,6 +22,10 @@ pub fn dispatch(
     args: &[Value],
     span: Span,
 ) -> Option<Result<Value, RuntimeError>> {
+    // The lean runtime carries none of these: no JSON, HTTP, TLS or codecs.
+    if cfg!(feature = "lean") {
+        return None;
+    }
     let r = match module {
         "crypto" => crypto(name, args, span),
         "json" => {

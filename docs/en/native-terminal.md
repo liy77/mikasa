@@ -206,3 +206,7 @@ redirected streams receive no ANSI escapes.
 `read_key` reports Ctrl+A..Ctrl+Z as 1..26 (Ctrl+C is -6).
 `Key` also names home, end, page_up, page_down and delete.
 While the mouse is enabled, `read_key` also reports F1..F24 as 0x110010+n and chords: a special key plus 0x200000 (Shift), 0x400000 (Alt), 0x800000 (Ctrl); Ctrl+Space is 0x800020, Ctrl+/ is 0x80002F Ctrl+Shift+letter is 0x200000+1..26 and Alt+letter is 0x400000 plus the lowercase letter.
+
+## Reusing drawn rows
+
+Inside a frame, `term.reuse(key)` appends what was drawn under `key` before and returns `1`; otherwise it returns `0`, and `term.keep()` remembers what is drawn next. The key must name everything that changes the bytes, including the position.

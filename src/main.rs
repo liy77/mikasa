@@ -373,6 +373,8 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("max-bytes").long("max-bytes").value_name("BYTES").value_parser(clap::value_parser!(u64).range(1..)).help("Refuse native executable exceeding this size"))
             .arg(Arg::new("gui").long("gui").action(clap::ArgAction::SetTrue)
                 .help("Build a Windows GUI executable without a console"))
+            .arg(Arg::new("shared-runtime").long("shared-runtime").action(clap::ArgAction::SetTrue)
+                .help("Build a small launcher with the compiled program; the runtime is one file beside it (dynamic programs)"))
             .args(native_grants::build_flags())
             .arg(Arg::new("locked").long("locked").action(clap::ArgAction::SetTrue).help("Verify native source lock"))
             .arg(Arg::new("lockfile").long("lockfile").requires("locked").value_name("FILE").value_parser(clap::value_parser!(path::PathBuf)))
@@ -2135,18 +2137,62 @@ fn compiler_main(matches: clap::ArgMatches) {
                 && !trusted
                 && dynamic_mode == astra_vm::native_cli::dynamic::Mode::Auto)
         {
-            astra_vm::native_cli::dynamic::build(
-                &input,
-                chosen,
-                native_target,
-                Some(&configured_dir),
-                limit,
-                astra_vm::native_cli::dynamic::Options {
-                    mode: dynamic_mode,
-                    services: build_services,
-                    gui,
+            let shared = sub.get_flag("shared-runtime");
+            if shared {
+                astra_vm::interp::compiled::share_runtime();
+            }
+            let root = project.root().unwrap_or(&project.cwd).to_path_buf();
+            let extra: Vec<path::PathBuf> = ["mikasa.toml", "properties.kson", "mikasa.lock"]
+                .iter()
+                .map(|name| root.join(name))
+                .collect();
+            let options = format!(
+                "{}|{}|{native_target:?}|{limit:?}|{}{build_services}{gui}{shared}",
+                input.display(),
+                output.display(),
+                match dynamic_mode {
+                    astra_vm::native_cli::dynamic::Mode::Dynamic => 'd',
+                    astra_vm::native_cli::dynamic::Mode::Strict => 's',
+                    astra_vm::native_cli::dynamic::Mode::Auto => 'a',
+                },
+            );
+            fs::create_dir_all(output.parent().unwrap_or(path::Path::new(".")))
+                .unwrap_or_else(|error| fail(error));
+            astra_vm::build_cache::build(
+                &root.join(".mikasa/build-cache"),
+                &options,
+                &extra,
+                &output,
+                || {
+                    astra_vm::native_cli::dynamic::build(
+                        &input,
+                        chosen,
+                        native_target,
+                        Some(&configured_dir),
+                        limit,
+                        astra_vm::native_cli::dynamic::Options {
+                            mode: dynamic_mode,
+                            services: build_services,
+                            gui,
+                        },
+                    )
                 },
             )
+            .and_then(|(built, reused)| {
+                if reused {
+                    println!("unchanged: reused the previous build");
+                }
+                if shared {
+                    let (name, bytes) = astra_vm::interp::compiled::shared_runtime()?;
+                    let runtime = built.with_file_name(name);
+                    // The name carries the contents, so an existing file is the same one.
+                    if !runtime.is_file() {
+                        fs::write(&runtime, bytes)
+                            .map_err(|e| format!("{}: {e}", runtime.display()))?;
+                    }
+                }
+                Ok(built)
+            })
         } else {
             astra_vm::native_cli::build_with_size_limit(
                 &input,

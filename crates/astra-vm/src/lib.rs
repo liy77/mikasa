@@ -13,6 +13,7 @@ mod system_permissions;
 mod system_platform;
 /// File extensions shared with the rest of the toolchain.
 pub use mikasa_syntax::ext as source_ext;
+pub mod build_cache;
 pub mod env;
 pub mod error;
 mod generics;
@@ -20,6 +21,7 @@ pub mod guarded_http;
 pub mod hosted_file;
 pub mod hosted_json;
 pub mod hosted_native_services;
+#[cfg(feature = "crypto")]
 pub mod hosted_pqc;
 pub mod interp;
 pub mod intrinsics;
@@ -43,7 +45,9 @@ mod owned_artifact;
 pub mod packaged;
 mod portable_host;
 #[cfg(feature = "jit")]
+#[cfg(feature = "crypto")]
 pub mod pqc_jit;
+#[cfg(feature = "crypto")]
 mod pqc_profile;
 pub mod project_config;
 pub mod reflect;
@@ -56,6 +60,7 @@ mod stdin_peek;
 pub mod stdlib;
 mod stdlib_data;
 pub mod stdlib_ext;
+#[cfg_attr(not(feature = "crypto"), path = "stdlib_pqc_off.rs")]
 mod stdlib_pqc;
 mod stdlib_text_data;
 pub mod terminal;

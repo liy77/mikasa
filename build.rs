@@ -8,6 +8,7 @@ mod windows_stack;
 fn main() {
     println!("cargo:rerun-if-changed=build_support/windows_stack.rs");
     windows_stack::configure_windows_cli_stack();
+    delay_graphics_dlls();
     // Force rerun when Cargo.toml changes.
     println!("cargo:rerun-if-changed=Cargo.toml");
 
@@ -49,6 +50,27 @@ fn main() {
             dest_cargo, e
         );
     }
+}
+
+/// Graphics DLLs are loaded on first use: `grep`, `fd` and every other command
+/// that never draws would otherwise pay for them on each start.
+fn delay_graphics_dlls() {
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc") {
+        return;
+    }
+    for dll in [
+        "opengl32",
+        "d3dcompiler_47",
+        "gdi32",
+        "user32",
+        "pdh",
+        "powrprof",
+        "iphlpapi",
+        "crypt32",
+    ] {
+        println!("cargo:rustc-link-arg-bins=/DELAYLOAD:{dll}.dll");
+    }
+    println!("cargo:rustc-link-arg-bins=delayimp.lib");
 }
 
 /// Returns the short git commit hash (7 chars), or `"unknown"` if git is unavailable.

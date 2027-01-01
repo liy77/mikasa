@@ -779,9 +779,17 @@ impl Interpreter {
     /// Instantiates an in-memory wasm module (e.g. one embedded in a `.loy`) and
     /// registers its exports under `names`.
     pub fn register_wasm_bytes(&mut self, names: &[String], wasm: &[u8]) -> Result<(), String> {
-        let rt = crate::wasm::WasmRuntime::from_wasm(wasm)?;
-        self.register_wasm(names, Rc::new(RefCell::new(rt)));
-        Ok(())
+        #[cfg(feature = "lean")]
+        {
+            let _ = (names, wasm);
+            Err("this runtime does not run WASM modules".into())
+        }
+        #[cfg(not(feature = "lean"))]
+        {
+            let rt = crate::wasm::WasmRuntime::from_wasm(wasm)?;
+            self.register_wasm(names, Rc::new(RefCell::new(rt)));
+            Ok(())
+        }
     }
 
     /// Marshals args into the wasm ABI, calls the export, and lifts the result
@@ -793,6 +801,14 @@ impl Interpreter {
         args: Vec<Value>,
         span: mikasa_syntax::ast::Span,
     ) -> Result<Value, RuntimeError> {
+        #[cfg(feature = "lean")]
+        if cfg!(feature = "lean") {
+            let _ = (rt, name, args);
+            return Err(RuntimeError::new(
+                "this runtime does not run WASM modules",
+                span,
+            ));
+        }
         use crate::wasm::{WasmArg, WasmRet};
         let mut wa = Vec::with_capacity(args.len());
         for a in &args {
@@ -2173,6 +2189,7 @@ impl Interpreter {
                 // Imported stdlib function?
                 if let Some(module) = self.imports.get(name).cloned() {
                     let normalized = module.trim_matches(['\'', '"']);
+                    #[cfg(not(feature = "lean"))]
                     if normalized == "http_guarded" {
                         return crate::guarded_http::call(
                             self.guarded_http.as_ref().and_then(Option::as_ref),
@@ -2181,6 +2198,7 @@ impl Interpreter {
                             span,
                         );
                     }
+                    #[cfg(not(feature = "lean"))]
                     if self.guarded_http.is_some()
                         && !crate::guarded_http::builtin_allowed(normalized, name)
                     {

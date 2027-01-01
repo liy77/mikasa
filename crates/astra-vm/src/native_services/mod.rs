@@ -13,6 +13,7 @@ mod c_ffi;
 mod compression;
 mod container;
 mod cpu;
+#[cfg(feature = "crypto")]
 mod data;
 #[allow(dead_code)]
 mod effect {
@@ -200,6 +201,9 @@ impl ServiceState {
 
     /// Takes a blocking network call out of the shared state, so that it can wait elsewhere.
     pub(crate) fn detach(&mut self, op: i64, args: [i64; 4], bank: &[u8]) -> Option<Detached> {
+        if cfg!(feature = "lean") {
+            return None;
+        }
         let bank = &bank[..self.bank_extent()];
         match op {
             1466..=1469 => self.c.take(op, args).map(Detached::C),
@@ -239,6 +243,38 @@ impl ServiceState {
     pub(crate) fn disable_cpu_affinity(&mut self) {
         self.cpu.disable_affinity();
     }
+    /// The runtime tailored to programs that use only @std, @fs, @terminal,
+    /// paths and the pure helpers: every other service is left out of the binary.
+    #[cfg(feature = "lean")]
+    pub(crate) fn invoke(
+        &mut self,
+        op: i64,
+        args: [i64; 4],
+        bank: &mut [u8],
+    ) -> Result<i64, String> {
+        if bank.len() != BANK_SIZE {
+            return Err("native services: invalid bank size".into());
+        }
+        if (750..=759).contains(&op) {
+            return self.buffers.invoke(op, args, bank);
+        }
+        let bank = &mut bank[..self.bank_extent()];
+        match op {
+            200..=299 => self.io.invoke(op, args, bank),
+            736..=744 => Ok(path::invoke(op, args, bank)),
+            1250..=1261 => Ok(path::pathbuf_invoke(&mut self.paths, op, args, bank)),
+            700..=735 | 745..=749 | 1400..=1431 | 1433..=1436 => self.system.invoke(op, args, bank),
+            850..=879 => math::invoke(op, args, bank),
+            960..=989 => self.tasks.invoke(op, args, bank),
+            1080..=1099 => process::process(&mut self.process, op, args, bank),
+            1100..=1109 | 1240..=1247 => process::terminal(op, args, bank),
+            _ => Err(format!(
+                "native services: operation {op} is not in this runtime"
+            )),
+        }
+    }
+
+    #[cfg(not(feature = "lean"))]
     pub(crate) fn invoke(
         &mut self,
         op: i64,
@@ -265,6 +301,7 @@ impl ServiceState {
             200..=299 => self.io.invoke(op, args, bank),
             300..=399 => self.mqtt.invoke(op, args, bank),
             400..=499 => self.quic.invoke(op, args, bank),
+            #[cfg(feature = "crypto")]
             500..=599 => data::invoke(op, args, bank),
             600..=699 => self.tls.invoke(op, args, bank),
             736..=744 => Ok(path::invoke(op, args, bank)),
@@ -358,7 +395,7 @@ impl ServiceState {
             1040..=1059 | 1450..=1469 => self.c.invoke(op, args, bank),
             1060..=1070 => self.js.invoke(op, args, bank),
             1080..=1099 => process::process(&mut self.process, op, args, bank),
-            1100..=1109 | 1240..=1246 => process::terminal(op, args, bank),
+            1100..=1109 | 1240..=1247 => process::terminal(op, args, bank),
             1110..=1117 => ai::invoke(&self.ai, op, args, bank),
             1140..=1146 => self.schema.invoke(op, args, bank),
             1147 => Ok(effect::effect_now()),

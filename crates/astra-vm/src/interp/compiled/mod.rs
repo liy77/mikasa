@@ -8,7 +8,7 @@ mod compile;
 mod package;
 
 pub(crate) use package::hosted_executable;
-pub use package::{run_packed, supported};
+pub use package::{run_packed, share_runtime, shared_runtime, supported};
 
 use super::{check_phantom_assignment, phantom_type, type_label, type_matches};
 use super::{FuncDef, Interpreter, Outcome};

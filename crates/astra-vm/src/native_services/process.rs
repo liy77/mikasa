@@ -95,7 +95,17 @@ pub(super) fn terminal(op: i64, [a, b, c, d]: [i64; 4], bank: &[u8]) -> Result<i
             terminal::terminal_write(a, text(bank, b, c)?, d == 1)
         }
         1104 => {
-            let [fg, bg, flags] = words::<3>(bank, d)?;
+            // A negative word is the style itself; otherwise it is where it is.
+            let [fg, bg, flags] = if d < 0 {
+                let style = -(d + 1);
+                [
+                    (style >> 32) - 1,
+                    ((style >> 6) & 0x3ff_ffff) - 1,
+                    style & 63,
+                ]
+            } else {
+                words::<3>(bank, d)?
+            };
             terminal::terminal_styled(a, text(bank, b, c)?, fg, bg, flags)
         }
         1105 => {
@@ -106,6 +116,7 @@ pub(super) fn terminal(op: i64, [a, b, c, d]: [i64; 4], bank: &[u8]) -> Result<i
         1107 => terminal::terminal_cursor_to(a, b, c),
         1108 => terminal::terminal_cursor_move(a, b, c),
         1109 => terminal::terminal_flush(a),
+        1247 => terminal::reuse_row(a, text(bank, b, c)?),
         1240 => {
             let [fg, bg, flags] = words::<3>(bank, d)?;
             terminal::terminal_paint(a, text(bank, b, c)?, fg, bg, flags)

@@ -29,6 +29,9 @@ pub struct Fd {
     /// Include dot-prefixed entries.
     #[arg(short = 'H', long)]
     hidden: bool,
+    /// Skip files and directories with this name; repeat for more than one.
+    #[arg(long, value_name = "NAME")]
+    exclude: Vec<String>,
     /// Compare names using Unicode lowercase (ASCII folding for non-UTF-8 names).
     #[arg(short = 'i', long)]
     ignore_case: bool,
@@ -96,6 +99,7 @@ struct TreeWalk {
     pending_child: Option<PathBuf>,
     hidden: bool,
     max_depth: usize,
+    exclude: Vec<String>,
 }
 
 impl TreeWalk {
@@ -106,6 +110,7 @@ impl TreeWalk {
             pending_child: None,
             hidden,
             max_depth,
+            exclude: Vec::new(),
         }
     }
 
@@ -157,6 +162,12 @@ impl Iterator for TreeWalk {
                     Ok(entry) => {
                         if !self.hidden && entry.file_name().as_encoded_bytes().starts_with(b".") {
                             continue;
+                        }
+                        if !self.exclude.is_empty() {
+                            let name = entry.file_name();
+                            if self.exclude.iter().any(|skip| name == skip.as_str()) {
+                                continue;
+                            }
                         }
                         return Some(self.visit_child(entry, depth));
                     }
@@ -253,7 +264,9 @@ impl Fd {
     fn write(self, out: &mut impl Write) -> io::Result<()> {
         let folded = self.ignore_case.then(|| self.pattern.to_lowercase());
         for root in self.paths {
-            for entry in TreeWalk::new(root, self.hidden, self.max_depth.unwrap_or(usize::MAX)) {
+            let mut walk = TreeWalk::new(root, self.hidden, self.max_depth.unwrap_or(usize::MAX));
+            walk.exclude = self.exclude.clone();
+            for entry in walk {
                 let TreeNode {
                     path, kind, depth, ..
                 } = entry?;

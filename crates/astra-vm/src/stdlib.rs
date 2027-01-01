@@ -36,6 +36,7 @@ pub fn dispatch(
     args: &[Value],
     span: Span,
 ) -> Option<Result<Value, RuntimeError>> {
+    #[cfg(not(feature = "lean"))]
     if crate::stdlib_pqc::is_module(module) {
         return Some(crate::stdlib_pqc::dispatch(name, args, span));
     }
@@ -55,10 +56,14 @@ pub fn dispatch(
     }
     let r = match module {
         "fs" => fs(name, args, span),
-        "kv" => kv::dispatch(name, args, span),
         "time" => time(name, args, span),
+        #[cfg(not(feature = "lean"))]
+        "kv" => kv::dispatch(name, args, span),
+        #[cfg(not(feature = "lean"))]
         "url" => url(name, args, span),
+        #[cfg(not(feature = "lean"))]
         "net" => net(name, args, span),
+        #[cfg(not(feature = "lean"))]
         "ws" => ws(name, args, span),
         _ => return None,
     };

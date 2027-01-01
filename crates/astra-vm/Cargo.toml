@@ -11,6 +11,10 @@ path = "src/bin/astra.rs"
 name = "mikasa-rt"
 path = "src/bin/mikasa_rt.rs"
 
+[[bin]]
+name = "mikasa-stub"
+path = "src/bin/mikasa_stub.rs"
+
 [lib]
 name = "astra_vm"
 path = "src/lib.rs"
@@ -44,7 +48,7 @@ quick-xml = "0.40.1"
 lson = { path = "../../lson-src" }
 sha2 = "0.10"
 hmac = "0.12"
-aws-lc-rs = { version = "=1.17.0", default-features = false, features = ["non-fips", "prebuilt-nasm", "unstable"] }
+aws-lc-rs = { version = "=1.17.0", default-features = false, features = ["non-fips", "prebuilt-nasm", "unstable"], optional = true }
 argon2 = "=0.5.3"
 zeroize = "=1.9.0"
 miniz_oxide = "=0.8.9"
@@ -81,7 +85,10 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Syste
 # The default build is complete. `cargo build -p astra-vm --no-default-features`
 # leaves out the optional services below; calling one of them then fails with
 # an error that names the missing feature.
-default = ["jit", "services"]
+default = ["jit", "services", "crypto"]
+# Signing, encryption and post-quantum primitives (aws-lc).
+crypto = ["dep:aws-lc-rs"]
+lean = []
 jit = ["dep:wasmtime", "dep:wasm-encoder"]
 services = ["gpu", "image", "pdf", "db", "quic"]
 # @gpu compute and rendering through wgpu.

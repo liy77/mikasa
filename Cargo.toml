@@ -31,7 +31,7 @@ path = "src/main.rs"
 [dependencies]
 mikasa-syntax = { path = "crates/mikasa-syntax" }
 mikasa-parser = { path = "crates/mikasa-parser" }
-astra-vm = { path = "crates/astra-vm", default-features = false }
+astra-vm = { path = "crates/astra-vm", default-features = false, features = ["crypto"] }
 mikasa-managed = { path = "crates/mikasa-managed", default-features = false }
 mui-syntax = { path = "crates/mui-syntax" }
 mui-codegen = { path = "crates/mui-codegen" }
