@@ -1122,10 +1122,7 @@ mod library_tests {
                 .unwrap()
                 .to_owned();
             if !seen.insert(lib.clone())
-                || matches!(
-                    lib.as_str(),
-                    "csv" | "zlib" | "http_guarded" | "pqc" | "reflect" | "asm"
-                )
+                || matches!(lib.as_str(), "http_guarded" | "pqc" | "reflect" | "asm")
             {
                 continue;
             }

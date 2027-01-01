@@ -330,6 +330,14 @@ pub fn lookup(name: &str) -> Option<Builtin> {
             }
             NULL
         },
+        "native_argc" => |_| int(program_args().len() as i64),
+        "native_arg_load" => |a| int(arg_load(n(a, 0), n(a, 1), n(a, 2))),
+        "native_open_arg" => |a| { open_arg(n(a, 0)); NULL },
+        "native_read" => |a| int(blocking(|| read_input(n(a, 0), n(a, 1)))),
+        "native_write" => |a| { write_output(n(a, 0), n(a, 1)); NULL },
+        "native_exit" => |a| std::process::exit(n(a, 0) as i32),
+        "native_base64_pairs" => |a| { base64_pairs(n(a, 0), n(a, 1), n(a, 2), n(a, 3)); NULL },
+        "native_base64_unpairs" => |a| int(base64_unpairs(n(a, 0), n(a, 1), n(a, 2), n(a, 3))),
         "native_byte_get" => |a| int(host().get(n(a, 0)).unwrap_or_else(|e| fail(e))),
         "native_byte_set" => |a| { host().set(n(a, 0), n(a, 1)).unwrap_or_else(|e| fail(e)); NULL },
         "native_move" => |a| { host().copy(n(a, 0), n(a, 1), n(a, 2)).unwrap_or_else(|e| fail(e)); NULL },
@@ -383,6 +391,100 @@ fn program_args() -> Vec<String> {
     ARGS.get()
         .cloned()
         .unwrap_or_else(|| std::env::args().skip(1).collect())
+}
+
+/// The file chosen with `native_open_arg`; stdin when there is none.
+static INPUT: std::sync::Mutex<Option<std::fs::File>> = std::sync::Mutex::new(None);
+
+fn argument(index: i64) -> String {
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| program_args().get(i).cloned())
+        .unwrap_or_else(|| fail(format!("no argument {index}")))
+}
+
+fn bank(at: i64, len: i64) -> &'static mut [u8] {
+    host().bytes(at, len).unwrap_or_else(|e| fail(e))
+}
+
+fn arg_load(index: i64, at: i64, limit: i64) -> i64 {
+    let text = argument(index);
+    if text.len() as i64 > limit {
+        fail("the argument is longer than the limit");
+    }
+    bank(at, text.len() as i64).copy_from_slice(text.as_bytes());
+    text.len() as i64
+}
+
+fn open_arg(index: i64) {
+    let path = argument(index);
+    let file = std::fs::File::open(&path).unwrap_or_else(|e| fail(format!("{path}: {e}")));
+    *INPUT.lock().unwrap_or_else(|e| e.into_inner()) = Some(file);
+}
+
+fn read_input(at: i64, len: i64) -> i64 {
+    use std::io::Read;
+    let into = bank(at, len);
+    let read = match INPUT.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        Some(file) => file.read(into),
+        None => std::io::stdin().read(into),
+    };
+    match read {
+        Ok(n) => n as i64,
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => 0,
+        Err(e) => fail(format!("failed to read the input: {e}")),
+    }
+}
+
+fn write_output(at: i64, len: i64) {
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    if let Err(e) = out.write_all(bank(at, len)).and_then(|()| out.flush()) {
+        fail(format!("failed to write stdout: {e}"));
+    }
+}
+
+/// Encodes whole triplets through a table of 4096 two-byte entries.
+fn base64_pairs(from: i64, to: i64, len: i64, table: i64) {
+    let table = bank(table, 8192).to_vec();
+    let input = bank(from, len).to_vec();
+    let out = bank(to, len / 3 * 4);
+    for (t, o) in input
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(out.as_chunks_mut::<4>().0)
+    {
+        let v = usize::from(t[0]) << 16 | usize::from(t[1]) << 8 | usize::from(t[2]);
+        o[..2].copy_from_slice(&table[(v >> 12) * 2..][..2]);
+        o[2..].copy_from_slice(&table[(v & 0xfff) * 2..][..2]);
+    }
+}
+
+/// Decodes quartets until the table rejects one; returns the input bytes used.
+fn base64_unpairs(from: i64, to: i64, len: i64, table: i64) -> i64 {
+    let table = bank(table, 131072).to_vec();
+    let input = bank(from, len).to_vec();
+    let out = bank(to, len / 4 * 3);
+    let mut used = 0;
+    for (q, o) in input
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(out.as_chunks_mut::<3>().0)
+    {
+        let entry = |a: u8, b: u8| {
+            let at = (usize::from(a) | usize::from(b) << 8) * 2;
+            u32::from(u16::from_le_bytes([table[at], table[at + 1]]))
+        };
+        let (x, y) = (entry(q[0], q[1]), entry(q[2], q[3]));
+        if x > 4095 || y > 4095 {
+            break;
+        }
+        o.copy_from_slice(&(x << 12 | y).to_be_bytes()[1..]);
+        used += 4;
+    }
+    used
 }
 
 fn bytes_like(v: V) -> Vec<u8> {
