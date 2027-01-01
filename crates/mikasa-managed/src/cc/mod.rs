@@ -6,6 +6,7 @@ mod entry;
 #[cfg(not(feature = "scalar"))]
 mod gen;
 mod interop;
+pub use interop::ship as ship_libraries;
 #[cfg(not(feature = "scalar"))]
 mod kernel_code;
 pub(crate) mod llvm;

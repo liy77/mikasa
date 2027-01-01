@@ -131,6 +131,7 @@ pub fn drive(
         let at = pe + 24 + 68;
         packed[at..at + 2].copy_from_slice(&2u16.to_le_bytes());
     }
+    cc::ship_libraries(out)?;
     fs::write(out, packed).map_err(|e| format!("{}: {e}", out.display()))?;
     Ok(0)
 }
@@ -258,6 +259,7 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
             &format!("define i32 @main() {{\n  call void @{init}()\n"),
         );
     }
+    cc::ship_libraries(out)?;
     let module = out.with_extension("ll");
     fs::write(&module, ir).map_err(|e| format!("{}: {e}", module.display()))?;
     let clang = std::env::var_os("MIKASA_CLANG")

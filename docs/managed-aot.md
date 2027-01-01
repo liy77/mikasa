@@ -103,6 +103,8 @@ Mikasa Native also runs this example, within the limits in [AOT coverage](en/aot
 
 The same compiler is `mikasa build --backend llvm` and `mikasa run --backend llvm` (or `backend = "llvm"` in the project configuration). It needs clang and the runtime static library, taken from `MIKASA_RT_LIB` or from beside `mikasa`; without them it stops with an error and does not fall back to another backend.
 
+A program with Rust imports is built with their libraries (`mika_bridge_*`, or the adapter) copied beside the executable. Ship them together.
+
 The runtime library must be built from the same sources as `mikasa-managed`; a different one does not link.
 
 | Variable | Use |

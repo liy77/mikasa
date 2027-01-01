@@ -171,7 +171,22 @@ impl CRegistry {
         if !path.is_absolute() {
             return Err("C: an explicit absolute trusted library path is required".into());
         }
-        let path = path
+        // A library built for a Rust import travels beside the executable.
+        let beside = path
+            .to_string_lossy()
+            .contains("/mikasa-interop/")
+            .then(|| {
+                std::env::current_exe()
+                    .ok()?
+                    .parent()?
+                    .join(path.file_name()?)
+                    .into()
+            })
+            .flatten()
+            .filter(|p: &std::path::PathBuf| p.is_file());
+        let path = beside
+            .as_deref()
+            .unwrap_or(path)
             .canonicalize()
             .map_err(|err| format!("C: library path unavailable: {err}"))?;
         if !path.is_file() {

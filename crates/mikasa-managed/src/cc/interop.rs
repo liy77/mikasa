@@ -6,6 +6,24 @@
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Mutex;
+
+/// The libraries built for the program being compiled.
+static BUILT: Mutex<Vec<PathBuf>> = Mutex::new(Vec::new());
+
+/// Puts the libraries of the last compilation beside `out`, where the program looks first.
+pub fn ship(out: &Path) -> Result<(), String> {
+    let mut built = BUILT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    for library in built.drain(..) {
+        if let Some(name) = library.file_name() {
+            let to = out.with_file_name(name);
+            std::fs::copy(&library, &to).map_err(|e| format!("{}: {e}", to.display()))?;
+        }
+    }
+    Ok(())
+}
 
 enum Source {
     /// One `.rs` file.
@@ -215,6 +233,10 @@ pub fn module(dir: &Path, raw: &str) -> Result<Option<PathBuf>, String> {
         ));
     }
     let dll = build(&manifest, &cache.join("target"), &built)?;
+    BUILT
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .push(dll.clone());
     let mut text = format!(
         "import {{ CLibrary }} from @c\n\n__mika_lib = CLibrary::open_trusted(\"{}\")\n",
         slash(&dll)
