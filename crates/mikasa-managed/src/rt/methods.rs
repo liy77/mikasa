@@ -721,9 +721,9 @@ fn record_hash(v: V, seed: u32) -> u32 {
         FALSE => 0,
         _ => want_int(v),
     };
-    lane.to_le_bytes().iter().fold(seed, |h, b| {
-        (h ^ u32::from(*b)).wrapping_mul(16_777_619)
-    })
+    lane.to_le_bytes()
+        .iter()
+        .fold(seed, |h, b| (h ^ u32::from(*b)).wrapping_mul(16_777_619))
 }
 
 fn list_method(v: V, name: &str, args: &[V]) -> Option<V> {

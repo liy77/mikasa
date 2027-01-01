@@ -19,7 +19,7 @@ scalar = []
 lean = ["astra-vm/lean"]
 # Each service can be linked alone, so that a program carries only what it imports.
 services = ["astra-vm/services", "crypto", "gpu", "image", "pdf", "db", "quic"]
-crypto = ["astra-vm/crypto"]
+crypto = ["astra-vm/crypto", "dep:aws-lc-rs", "dep:zeroize"]
 gpu = ["astra-vm/gpu"]
 image = ["astra-vm/image"]
 pdf = ["astra-vm/pdf"]
@@ -29,6 +29,8 @@ quic = ["astra-vm/quic"]
 [dependencies]
 mikasa-syntax = { path = "../mikasa-syntax" }
 astra-vm = { path = "../astra-vm", default-features = false }
+aws-lc-rs = { version = "=1.17.0", default-features = false, features = ["non-fips", "prebuilt-nasm", "unstable"], optional = true }
+zeroize = { version = "=1.9.0", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 regex = "1.12.3"

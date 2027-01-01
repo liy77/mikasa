@@ -60,11 +60,6 @@ pub fn sources(module: &str) -> Vec<Source> {
         "fd" => out.extend(file("fd.mika", &[])),
         "du" => out.extend(file("du.mika", &[])),
         "jq" => out.extend(file("jq.mika", &[])),
-        "asm" => out.push(Source {
-            label: "asm.mika",
-            source: portable_std::ASM_ENCODERS,
-            exports: portable_std::module("asm").map_or(&[], |l| l.exports),
-        }),
         other => {
             if let Some(l) = portable_std::module(other) {
                 out.push(Source {

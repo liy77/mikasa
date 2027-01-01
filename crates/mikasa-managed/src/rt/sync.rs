@@ -472,7 +472,7 @@ impl Drop for Guard {
     }
 }
 
-fn native_of<'a, T: 'static>(v: V) -> Option<&'a mut T> {
+pub(super) fn native_of<'a, T: 'static>(v: V) -> Option<&'a mut T> {
     if !is_ptr(v) {
         return None;
     }
