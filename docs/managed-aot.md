@@ -95,3 +95,19 @@ func main() {
 See the [runnable example](../examples/native/managed.mika).
 
 Mikasa Native also runs this example, within the limits in [AOT coverage](en/aot-stdlib-coverage.md).
+
+## Building through LLVM
+
+`mikasa-managed build-llvm app.mika app.exe` lowers the same program to LLVM IR and links it with the runtime as a static library, so the executable carries no compiler. It is experimental and Windows x64 only; see [requirements](../REQUIREMENTS.md).
+
+| Variable | Use |
+| --- | --- |
+| `MIKASA_RT_LIB` | The runtime static library. Defaults to `mikasa_managed.lib` next to `mikasa-managed`. |
+| `MIKASA_CLANG` | The `clang` to use. |
+| `MIKASA_LINK_ARGS` | Further linker arguments, separated by `;`. |
+| `MIKASA_RT_INIT` | A function of the runtime library to call first, used by UI hosts. |
+| `MIKASA_KEEP_IR` | Keeps the `.ll` file next to the output. |
+
+Each optional service is a feature of the runtime library (`gpu`, `image`, `pdf`, `db`, `quic`), so a program links only what it imports. Calling a service the library was built without fails when the program runs. Do not use the `lean` feature for programs that call C or other host services.
+
+`#[kernel]` functions keep the machine code of the managed backend; LLVM does not optimize them.

@@ -21,9 +21,13 @@ Mikasa is designed for concise native programs, automation and systems-oriented 
 
 Use the [native package manager](./docs/en/native-packages.md) to install pinned Mikasa source from GitHub, fetch Cargo crates into a shared cache, and call reviewed native ABI adapters from Astra AOT without using the Rust app backend.
 
+On Windows x64, programs with classes, closures, collections, threads and UI can also be built through **LLVM** with `mikasa-managed build-llvm` ([managed AOT](./docs/managed-aot.md#building-through-llvm), experimental).
+
 The toolchain is under active development. A supported program can run on multiple backends, but their language and library coverage is not identical. Unsupported native code reports an error rather than silently switching to Rust or the VM.
 
 ## Install
+
+See [REQUIREMENTS.md](./REQUIREMENTS.md) for what each part needs.
 
 With Git, curl, Rust/Cargo and your platform's build tools installed, download the SDK installer:
 
