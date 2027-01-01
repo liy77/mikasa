@@ -327,6 +327,10 @@ pub fn builtin(v: V, name: &str, args: &[V]) -> Option<V> {
     } else if is_ptr(v) {
         let x = match obj(v) {
             Obj::List(_) | Obj::Tuple(_) => list_method(v, name, args),
+            // What a derived `Hash` answers when the type has no `hash` of its own.
+            Obj::Record(..) if name == "hash" && args.is_empty() => {
+                Some(int(i64::from(record_hash(v, 2_166_136_261))))
+            }
             Obj::Map(_) => map_method(v, name, args),
             Obj::Set(_) => set_method(v, name, args),
             Obj::Bytes(_) => bytes_method(v, name, args),
@@ -703,6 +707,23 @@ impl Out {
     fn done(self) -> V {
         self.v
     }
+}
+
+/// FNV-1a over the little-endian bytes of every scalar field, as the other backends do.
+fn record_hash(v: V, seed: u32) -> u32 {
+    if is_ptr(v) {
+        if let Obj::Record(_, fields) = obj(v) {
+            return fields.iter().fold(seed, |h, f| record_hash(*f, h));
+        }
+    }
+    let lane = match v {
+        TRUE => 1,
+        FALSE => 0,
+        _ => want_int(v),
+    };
+    lane.to_le_bytes().iter().fold(seed, |h, b| {
+        (h ^ u32::from(*b)).wrapping_mul(16_777_619)
+    })
 }
 
 fn list_method(v: V, name: &str, args: &[V]) -> Option<V> {

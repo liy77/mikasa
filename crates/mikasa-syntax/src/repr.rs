@@ -525,6 +525,15 @@ pub fn expand_astra(program: &mut Program) -> Result<(), ProgramError> {
     Ok(())
 }
 
+/// The methods of every represented type, as source to append to the program.
+pub fn method_source(program: &Program) -> Result<String, ProgramError> {
+    let mut out = String::new();
+    for req in requests(&program.source)? {
+        out.push_str(&layout(&req, program)?.methods());
+    }
+    Ok(out)
+}
+
 /// For the Rust backend, leave the actual representation attribute on the
 /// emitted type. The portable methods are available for the same supported
 /// x86-64 scalar records; Rust-only representations rely on rustc.

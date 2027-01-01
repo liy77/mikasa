@@ -168,7 +168,16 @@ fn parse_source(path: &Path, raw: &str, backend: &str) -> Res<Module> {
     let classes =
         mikasa_syntax::inheritance::lower_source(&wrappers.source).map_err(|e| err(&e.message))?;
     let src = prep::prepare(&classes.source, dir).map_err(|e| err(&e))?;
-    let p = mikasa_syntax::program::parse_managed_program(&src);
+    let mut src = src;
+    let mut p = mikasa_syntax::program::parse_managed_program(&src);
+    if p.errors.is_empty() && mikasa_syntax::repr::has_explicit(raw) {
+        // Preparation drops attributes, so the layouts are read from the source as written.
+        let mut written = mikasa_syntax::program::parse_managed_program(&classes.source);
+        written.source = classes.source.to_string();
+        let methods = mikasa_syntax::repr::method_source(&written).map_err(|e| err(&e.message))?;
+        src.push_str(&prep::prepare(&methods, dir).map_err(|e| err(&e))?);
+        p = mikasa_syntax::program::parse_managed_program(&src);
+    }
     if let Some(e) = p.errors.first() {
         return Err(format!(
             "{}: {}",
