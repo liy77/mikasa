@@ -389,6 +389,10 @@ pub(crate) fn source_text<'a>(
         Cow::Owned(out) => Cow::Owned(out),
         Cow::Borrowed(_) => selected,
     };
+    let expanded = match super::refinements::lower(&expanded) {
+        Cow::Borrowed(_) => expanded,
+        Cow::Owned(text) => Cow::Owned(text),
+    };
     // Lower after textual imports so a linked project gets one implicit
     // @c import and duplicate declarations are checked across included files.
     let expanded = match mikasa_syntax::link::lower_source(&expanded)
@@ -516,7 +520,8 @@ fn validate_local_visibility(
         else {
             continue;
         };
-        if matches!(kind, ImportKind::File) {
+        // `@name` is a built-in library, never a sibling file of that name.
+        if matches!(kind, ImportKind::File) || source.contains(&format!("@{spelling}")) {
             continue;
         }
         let Some(path) = visibility_source(importer, &spelling) else {

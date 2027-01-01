@@ -163,7 +163,7 @@ fn split_guard_binding(head: &str) -> (String, String) {
     (head.trim().to_string(), String::new())
 }
 
-const RUST_MACROS: [(&str, &str); 1] = [("println", "println!")];
+const RUST_MACROS: [(&str, &str); 2] = [("println", "println!"), ("print", "print!")];
 
 #[derive(Debug)]
 pub enum AppendMode {
@@ -1876,6 +1876,20 @@ impl Parser {
             if self.peek_kind() == Some(TokenKind::ParenthesesStart) {
                 self.append("dbg!", AppendMode::Append);
                 return Consumed::consume(1);
+            }
+        }
+
+        // `return "text"` from a `string` function needs an owned value.
+        if token_value == "return" && self.result.return_type == "String" {
+            let literal = self.peek().map(|next| next.value.clone());
+            let ends = self.select(self.current + 2).is_none_or(|after| {
+                after.kind == TokenKind::Newline || matches!(after.value.as_str(), ";" | "}")
+            });
+            if let Some(literal) =
+                literal.filter(|text| ends && text.starts_with('"') && !text.contains("${"))
+            {
+                self.append(&format!("return {literal}.to_string()"), AppendMode::Append);
+                return Consumed::consume(2);
             }
         }
 
@@ -5934,6 +5948,7 @@ impl Parser {
                 | "native_pubsub"
                 | "native_events"
                 | "native_browser"
+                | "http_guarded"
         ) || portable_std::module(name).is_some()
             || shared_services::sources(name).is_some()
     }
@@ -6097,6 +6112,7 @@ impl Parser {
             portable_data::NAME => Some((portable_data::SOURCE, "")),
             "zlib_bytes" => Some(("", ZLIB_BYTES_NATIVE)),
             "pqc" => Some(("", PQC_NATIVE)),
+            "http_guarded" => Some(("", include_str!("../../../../std/http_guarded.rs"))),
             "time" => Some((&TIME_SOURCE, TIME_HOST)),
             "fs" => Some((FS_SOURCE, FS_PORTABLE)),
             "ws" => Some((WS_SOURCE, "")),

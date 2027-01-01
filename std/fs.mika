@@ -14,7 +14,7 @@
 //   fs::copy(src, dst)         -> bool
 //   fs::rename(src, dst)       -> bool
 //   fs::size(path)             -> i64 (bytes, -1 on error)
-//   fs::list(path)             -> newline-joined entry paths
+//   fs::list(path)             -> sorted entry names
 //   fs::read_lines(path)       -> the file (use .lines() / split on "\n")
 
 func String read(path: &str) {
@@ -65,10 +65,10 @@ func i64 size(path: &str) {
     return std::fs::metadata(path).map(|m| m.len() as i64).unwrap_or(-1)
 }
 
-func String list(path: &str) {
+func Names list(path: &str) {
     return match std::fs::read_dir(path) {
-        Ok(it) => { mut entries: Vec<String> = it.filter_map(|e| e.ok()).map(|e| e.path().display().to_string()).collect(); entries.sort(); entries.join("\n") },
-        Err(_) => String::new()
+        Ok(it) => { mut names: Vec<String> = it.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().into_owned()).collect(); names.sort(); Names(names) },
+        Err(_) => Names(Vec::new())
     }
 }
 

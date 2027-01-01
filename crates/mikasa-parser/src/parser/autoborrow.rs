@@ -168,6 +168,10 @@ fn collect_signatures(tokens: &[Token]) -> HashMap<String, FuncSig> {
         ("cstd::to_float", &[ParamMode::RefStr]),
         ("cstd::split", &[ParamMode::RefStr, ParamMode::RefStr]),
         ("cstd::join", &[ParamMode::OwnedOther, ParamMode::RefStr]),
+        ("mika::split", &[ParamMode::RefStr, ParamMode::RefStr]),
+        ("mika::join", &[ParamMode::OwnedOther, ParamMode::RefStr]),
+        ("mika::trim", &[ParamMode::RefStr]),
+        ("mika::to_int", &[ParamMode::RefStr]),
         ("fs::read", &[ParamMode::RefStr]),
         ("fs::write", &[ParamMode::RefStr, ParamMode::RefStr]),
         ("fs::append", &[ParamMode::RefStr, ParamMode::RefStr]),
@@ -197,6 +201,10 @@ fn collect_signatures(tokens: &[Token]) -> HashMap<String, FuncSig> {
         ("url::encode_component", &[ParamMode::RefStr]),
         ("url::decode", &[ParamMode::RefStr]),
         ("url::join", &[ParamMode::RefStr, ParamMode::RefStr]),
+        (
+            "http_guarded::get_text",
+            &[ParamMode::RefStr, ParamMode::Copy, ParamMode::Copy],
+        ),
     ];
     for (name, modes) in std_sigs {
         map.insert(

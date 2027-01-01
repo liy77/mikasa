@@ -3,6 +3,7 @@
 mod cargo_progress;
 pub mod configuration;
 mod manifest;
+mod refinements;
 mod target;
 
 pub(crate) use cargo_progress::cargo_with_spinner;
@@ -65,18 +66,22 @@ pub fn run_with_args(output: &path::Path, args: &[String]) -> i32 {
     if release {
         run_cmd.arg("--release");
     }
+    // The program runs where it was invoked, so relative paths mean the same as
+    // on the other backends; only Cargo is pointed at the generated manifest.
+    match std::env::current_dir() {
+        Ok(root) if root.is_absolute() && root.is_dir() => {
+            run_cmd.env("MIKASA_RUN_ROOT", &root);
+            run_cmd
+                .arg("--manifest-path")
+                .arg(root.join(&build_dir).join("Cargo.toml"));
+        }
+        _ => {
+            run_cmd.current_dir(&build_dir);
+        }
+    }
     if !args.is_empty() {
         run_cmd.arg("--").args(args);
     }
-    // Cargo launches the generated binary inside dist/rust. Preserve the
-    // invocation/project cwd for host-service libraries that resolve relative
-    // user paths without changing Cargo's own working-directory semantics.
-    if let Ok(root) = std::env::current_dir() {
-        if root.is_absolute() && root.is_dir() {
-            run_cmd.env("MIKASA_RUN_ROOT", root);
-        }
-    }
-    run_cmd.current_dir(&build_dir);
     run_cmd.stdin(std::process::Stdio::inherit());
     run_cmd.stdout(std::process::Stdio::inherit());
     run_cmd.stderr(std::process::Stdio::inherit());

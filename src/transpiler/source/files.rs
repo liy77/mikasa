@@ -42,8 +42,15 @@ pub fn compile(
     // dependency, so we drop it from the detected deps before generate_toml.
     let mut local_modules: Vec<String> = Vec::new();
 
-    for mut file in files {
-        file = file.replace(path::MAIN_SEPARATOR_STR, "/");
+    let mut files: Vec<String> = files
+        .into_iter()
+        .map(|f| f.replace(path::MAIN_SEPARATOR_STR, "/"))
+        .collect();
+    let mut next = 0;
+    while next < files.len() {
+        let file = files[next].clone();
+        let is_entry = single_file_entry && next == 0;
+        next += 1;
         if let Some(stem) = path::Path::new(&file).file_stem().and_then(|s| s.to_str()) {
             local_modules.push(stem.to_string());
         }
@@ -66,7 +73,7 @@ pub fn compile(
                 }
             };
             fs::create_dir_all(&src_root).unwrap();
-            let dest = if single_file_entry {
+            let dest = if is_entry {
                 format!("{src_root}main.rs")
             } else {
                 let module = rust_module_name(&file);
@@ -106,6 +113,13 @@ pub fn compile(
                 std::process::exit(1);
             }
         };
+        if single_file_entry {
+            for sibling in sibling_imports(&file, &c) {
+                if !files.contains(&sibling) {
+                    files.push(sibling);
+                }
+            }
+        }
 
         if let Some(root) = input_dir.as_ref() {
             if let Err(e) =
@@ -152,6 +166,16 @@ pub fn compile(
         }
         let mut result_code = parser.parse();
         result_code.push_str(&repr_methods);
+        // A bit cast every backend accepts without an import.
+        if result_code.contains("native_math_from_bits64(")
+            && !result_code.contains("native_math_from_bits64,")
+            && !result_code.contains("native_math_from_bits64}")
+            && !result_code.contains("fn native_math_from_bits64")
+        {
+            result_code.push_str(
+                "\nfn native_math_from_bits64(bits: i64) -> f64 { f64::from_bits(bits as u64) }\n",
+            );
+        }
         result_code = mikasa_syntax::visibility::enforce_rust_exports(&c, &result_code);
 
         // Collect detected dependencies
@@ -236,7 +260,7 @@ pub fn compile(
         // root so `engine/math/vec2.crs` becomes `src/math/vec2.rs` (and
         // `crate::math::vec2` resolves). Never concatenate absolute paths into
         // the output root.
-        let path = if single_file_entry {
+        let path = if is_entry {
             format!("{basepath}main.rs")
         } else if let Some(ref input_dir) = input_dir {
             let file_n = file.replace('\\', "/");
@@ -524,4 +548,35 @@ fn wire_nested_mikasa_modules(src_root: &str, written: &[String]) {
             );
         }
     }
+}
+
+/// Sibling files a lone entry file imports, so `run app.mika` compiles the same
+/// program the other backends load.
+fn sibling_imports(file: &str, source: &str) -> Vec<String> {
+    use mikasa_syntax::program::{self, ImportKind, Item};
+    let dir = path::Path::new(file)
+        .parent()
+        .unwrap_or_else(|| path::Path::new(""));
+    let mut found = Vec::new();
+    for item in program::parse_program(source).items {
+        let Item::Import { path, kind, .. } = item else {
+            continue;
+        };
+        let spelling = path.trim_matches(['"', '\'']);
+        if matches!(kind, ImportKind::File)
+            || spelling.contains("::")
+            || source.contains(&format!("@{spelling}"))
+        {
+            continue;
+        }
+        let spelling = spelling.strip_prefix("./").unwrap_or(spelling);
+        let candidate = ["", ".mika", ".rs", ".crs"]
+            .iter()
+            .map(|ext| dir.join(format!("{spelling}{ext}")))
+            .find(|p| p.is_file());
+        if let Some(found_file) = candidate.as_deref().and_then(path::Path::to_str) {
+            found.push(found_file.replace(path::MAIN_SEPARATOR_STR, "/"));
+        }
+    }
+    found
 }

@@ -287,6 +287,7 @@ impl Result {
     }
 
     pub fn append_to_main_function(&mut self, value: &str, space: bool) {
+        separate_negative(&mut self.main_function_code, value);
         self.main_function_code
             .push_str(&(value.to_owned() + (if space { " " } else { "" })));
     }
@@ -300,6 +301,7 @@ impl Result {
     }
 
     pub fn force_append(&mut self, value: &str, space: bool) {
+        separate_negative(&mut self.value, value);
         self.value
             .push_str(&(value.to_owned() + (if space { " " } else { "" })));
     }
@@ -609,5 +611,12 @@ impl Result {
         }
 
         Ok(formatted)
+    }
+}
+
+/// Rust reads `<-` as one token, so `< -5` keeps its space.
+fn separate_negative(out: &mut String, next: &str) {
+    if out.ends_with('<') && next.starts_with('-') {
+        out.push(' ');
     }
 }

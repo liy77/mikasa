@@ -159,3 +159,19 @@ impl Fs {
         Self::store_text(path, text, true)
     }
 }
+
+/// What `fs::list` returns: the names, printing as the other backends do.
+pub struct Names(pub Vec<String>);
+
+impl std::ops::Deref for Names {
+    type Target = Vec<String>;
+    fn deref(&self) -> &Vec<String> {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for Names {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "[{}]", self.0.join(", "))
+    }
+}
