@@ -13,12 +13,28 @@ What each part of Mikasa needs. · O que cada parte do Mikasa exige.
 
 ## Managed AOT through LLVM (`build-llvm`)
 
-Experimental. Windows x86-64 only. · Experimental, somente Windows x86-64.
+Experimental. · Experimental.
+
+| System · Sistema | State · Estado |
+| --- | --- |
+| Windows x86-64 | Supported · Suportado |
+| Linux x86-64 | In progress: many examples build and run, not all · Em andamento: muitos exemplos rodam, não todos |
+| macOS | Not supported yet · Ainda não suportado |
+
+Windows:
 
 - LLVM 18 or newer with `clang` and `lld-link`, found at
   `C:\Program Files\LLVM\bin\clang.exe`, on `PATH`, or named by `MIKASA_CLANG`
 - MSVC C++ Build Tools and the Windows SDK, for the system libraries
-- The runtime static library (`mikasa_managed.lib`), built once:
+
+Linux (tested on Ubuntu with clang 21):
+
+- `clang` on `PATH` or named by `MIKASA_CLANG`
+- GCC's linker and the C development files (`build-essential`)
+
+The runtime static library (`mikasa_managed.lib` on Windows,
+`libmikasa_managed.a` on Linux), built once from the same sources as
+`mikasa-managed`:
 
 ```sh
 cargo rustc --profile compact-sdk-cgu1 -p mikasa-managed --lib \

@@ -537,6 +537,12 @@ impl Compiler {
                         }
                     }
                     Item::Trait { .. } if self.is_bundled(m) => {}
+                    Item::InvariantStruct(spec) => {
+                        return Err(format!(
+                            "{}: type invariants are not available in the managed AOT profile",
+                            self.at(m, spec.span.start)
+                        ));
+                    }
                     Item::Impl { target, .. } if !target.contains(" for ") => {}
                     Item::Impl { span, .. } | Item::Trait { span, .. } => {
                         return Err(format!(

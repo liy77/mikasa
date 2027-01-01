@@ -99,7 +99,7 @@ Mikasa Native also runs this example, within the limits in [AOT coverage](en/aot
 
 ## Building through LLVM
 
-`mikasa-managed build-llvm app.mika app.exe` lowers the same program to LLVM IR and links it with the runtime as a static library, so the executable carries no compiler. It is experimental and Windows x64 only; see [requirements](../REQUIREMENTS.md).
+`mikasa-managed build-llvm app.mika app.exe` lowers the same program to LLVM IR and links it with the runtime as a static library, so the executable carries no compiler. It is experimental: Windows x64, and Linux x64 in progress; see [requirements](../REQUIREMENTS.md).
 
 The runtime library must be built from the same sources as `mikasa-managed`; a different one does not link. Linux x64 support is in progress.
 
