@@ -5,6 +5,7 @@ mod asm;
 mod entry;
 #[cfg(not(feature = "scalar"))]
 mod gen;
+mod interop;
 #[cfg(not(feature = "scalar"))]
 mod kernel_code;
 pub(crate) mod llvm;
@@ -180,7 +181,10 @@ fn parse_source(path: &Path, raw: &str, backend: &str) -> Res<Module> {
         mikasa_syntax::inheritance::lower_source(&wrappers.source).map_err(|e| err(&e.message))?;
     let tasks = aio::lower(&classes.source);
     let source = tasks.as_deref().unwrap_or(&classes.source);
-    let src = prep::prepare(source, dir).map_err(|e| err(&e))?;
+    // A registry crate is no built-in library: the adapter beside the file binds it.
+    let source = source.replace("from @cargo/", "from \"cargo:");
+    let source = interop::close_quotes(&source);
+    let src = prep::prepare(&source, dir).map_err(|e| err(&e))?;
     let mut src = src;
     let mut p = mikasa_syntax::program::parse_managed_program(&src);
     if p.errors.is_empty() && mikasa_syntax::repr::has_explicit(raw) {
@@ -314,7 +318,12 @@ impl Compiler {
             .to_owned();
         let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
         for (imp, at) in self.import_paths(i) {
-            let target = if let Some(lib) = imp.strip_prefix('@') {
+            let bare = imp.trim_matches('"').trim_matches('\'');
+            let rust =
+                interop::module(&dir, bare).map_err(|e| format!("{}: {e}", self.at(i, at)))?;
+            let target = if let Some(bridge) = rust {
+                Target::File(self.load(&bridge, seen)?)
+            } else if let Some(lib) = imp.strip_prefix('@') {
                 Target::Lib(lib.to_owned())
             } else {
                 let raw = imp.trim_matches('"').trim_matches('\'');
