@@ -42,6 +42,13 @@ pub fn cli() -> Result<i32, Box<dyn std::error::Error>> {
         [cmd, source, rest @ ..] => (cmd.to_string_lossy().into_owned(), source, rest),
         _ => return Err(usage.into()),
     };
+    if let ("build-llvm", [out]) = (cmd.as_str(), rest) {
+        let runtime = env::var_os("MIKASA_RT_LIB")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| exe.with_file_name("mikasa_managed.lib"));
+        build_llvm(Path::new(source), Path::new(out), &runtime)?;
+        return Ok(0);
+    }
     let (mode, output, program) = match (cmd.as_str(), rest) {
         ("test", []) => (Mode::Test, None, Vec::new()),
         ("run", rest) => (
@@ -94,4 +101,146 @@ pub fn drive(
     }
     fs::write(out, packed).map_err(|e| format!("{}: {e}", out.display()))?;
     Ok(0)
+}
+
+/// Where the running program keeps the address of the runtime context.
+pub(crate) static CONTEXT_SLOT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+/// Entry of a program compiled through LLVM: the generated `main` calls it.
+///
+/// # Safety
+/// Every pointer comes from the generated module that is linked with this runtime: `meta`
+/// holds `len` bytes, `funcs` holds `count` addresses relative to `base`, and `context`
+/// is the variable the generated code reads.
+#[no_mangle]
+pub unsafe extern "C" fn mikasa_linked_main(
+    meta: *const u8,
+    len: usize,
+    funcs: *const u32,
+    count: usize,
+    base: *const u8,
+    context: *mut usize,
+) -> i32 {
+    let bytes = std::slice::from_raw_parts(meta, len);
+    let table = std::slice::from_raw_parts(funcs, count);
+    let Ok(mut meta) = serde_json::from_slice::<abi::Meta>(bytes) else {
+        eprintln!("this program carries damaged metadata");
+        return 101;
+    };
+    let at = |i: u32| table[i as usize];
+    meta.entry = at(meta.entry);
+    for f in &mut meta.funcs {
+        f.0 = at(f.0);
+    }
+    for c in &mut meta.classes {
+        for m in &mut c.methods {
+            m.1 = at(m.1);
+        }
+    }
+    for k in &mut meta.consts {
+        if let abi::Const::Func(o) = k {
+            *o = at(*o);
+        }
+    }
+    CONTEXT_SLOT.store(context as usize, std::sync::atomic::Ordering::SeqCst);
+    rt::set_args(std::env::args().skip(1).collect());
+    rt::run_linked(base as usize, meta)
+}
+
+/// Libraries of Windows and of the C runtime that the runtime library calls.
+const SYSTEM_LIBS: &[&str] = &[
+    "kernel32",
+    "ntdll",
+    "userenv",
+    "ws2_32",
+    "dbghelp",
+    "advapi32",
+    "bcrypt",
+    "crypt32",
+    "ncrypt",
+    "secur32",
+    "user32",
+    "gdi32",
+    "ole32",
+    "oleaut32",
+    "shell32",
+    "psapi",
+    "iphlpapi",
+    "netapi32",
+    "powrprof",
+    "pdh",
+    "synchronization",
+    "runtimeobject",
+    "propsys",
+    "msvcrt",
+];
+
+/// Compiles `source` to LLVM IR and links it with the runtime library into `out`.
+pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), String> {
+    use std::fmt::Write;
+    let (mut ir, meta) = cc::compile_llvm(source, false).map_err(|e| e.to_string())?;
+    let meta = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
+    let mut text = String::with_capacity(meta.len() * 3);
+    for b in &meta {
+        let _ = write!(text, "\\{b:02X}");
+    }
+    let count = ir
+        .rsplit_once("@mikasa_funcs = constant [")
+        .and_then(|(_, rest)| rest.split_once(' '))
+        .map_or("0", |(n, _)| n)
+        .to_owned();
+    let _ = write!(
+        ir,
+        "@mikasa_meta = constant [{len} x i8] c\"{text}\"\n\
+         declare i32 @mikasa_linked_main(ptr, i64, ptr, i64, ptr, ptr)\n\
+         define i32 @main() {{\n\
+         \x20 %r = call i32 @mikasa_linked_main(ptr @mikasa_meta, i64 {len}, ptr @mikasa_funcs, i64 {count}, ptr @__ImageBase, ptr @mikasa_ctx)\n\
+         \x20 ret i32 %r\n\
+         }}\n",
+        len = meta.len()
+    );
+    // A runtime with a host, such as MocidaUI, names the function that registers it.
+    if let Ok(init) = std::env::var("MIKASA_RT_INIT") {
+        let _ = writeln!(ir, "declare void @{init}()");
+        ir = ir.replace(
+            "define i32 @main() {\n",
+            &format!("define i32 @main() {{\n  call void @{init}()\n"),
+        );
+    }
+    let module = out.with_extension("ll");
+    fs::write(&module, ir).map_err(|e| format!("{}: {e}", module.display()))?;
+    let clang = std::env::var_os("MIKASA_CLANG")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            let installed = Path::new(r"C:\Program Files\LLVM\bin\clang.exe");
+            if installed.is_file() {
+                installed.to_owned()
+            } else {
+                "clang".into()
+            }
+        });
+    let mut command = std::process::Command::new(&clang);
+    command
+        .arg(&module)
+        .arg(runtime)
+        .arg("-o")
+        .arg(out)
+        .args(["-O2", "-fuse-ld=lld", "-Wno-override-module"])
+        .args(["-Wl,/OPT:REF", "-Wl,/OPT:ICF"])
+        .args(SYSTEM_LIBS.iter().map(|l| format!("-l{l}")));
+    // Further linker arguments of the runtime library, separated by `;`.
+    if let Ok(more) = std::env::var("MIKASA_LINK_ARGS") {
+        command.args(more.split(';').filter(|a| !a.is_empty()));
+    }
+    let status = command
+        .status()
+        .map_err(|e| format!("cannot run {}: {e}", clang.display()))?;
+    if !status.success() {
+        return Err("clang could not build the program".into());
+    }
+    if std::env::var_os("MIKASA_KEEP_IR").is_none() {
+        let _ = fs::remove_file(module);
+    }
+    Ok(())
 }

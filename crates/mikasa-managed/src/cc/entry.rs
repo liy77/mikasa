@@ -11,6 +11,7 @@ fn invoke_zero(asm: &mut Asm, target: L) {
 pub(super) fn emit(c: &mut Compiler, root: usize, start: L, tests: bool) -> Res<()> {
     c.asm.bind(start);
     // 32 bytes of caller home space plus 8 for 16-byte call alignment.
+    c.asm.enter();
     c.asm.sub_imm(RSP, 40);
     if tests {
         let mut cases = Vec::new();

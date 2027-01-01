@@ -1464,6 +1464,11 @@ fn start_at(base: usize, meta: Meta) -> i32 {
             current_test: String::new(),
         });
     }
+    let slot = crate::CONTEXT_SLOT.load(std::sync::atomic::Ordering::SeqCst) as *mut usize;
+    if !slot.is_null() {
+        // SAFETY: the linked program passed the address of its own variable.
+        unsafe { *slot = ctx_ptr };
+    }
     let out = enter_with(base + entry as usize, ctx_ptr, 0, 0, 0);
     let r = rt();
     if r.meta.tests {

@@ -146,6 +146,8 @@ pub fn lookup(name: &str) -> Option<Builtin> {
         "todo" => |_| fail("not yet implemented"),
         "unimplemented" => |_| fail("not implemented"),
         "vec" => |a| arg(a, 0),
+        "min" => |a| { let (x, y) = (arg(a, 0), arg(a, 1)); if compare(y, x).is_lt() { y } else { x } },
+        "max" => |a| { let (x, y) = (arg(a, 0), arg(a, 1)); if compare(y, x).is_gt() { y } else { x } },
         "drop" => |a| { sync::release_guard(arg(a, 0)); NULL },
         "__json_object" => |a| {
             let mut m = Map::default();

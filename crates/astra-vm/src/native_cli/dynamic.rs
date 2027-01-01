@@ -282,7 +282,8 @@ pub fn build(
             Err(refused) if refused.contains("does not use the native service gateway") => {
                 verify(file, host, None)
             }
-            Err(refused) => Err(refused),
+            // A program with no services builds like any other.
+            Err(refused) => verify(file, host, None).map_err(|_| refused),
         }
     } else {
         verify(file, host, None)

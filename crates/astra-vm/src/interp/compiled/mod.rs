@@ -962,10 +962,20 @@ impl Interpreter {
             Op::Method(name, count, optional) => {
                 let m = self.machine();
                 let (recv, args) = (m.take(at), m.take_all(at + 1, *count));
-                if *optional && matches!(&recv, Value::Enum { variant, .. } if variant == "None") {
-                    Value::none()
-                } else {
-                    self.call_method(recv, name, args, span)?
+                match (*optional, recv) {
+                    (true, Value::Enum { variant, .. }) if variant == "None" => Value::none(),
+                    (
+                        true,
+                        Value::Enum {
+                            variant,
+                            mut payload,
+                            ..
+                        },
+                    ) if variant == "Some" => {
+                        let inner = payload.pop().unwrap_or(Value::Unit);
+                        crate::interp::chained(self.call_method(inner, name, args, span)?)
+                    }
+                    (_, recv) => self.call_method(recv, name, args, span)?,
                 }
             }
             Op::ReadLine(count, target, stdin) => {

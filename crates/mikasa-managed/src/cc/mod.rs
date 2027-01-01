@@ -6,6 +6,7 @@ mod entry;
 mod gen;
 #[cfg(not(feature = "scalar"))]
 mod kernel_code;
+mod llvm;
 mod prep;
 #[cfg(feature = "scalar")]
 mod scalar;
@@ -985,7 +986,21 @@ fn wrap_script(items: &mut Vec<Item>) {
 }
 
 pub fn compile(entry: &Path, tests: bool) -> Res<(Vec<u8>, Meta)> {
+    let (c, meta) = lower(entry, tests, false)?;
+    Ok((c.asm.finish(), meta))
+}
+
+/// The program as LLVM IR. Code offsets in the metadata index `@mikasa_funcs`.
+pub fn compile_llvm(entry: &Path, tests: bool) -> Res<(String, Meta)> {
+    let (c, meta) = lower(entry, tests, true)?;
+    let a = &c.asm;
+    let ir = llvm::emit(&a.ins, &a.frames, &a.table.borrow())?;
+    Ok((ir, meta))
+}
+
+fn lower(entry: &Path, tests: bool, llvm: bool) -> Res<(Compiler, Meta)> {
     let mut c = Compiler::new();
+    c.asm.llvm = llvm;
     let mut seen = HashMap::new();
     let root = c.load(entry, &mut seen)?;
     if !tests {
@@ -1044,7 +1059,8 @@ pub fn compile(entry: &Path, tests: bool) -> Res<(Vec<u8>, Meta)> {
         .filter(|f| c.asm.bound(f.label))
         .map(|f| (c.asm.at(f.label) as u32, f.name.clone()))
         .collect();
-    Ok((c.asm.finish(), c.meta))
+    let meta = std::mem::take(&mut c.meta);
+    Ok((c, meta))
 }
 
 #[cfg(all(test, not(feature = "scalar")))]

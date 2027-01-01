@@ -1793,11 +1793,20 @@ impl Interpreter {
                         } else {
                             self.eval_expr(base, env)?
                         };
-                        // `recv?.method()` on None → None.
+                        // `recv?.method()`: None stays, Some(x) gives Some(x.method()).
                         if *optional {
-                            if let Value::Enum { variant, .. } = &recv {
+                            if let Value::Enum {
+                                variant, payload, ..
+                            } = &recv
+                            {
                                 if variant == "None" {
                                     return Ok(Value::none());
+                                }
+                                if variant == "Some" {
+                                    let inner = payload.first().cloned().unwrap_or(Value::Unit);
+                                    return self
+                                        .call_method(inner, field, arg_vals, expr.span)
+                                        .map(chained);
                                 }
                             }
                         }
@@ -2476,7 +2485,7 @@ impl Interpreter {
                 }
                 if variant == "Some" {
                     let inner = payload.first().cloned().unwrap_or(Value::Unit);
-                    return self.member_value(inner, field, false, span);
+                    return self.member_value(inner, field, false, span).map(chained);
                 }
             }
         }
@@ -3549,6 +3558,14 @@ fn codable_call(
             })
         }
         _ => Err(RuntimeError::new("invalid codable call", span)),
+    }
+}
+
+/// A link of an optional chain is optional, without nesting.
+pub(crate) fn chained(value: Value) -> Value {
+    match value {
+        Value::Enum { ref ty, .. } if ty == "Option" => value,
+        other => Value::some(other),
     }
 }
 

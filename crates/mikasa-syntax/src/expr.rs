@@ -704,8 +704,9 @@ impl<'a> Parser<'a> {
                     continue;
                 }
                 "." | "?." => {
-                    let optional = op == "?.";
                     let start = lhs.span;
+                    // The rest of a chain short-circuits with its first `?.`.
+                    let optional = op == "?." || short_circuits(&lhs);
                     self.bump();
                     // A postfix `.await` evaluates the task exactly once. Keep
                     // optional member access distinct; `?.await` is not supported.
@@ -3597,6 +3598,17 @@ fn unescape(s: &str) -> String {
         }
     }
     out
+}
+
+/// Whether `expr` is a link of an optional chain.
+fn short_circuits(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Member { optional, .. } => *optional,
+        ExprKind::Call { callee, .. } => {
+            matches!(&callee.kind, ExprKind::Member { optional: true, .. })
+        }
+        _ => false,
+    }
 }
 
 #[cfg(test)]

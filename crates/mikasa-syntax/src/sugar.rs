@@ -436,13 +436,24 @@ pub(crate) fn observers(source: &str) -> Lowered<'_> {
 /// values are shared on the VM; compiled backends copy a plain `self` and
 /// would lose the write.
 pub(crate) fn mutating_methods(source: &str) -> Lowered<'_> {
-    if !source.contains("self.") {
+    if !["self.", ".copied()", ".cloned()"]
+        .iter()
+        .any(|m| source.contains(m))
+    {
         return Lowered::unchanged(source);
     }
     let words = words(source);
     let text = |i: usize| words.get(i).map_or("", |w| w.text);
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     for i in 0..words.len() {
+        // `first()` and `last()` already give a value of their own.
+        if matches!(text(i), "first" | "last")
+            && (text(i + 1), text(i + 2), text(i + 3)) == ("(", ")", ".")
+            && matches!(text(i + 4), "copied" | "cloned")
+            && (text(i + 5), text(i + 6)) == ("(", ")")
+        {
+            edits.push((words[i + 3].start..words[i + 6].end, String::new()));
+        }
         if text(i) != "(" || text(i + 1) != "self" || !matches!(text(i + 2), ")" | ",") {
             continue;
         }

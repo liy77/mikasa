@@ -130,6 +130,7 @@ fn thunk(c: &mut Compiler, name: &str, l: L) -> Res<()> {
     let a = &mut c.asm;
     a.align();
     a.bind(l);
+    a.enter();
     a.sub_imm(RSP, 40);
     a.mov(R9, RDX);
     a.imm(RDX, id as u64);
@@ -2434,7 +2435,7 @@ impl<'a> G<'a> {
             | "json::null" | "json::at" | "json::from_int" | "json::from_float"
             | "json::from_bool" | "json::from_str" => return Ty::Json,
             "json::try_parse" => return Ty::res(Ty::Json, Ty::Str),
-            "vec" | "dbg" | "sync::Arc::new" => return a0(),
+            "vec" | "dbg" | "sync::Arc::new" | "min" | "max" => return a0(),
             "Vec::new" | "Vec::with_capacity" | "VecDeque::new" | "VecDeque::with_capacity" => {
                 return Ty::list(Ty::Any)
             }
