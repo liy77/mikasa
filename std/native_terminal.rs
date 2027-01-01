@@ -50,8 +50,8 @@ struct Frame {
     /// Whether the open frame's stream takes ANSI and color, read once.
     ansi: (bool, bool),
     /// Rows drawn before, by the key the program gave them.
-    kept: std::collections::BTreeMap<String, Vec<u8>>,
-    pending: Option<(String, usize)>,
+    kept: std::collections::BTreeMap<String, (Vec<u8>, i64)>,
+    pending: Option<(String, usize, i64)>,
 }
 static FRAME: std::sync::Mutex<Frame> = std::sync::Mutex::new(Frame {
     open: None,
@@ -199,7 +199,32 @@ fn write(stream: i64, bytes: &[u8], styled: bool, ansi_only: bool) -> i64 {
 /// Appends what `key` drew before to the open frame and returns 1, or marks
 /// where its drawing starts and returns 0; `keep_row` then remembers it. A key
 /// must name everything that changes the bytes, the position included.
-pub(crate) fn reuse_row(stream: i64, key: &str) -> i64 {
+/// Appends `bytes` with every cursor address moved down by `offset` rows. Text
+/// is cleaned of control characters, so ESC only starts our own sequences.
+fn move_rows(out: &mut Vec<u8>, mut bytes: &[u8], offset: i64) {
+    while let Some(at) = bytes.windows(2).position(|pair| pair == b"\x1b[") {
+        let (head, tail) = bytes.split_at(at + 2);
+        out.extend_from_slice(head);
+        let digits = tail.iter().take_while(|byte| byte.is_ascii_digit()).count();
+        let end = tail
+            .iter()
+            .position(|byte| byte.is_ascii_alphabetic())
+            .unwrap_or(tail.len());
+        bytes = tail;
+        if tail.get(end) != Some(&b'H') || digits == 0 {
+            continue;
+        }
+        if let Some(row) = std::str::from_utf8(&tail[..digits])
+            .ok()
+            .and_then(|text| text.parse::<i64>().ok())
+        {
+            out.extend_from_slice((row + offset).to_string().as_bytes());
+            bytes = &tail[digits..];
+        }
+    }
+    out.extend_from_slice(bytes);
+}
+pub(crate) fn reuse_row(stream: i64, key: &str, row: i64) -> i64 {
     let mut frame = frame_state();
     let Frame {
         open,
@@ -214,14 +239,18 @@ pub(crate) fn reuse_row(stream: i64, key: &str) -> i64 {
     if *held != stream {
         return 0;
     }
-    if let Some(bytes) = kept.get(key) {
+    if let Some((bytes, from)) = kept.get(key) {
         if buffer.len() + bytes.len() > FRAME_LIMIT {
             return LIMIT;
         }
-        buffer.extend_from_slice(bytes);
+        if row > 0 && *from > 0 && row != *from {
+            move_rows(buffer, bytes, row - *from);
+        } else {
+            buffer.extend_from_slice(bytes);
+        }
         return 1;
     }
-    *pending = Some((key.to_owned(), buffer.len()));
+    *pending = Some((key.to_owned(), buffer.len(), row));
     0
 }
 fn keep_row(stream: i64) -> i64 {
@@ -232,12 +261,12 @@ fn keep_row(stream: i64) -> i64 {
         pending,
         ..
     } = &mut *frame;
-    if let (Some((held, buffer)), Some((key, start))) = (open.as_ref(), pending.take()) {
+    if let (Some((held, buffer)), Some((key, start, row))) = (open.as_ref(), pending.take()) {
         if *held == stream && start <= buffer.len() {
             if kept.len() >= KEPT_ROWS {
                 kept.clear();
             }
-            kept.insert(key, buffer[start..].to_vec());
+            kept.insert(key, (buffer[start..].to_vec(), row));
         }
     }
     0
@@ -1335,12 +1364,19 @@ mod tests {
     fn a_kept_row_is_replayed_into_a_later_frame() {
         let open = || frame_state().open = Some((1, Vec::new()));
         open();
-        assert_eq!(reuse_row(1, "row"), 0);
+        assert_eq!(reuse_row(1, "row", 3), 0);
         assert_eq!(write(1, b"abc", false, false), 0);
         assert_eq!(keep_row(1), 0);
         open();
-        assert_eq!(reuse_row(1, "row"), 1);
+        assert_eq!(reuse_row(1, "row", 3), 1);
         assert_eq!(frame_state().open.take().unwrap().1, b"abc");
+    }
+
+    #[test]
+    fn a_kept_row_can_be_replayed_on_another_row() {
+        let mut out = Vec::new();
+        move_rows(&mut out, b"\x1b[3;1Ha\x1b[0;38;5;1mb\x1b[3;12Hc", 2);
+        assert_eq!(out, b"\x1b[5;1Ha\x1b[0;38;5;1mb\x1b[5;12Hc");
     }
 
     #[test]

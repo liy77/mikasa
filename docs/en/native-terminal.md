@@ -210,3 +210,5 @@ While the mouse is enabled, `read_key` also reports F1..F24 as 0x110010+n and ch
 ## Reusing drawn rows
 
 Inside a frame, `term.reuse(key)` appends what was drawn under `key` before and returns `1`; otherwise it returns `0`, and `term.keep()` remembers what is drawn next. The key must name everything that changes the bytes, including the position.
+
+`term.reuse_at(key, row)` does the same for a drawing that may move: leave the row out of the key and pass the row where it starts now.

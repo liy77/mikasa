@@ -33,12 +33,12 @@ func int __terminal_styled(stream: int,text: &str,fg: int,bg: int,flags: int) {
     return code
 }
 /// 1 when the drawing kept under `key` was replayed into the frame.
-func int __terminal_reuse(stream: int,text: &str) {
+func int __terminal_reuse(stream: int,text: &str,row: int) {
     n = text.byte_len()
     if n > 65536 { return 0 }
     data = Buffer::from(text)
     if !data.valid() { return 0 }
-    result = native_service(1247,stream,__mika_buffer_base(data,n),n,0)
+    result = native_service(1247,stream,__mika_buffer_base(data,n),n,row)
     data.free()
     return result
 }
@@ -159,7 +159,8 @@ class Terminal {
     int main_screen() { return native_service(1106,self.stream,8,0,0) }
     int begin_frame() { return native_service(1106,self.stream,9,0,0) }
     int end_frame() { return native_service(1106,self.stream,10,0,0) }
-    int reuse(key: string) { return __terminal_reuse(self.stream,key) }
+    int reuse(key: string) { return __terminal_reuse(self.stream,key,0) }
+    int reuse_at(key: string, row: int) { return __terminal_reuse(self.stream,key,row) }
     int keep() { return native_service(1106,self.stream,13,0,0) }
     int enable_mouse() { return native_service(1106,self.stream,11,0,0) }
     int disable_mouse() { return native_service(1106,self.stream,12,0,0) }

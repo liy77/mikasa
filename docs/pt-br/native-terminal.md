@@ -209,3 +209,5 @@ Com o mouse ligado, `read_key` também entrega F1..F24 como 0x110010+n e combina
 ## Reaproveitar linhas desenhadas
 
 Dentro de um quadro, `term.reuse(key)` repete o que foi desenhado antes com essa chave e devolve `1`; senão devolve `0`, e `term.keep()` guarda o que for desenhado em seguida. A chave deve conter tudo o que muda os bytes, inclusive a posição.
+
+`term.reuse_at(key, row)` faz o mesmo para um desenho que pode mudar de lugar: deixe a linha fora da chave e passe a linha onde ele começa agora.
