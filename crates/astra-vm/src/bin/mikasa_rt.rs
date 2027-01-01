@@ -1,5 +1,7 @@
 //! Runs one packaged program: `mikasa-rt [--timeout-seconds N] PROGRAM.mkp`.
-use std::{path::PathBuf, process::ExitCode};
+#[cfg(not(feature = "lean"))]
+use std::path::PathBuf;
+use std::process::ExitCode;
 
 fn main() -> ExitCode {
     if let Some(status) = astra_vm::interp::compiled::run_packed() {

@@ -12,6 +12,10 @@ name = "mikasa-rt"
 path = "src/bin/mikasa_rt.rs"
 
 [[bin]]
+name = "mikasa-unpack"
+path = "src/bin/mikasa_unpack.rs"
+
+[[bin]]
 name = "mikasa-stub"
 path = "src/bin/mikasa_stub.rs"
 
@@ -55,6 +59,8 @@ miniz_oxide = "=0.8.9"
 zlib-rs = "=0.6.10"
 libdeflater = "=1.27.1"
 libloading = "=0.8.9"
+# Packs and unpacks `build --compress` executables.
+xz2 = { version = "0.1", features = ["static"] }
 ureq = "2"
 url = "2"
 # Guarded HTTP needs cancellable async timeouts, including TLS handshake.

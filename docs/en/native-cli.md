@@ -91,3 +91,7 @@ For standalone tools, download `mikasa-tools-<platform>` from a [release](https:
 ## On an Apple silicon Mac
 
 `mikasa run`, `build` and `check` compile for the Mac itself: the `macos-arm64` object is linked with `mikasa_aot_rt.c` by `cc`, so the Xcode command line tools must be installed. Programs that need `--services` are not supported there.
+
+## Compressed executables
+
+`mikasa build --compress` writes a single file that holds the whole program, runtime included, compressed with xz behind a small launcher. The first start unpacks it into the user's cache (`%LOCALAPPDATA%\mikasa\run` on Windows, `~/.cache/mikasa/run` elsewhere) and later starts run that copy, so the file is about a quarter of the size and only the first start is slower. The program sees the cached copy as its own path; `MIKASA_LAUNCHER` holds the path of the file that was started. It applies to programs with an embedded runtime and needs `mikasa-unpack` beside `mikasa`, or `MIKASA_UNPACK` pointing at it. A tool that rewrites the executable's resources must be applied to the launcher before the build, not to the finished file.

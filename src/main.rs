@@ -373,6 +373,8 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
             .arg(Arg::new("max-bytes").long("max-bytes").value_name("BYTES").value_parser(clap::value_parser!(u64).range(1..)).help("Refuse native executable exceeding this size"))
             .arg(Arg::new("gui").long("gui").action(clap::ArgAction::SetTrue)
                 .help("Build a Windows GUI executable without a console"))
+            .arg(Arg::new("compress").long("compress").action(clap::ArgAction::SetTrue).conflicts_with("shared-runtime")
+                .help("Compress the whole executable; it unpacks into the user cache on first start (dynamic programs)"))
             .arg(Arg::new("shared-runtime").long("shared-runtime").action(clap::ArgAction::SetTrue)
                 .help("Build a small launcher with the compiled program; the runtime is one file beside it (dynamic programs)"))
             .args(native_grants::build_flags())
@@ -1869,7 +1871,7 @@ fn compiler_main(matches: clap::ArgMatches) {
     if backend != "managed" && backend != "native" && gui {
         fail("--gui requires --backend native or --backend managed");
     }
-    if (backend != "native" || ui || grant.is_some())
+    if ((backend != "native" && backend != "jit") || ui || grant.is_some())
         && (build_services
             || (gui && backend == "native")
             || sub.is_some_and(|sub| flag(sub, "dynamic")))
@@ -1967,18 +1969,12 @@ fn compiler_main(matches: clap::ArgMatches) {
             return;
         }
         if backend == "jit" {
-            if !run
-                || explicit_target.is_some()
-                || !args.is_empty()
-                || services
-                || native_build_flags
-            {
+            if !run || explicit_target.is_some() || !args.is_empty() || native_build_flags {
                 fail("JIT supports host run only, without native target or guest arguments");
             }
             #[cfg(feature = "jit")]
             {
-                astra_vm::jit::run(&input, 1, 5_000_000_000, false)
-                    .unwrap_or_else(|error| fail(error));
+                run_jit_or_native(&input, services, dynamic_mode);
                 return;
             }
             #[cfg(not(feature = "jit"))]
@@ -2138,6 +2134,10 @@ fn compiler_main(matches: clap::ArgMatches) {
                 && dynamic_mode == astra_vm::native_cli::dynamic::Mode::Auto)
         {
             let shared = sub.get_flag("shared-runtime");
+            let compress = sub.get_flag("compress");
+            if compress {
+                astra_vm::interp::compiled::compress();
+            }
             if shared {
                 astra_vm::interp::compiled::share_runtime();
             }
@@ -2147,7 +2147,7 @@ fn compiler_main(matches: clap::ArgMatches) {
                 .map(|name| root.join(name))
                 .collect();
             let options = format!(
-                "{}|{}|{native_target:?}|{limit:?}|{}{build_services}{gui}{shared}",
+                "{}|{}|{native_target:?}|{limit:?}|{}{build_services}{gui}{shared}{compress}",
                 input.display(),
                 output.display(),
                 match dynamic_mode {
@@ -2336,4 +2336,49 @@ fn compiler_main(matches: clap::ArgMatches) {
         transpiler::diagnostics::pretty::field("Generated Rust", output.join("rust").display());
     }
     println!();
+}
+
+/// `--backend jit`: programs outside the JIT's typed subset are compiled to
+/// native code by the engine `mikasa run` uses, and the switch is announced.
+#[cfg(feature = "jit")]
+fn run_jit_or_native(
+    input: &std::path::Path,
+    services: bool,
+    mode: astra_vm::native_cli::dynamic::Mode,
+) {
+    use astra_vm::native_cli::dynamic::Mode;
+    // Host services and `--dynamic` belong to the native compiler.
+    let native_only = services || mode == Mode::Dynamic;
+    let mut error = String::new();
+    if !native_only {
+        error = match astra_vm::jit::run(input, 1, 5_000_000_000, false) {
+            Ok(()) => return,
+            Err(error) => error,
+        };
+        let Some(reason) = error.strip_prefix(astra_vm::jit::UNSUPPORTED) else {
+            fail(error);
+        };
+        eprintln!("note: compiling natively instead of with the JIT ({reason})");
+    }
+    let code = astra_vm::native_cli::dynamic::run(
+        input,
+        None,
+        std::path::Path::new("."),
+        &[],
+        true,
+        0,
+        astra_vm::native_cli::dynamic::Options {
+            mode,
+            services,
+            gui: false,
+        },
+    )
+    .unwrap_or_else(|native| {
+        fail(if error.is_empty() {
+            native
+        } else {
+            error.clone()
+        })
+    });
+    std::process::exit(code);
 }

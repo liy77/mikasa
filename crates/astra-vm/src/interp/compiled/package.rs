@@ -17,6 +17,48 @@ const NAME: usize = 32;
 static SHARED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Later `executable` calls build a small launcher instead of embedding the runtime.
+static COMPRESSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Builds executables that hold the whole program compressed with xz.
+pub fn compress() {
+    COMPRESSED.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `program` compressed behind the unpacking launcher.
+fn compressed(program: &[u8], gui: bool) -> Result<Vec<u8>, String> {
+    use std::io::Write;
+    let path = match std::env::var_os("MIKASA_UNPACK") {
+        Some(path) => std::path::PathBuf::from(path),
+        None => std::env::current_exe()
+            .map_err(|e| format!("cannot find the launcher: {e}"))?
+            .with_file_name(format!("mikasa-unpack{}", std::env::consts::EXE_SUFFIX)),
+    };
+    let mut image = std::fs::read(&path).map_err(|e| {
+        format!(
+            "{}: {e} (build it with cargo build -p astra-vm --bin mikasa-unpack)",
+            path.display()
+        )
+    })?;
+    if gui && !crate::native::pe::without_console(&mut image) {
+        return Err("--gui requires a Windows executable".into());
+    }
+    let fail = |e: xz2::stream::Error| e.to_string();
+    let options = xz2::stream::LzmaOptions::new_preset(9 | (1 << 31)).map_err(fail)?;
+    let mut filters = xz2::stream::Filters::new();
+    filters.x86().lzma2(&options);
+    let stream = xz2::stream::Stream::new_stream_encoder(&filters, xz2::stream::Check::Crc32)
+        .map_err(fail)?;
+    let mut encoder = xz2::write::XzEncoder::new_stream(Vec::new(), stream);
+    encoder.write_all(program).map_err(|e| e.to_string())?;
+    let packed = encoder.finish().map_err(|e| e.to_string())?;
+    image.extend_from_slice(&packed);
+    image.extend_from_slice(&Sha256::digest(program));
+    image.extend_from_slice(&(program.len() as u64).to_le_bytes());
+    image.extend_from_slice(&(packed.len() as u64).to_le_bytes());
+    image.extend_from_slice(b"MIKAXZ01");
+    Ok(image)
+}
+
 pub fn share_runtime() {
     SHARED.store(true, std::sync::atomic::Ordering::Relaxed);
 }
@@ -133,7 +175,11 @@ impl Image {
         if SHARED.load(std::sync::atomic::Ordering::Relaxed) {
             return linked(&self.code, &meta, gui);
         }
-        pack(&self.code, &meta, DYNAMIC, gui)
+        let program = pack(&self.code, &meta, DYNAMIC, gui)?;
+        if COMPRESSED.load(std::sync::atomic::Ordering::Relaxed) {
+            return compressed(&program, gui);
+        }
+        Ok(program)
     }
 }
 

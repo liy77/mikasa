@@ -216,6 +216,9 @@ impl JitProgram {
 
 /// Shared CLI entry. Durations are wall time; execution includes guest output
 /// and fuel reset. No Cargo/rustc subprocess is invoked.
+/// Prefix of an error raised before the program started.
+pub const UNSUPPORTED: &str = "JIT cannot compile this program: ";
+
 pub fn run(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(), String> {
     // The Mikasa CLI itself runs inside Tokio. Synchronous guest services
     // such as QUIC own a runtime and cannot block the compiler's executor.
@@ -239,7 +242,8 @@ fn run_session(path: &Path, repeat: u32, fuel: u64, timings: bool) -> Result<(),
         return Err("repeat must be 1..=10000 and fuel must be positive".into());
     }
     let start = Instant::now();
-    let mut program = JitProgram::compile(path)?;
+    // Nothing has run yet, so a caller may still pick another compiler.
+    let mut program = JitProgram::compile(path).map_err(|e| format!("{UNSUPPORTED}{e}"))?;
     let compile_us = start.elapsed().as_micros();
     let start = Instant::now();
     for _ in 0..repeat {
