@@ -1,4 +1,10 @@
 // Managed binary Buffer; arbitrary raw bank offsets stay in the low-level API.
+// Copies `count` bytes of `text` from `first` to the bank. The VM and dynamic
+// native code do it in one step; the loop is what compiled backends run.
+func void __mika_text_store(at: int, text: &str, first: int, count: int) {
+    for i in 0..count { native_byte_set(at+i,text.byte_at(first+i)) }
+}
+
 class Buffer {
     handle: int
 
@@ -10,7 +16,7 @@ class Buffer {
         size = text.byte_len()
         id = native_service(750,size,0,0,0)
         start = native_service(752,id,0,size,0)
-        for i in 0..size { native_byte_set(start+i,text.byte_at(i)) }
+        __mika_text_store(start,text,0,size)
         return Buffer { handle: id }
     }
 
@@ -49,7 +55,7 @@ class Buffer {
     int write(text: &str, index: int) {
         size = text.byte_len()
         at = native_service(752,self.handle,index,size,0)
-        for i in 0..size { native_byte_set(at+i,text.byte_at(i)) }
+        __mika_text_store(at,text,0,size)
         return size
     }
 
@@ -57,7 +63,7 @@ class Buffer {
     int write_range(text: &str, first: int, after: int, index: int) {
         size = after-first
         at = native_service(752,self.handle,index,size,0)
-        for i in 0..size { native_byte_set(at+i,text.byte_at(first+i)) }
+        __mika_text_store(at,text,first,size)
         return size
     }
 

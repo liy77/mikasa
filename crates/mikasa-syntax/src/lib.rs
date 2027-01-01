@@ -36,6 +36,7 @@ pub mod file_import;
 pub mod import_aliases;
 pub mod inheritance;
 pub mod invariants;
+pub mod labels;
 pub mod lexicon;
 pub mod link;
 pub mod macros;

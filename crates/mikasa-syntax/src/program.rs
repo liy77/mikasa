@@ -256,7 +256,8 @@ fn parse_program_mode(source: &str, native_async: bool, managed: bool) -> Progra
                     }
                 }
             };
-            let text = links.source.as_ref();
+            let labels = crate::labels::lower_source(links.source.as_ref());
+            let text = labels.source.as_ref();
             let tokens = if managed {
                 let mut tokens: Vec<Token> = Tokenizer::source_tokens(text)
                     .map(|(mut token, range)| {
@@ -283,8 +284,10 @@ fn parse_program_mode(source: &str, native_async: bool, managed: bool) -> Progra
             }
             for error in &mut program.errors {
                 error.span = expansion.original_span(
-                    wrappers
-                        .original_span(inheritance.original_span(links.original_span(error.span))),
+                    wrappers.original_span(
+                        inheritance
+                            .original_span(links.original_span(labels.original_span(error.span))),
+                    ),
                 );
             }
             program

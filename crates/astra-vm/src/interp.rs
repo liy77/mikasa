@@ -2050,6 +2050,39 @@ impl Interpreter {
         Ok(cast_value(v, ty))
     }
 
+    /// The bulk form of the buffer facade's byte loop. `false` leaves the call
+    /// to the loop itself, which reports whatever is wrong.
+    fn store_text(&mut self, args: &[Value]) -> bool {
+        let [Value::Int(at), Value::Str(text), Value::Int(first), Value::Int(count)] = args else {
+            return false;
+        };
+        if self.pure_gateway_depth != 0
+            || self.guarded_http.is_some()
+            || self.test_services.is_some()
+        {
+            return false;
+        }
+        let (Ok(at), Ok(first), Ok(count)) = (
+            usize::try_from(*at),
+            usize::try_from(*first),
+            usize::try_from(*count),
+        ) else {
+            return false;
+        };
+        let Some(bytes) = first
+            .checked_add(count)
+            .and_then(|end| text.as_bytes().get(first..end))
+        else {
+            return false;
+        };
+        let bank = self.gateway.bank_mut();
+        let Some(target) = at.checked_add(count).and_then(|end| bank.get_mut(at..end)) else {
+            return false;
+        };
+        target.copy_from_slice(bytes);
+        true
+    }
+
     fn gateway_call(
         &mut self,
         op: crate::native_ir::service::Op,
@@ -2121,6 +2154,9 @@ impl Interpreter {
         span: Span,
         places: impl FnOnce() -> (&'e Rc<RefCell<Env>>, Vec<Option<String>>),
     ) -> Result<Value, RuntimeError> {
+        if name == "__mika_text_store" && self.store_text(&arg_vals) {
+            return Ok(Value::Unit);
+        }
         match name {
             // `vec![..]` arrives as Call{callee: Ident("vec"), args:[Array]}.
             "vec" => {
@@ -3809,6 +3845,7 @@ fn builtin_method(
         } => match name {
             "is_some" => Some(Ok(Value::Bool(variant == "Some"))),
             "is_none" => Some(Ok(Value::Bool(variant == "None"))),
+            "copied" | "cloned" => Some(Ok(recv.clone())),
             "is_ok" => Some(Ok(Value::Bool(variant == "Ok"))),
             "is_err" => Some(Ok(Value::Bool(variant == "Err"))),
             "unwrap" | "expect" | "@fx_take" => {
