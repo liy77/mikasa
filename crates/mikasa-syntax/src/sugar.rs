@@ -113,6 +113,7 @@ pub fn lower_source(source: &str) -> Lowered<'_> {
     let mut edits: Vec<(Range<usize>, String)> = Vec::new();
     let mut structs = Vec::new();
     let mut builders = Vec::new();
+    let mut free = Vec::new();
     let mut paths: Vec<(String, String)> = Vec::new();
     let mut codables: Vec<&str> = Vec::new();
     let mut records = String::new();
@@ -199,6 +200,30 @@ pub fn lower_source(source: &str) -> Lowered<'_> {
                 structs.push((text(i + 1), fields(source, &words, i + 2, close)));
             }
         }
+        // A builder's only method becomes a function, which every backend can
+        // pass vectors to.
+        if text(i) == "impl"
+            && builders.contains(&text(i + 1))
+            && text(i + 2) == "{"
+            && text(i + 3) == "func"
+        {
+            if let Some(close) = closing(&words, i + 2) {
+                let method =
+                    (i + 4..close).find(|&j| text(j) == "build_block" && text(j + 1) == "(");
+                let only = (i + 4..close).all(|j| text(j) != "func");
+                if let (Some(at), true) = (method, only) {
+                    edits.push((words[i].start..words[i + 3].start, String::new()));
+                    edits.push((
+                        words[at].start..words[at].end,
+                        format!("mika_build_{}", text(i + 1)),
+                    ));
+                    edits.push((words[close].start..words[close].end, String::new()));
+                    free.push(text(i + 1));
+                    i = close + 1;
+                    continue;
+                }
+            }
+        }
         // `@resultBuilder` only marks its struct; `@Name func` builds with it.
         if text(i) == "@" && text(i + 1) == "resultBuilder" && text(i + 2) == "struct" {
             builders.push(text(i + 3));
@@ -212,14 +237,15 @@ pub fn lower_source(source: &str) -> Lowered<'_> {
             if let Some((open, close)) = found {
                 let built = parts(source, &words, open, close);
                 edits.push((words[i].start..words[i + 1].end, String::new()));
-                edits.push((
-                    words[open].end..words[close].start,
-                    format!(
-                        "\nreturn {}::build_block([{}])\n",
-                        text(i + 1),
-                        built.join(", ")
-                    ),
-                ));
+                edits.push((words[open].end..words[close].start, {
+                    let builder = text(i + 1);
+                    let call = if free.contains(&builder) {
+                        format!("mika_build_{builder}")
+                    } else {
+                        format!("{builder}::build_block")
+                    };
+                    format!("\nreturn {call}([{}])\n", built.join(", "))
+                }));
                 i = close + 1;
                 continue;
             }
