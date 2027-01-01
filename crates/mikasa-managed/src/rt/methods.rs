@@ -709,6 +709,23 @@ fn list_method(v: V, name: &str, args: &[V]) -> Option<V> {
     let xs = want_items(v);
     let f = || a(args, 0);
     Some(match name {
+        // A list of pairs is also a small map, as in the other backends.
+        "map_put" | "map_has" | "map_get_or" => {
+            let found = xs.iter().position(|row| equal(want_items(*row)[0], f()));
+            match (name, found) {
+                ("map_has", _) => boolean(found.is_some()),
+                ("map_get_or", Some(i)) => want_items(xs[i])[1],
+                ("map_get_or", None) => a(args, 1),
+                (_, Some(i)) => {
+                    want_items(xs[i])[1] = a(args, 1);
+                    boolean(true)
+                }
+                _ => {
+                    xs.push(alloc(Obj::Tuple(vec![f(), a(args, 1)])));
+                    boolean(true)
+                }
+            }
+        }
         "len" | "count" => int(xs.len() as i64),
         "is_empty" => boolean(xs.is_empty()),
         "push" | "push_back" => {

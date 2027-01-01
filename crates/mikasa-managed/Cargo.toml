@@ -18,7 +18,8 @@ scalar = []
 # Runtime builds leave the source loader and its messages out.
 lean = ["astra-vm/lean"]
 # Each service can be linked alone, so that a program carries only what it imports.
-services = ["astra-vm/services", "gpu", "image", "pdf", "db", "quic"]
+services = ["astra-vm/services", "crypto", "gpu", "image", "pdf", "db", "quic"]
+crypto = ["astra-vm/crypto"]
 gpu = ["astra-vm/gpu"]
 image = ["astra-vm/image"]
 pdf = ["astra-vm/pdf"]

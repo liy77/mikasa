@@ -943,7 +943,9 @@ impl<'a> G<'a> {
                     }
                 };
                 let t = if want == Ty::Any { t } else { want };
-                if ty.as_ref().is_some_and(is_arc) {
+                if ty.as_ref().is_some_and(is_arc)
+                    || value.as_ref().is_some_and(|v| self.makes_shared(v))
+                {
                     self.shared.insert(name.clone());
                 }
                 let guard = value
@@ -3081,6 +3083,22 @@ fn join(a: Ty, b: Ty) -> Ty {
         (Ty::List(x), Ty::List(y)) => Ty::List(if *x == Ty::Any { y } else { x }),
         (Ty::Unit, t) | (t, Ty::Unit) => t,
         _ => Ty::Any,
+    }
+}
+
+impl G<'_> {
+    /// Whether the value is an `Arc`: a new one, or a clone of a local that holds one.
+    fn makes_shared(&self, e: &Expr) -> bool {
+        let E::Call { callee, .. } = &e.kind else {
+            return false;
+        };
+        match &callee.kind {
+            E::Path { segments } => segments.ends_with(&["Arc".into(), "new".into()]),
+            E::Member { base, field, .. } => {
+                field == "clone" && matches!(&base.kind, E::Ident(n) if self.shared.contains(n))
+            }
+            _ => false,
+        }
     }
 }
 
