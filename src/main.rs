@@ -527,7 +527,7 @@ fn native_lock_command() -> ClapCommand {
 fn backend_flag() -> Arg {
     Arg::new("backend")
         .long("backend")
-        .value_parser(["native", "managed", "vm", "jit", "rust"])
+        .value_parser(["native", "llvm", "managed", "vm", "jit", "rust"])
         .help("Execution backend (default: native); --jit is short for --backend jit")
 }
 
@@ -1158,6 +1158,47 @@ fn doctor() -> i32 {
         },
     );
     i32::from(result.is_err())
+}
+
+fn build_llvm(input: &path::Path, output: &path::Path) {
+    if !mikasa_managed::llvm_supported() {
+        fail("the LLVM backend supports Windows x64, Linux x64 and macOS");
+    }
+    let name = if cfg!(windows) {
+        "mikasa_managed.lib"
+    } else {
+        "libmikasa_managed.a"
+    };
+    let runtime = env::var_os("MIKASA_RT_LIB")
+        .map(path::PathBuf::from)
+        .unwrap_or_else(|| {
+            env::current_exe()
+                .unwrap_or_else(|error| fail(error))
+                .with_file_name(name)
+        });
+    if !runtime.is_file() {
+        fail(format!(
+            "no runtime library at {}; put {name} beside mikasa or set MIKASA_RT_LIB",
+            runtime.display()
+        ));
+    }
+    mikasa_managed::build_llvm(input, output, &runtime).unwrap_or_else(|error| fail(error));
+}
+
+/// Builds the program in a directory of its own and runs it.
+fn run_llvm(input: &path::Path, args: Vec<String>) -> i32 {
+    let dir = env::temp_dir().join(format!("mikasa-llvm-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap_or_else(|error| fail(error));
+    let exe = dir
+        .join("program")
+        .with_extension(env::consts::EXE_EXTENSION);
+    build_llvm(input, &exe);
+    let status = std::process::Command::new(&exe).args(args).status();
+    let _ = fs::remove_dir_all(&dir);
+    status
+        .unwrap_or_else(|error| fail(error))
+        .code()
+        .unwrap_or(1)
 }
 
 fn run_managed(
@@ -1942,6 +1983,28 @@ fn compiler_main(matches: clap::ArgMatches) {
         }
         if flag(sub, "owned") {
             fail("--owned requires --backend vm");
+        }
+        if backend == "llvm" {
+            if explicit_target.is_some() || services || native_build_flags || gui {
+                fail("LLVM AOT does not accept --target, --gui, --locked, --max-bytes or service flags");
+            }
+            if run {
+                if explicit_output.is_some() {
+                    fail("run does not create output; use mikasa build --backend llvm");
+                }
+                std::process::exit(run_llvm(&input, args));
+            }
+            let output = backend_output(
+                &project,
+                &input,
+                explicit_output,
+                env::consts::EXE_EXTENSION,
+            );
+            fs::create_dir_all(output.parent().unwrap_or(path::Path::new(".")))
+                .unwrap_or_else(|error| fail(error));
+            build_llvm(&input, &output);
+            println!("compiled: {}", output.display());
+            return;
         }
         if backend == "managed" {
             if explicit_target.is_some() || services || native_build_flags {

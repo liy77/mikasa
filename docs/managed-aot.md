@@ -101,6 +101,8 @@ Mikasa Native also runs this example, within the limits in [AOT coverage](en/aot
 
 `mikasa-managed build-llvm app.mika app.exe` lowers the same program to LLVM IR and links it with the runtime as a static library, so the executable carries no compiler. It is experimental and runs on Windows x64, Linux x64 and macOS (arm64 and x64); see [requirements](../REQUIREMENTS.md).
 
+The same compiler is `mikasa build --backend llvm` and `mikasa run --backend llvm` (or `backend = "llvm"` in the project configuration). It needs clang and the runtime static library, taken from `MIKASA_RT_LIB` or from beside `mikasa`; without them it stops with an error and does not fall back to another backend.
+
 The runtime library must be built from the same sources as `mikasa-managed`; a different one does not link.
 
 | Variable | Use |
