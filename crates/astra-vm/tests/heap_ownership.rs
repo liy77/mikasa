@@ -179,7 +179,12 @@ fn rejects_use_after_move_drop_conflicts_and_leaking_loans() {
     ];
     for (body, why) in cases {
         let src = dir.put("rejected.mika", &format!("func main() {{ {body} }}"));
+        // Native AOT also takes `pop()` as a value, like the ordinary VM.
+        let extended = why == "pop() as a statement";
         for cmd in [["check", "--native"], ["run", "--owned"]] {
+            if extended && cmd[0] == "check" {
+                continue;
+            }
             let result = astra(&cmd, &src);
             let err = String::from_utf8_lossy(&result.stderr);
             assert!(!result.status.success(), "{body}");

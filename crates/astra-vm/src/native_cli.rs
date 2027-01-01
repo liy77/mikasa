@@ -1,6 +1,7 @@
 //! Native build entry point shared by the Astra and Mikasa command lines.
 #![forbid(unsafe_code)]
 
+mod apple;
 mod atomic;
 mod csv_text;
 pub mod dynamic;
@@ -536,6 +537,9 @@ pub fn check_with_lock(
     if let (Some(target), None) = (name.and_then(object::Target::named), &lock) {
         return object_file(file, target).map(|_| ());
     }
+    if apple::host() && name.is_none() && lock.is_none() {
+        return object_file(file, object::Target::Macos).map(|_| ());
+    }
     verify(file, target(name)?, lock).map(|_| ())
 }
 
@@ -567,6 +571,11 @@ pub fn build_with_size_limit(
         .filter(|_| lock.is_none());
     let (bytes, extension) = match object {
         Some(target) => (object_file(file, target)?, "o"),
+        None if apple::host() && name.is_none() && lock.is_none() => {
+            let linked = apple::link(file)?;
+            let bytes = std::fs::read(linked.executable()).map_err(|e| e.to_string())?;
+            (bytes, "native")
+        }
         None => {
             let target = target(name)?;
             let extension = match target {
@@ -723,6 +732,9 @@ pub fn run_source_with_libraries(
     args: &[String],
     local_libraries: bool,
 ) -> Result<i32, String> {
+    if apple::host() && name.is_none() && lock.is_none() {
+        return apple::run(file, working_dir, args);
+    }
     let host = target(None)?;
     let selected = target(name)?;
     if selected != host {

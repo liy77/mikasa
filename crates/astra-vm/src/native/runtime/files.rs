@@ -1251,6 +1251,7 @@ impl Files {
         let fail = c.label();
         let too_big = c.label();
         let fail_path = c.label();
+        let create_fail = c.label();
         c.emit(&[0x8b, 0x11, 0x48, 0x81, 0xfa]);
         c.emit(&(16u32 * 1024 * 1024).to_le_bytes());
         c.branch(Cond::Above, too_big);
@@ -1273,7 +1274,7 @@ impl Files {
         c.emit(&[0x48, 0xc7, 0x44, 0x24, 0x30, 0, 0, 0, 0]);
         c.call_import(rt.imports[WIN_CREATE]);
         c.emit(&[0x48, 0x83, 0xc4, 0x40, 0x48, 0x83, 0xf8, 0xff]);
-        c.branch(Cond::Equal, fail);
+        c.branch(Cond::Equal, create_fail);
         c.emit(&[0x48, 0x89, 0x44, 0x24, 0x08]);
         c.emit(&[0x48, 0x83, 0xec, 0x30]);
         c.emit(&[0x48, 0x8b, 0x4c, 0x24, 0x38, 0x48, 0x8b, 0x54, 0x24, 0x30]);
@@ -1313,6 +1314,19 @@ impl Files {
         self.fail(c, 4);
         c.bind(too_big);
         self.fail(c, 7);
+        // A missing directory or a refused one keeps its own status.
+        c.bind(create_fail);
+        self.win_last_error(c, rt);
+        for (error, code) in [(2u8, 1u8), (3, 1), (5, 2)] {
+            let next = c.label();
+            c.emit(&[0x83, 0xf8, error]);
+            c.branch(Cond::NotEqual, next);
+            c.emit(&[0x48, 0x83, 0xc4, 0x48]);
+            self.fail(c, code);
+            c.bind(next);
+        }
+        c.emit(&[0x48, 0x83, 0xc4, 0x48]);
+        self.fail(c, 3);
         c.bind(fail);
         c.emit(&[0x48, 0x83, 0x7c, 0x24, 0x08, 0x00]);
         let closed = c.label();

@@ -81,7 +81,7 @@ struct Rows<'a> {
 fn rows(frame: &[u8]) -> Option<Rows<'_>> {
     const CLEAR: &[u8] = b"\x1b[2J\x1b[H";
     let start = memchr_clear(frame, CLEAR)?;
-    if frame[..start].iter().any(|b| *b == b'\n') {
+    if frame[..start].contains(&b'\n') {
         return None;
     }
     let mut out = Rows {

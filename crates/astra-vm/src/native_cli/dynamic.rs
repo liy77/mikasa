@@ -185,6 +185,12 @@ pub fn run(
     timeout: u64,
     options: Options,
 ) -> Result<i32, String> {
+    if options.services && !compiled::supported() {
+        return Err("native services requires Windows x64 or Linux x86-64".into());
+    }
+    if super::apple::host() && name.is_none() && options.mode != Mode::Dynamic {
+        return super::apple::run(file, working_dir, args);
+    }
     let host = target(None)?;
     if target(name)? != host {
         return Err("cannot run a cross-target executable; use mikasa build --target".into());

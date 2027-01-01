@@ -171,9 +171,27 @@ fn default_native_run_build_and_exit_status_without_rust_tools() {
     assert_eq!(out.status.code(), Some(17), "{out:?}");
 }
 
-#[cfg(not(all(
-    target_arch = "x86_64",
-    any(target_os = "linux", target_os = "windows")
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[test]
+fn apple_silicon_runs_and_builds_natively() {
+    let f = Fixture::new();
+    f.put(
+        "main.mika",
+        "class A { n: int }\nfunc main() { a = A { n: 41 }\n println(a.n + 1) }",
+    );
+    assert_eq!(ok(f.run(&["run"])), b"42\n");
+    ok(f.run(&["check"]));
+    ok(f.run(&["build"]));
+    let built = Command::new(f.path("dist/main.native")).output().unwrap();
+    assert_eq!(ok(built), b"42\n");
+}
+
+#[cfg(not(any(
+    all(
+        target_arch = "x86_64",
+        any(target_os = "linux", target_os = "windows")
+    ),
+    all(target_os = "macos", target_arch = "aarch64")
 )))]
 #[test]
 fn unsupported_host_has_a_clear_error_and_explicit_vm_option() {
