@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+#[derive(Clone)]
 struct Asked {
     line: String,
     headers: String,
@@ -57,9 +58,14 @@ fn serve(say: impl Fn(&Asked, usize, &mut TcpStream) + Send + Sync + 'static) ->
                         headers,
                         body: serde_json::from_slice(&body).unwrap_or(Value::Null),
                     };
-                    let n = log.lock().unwrap().len();
+                    // Recorded before answering: the client may finish, and the
+                    // test read the log, before this thread runs again.
+                    let n = {
+                        let mut log = log.lock().unwrap();
+                        log.push(ask.clone());
+                        log.len() - 1
+                    };
                     say(&ask, n, &mut out);
-                    log.lock().unwrap().push(ask);
                 }
             });
         }
