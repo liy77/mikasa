@@ -64,8 +64,10 @@ fn analyze_program_inner(
     let mut arity = HashMap::new();
     let mut repeated = Vec::new();
     for item in &prog.items {
-        if let Item::Function { name, params, .. } = item {
-            if arity.insert(name.clone(), params.len()).is_some() {
+        if let Item::Function { name, params, .. } | Item::GenericFunction { name, params, .. } =
+            item
+        {
+            if arity.insert(name.clone(), call_arity(params)).is_some() {
                 repeated.push(name.clone());
             }
         }
@@ -211,10 +213,23 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
     }
 }
 
+/// Inclusive argument counts accepted at call sites.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CallArity {
+    min: usize,
+    max: usize,
+}
+
+fn call_arity(params: &[crate::program::Param]) -> CallArity {
+    let max = params.len();
+    let min = params.iter().position(|p| p.has_default).unwrap_or(max);
+    CallArity { min, max }
+}
+
 /// Shared inputs of one analysis pass.
 #[derive(Clone, Copy)]
 struct Context<'a> {
-    arity: &'a HashMap<String, usize>,
+    arity: &'a HashMap<String, CallArity>,
     system: Option<&'a SystemContext>,
     /// The parsed source; empty when the program was built by hand.
     source: &'a str,
@@ -332,7 +347,7 @@ struct Binding {
 
 struct Scope<'a> {
     // Parameter counts of this file's functions.
-    arity: &'a HashMap<String, usize>,
+    arity: &'a HashMap<String, CallArity>,
     frames: Vec<HashMap<String, Binding>>,
     system: Option<&'a SystemContext>,
     source: &'a str,
@@ -960,13 +975,19 @@ fn walk_expr(
             scope.check_system_call(callee, out);
             if let ExprKind::Ident(name) = &callee.kind {
                 let expected = scope.arity.get(name).filter(|_| !scope.is_bound(name));
-                if let Some(&expected) = expected.filter(|&&n| n != args.len()) {
+                let got = args.len();
+                if let Some(bounds) = expected.filter(|b| got < b.min || got > b.max) {
+                    let message = if bounds.min == bounds.max {
+                        format!("`{name}` expects {} argument(s), got {got}", bounds.min)
+                    } else {
+                        format!(
+                            "`{name}` expects {} to {} argument(s), got {got}",
+                            bounds.min, bounds.max
+                        )
+                    };
                     out.push(AnalysisDiagnostic {
                         span: expr.span,
-                        message: format!(
-                            "`{name}` expects {expected} argument(s), got {}",
-                            args.len()
-                        ),
+                        message,
                         severity: Severity::Error,
                     });
                 }
@@ -1074,6 +1095,18 @@ mod tests {
         let diags = analyze_program(&prog);
         assert!(
             !diags.iter().any(|d| d.message.contains("`i`")),
+            "got: {diags:?}"
+        );
+    }
+
+    #[test]
+    fn default_parameters_accept_omitted_trailing_args() {
+        let prog = parse_program(
+            "func greet(name: string, punct: string = \"!\") { println(name) }\nfunc main() { greet(\"hi\") }\n",
+        );
+        let diags = analyze_program(&prog);
+        assert!(
+            !diags.iter().any(|d| d.message.contains("`greet`")),
             "got: {diags:?}"
         );
     }

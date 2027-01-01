@@ -561,11 +561,7 @@ pub(super) fn lower(p: &mut Program, native_text: bool) -> Check<bool> {
                         let mut slots = vec![];
                         for ty in layouts[n].iter().cloned() {
                             let name = pass.fresh();
-                            params.push(Param {
-                                name: name.clone(),
-                                ty: Some(ty),
-                                span: p.span,
-                            });
+                            params.push(Param::new(name.clone(), Some(ty), p.span));
                             slots.push(name);
                         }
                         let mut copies = Vec::new();

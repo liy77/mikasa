@@ -543,11 +543,11 @@ fn text_lookup(texts: Vec<mikasa_syntax::expr::StrTemplate>) -> Item {
         name: ERROR_TEXT.into(),
         return_type: Some(Type::Str),
         is_unsafe: false,
-        params: vec![mikasa_syntax::program::Param {
-            name: "id".into(),
-            ty: Some(Type::Int),
-            span: at,
-        }],
+        params: vec![mikasa_syntax::program::Param::new(
+            "id",
+            Some(Type::Int),
+            at,
+        )],
         body: block(statements, at),
         span: at,
     }

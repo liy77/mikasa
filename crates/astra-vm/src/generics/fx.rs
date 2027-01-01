@@ -251,11 +251,7 @@ impl Pass {
         let params = params
             .into_iter()
             .chain(captures.iter().map(|c| (c.name.clone(), c.ty.clone())))
-            .map(|(name, ty)| Param {
-                name,
-                ty: Some(ty),
-                span: at,
-            })
+            .map(|(name, ty)| Param::new(name, Some(ty), at))
             .collect();
         let name = self.fresh();
         self.signatures.insert(name.clone(), output.clone());

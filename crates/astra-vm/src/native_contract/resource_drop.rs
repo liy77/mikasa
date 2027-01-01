@@ -404,11 +404,7 @@ pub(crate) fn lower(program: &mut Program) -> Check<()> {
             .fields
             .iter()
             .zip(&slots)
-            .map(|((_, ty), slot)| Param {
-                name: slot.clone(),
-                ty: Some(ty.clone()),
-                span,
-            })
+            .map(|((_, ty), slot)| Param::new(slot.clone(), Some(ty.clone()), span))
             .collect();
         lower.scopes.push(vec![Owner {
             name: "self".into(),
