@@ -556,11 +556,7 @@ fn method_fn(
     if takes_self && !params.iter().any(|param| param.name == "self") {
         params.insert(
             0,
-            Param {
-                name: "self".into(),
-                ty: Some(Type::Named(class.into(), vec![])),
-                span,
-            },
+            Param::new("self", Some(Type::Named(class.into(), vec![])), span),
         );
     }
     for param in &mut params {

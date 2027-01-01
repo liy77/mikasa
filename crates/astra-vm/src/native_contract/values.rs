@@ -312,11 +312,7 @@ fn function(name: &str, params: Vec<(&str, Type)>, result: Type, stmts: Vec<Stmt
         name: name.into(),
         params: params
             .into_iter()
-            .map(|(n, ty)| Param {
-                name: n.into(),
-                ty: Some(ty),
-                span,
-            })
+            .map(|(n, ty)| Param::new(n, Some(ty), span))
             .collect(),
         return_type: Some(result),
         is_unsafe: false,

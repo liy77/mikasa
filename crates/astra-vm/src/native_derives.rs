@@ -359,11 +359,7 @@ impl Ast {
         }
     }
     fn param(&self, name: &str, ty: Type) -> Param {
-        Param {
-            name: name.into(),
-            ty: Some(ty),
-            span: self.span,
-        }
+        Param::new(name, Some(ty), self.span)
     }
     fn fun(&self, name: String, params: Vec<Param>, ty: Type, stmts: Vec<Stmt>) -> Item {
         Item::Function {

@@ -103,11 +103,7 @@ impl Family {
                 .captures
                 .iter()
                 .enumerate()
-                .map(|(i, c)| Param {
-                    name: format!("@value{i}"),
-                    ty: Some(c.ty.clone()),
-                    span: at,
-                })
+                .map(|(i, c)| Param::new(format!("@value{i}"), Some(c.ty.clone()), at))
                 .collect();
             items.push(Item::Function {
                 name: v.constructor.clone(),
@@ -169,16 +165,8 @@ impl Family {
             _ => unreachable!(),
         };
         let params = vec![
-            Param {
-                name: "@input".into(),
-                ty: Some(input.clone()),
-                span: at,
-            },
-            Param {
-                name: "@saved".into(),
-                ty: Some(self.ty()),
-                span: at,
-            },
+            Param::new("@input", Some(input.clone()), at),
+            Param::new("@saved", Some(self.ty()), at),
         ];
         items.push(Item::Function {
             name: self.dispatch,

@@ -482,11 +482,7 @@ fn declaration(op: TextOp) -> Item {
     }
     .into_iter()
     .enumerate()
-    .map(|(i, ty)| Param {
-        name: format!("arg{i}"),
-        ty: Some(ty),
-        span,
-    })
+    .map(|(i, ty)| Param::new(format!("arg{i}"), Some(ty), span))
     .collect();
     let literal = |value| Some(Box::new(Expr::new(E::Literal(value), span)));
     let (ret, body) = match op {

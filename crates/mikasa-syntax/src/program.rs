@@ -54,6 +54,20 @@ pub struct Param {
     pub name: String,
     pub ty: Option<Type>,
     pub span: Span,
+    #[serde(default)]
+    pub has_default: bool,
+}
+
+impl Param {
+    #[must_use]
+    pub fn new(name: impl Into<String>, ty: Option<Type>, span: Span) -> Self {
+        Self {
+            name: name.into(),
+            ty,
+            span,
+            has_default: false,
+        }
+    }
 }
 
 /// A `struct` / `class` field: `name: Type`.
@@ -1473,6 +1487,7 @@ impl ItemParser {
                             span: span_of(&t),
                             name: t.value,
                             ty: None,
+                            has_default: false,
                         }),
                         _ => {}
                     }
@@ -1495,7 +1510,9 @@ impl ItemParser {
                 None
             };
             // Skip optional `= default_expr` in param list.
+            let mut has_default = false;
             if self.eat("=") {
+                has_default = true;
                 let mut depth = 0i32;
                 while let Some(t) = self.toks.get(self.pos) {
                     let v = t.value.as_str();
@@ -1514,6 +1531,7 @@ impl ItemParser {
                 name,
                 ty,
                 span: Span::merge(p_start, self.prev_end_span()),
+                has_default,
             });
             self.eat(",");
         }
