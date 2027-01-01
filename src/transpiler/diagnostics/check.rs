@@ -329,10 +329,15 @@ fn check_mika(path: &str, src: &str, diags: &mut Vec<Diag>) {
     }
 
     for hint in mikasa_syntax::analyze::analyze_program(&prog) {
-        if hint.message.contains("did you mean") {
+        let arity = hint.message.contains(" argument(s), got ");
+        if arity || hint.message.contains("did you mean") {
             let (line, col) = lines.locate(original_span(hint.span).start as usize);
             diags.push(Diag {
-                severity: Severity::Warning,
+                severity: if arity {
+                    Severity::Error
+                } else {
+                    Severity::Warning
+                },
                 path: path.to_string(),
                 line,
                 col,

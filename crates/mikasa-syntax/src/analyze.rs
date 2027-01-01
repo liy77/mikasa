@@ -16,6 +16,7 @@ use std::collections::{HashMap, HashSet};
 /// Severity of an analysis diagnostic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
+    Error,
     Warning,
     Hint,
 }
@@ -60,7 +61,20 @@ fn analyze_program_inner(
             globals.insert(format!("{STATIC}{name}"));
         }
     }
+    let mut arity = HashMap::new();
+    let mut repeated = Vec::new();
+    for item in &prog.items {
+        if let Item::Function { name, params, .. } = item {
+            if arity.insert(name.clone(), params.len()).is_some() {
+                repeated.push(name.clone());
+            }
+        }
+    }
+    for name in repeated {
+        arity.remove(&name);
+    }
     let context = Context {
+        arity: &arity,
         system,
         // Only the target-aware pass is fed diagnostic parses, whose spans are byte offsets.
         source: if system.is_some() { &prog.source } else { "" },
@@ -200,6 +214,7 @@ fn seed_globals(prog: &Program, globals: &mut HashSet<String>) {
 /// Shared inputs of one analysis pass.
 #[derive(Clone, Copy)]
 struct Context<'a> {
+    arity: &'a HashMap<String, usize>,
     system: Option<&'a SystemContext>,
     /// The parsed source; empty when the program was built by hand.
     source: &'a str,
@@ -316,6 +331,8 @@ struct Binding {
 }
 
 struct Scope<'a> {
+    // Parameter counts of this file's functions.
+    arity: &'a HashMap<String, usize>,
     frames: Vec<HashMap<String, Binding>>,
     system: Option<&'a SystemContext>,
     source: &'a str,
@@ -328,6 +345,7 @@ impl<'a> Scope<'a> {
     fn new(context: Context<'a>) -> Self {
         Self {
             frames: vec![HashMap::new()],
+            arity: context.arity,
             system: context.system,
             source: context.source,
             inactive_system_branch: false,
@@ -940,6 +958,19 @@ fn walk_expr(
         }
         ExprKind::Call { callee, args, .. } => {
             scope.check_system_call(callee, out);
+            if let ExprKind::Ident(name) = &callee.kind {
+                let expected = scope.arity.get(name).filter(|_| !scope.is_bound(name));
+                if let Some(&expected) = expected.filter(|&&n| n != args.len()) {
+                    out.push(AnalysisDiagnostic {
+                        span: expr.span,
+                        message: format!(
+                            "`{name}` expects {expected} argument(s), got {}",
+                            args.len()
+                        ),
+                        severity: Severity::Error,
+                    });
+                }
+            }
             walk_expr(callee, scope, globals, out);
             for a in args {
                 walk_expr(a, scope, globals, out);

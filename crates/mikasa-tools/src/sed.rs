@@ -36,6 +36,51 @@ enum Address {
     Match(Regex),
 }
 
+/// A basic regex, where `( ) { } + ? |` are operators only after a backslash.
+fn basic(pattern: &str) -> String {
+    let mut out = String::with_capacity(pattern.len());
+    let mut chars = pattern.chars();
+    let mut class = false;
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\\' => match chars.next() {
+                Some(next @ ('(' | ')' | '{' | '}' | '+' | '?' | '|')) => out.push(next),
+                Some(next) => out.extend(['\\', next]),
+                None => out.push('\\'),
+            },
+            '(' | ')' | '{' | '}' | '+' | '?' | '|' if !class => out.extend(['\\', ch]),
+            _ => {
+                class = match ch {
+                    '[' => true,
+                    ']' => false,
+                    _ => class,
+                };
+                out.push(ch);
+            }
+        }
+    }
+    out
+}
+
+/// Patterns are read as extended; one that only makes sense as basic (it does
+/// not compile, or lacks the groups the replacement names) is read as basic.
+fn compile(pattern: &str, ignore_case: bool, groups: usize) -> Result<Regex, String> {
+    let build = |pattern: &str| {
+        RegexBuilder::new(pattern)
+            .case_insensitive(ignore_case)
+            .build()
+    };
+    let extended = build(pattern);
+    if !matches!(&extended, Ok(regex) if regex.captures_len() > groups) {
+        if let Ok(regex) = build(&basic(pattern)) {
+            if regex.captures_len() > groups || extended.is_err() {
+                return Ok(regex);
+            }
+        }
+    }
+    extended.map_err(|e| e.to_string())
+}
+
 impl Address {
     fn parse(script: &str) -> Result<(Self, &str), String> {
         if let Some(rest) = script.strip_prefix('$') {
@@ -47,7 +92,7 @@ impl Address {
             if pattern.is_empty() {
                 return Err("empty pattern".into());
             }
-            let regex = Regex::new(&pattern).map_err(|e| e.to_string())?;
+            let regex = compile(&pattern, false, 0)?;
             return Ok((Self::Match(regex), chars.as_str()));
         }
         let end = script
@@ -237,10 +282,16 @@ impl Edit {
         if !matches!(flags, "" | "g" | "i" | "gi" | "ig") {
             return Err("unsupported flags".into());
         }
-        let regex = RegexBuilder::new(&pattern)
-            .case_insensitive(flags.contains('i'))
-            .build()
-            .map_err(|e| e.to_string())?;
+        // The highest \1..\9 the replacement names.
+        let mut named = raw.chars();
+        let mut groups = 0;
+        while let Some(ch) = named.next() {
+            if ch == '\\' {
+                let digit = named.next().and_then(|n| n.to_digit(10));
+                groups = groups.max(digit.unwrap_or(0) as usize);
+            }
+        }
+        let regex = compile(&pattern, flags.contains('i'), groups)?;
         let mut replacement = String::new();
         let mut input = raw.chars();
         while let Some(ch) = input.next() {
@@ -416,6 +467,8 @@ mod tests {
             (r"s/a/x;/; s/x/y/g;", false, b"a\r\nb", b"y;\r\nb"),
             ("1d;s/b/c/\n$p", false, b"a\nb\nb\n", b"c\nc\nc\n"),
             (r"2,3p;/b/d", true, b"a\nb\nc\nd\n", b"b\nc\n"),
+            (r"s/a(b/X/;s/{c}/Y/", false, b"a(b{c}", b"XY"),
+            (r"s/\(b\)/<\1>/", false, b"(b)", b"(<b>)"),
         ] {
             let mut out = Vec::new();
             Script::parse(script)

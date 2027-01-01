@@ -362,6 +362,7 @@ fn code_diagnostics(
     }
     for d in mikasa_syntax::analyze::analyze_program_for_target(prog, target) {
         let severity = match d.severity {
+            mikasa_syntax::analyze::Severity::Error => DiagnosticSeverity::ERROR,
             mikasa_syntax::analyze::Severity::Warning => DiagnosticSeverity::WARNING,
             mikasa_syntax::analyze::Severity::Hint => DiagnosticSeverity::HINT,
         };
