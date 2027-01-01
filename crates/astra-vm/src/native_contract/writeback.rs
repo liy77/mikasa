@@ -31,6 +31,7 @@ pub(super) fn lower(
         calls,
         scalars,
         next: 0,
+        owners: Default::default(),
     };
     pass.block(body)
 }
@@ -39,6 +40,8 @@ struct Pass<'a> {
     calls: &'a HashMap<String, Writeback>,
     scalars: &'a Scalars,
     next: usize,
+    /// Bindings a call writes back into.
+    owners: std::collections::HashSet<String>,
 }
 
 fn root(expr: &Expr) -> Option<&str> {
@@ -88,6 +91,12 @@ impl Pass<'_> {
             } else {
                 self.expr(&mut tail, &mut out)?;
                 body.tail = Some(tail);
+            }
+        }
+        // Records are shared on the VM, so a plain binding takes the write too.
+        for stmt in &mut out {
+            if let Stmt::Let { name, mutable, .. } = stmt {
+                *mutable |= self.owners.contains(name.as_str());
             }
         }
         body.stmts = out;
@@ -199,6 +208,7 @@ impl Pass<'_> {
             return Err(error(span, "mutable record writeback needs a named owner"));
         }
         let owner = owner.clone();
+        self.owners.extend(root(&owner).map(str::to_owned));
         for &shared in &info.shared {
             if let Some(arg) = args.get_mut(shared) {
                 unborrow(arg);

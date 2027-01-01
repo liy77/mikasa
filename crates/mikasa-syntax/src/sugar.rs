@@ -229,7 +229,7 @@ pub fn lower_source(source: &str) -> Lowered<'_> {
             let (owner, field) = (text(i + 1).to_owned(), text(i + 3).to_owned());
             edits.push((
                 words[i].start..words[i + 3].end,
-                format!("mika_kp_{owner}_{field} {{}}"),
+                format!("mika_kp_{owner}_{field} {{ unused: false }}"),
             ));
             if !paths.contains(&(owner.clone(), field.clone())) {
                 paths.push((owner, field));
@@ -284,7 +284,7 @@ pub fn lower_source(source: &str) -> Lowered<'_> {
             .map_or("int", |(_, ty)| ty);
         let path = format!("mika_kp_{owner}_{field}");
         tail.push_str(&format!(
-            "\nstruct {path} {{}}\nimpl {path} {{\nfunc {ty} get(self, value: &{owner}) {{\nreturn value.{field}\n}}\nfunc void set(self, value: &mut {owner}, new: {ty}) {{\nvalue.{field} = new\n}}\n}}\n"
+            "\nstruct {path} {{\nunused: bool\n}}\nimpl {path} {{\nfunc {ty} get(self, value: &{owner}) {{\nreturn value.{field}\n}}\nfunc void set(self, value: &mut {owner}, new: {ty}) {{\nvalue.{field} = new\n}}\n}}\n"
         ));
     }
     if !tail.is_empty() {
