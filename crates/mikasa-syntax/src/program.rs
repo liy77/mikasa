@@ -1415,12 +1415,15 @@ impl ItemParser {
             if v == ")" {
                 break;
             }
-            // Skip receiver markers `&` / `&mut` / `mut` before `self`.
+            // Skip `&` / `&mut` / `mut` before a receiver or parameter name.
             if v == "&" {
                 self.bump();
                 self.eat("mut");
             } else if v == "mut"
-                && (self.editor || self.at(self.pos + 1).map(|t| t.value.as_str()) == Some("self"))
+                && !matches!(
+                    self.at(self.pos + 1).map(|t| t.value.as_str()),
+                    Some(":" | "," | ")")
+                )
             {
                 self.bump();
             }
@@ -2247,6 +2250,18 @@ mod tests {
             "body stmts: {:?}",
             body.stmts
         );
+    }
+
+    #[test]
+    fn a_mut_parameter_is_one_parameter() {
+        let p = parse_program("func void f(mut lines: Vec<string>, mut: int) {}\n");
+        assert!(p.errors.is_empty(), "{:?}", p.errors);
+        let Item::Function { params, .. } = &p.items[0] else {
+            panic!("expected function {:?}", p.items[0]);
+        };
+        assert_eq!(params.len(), 2);
+        assert_eq!(params[0].name, "lines");
+        assert_eq!(params[1].name, "mut");
     }
 
     #[test]
