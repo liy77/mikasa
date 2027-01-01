@@ -328,6 +328,7 @@ pub fn builtin(v: V, name: &str, args: &[V]) -> Option<V> {
         let x = match obj(v) {
             Obj::List(_) | Obj::Tuple(_) => list_method(v, name, args),
             // What a derived `Hash` answers when the type has no `hash` of its own.
+            Obj::Record(..) if name == "reflect" && args.is_empty() => Some(super::reflect::of(v)),
             Obj::Record(..) if name == "hash" && args.is_empty() => {
                 Some(int(i64::from(record_hash(v, 2_166_136_261))))
             }

@@ -12,6 +12,7 @@ mod pqc;
 #[cfg(not(feature = "crypto"))]
 #[path = "pqc_off.rs"]
 mod pqc;
+mod reflect;
 mod sync;
 mod uihost;
 
