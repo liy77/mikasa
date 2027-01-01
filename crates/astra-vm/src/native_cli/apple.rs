@@ -36,7 +36,8 @@ pub(super) fn link(file: &Path) -> Result<Linked, String> {
     let runtime = linked.0.join("mikasa_aot_rt.c");
     std::fs::write(&source, object).map_err(fail)?;
     std::fs::write(&runtime, super::object::RUNTIME).map_err(fail)?;
-    let done = Command::new("cc")
+    // The system compiler by path: a caller may run with an empty PATH.
+    let done = Command::new("/usr/bin/cc")
         .args(["-O2", "-DMIKASA_AOT_MAIN"])
         .arg(&source)
         .arg(&runtime)

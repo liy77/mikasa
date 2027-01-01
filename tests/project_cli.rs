@@ -168,9 +168,9 @@ fn missing_cargo_never_executes_targeted_rust_source_with_the_vm() {
     f.put("main.mika", "func main() { println(117171); }");
     let normal = f.command(".", false, &["run"]);
     assert!(!String::from_utf8_lossy(&normal.stderr).contains("running with the Astra VM"));
-    if cfg!(all(
-        target_arch = "x86_64",
-        any(windows, target_os = "linux")
+    if cfg!(any(
+        all(target_arch = "x86_64", any(windows, target_os = "linux")),
+        all(target_arch = "aarch64", target_os = "macos")
     )) {
         assert_eq!(stdout(normal), "117171\n");
     } else {

@@ -7188,7 +7188,8 @@ fn native_ai_source() -> &'static str {
 mod http_source_tests {
     #[test]
     fn generated_projects_keep_http3() {
-        let source = super::http_source();
+        // A Windows checkout may carry CRLF.
+        let source = super::http_source().replace("\r\n", "\n");
         assert!(!source.contains(r#"feature = "quic""#));
         assert!(source.contains("#[cfg(all())]\nmod quic_client {"));
         assert!(source.contains("#[cfg(any())]\nmod quic_client {"));

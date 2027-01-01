@@ -179,8 +179,9 @@ fn rejects_use_after_move_drop_conflicts_and_leaking_loans() {
     ];
     for (body, why) in cases {
         let src = dir.put("rejected.mika", &format!("func main() {{ {body} }}"));
-        // Native AOT also takes `pop()` as a value, like the ordinary VM.
-        let extended = why == "pop() as a statement";
+        // Native AOT also takes `pop()` as a value and block shadowing, like the
+        // ordinary VM.
+        let extended = matches!(why, "pop() as a statement" | "cannot shadow");
         for cmd in [["check", "--native"], ["run", "--owned"]] {
             if extended && cmd[0] == "check" {
                 continue;
