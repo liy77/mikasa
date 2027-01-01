@@ -1,5 +1,6 @@
 //! Compiler of the managed AOT profile.
 
+mod aio;
 mod asm;
 mod entry;
 #[cfg(not(feature = "scalar"))]
@@ -177,7 +178,9 @@ fn parse_source(path: &Path, raw: &str, backend: &str) -> Res<Module> {
         mikasa_syntax::property_wrappers::lower_source(&expanded.source).map_err(|e| err(&e))?;
     let classes =
         mikasa_syntax::inheritance::lower_source(&wrappers.source).map_err(|e| err(&e.message))?;
-    let src = prep::prepare(&classes.source, dir).map_err(|e| err(&e))?;
+    let tasks = aio::lower(&classes.source);
+    let source = tasks.as_deref().unwrap_or(&classes.source);
+    let src = prep::prepare(source, dir).map_err(|e| err(&e))?;
     let mut src = src;
     let mut p = mikasa_syntax::program::parse_managed_program(&src);
     if p.errors.is_empty() && mikasa_syntax::repr::has_explicit(raw) {
@@ -391,7 +394,18 @@ impl Compiler {
             return Ok(*m);
         }
         let path = PathBuf::from(s.label);
-        let module = if s.source.contains("for i in 0..size { native_byte_set(") {
+        // Like the host API, `Task::hash` also takes text, and `wait_async` is a wait.
+        let module = if s.source.contains("static Task hash(data: Buffer) {") {
+            let text = s.source.replace(
+                "static Task hash(data: Buffer) {",
+                "static Task hash(input: Any) {\n        mut data = input\n        if sync::kind_of(input) == \"str\" { data = Buffer::from(input) }",
+            )
+            .replace(
+                "    TaskResult wait(timeout_ms: int) {",
+                "    TaskResult wait_async(timeout_ms: int) {\n        return __mika_task_wait(self.handle,timeout_ms)\n    }\n\n    TaskResult wait(timeout_ms: int) {",
+            );
+            parse_source(&path, &text, "vm")?
+        } else if s.source.contains("for i in 0..size { native_byte_set(") {
             let fast = s
                 .source
                 .replace("for i in 0..size { native_byte_set(start+i,text.byte_at(i)) }", "__mika_buffer_write(start,text)")

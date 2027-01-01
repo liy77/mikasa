@@ -2537,6 +2537,11 @@ impl<'a> G<'a> {
                     }
                     _ => {}
                 }
+                if n == "await_task" && args.len() == 1 {
+                    if let Some(s) = self.c.lookup(self.m, "__mika_await") {
+                        return self.call_sym(s, "__mika_await", callee, args, at);
+                    }
+                }
                 if let Some(s) = self.c.lookup(self.m, n) {
                     return self.call_sym(s, n, callee, args, at);
                 }

@@ -303,6 +303,19 @@ pub fn lookup(name: &str) -> Option<Builtin> {
                     _ => {}
                 }
             }
+            // A task wait must let the other threads run: one of them may settle the task.
+            if op == 964 && (1..=60_000).contains(&args[1]) {
+                let started = std::time::Instant::now();
+                loop {
+                    let status = host()
+                        .service(op, [args[0], 0, args[2], 0])
+                        .unwrap_or_else(|e| fail(e));
+                    if status != 0 || started.elapsed().as_millis() >= args[1] as u128 {
+                        return int(status);
+                    }
+                    waiting(|| std::thread::sleep(std::time::Duration::from_millis(1)));
+                }
+            }
             if matches!(op, 655 | 1113 | 1116 | 1466..=1469) {
                 if let Some(call) = host().detach(op, args) {
                     if op >= 1466 {

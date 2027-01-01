@@ -1,0 +1,27 @@
+func Any __mika_await(x: Any) {
+    kind = sync::kind_of(x)
+    if kind == "JoinHandle" { return x.join() }
+    if kind == "Task" { return x.wait(60000) }
+    return x
+}
+func void sleep(ms: int) { time::sleep_ms(ms) }
+func void yield_now() { sync::yield_now() }
+func Any timeout(ms: int, work: Any) {
+    timer = sync::spawn(move || { time::sleep_ms(ms) })
+    while !work.is_finished() {
+        if timer.is_finished() { return Err("deadline has elapsed") }
+        time::sleep_ms(1)
+    }
+    return Ok(work.join())
+}
+func Any __mika_join2(a: Any, b: Any) { return (__mika_await(a), __mika_await(b)) }
+func Any __mika_join3(a: Any, b: Any, c: Any) {
+    return (__mika_await(a), __mika_await(b), __mika_await(c))
+}
+func Any __mika_select2(a: Any, first: Any, b: Any, second: Any) {
+    while true {
+        if a.is_finished() { return first(a.join()) }
+        if b.is_finished() { return second(b.join()) }
+        time::sleep_ms(1)
+    }
+}

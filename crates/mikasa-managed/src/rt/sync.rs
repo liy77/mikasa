@@ -113,6 +113,7 @@ pub fn lookup(name: &str) -> Option<Builtin> {
                 None => fail(format!("join expects a JoinHandle, got {}", kind(h))),
             }
         },
+        "sync::kind_of" => |a| string(kind(arg(a, 0))),
         "sync::yield_now" | "sync::thread::yield_now" => |_| {
             waiting(std::thread::yield_now);
             NULL
@@ -131,7 +132,7 @@ pub fn lookup(name: &str) -> Option<Builtin> {
             native(Barrier {
                 parties: n(a, 0),
                 arrived: 0,
-                round: std::cell::Cell::new(0),
+                round: Arc::new(AtomicU64::new(0)),
             })
         },
         "sync::Condvar::new" => |_| {
@@ -185,7 +186,8 @@ impl Native for Weak {
 struct Barrier {
     parties: i64,
     arrived: i64,
-    round: std::cell::Cell<u64>,
+    // Shared: waiters watch it while others call into this same barrier.
+    round: Arc<AtomicU64>,
 }
 impl Native for Barrier {
     native_impl!(Barrier, "Barrier");
@@ -196,11 +198,12 @@ impl Native for Barrier {
         self.arrived += 1;
         if self.arrived >= self.parties {
             self.arrived = 0;
-            self.round.set(self.round.get() + 1);
+            self.round.fetch_add(1, SeqCst);
             return Some(native(Leader(true)));
         }
-        let round = self.round.get();
-        while self.round.get() == round {
+        let shared = self.round.clone();
+        let round = shared.load(SeqCst);
+        while shared.load(SeqCst) == round {
             pause();
         }
         Some(native(Leader(false)))
