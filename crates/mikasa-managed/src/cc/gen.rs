@@ -2254,7 +2254,7 @@ impl<'a> G<'a> {
                     if self
                         .locals
                         .get(n)
-                        .is_some_and(|l| !matches!(l.ty, Ty::Native | Ty::Any))
+                        .is_some_and(|l| l.cell || !matches!(l.ty, Ty::Native | Ty::Any))
                     {
                         return self.assign(expr, o, value);
                     }
@@ -3052,8 +3052,12 @@ fn lent(c: &Compiler, m: usize, p: &Param) -> bool {
     } else {
         rest
     };
-    rest.starts_with("mut ")
-        && matches!(
+    let Some(inner) = rest.strip_prefix("mut ") else {
+        return false;
+    };
+    // The type behind a named lifetime is only known by how it is written.
+    matches!(inner.trim(), "int" | "float" | "bool" | "string")
+        || matches!(
             c.ty(m, p.ty.as_ref().unwrap_or(&Type::Unknown)),
             Ty::Int | Ty::Float | Ty::Bool | Ty::Str | Ty::Opt(_) | Ty::Enum(_)
         )
