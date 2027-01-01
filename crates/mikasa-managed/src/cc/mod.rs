@@ -994,7 +994,9 @@ pub fn compile(entry: &Path, tests: bool) -> Res<(Vec<u8>, Meta)> {
 pub fn compile_llvm(entry: &Path, tests: bool) -> Res<(String, Meta)> {
     let (c, meta) = lower(entry, tests, true)?;
     let a = &c.asm;
-    let ir = llvm::emit(&a.ins, &a.frames, &a.table.borrow())?;
+    let kernels: Vec<usize> = a.kernels.iter().map(|k| k.2).collect();
+    let mut ir = llvm::emit(&a.ins, &a.frames, &a.table.borrow(), &kernels)?;
+    ir.push_str(&a.kernel_assembly());
     Ok((ir, meta))
 }
 

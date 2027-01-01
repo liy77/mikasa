@@ -9,14 +9,15 @@ const REGS: [&str; 16] = [
     "r14", "r15",
 ];
 
-struct Body {
+struct Body<'a> {
+    kernels: &'a [usize],
     out: String,
     next: usize,
     open: bool,
     frame: i32,
 }
 
-impl Body {
+impl Body<'_> {
     fn t(&mut self) -> String {
         self.next += 1;
         format!("%t{}", self.next)
@@ -102,7 +103,12 @@ impl Body {
 }
 
 /// `table` lists the labels the runtime metadata refers to, by position.
-pub fn emit(ins: &[Ins], frames: &[(usize, i32)], table: &[usize]) -> Result<String, String> {
+pub fn emit(
+    ins: &[Ins],
+    frames: &[(usize, i32)],
+    table: &[usize],
+    kernels: &[usize],
+) -> Result<String, String> {
     let mut ir = String::from(
         "target triple = \"x86_64-pc-windows-msvc\"\n\
          @__ImageBase = external constant i8\n\
@@ -111,6 +117,9 @@ pub fn emit(ins: &[Ins], frames: &[(usize, i32)], table: &[usize]) -> Result<Str
          declare {i64, i1} @llvm.ssub.with.overflow.i64(i64, i64)\n\
          declare {i64, i1} @llvm.smul.with.overflow.i64(i64, i64)\n",
     );
+    for k in kernels {
+        let _ = writeln!(ir, "declare i64 @mikasa_k{k}(i64, i64, i64)");
+    }
     // A function starts at a label that is followed by `push rbp`, or by the entry stub.
     let starts: Vec<usize> = (0..ins.len().saturating_sub(1))
         .filter(|&i| matches!(ins[i], Ins::Bind(_)) && matches!(ins[i + 1], Ins::Push | Ins::Enter))
@@ -129,6 +138,7 @@ pub fn emit(ins: &[Ins], frames: &[(usize, i32)], table: &[usize]) -> Result<Str
             next: 0,
             open: true,
             frame,
+            kernels,
         };
         for i in &ins[start + 1..end] {
             one(&mut b, i)?;
@@ -253,7 +263,12 @@ fn one(b: &mut Body, i: &Ins) -> Result<(), String> {
         }
         Ins::Call(l) => {
             let (x, y, z) = (b.get(R(1)), b.get(R(2)), b.get(R(8)));
-            let v = b.def(format!("call i64 @f{l}(i64 {x}, i64 {y}, i64 {z})"));
+            let name = if b.kernels.contains(&l) {
+                "mikasa_k"
+            } else {
+                "f"
+            };
+            let v = b.def(format!("call i64 @{name}{l}(i64 {x}, i64 {y}, i64 {z})"));
             b.set(R(0), &v);
         }
         Ins::CallMem(base, off) => {

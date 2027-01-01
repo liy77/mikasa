@@ -166,6 +166,7 @@ pub fn wrapper(c: &mut Compiler, f: usize) -> Res<()> {
 pub fn function(c: &mut Compiler, f: usize) -> Res<()> {
     let (params, ret) = signature(c, f)?;
     let label = label_of(c, f);
+    let mark = c.asm.mark();
     let func = &c.funcs[f];
     let (m, body, names) = (
         func.module,
@@ -199,6 +200,7 @@ pub fn function(c: &mut Compiler, f: usize) -> Res<()> {
         }
     }
     emit(c, m, &body, &names, &params, ret, &pins)?;
+    c.asm.kernel(mark, label, ());
     Ok(())
 }
 

@@ -50,6 +50,8 @@ pub struct Asm {
     pub llvm: bool,
     pub table: std::cell::RefCell<Vec<usize>>,
     reserved: Vec<(usize, usize)>,
+    /// Machine code the LLVM backend carries over as it is: first byte, end, label.
+    pub kernels: Vec<(usize, usize, usize)>,
     pub code: Vec<u8>,
     labels: Vec<Option<usize>>,
     fixups: Vec<(usize, L)>,
@@ -95,6 +97,7 @@ impl Asm {
         self.code.truncate(len);
         self.fixups.retain(|f| f.0 < len);
         self.offsets.retain(|f| f.0 < len);
+        self.reserved.retain(|r| r.0 < len);
     }
     pub fn raw(&mut self, x: &[u8]) {
         self.ins.push(Ins::Raw);
@@ -295,6 +298,63 @@ impl Asm {
         self.b(&[0xB8 + (dst.0 & 7)]);
         self.offsets.push((self.code.len(), l));
         self.d(0);
+    }
+    /// Runs `emit` for the function at `l`, keeping its bytes out of the IR.
+    pub fn kernel<T>(&mut self, mark: (usize, usize), l: L, value: T) -> T {
+        let (ins, code) = mark;
+        self.ins.truncate(ins);
+        self.frames.retain(|f| f.0 < ins);
+        // Alignment padding comes before the label and is not part of the kernel.
+        let start = self.labels[l.0].unwrap_or(code);
+        self.kernels.push((start, self.code.len(), l.0));
+        value
+    }
+    pub fn mark(&self) -> (usize, usize) {
+        (self.ins.len(), self.code.len())
+    }
+
+    /// The kernels as module level assembly, each behind an entry that loads the runtime
+    /// context into r15.
+    pub fn kernel_assembly(&self) -> String {
+        use std::fmt::Write;
+        let inside = |at: usize| self.kernels.iter().any(|k| (k.0..k.1).contains(&at));
+        let targets: std::collections::BTreeSet<usize> = self
+            .fixups
+            .iter()
+            .filter(|f| inside(f.0))
+            .filter_map(|f| self.labels[f.1 .0])
+            .collect();
+        let mut out = String::new();
+        let mut line = |s: String| {
+            let _ = writeln!(out, "module asm \"{s}\"");
+        };
+        for &(start, end, label) in &self.kernels {
+            line(".text".into());
+            line(format!(".globl mikasa_k{label}"));
+            line(format!("mikasa_k{label}:"));
+            line("pushq %r15".into());
+            line("movq mikasa_ctx(%rip), %r15".into());
+            line(format!("callq Lk{start}"));
+            line("popq %r15".into());
+            line("retq".into());
+            line(".p2align 4".into());
+            line(format!("Lk{start}:"));
+            let mut at = start;
+            while at < end {
+                if at != start && targets.contains(&at) {
+                    line(format!("Lk{at}:"));
+                }
+                if let Some(f) = self.fixups.iter().find(|f| f.0 == at) {
+                    let to = self.labels[f.1 .0].expect("unbound label");
+                    line(format!(".long Lk{to} - . - 4"));
+                    at += 4;
+                    continue;
+                }
+                line(format!(".byte {}", self.code[at]));
+                at += 1;
+            }
+        }
+        out
     }
     pub fn patch(&mut self, at: usize, v: i32) {
         if let Some(r) = self.reserved.iter().find(|r| r.0 == at) {
