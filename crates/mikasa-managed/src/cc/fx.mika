@@ -1,0 +1,105 @@
+// `Fx`: deferred plans, owned closures, boxes and scoped heaps. The native backend
+// specializes these call graphs; here they are ordinary closures.
+class FxBox {
+    value: Any
+    Any take() { return self.value }
+}
+
+class FxFn {
+    f: Any
+    Any call(input: Any) {
+        f = self.f
+        return f(input)
+    }
+}
+
+class Fx {
+    static FxBox boxed(value: Any) { return FxBox { value: value } }
+    static FxFn closure(f: Any) { return FxFn { f: f } }
+    static FxFn recursive(f: Any) {
+        mut again = FxFn { f: null }
+        again.f = move |x| f(again, x)
+        return again
+    }
+    static FxPlan make(f: Any) { return FxPlan { step: f } }
+    static FxPlan access(f: Any) { return FxPlan { step: move |r| Ok(f(r)) } }
+    static FxPlan succeed(v: Any) { return FxPlan { step: move |r| Ok(v) } }
+    static FxPlan fail(e: Any) { return FxPlan { step: move |r| Err(e) } }
+    static Any apply(value: Any, f: Any) { return f(value) }
+    static Any combine(a: Any, b: Any, f: Any) { return f(a, b) }
+    static Any run(env: Any, f: Any) { return f(env) }
+    static Any scoped(body: Any) {
+        heap = FxHeap::open()
+        out = body(heap)
+        heap.close()
+        return out
+    }
+    static Any region(heap: Any, body: Any) {
+        mark = heap.__fx_checkpoint()
+        out = body(heap)
+        heap.__fx_finish(mark)
+        return out
+    }
+}
+
+class FxPlan {
+    step: Any
+    Any run(r: Any) {
+        step = self.step
+        return step(r)
+    }
+    FxPlan map(f: Any) {
+        mine = self
+        return FxPlan { step: move |r| match mine.run(r) { Ok(x) => Ok(f(x)), Err(e) => Err(e) } }
+    }
+    FxPlan flat_map(f: Any) {
+        mine = self
+        return FxPlan { step: move |r| match mine.run(r) { Ok(x) => f(x), Err(e) => Err(e) } }
+    }
+    FxPlan map_error(f: Any) {
+        mine = self
+        return FxPlan { step: move |r| match mine.run(r) { Ok(x) => Ok(x), Err(e) => Err(f(e)) } }
+    }
+    FxPlan recover(f: Any) {
+        mine = self
+        return FxPlan { step: move |r| match mine.run(r) { Ok(x) => Ok(x), Err(e) => f(e) } }
+    }
+    FxPlan catch_all(f: Any) {
+        mine = self
+        return FxPlan { step: move |r| match mine.run(r) { Ok(x) => Ok(x), Err(e) => Ok(f(e)) } }
+    }
+    FxPlan provide(f: Any) {
+        mine = self
+        return FxPlan { step: move |s| mine.run(f(s)) }
+    }
+    FxPlan zip_with(right: Any, f: Any) {
+        mine = self
+        return FxPlan { step: move |r| match mine.run(r) {
+            Ok(x) => match right.run(r) { Ok(y) => Ok(f(x, y)), Err(e) => Err(e) },
+            Err(e) => Err(e)
+        } }
+    }
+    FxPlan filter_or_fail(test: Any, error: Any) {
+        return self.flat_map(move |x| {
+            if test(x) { return Ok(x) }
+            return Err(error(x))
+        })
+    }
+    FxPlan tap(f: Any) {
+        return self.map(move |x| {
+            f(x)
+            return x
+        })
+    }
+    FxPlan ensuring(f: Any) {
+        mine = self
+        return FxPlan { step: move |r| {
+            out = mine.run(r)
+            f(r)
+            return out
+        } }
+    }
+    Any fold(r: Any, failed: Any, ok: Any) {
+        return match self.run(r) { Ok(x) => ok(x), Err(e) => failed(e) }
+    }
+}

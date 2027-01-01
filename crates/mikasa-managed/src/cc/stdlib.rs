@@ -57,6 +57,15 @@ pub fn sources(module: &str) -> Vec<Source> {
             source: include_str!("guarded.mika"),
             exports: &["get_text", "Response"],
         }),
+        // Ahead of the service source, whose `Fx` classes are empty markers.
+        "effect" | "native_effect" => out.insert(
+            0,
+            Source {
+                label: "bundled managed/fx.mika",
+                source: include_str!("fx.mika"),
+                exports: &["Fx", "FxPlan", "FxFn", "FxBox"],
+            },
+        ),
         "csv" => out.extend(file("native/csv.mika", &[])),
         "zlib" => out.extend(file("native/zlib.mika", &[])),
         "native_base64" => out.extend(file("native/base64.mika", &[])),

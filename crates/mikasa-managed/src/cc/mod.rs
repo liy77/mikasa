@@ -162,7 +162,16 @@ fn parse_source(path: &Path, raw: &str, backend: &str) -> Res<Module> {
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
     let target = mikasa_syntax::config::ConfigTarget::new("windows", "x86_64", "windows", backend);
     let filtered = mikasa_syntax::config::filter_source(raw, target).map_err(|e| err(&e))?;
-    let lowered = mikasa_syntax::comptime::lower_source(&filtered).map_err(|e| err(&e))?;
+    // `comptime` may ask about a record that a macro declares: expand first then.
+    let lowered = match mikasa_syntax::comptime::lower_source(&filtered) {
+        Ok(lowered) => lowered,
+        Err(e) => {
+            let expanded = mikasa_syntax::macros::expand_source(&filtered).map_err(|_| err(&e))?;
+            let lowered =
+                mikasa_syntax::comptime::lower_source(&expanded.source).map_err(|_| err(&e))?;
+            std::borrow::Cow::Owned(lowered.into_owned())
+        }
+    };
     let expanded = mikasa_syntax::macros::expand_source(&lowered).map_err(|e| err(&e.message))?;
     let wrappers =
         mikasa_syntax::property_wrappers::lower_source(&expanded.source).map_err(|e| err(&e))?;
