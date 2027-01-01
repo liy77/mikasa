@@ -321,6 +321,7 @@ fn compile(
     if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
         return Err("Rust and WebAssembly imports are not supported by the native backend".into());
     }
+    crate::native_shared::refuse(&resolved.program)?;
     let extended = extended::lower(&mut resolved.program)?;
     let claimed = library::claim(&mut resolved.program, locked)?;
     let native_text = text_data::link(&mut resolved.program, locked)?;
