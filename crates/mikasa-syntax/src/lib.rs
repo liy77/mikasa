@@ -50,6 +50,7 @@ pub mod property_wrappers;
 pub mod repr;
 pub mod rust_forms;
 pub mod spelling;
+pub mod sugar;
 pub mod tokenizer;
 pub mod utils;
 pub mod visibility;

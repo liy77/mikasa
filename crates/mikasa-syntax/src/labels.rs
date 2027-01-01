@@ -13,7 +13,34 @@ pub struct Lowered<'a> {
     pieces: Vec<(usize, usize)>,
 }
 
-impl Lowered<'_> {
+impl<'a> Lowered<'a> {
+    pub(crate) fn unchanged(source: &'a str) -> Self {
+        Self {
+            source: Cow::Borrowed(source),
+            pieces: Vec::new(),
+        }
+    }
+
+    /// Replaces each range, which must be in order, keeping spans mappable.
+    pub(crate) fn apply(source: &'a str, edits: Vec<(Range<usize>, String)>) -> Self {
+        let mut out = String::with_capacity(source.len() + 128);
+        let mut pieces = Vec::with_capacity(edits.len() * 2 + 1);
+        let mut from = 0;
+        for (range, text) in edits {
+            pieces.push((out.len(), from));
+            out.push_str(&source[from..range.start]);
+            pieces.push((out.len(), range.start));
+            out.push_str(&text);
+            from = range.end;
+        }
+        pieces.push((out.len(), from));
+        out.push_str(&source[from..]);
+        Self {
+            source: Cow::Owned(out),
+            pieces,
+        }
+    }
+
     pub fn original_span(&self, span: Span) -> Span {
         let map = |offset: u32| {
             let at = offset as usize;
@@ -27,15 +54,15 @@ impl Lowered<'_> {
 }
 
 #[derive(Clone, Copy)]
-struct Word<'a> {
-    text: &'a str,
-    start: usize,
-    end: usize,
+pub(crate) struct Word<'a> {
+    pub(crate) text: &'a str,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
 /// Identifiers, labels, `=>` and single punctuation, without comments,
 /// strings or character literals.
-fn words(source: &str) -> Vec<Word<'_>> {
+pub(crate) fn words(source: &str) -> Vec<Word<'_>> {
     let bytes = source.as_bytes();
     let ident = |b: u8| b == b'_' || b.is_ascii_alphanumeric() || b >= 0x80;
     let mut out = Vec::new();
@@ -62,7 +89,6 @@ fn words(source: &str) -> Vec<Word<'_>> {
                     i += if bytes[i] == b'\\' { 2 } else { 1 };
                 }
                 i += 1;
-                continue;
             }
             b'\'' => {
                 let mut end = i + 1;
@@ -76,9 +102,9 @@ fn words(source: &str) -> Vec<Word<'_>> {
                         i += if bytes[i] == b'\\' { 2 } else { 1 };
                     }
                     i += 1;
-                    continue;
+                } else {
+                    i = end;
                 }
-                i = end;
             }
             b if ident(b) => {
                 while i < bytes.len() && ident(bytes[i]) {
@@ -108,10 +134,7 @@ struct Loop<'a> {
 }
 
 pub fn lower_source(source: &str) -> Lowered<'_> {
-    let unchanged = || Lowered {
-        source: Cow::Borrowed(source),
-        pieces: Vec::new(),
-    };
+    let unchanged = || Lowered::unchanged(source);
     if !source.contains('\'') {
         return unchanged();
     }
@@ -219,20 +242,5 @@ pub fn lower_source(source: &str) -> Lowered<'_> {
         i += 1;
     }
 
-    let mut out = String::with_capacity(source.len() + 128);
-    let mut pieces = Vec::with_capacity(edits.len() * 2 + 1);
-    let mut from = 0;
-    for (range, text) in edits {
-        pieces.push((out.len(), from));
-        out.push_str(&source[from..range.start]);
-        pieces.push((out.len(), range.start));
-        out.push_str(&text);
-        from = range.end;
-    }
-    pieces.push((out.len(), from));
-    out.push_str(&source[from..]);
-    Lowered {
-        source: Cow::Owned(out),
-        pieces,
-    }
+    Lowered::apply(source, edits)
 }

@@ -395,3 +395,26 @@ class WebSocket {
         return native_service(771,self.handle,0,0,0)
     }
 }
+
+// One-shot helpers: connect, send one text frame, and close.
+func str request(url: &str, message: &str) {
+    handle = ws_open(url,5000)
+    if handle <= 0 { return "" }
+    mut reply = ""
+    if ws_send_text_value(handle,message) >= 0 {
+        data = Buffer::alloc(65536)
+        got = ws_receive_into(handle,data)
+        if got.status >= 0 { reply = data.to_string() }
+        _released_data = native_service(753,data.handle,0,0,0)
+    }
+    _closed = native_service(771,handle,0,0,0)
+    return reply
+}
+
+func bool send(url: &str, message: &str) {
+    handle = ws_open(url,5000)
+    if handle <= 0 { return false }
+    sent = ws_send_text_value(handle,message) >= 0
+    _closed = native_service(771,handle,0,0,0)
+    return sent
+}

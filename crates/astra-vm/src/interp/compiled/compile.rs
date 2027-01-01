@@ -1500,6 +1500,7 @@ impl Compiler {
             self.fact().returns = true;
         }
         if BUILTINS.contains(&name)
+            || matches!(name, "mika_to_json" | "mika_from_json")
             || mikasa_syntax::rust_forms::statics::arity(name).is_some()
             || crate::native_ir::math_bits::Op::named(name).is_some()
         {

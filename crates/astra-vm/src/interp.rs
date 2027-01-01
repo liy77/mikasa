@@ -2201,6 +2201,9 @@ impl Interpreter {
                 arg_vals.into_iter().next().unwrap_or(Value::Unit),
             )),
             name => {
+                if name == "mika_to_json" || name == "mika_from_json" {
+                    return codable_call(name, &arg_vals, span);
+                }
                 if let Some(op) = crate::native_ir::vector::VecOp::named(name) {
                     let heap = self.owned_vectors.as_mut().ok_or_else(|| {
                         RuntimeError::new("reserved compiler vector operation", span)
@@ -3527,6 +3530,28 @@ fn reads_stdin(expr: &Expr) -> bool {
 /// Built-in methods (Rust style) on values. Returns `None` when the method
 /// is not built-in (the caller then tries user-defined methods). Never
 /// panics: errors become `RuntimeError`.
+/// The two calls the parser writes for `codable` types.
+fn codable_call(
+    name: &str,
+    args: &[Value],
+    span: mikasa_syntax::ast::Span,
+) -> Result<Value, RuntimeError> {
+    match (name, args) {
+        ("mika_to_json", [value, Value::Str(records), Value::Bool(pretty)]) => {
+            crate::codable::encode(value, records, *pretty)
+                .map(Value::Str)
+                .map_err(|e| RuntimeError::new(e, span))
+        }
+        ("mika_from_json", [Value::Str(text), Value::Str(ty), Value::Str(records)]) => {
+            Ok(match crate::codable::decode(text, ty, records) {
+                Ok(value) => Value::ok(value),
+                Err(error) => Value::err(Value::Str(error)),
+            })
+        }
+        _ => Err(RuntimeError::new("invalid codable call", span)),
+    }
+}
+
 fn builtin_method(
     recv: &Value,
     name: &str,

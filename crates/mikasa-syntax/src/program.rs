@@ -228,13 +228,21 @@ fn parse_program_mode(source: &str, native_async: bool, managed: bool) -> Progra
                     }
                 }
             };
-            let inheritance = match crate::inheritance::lower_source(&wrappers.source) {
+            // The managed profile lowers these declarations itself.
+            let observed = if !managed {
+                crate::sugar::observers(wrappers.source.as_ref())
+            } else {
+                crate::labels::Lowered::unchanged(wrappers.source.as_ref())
+            };
+            let inheritance = match crate::inheritance::lower_source(&observed.source) {
                 Ok(lowered) => lowered,
                 Err(error) => {
                     return Program {
                         items: vec![],
                         errors: vec![ProgramError {
-                            span: expansion.original_span(wrappers.original_span(error.span)),
+                            span: expansion.original_span(
+                                wrappers.original_span(observed.original_span(error.span)),
+                            ),
                             message: error.message,
                         }],
                         source: source.to_owned(),
@@ -247,17 +255,23 @@ fn parse_program_mode(source: &str, native_async: bool, managed: bool) -> Progra
                     return Program {
                         items: vec![],
                         errors: vec![ProgramError {
-                            span: expansion.original_span(
-                                wrappers.original_span(inheritance.original_span(error.span)),
-                            ),
+                            span: expansion.original_span(wrappers.original_span(
+                                observed.original_span(inheritance.original_span(error.span)),
+                            )),
                             message: error.message,
                         }],
                         source: source.to_owned(),
                     }
                 }
             };
-            let labels = crate::labels::lower_source(links.source.as_ref());
-            let text = labels.source.as_ref();
+            let sugar = if !managed {
+                crate::sugar::lower_source(links.source.as_ref())
+            } else {
+                crate::labels::Lowered::unchanged(links.source.as_ref())
+            };
+            let labels = crate::labels::lower_source(sugar.source.as_ref());
+            let mutating = crate::sugar::mutating_methods(labels.source.as_ref());
+            let text = mutating.source.as_ref();
             let tokens = if managed {
                 let mut tokens: Vec<Token> = Tokenizer::source_tokens(text)
                     .map(|(mut token, range)| {
@@ -283,12 +297,11 @@ fn parse_program_mode(source: &str, native_async: bool, managed: bool) -> Progra
                 crate::import_aliases::lower_flat(&mut program);
             }
             for error in &mut program.errors {
-                error.span = expansion.original_span(
-                    wrappers.original_span(
-                        inheritance
-                            .original_span(links.original_span(labels.original_span(error.span))),
-                    ),
-                );
+                let span = labels.original_span(mutating.original_span(error.span));
+                let span = sugar.original_span(span);
+                let span = inheritance.original_span(links.original_span(span));
+                error.span =
+                    expansion.original_span(wrappers.original_span(observed.original_span(span)));
             }
             program
         }
@@ -388,20 +401,29 @@ fn parse_diagnostics_mode(
             }
         }
     };
-    let inheritance = match crate::inheritance::lower_source(&wrappers.source) {
-        Ok(lowered) => lowered,
-        Err(error) => {
-            return Program {
-                items: vec![],
-                errors: vec![ProgramError {
-                    span: expansion
-                        .original_span(comptime.original_span(wrappers.original_span(error.span))),
-                    message: error.message,
-                }],
-                source: source.to_owned(),
-            }
-        }
+    // The editor keeps what was written; `check` sees what will run.
+    let unchanged = crate::labels::Lowered::unchanged;
+    let observed = if editor {
+        unchanged(wrappers.source.as_ref())
+    } else {
+        crate::sugar::observers(wrappers.source.as_ref())
     };
+    let inheritance =
+        match crate::inheritance::lower_source(&observed.source) {
+            Ok(lowered) => lowered,
+            Err(error) => {
+                return Program {
+                    items: vec![],
+                    errors: vec![ProgramError {
+                        span: expansion.original_span(comptime.original_span(
+                            wrappers.original_span(observed.original_span(error.span)),
+                        )),
+                        message: error.message,
+                    }],
+                    source: source.to_owned(),
+                }
+            }
+        };
     let links = match crate::link::lower_source(&inheritance.source) {
         Ok(lowered) => lowered,
         Err(error) => {
@@ -417,7 +439,14 @@ fn parse_diagnostics_mode(
             }
         }
     };
-    let expanded = links.source.as_ref();
+    let sugar = if editor {
+        unchanged(links.source.as_ref())
+    } else {
+        crate::sugar::lower_source(links.source.as_ref())
+    };
+    let labels = crate::labels::lower_source(sugar.source.as_ref());
+    let mutating = crate::sugar::mutating_methods(labels.source.as_ref());
+    let expanded = mutating.source.as_ref();
     let tokens = Tokenizer::source_tokens(expanded)
         .map(|(mut token, range)| {
             if let Some(info) = &mut token.location_data {
@@ -434,9 +463,10 @@ fn parse_diagnostics_mode(
         .errors
         .retain(|error| error.message != "async declarations require a backend-specific lowering");
     for error in &mut program.errors {
-        error.span = expansion.original_span(comptime.original_span(
-            wrappers.original_span(inheritance.original_span(links.original_span(error.span))),
-        ));
+        let span = labels.original_span(mutating.original_span(error.span));
+        let span = links.original_span(sugar.original_span(span));
+        let span = observed.original_span(inheritance.original_span(span));
+        error.span = expansion.original_span(comptime.original_span(wrappers.original_span(span)));
     }
     program
 }

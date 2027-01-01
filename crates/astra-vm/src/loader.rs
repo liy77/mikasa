@@ -1043,6 +1043,8 @@ const EASY_SERVICES: &[(&str, SourceModule)] = &[
                 "ws_peer_into",
                 "ws_path_into",
                 "ws_close_with_reason",
+                "request",
+                "send",
                 "ws_receive_into",
                 "WsMessage",
             ],

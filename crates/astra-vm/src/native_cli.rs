@@ -322,6 +322,14 @@ fn compile(
     if !resolved.rs_imports.is_empty() || !resolved.wasm_modules.is_empty() {
         return Err("Rust and WebAssembly imports are not supported by the native backend".into());
     }
+    let shared = resolved.program.items.iter().any(|item| {
+        matches!(item, mikasa_syntax::program::Item::Function { name, .. } if name == "mika_shared_state__")
+    });
+    if shared {
+        let why = "actors share their state, which the static native backend cannot do yet";
+        dynamic::remember(why);
+        return Err(why.into());
+    }
     crate::native_shared::refuse(&resolved.program).inspect_err(|e| dynamic::remember(e))?;
     let extended = extended::lower(&mut resolved.program)?;
     let claimed = library::claim(&mut resolved.program, locked)?;
