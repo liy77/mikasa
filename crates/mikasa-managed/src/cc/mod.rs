@@ -4,6 +4,8 @@ mod aio;
 mod asm;
 mod entry;
 #[cfg(not(feature = "scalar"))]
+mod fastint;
+#[cfg(not(feature = "scalar"))]
 mod gen;
 mod interop;
 pub use interop::ship as ship_libraries;
@@ -1096,7 +1098,11 @@ pub fn compile_llvm(entry: &Path, tests: bool) -> Res<(String, Meta, bool)> {
     let (c, meta) = lower(entry, tests, true)?;
     let a = &c.asm;
     let kernels: Vec<usize> = a.kernels.iter().map(|k| k.2).collect();
-    let mut ir = llvm::emit(&a.ins, &a.frames, &a.table.borrow(), &kernels)?;
+    #[cfg(not(feature = "scalar"))]
+    let twins = fastint::twins(&c.funcs, |f| f.ret == ty::Ty::Int);
+    #[cfg(feature = "scalar")]
+    let twins = llvm::Twins::default();
+    let mut ir = llvm::emit(&a.ins, &a.frames, &a.table.borrow(), &kernels, &twins)?;
     ir.push_str(&a.kernel_assembly());
     // The lean runtime serves only programs that import no library.
     let lean = c.libs.is_empty();

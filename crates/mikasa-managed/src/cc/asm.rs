@@ -14,6 +14,13 @@ pub const R10: R = R(10);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct L(usize);
 
+impl L {
+    /// The number `Ins` uses for this label.
+    pub fn index(self) -> usize {
+        self.0
+    }
+}
+
 /// One instruction, as the LLVM backend reads it.
 #[derive(Clone, Copy)]
 pub enum Ins {

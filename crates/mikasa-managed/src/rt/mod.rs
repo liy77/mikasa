@@ -768,9 +768,15 @@ fn args<'a>(p: u64, n: u64) -> &'a [V] {
 fn arith(op: u64, a: V, b: V) -> V {
     if let (Some(x), Some(y)) = (as_int(a), as_int(b)) {
         return int(match op {
-            op::ADD => x.wrapping_add(y),
-            op::SUB => x.wrapping_sub(y),
-            op::MUL => x.wrapping_mul(y),
+            op::ADD => x
+                .checked_add(y)
+                .unwrap_or_else(|| fail("integer addition overflow")),
+            op::SUB => x
+                .checked_sub(y)
+                .unwrap_or_else(|| fail("integer subtraction overflow")),
+            op::MUL => x
+                .checked_mul(y)
+                .unwrap_or_else(|| fail("integer multiplication overflow")),
             op::DIV => {
                 if y == 0 {
                     fail("division by zero")

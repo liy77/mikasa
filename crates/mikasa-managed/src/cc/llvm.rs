@@ -9,6 +9,14 @@ const REGS: [&str; 16] = [
     "r14", "r15",
 ];
 
+/// Native integer twins of some functions, which those try first.
+#[derive(Default)]
+pub struct Twins {
+    /// Label and parameter count of every function that has a twin.
+    pub entries: std::collections::HashMap<usize, usize>,
+    pub ir: String,
+}
+
 struct Body<'a> {
     kernels: &'a [usize],
     out: String,
@@ -119,6 +127,7 @@ pub fn emit(
     frames: &[(usize, i32)],
     table: &[usize],
     kernels: &[usize],
+    twins: &Twins,
 ) -> Result<String, String> {
     let triple = if cfg!(windows) {
         "x86_64-pc-windows-msvc"
@@ -180,6 +189,9 @@ pub fn emit(
             "  %fa = alloca i64\n  %fb = alloca i64\n  %of = alloca i1\n  %frame = alloca i8, i64 {}, align 16",
             frame.max(16)
         );
+        if let Some(&arity) = twins.entries.get(&label) {
+            try_twin(&mut ir, label, arity);
+        }
         let _ = writeln!(
             ir,
             "  store i64 %a, ptr %rcx\n  store i64 %d, ptr %rdx\n  store i64 %c, ptr %r8"
@@ -187,6 +199,8 @@ pub fn emit(
         ir.push_str(&b.out);
         ir.push_str("}\n");
     }
+    ir.push_str(&twins.ir);
+    ir.push_str("@mikasa_twins_off = internal global i8 0\n");
     let functions: Vec<String> = table.iter().map(|l| format!("ptr @f{l}")).collect();
     let _ = writeln!(
         ir,
@@ -204,6 +218,40 @@ pub fn emit(
         );
     }
     Ok(ir)
+}
+
+/// Runs the twin when every argument is a small integer (tagged as `2n + 1`)
+/// and gives its result if that fits the tag too. A twin that gives up turns
+/// twins off, so that a deep recursion does not try again at every level.
+fn try_twin(ir: &mut String, label: usize, arity: usize) {
+    let _ = write!(
+        ir,
+        "  %off = load i8, ptr @mikasa_twins_off\n  %on = icmp eq i8 %off, 0\n  \
+         %count = icmp eq i64 %d, {arity}\n  %may = and i1 %on, %count\n  \
+         br i1 %may, label %read, label %body\nread:\n  %argv = inttoptr i64 %c to ptr\n"
+    );
+    let mut all = String::from("1");
+    let mut list = String::new();
+    for i in 0..arity {
+        let _ = write!(
+            ir,
+            "  %at{i} = getelementptr i64, ptr %argv, i64 {i}\n  %w{i} = load i64, ptr %at{i}\n  \
+             %n{i}x = ashr i64 %w{i}, 1\n  %and{i} = and i64 {all}, %w{i}\n"
+        );
+        all = format!("%and{i}");
+        let _ = write!(list, "i64 %n{i}x, ");
+    }
+    let _ = write!(
+        ir,
+        "  %low = and i64 {all}, 1\n  %small = icmp eq i64 %low, 1\n  \
+         br i1 %small, label %fast, label %body\nfast:\n  \
+         %got = call {{i64, i1}} @i{label}({list}i32 0)\n  \
+         %value = extractvalue {{i64, i1}} %got, 0\n  %ok = extractvalue {{i64, i1}} %got, 1\n  \
+         %up = shl i64 %value, 1\n  %back = ashr i64 %up, 1\n  \
+         %fits = icmp eq i64 %back, %value\n  %good = and i1 %ok, %fits\n  \
+         br i1 %good, label %done, label %gave\ndone:\n  %tagged = or i64 %up, 1\n  \
+         ret i64 %tagged\ngave:\n  store i8 1, ptr @mikasa_twins_off\n  br label %body\nbody:\n"
+    );
 }
 
 fn one(b: &mut Body, i: &Ins) -> Result<(), String> {
