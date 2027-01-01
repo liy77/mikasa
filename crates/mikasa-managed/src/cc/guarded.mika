@@ -1,0 +1,12 @@
+// `@http_guarded`: one GET within the origin the host granted, if it granted one.
+struct Response {
+    status: int
+    body: string
+}
+
+func Result<Response,string> get_text(url: &str, timeout_ms: int, max_bytes: int) {
+    match __mika_guarded_get(url, timeout_ms, max_bytes) {
+        Ok(parts) => return Ok(Response { status: parts.0, body: parts.1 }),
+        Err(reason) => return Err(reason)
+    }
+}

@@ -68,19 +68,34 @@ pub fn cli() -> Result<i32, Box<dyn std::error::Error>> {
     }
     let (mode, output, program) = match (cmd.as_str(), rest) {
         ("test", []) => (Mode::Test, None, Vec::new()),
-        ("run", rest) => (
-            Mode::Run,
-            None,
-            rest.iter()
-                .map(|a| a.to_string_lossy().into_owned())
-                .collect(),
-        ),
+        ("run", rest) => (Mode::Run, None, granted(rest)?),
         ("build", [out]) => (Mode::Build, Some(Path::new(out)), Vec::new()),
         ("build-gui", [out]) => (Mode::BuildGui, Some(Path::new(out)), Vec::new()),
         ("build-tests", [out]) => (Mode::BuildTests, Some(Path::new(out)), Vec::new()),
         _ => return Err(usage.into()),
     };
     Ok(drive(mode, Path::new(source), output, &exe, program)?)
+}
+
+/// Takes the leading `--allow-http-origin ORIGIN [--http-connect-ip IP]`, which grants
+/// `@http_guarded` its one origin, and returns the program's own arguments.
+fn granted(rest: &[std::ffi::OsString]) -> Result<Vec<String>, String> {
+    let mut args: Vec<String> = rest
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let flag = |args: &mut Vec<String>, name: &str| {
+        (args.first().map(String::as_str) == Some(name) && args.len() > 1)
+            .then(|| args.drain(..2).nth(1))
+            .flatten()
+    };
+    if let Some(origin) = flag(&mut args, "--allow-http-origin") {
+        let ip = flag(&mut args, "--http-connect-ip")
+            .map(|ip| ip.parse().map_err(|_| format!("not an IP address: {ip}")))
+            .transpose()?;
+        rt::guarded::grant(&origin, ip)?;
+    }
+    Ok(args)
 }
 
 /// Compiles `source` and runs it, or writes it to `output` on top of the `stub` executable.

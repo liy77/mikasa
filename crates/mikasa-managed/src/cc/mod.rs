@@ -1130,9 +1130,7 @@ mod library_tests {
             let lib = mikasa_syntax::builtin_imports::resolve(&name)
                 .unwrap()
                 .to_owned();
-            if !seen.insert(lib.clone())
-                || matches!(lib.as_str(), "http_guarded" | "pqc" | "reflect")
-            {
+            if !seen.insert(lib.clone()) || matches!(lib.as_str(), "pqc" | "reflect") {
                 continue;
             }
             let mut c = Compiler::new();

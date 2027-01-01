@@ -1,6 +1,7 @@
 //! Runtime of the managed AOT profile.
 
 pub mod bank;
+pub(crate) mod guarded;
 mod heap;
 mod host;
 mod json;

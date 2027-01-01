@@ -52,6 +52,11 @@ pub fn sources(module: &str) -> Vec<Source> {
             source: portable_data::SOURCE,
             exports: portable_data::EXPORTS,
         }),
+        "http_guarded" => out.push(Source {
+            label: "bundled managed/guarded.mika",
+            source: include_str!("guarded.mika"),
+            exports: &["get_text", "Response"],
+        }),
         "csv" => out.extend(file("native/csv.mika", &[])),
         "zlib" => out.extend(file("native/zlib.mika", &[])),
         "native_base64" => out.extend(file("native/base64.mika", &[])),

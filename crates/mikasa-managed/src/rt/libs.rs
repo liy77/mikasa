@@ -188,6 +188,7 @@ pub fn lookup(name: &str) -> Option<Builtin> {
         "int::from_str_radix" => |a| res(i64::from_str_radix(s(a, 0), n(a, 1) as u32), int),
         "i64::from_str_radix" => |a| res(i64::from_str_radix(s(a, 0), n(a, 1) as u32), int),
         "assert_keys_equal" => super::pqc::assert_keys_equal,
+        "__mika_guarded_get" => |a| blocking(|| super::guarded::get(a)),
         "reflect::of" => |a| super::reflect::of(arg(a, 0)),
         "pqc::keygen" => super::pqc::keygen,
         "pqc::public_key" => super::pqc::public_key,
