@@ -147,7 +147,7 @@ struct Heap {
 
 /// Garbage a program may hold before a collection, however few objects it is:
 /// a frame of long strings and lists weighs far more than its object count says.
-const MIN_BUDGET: usize = 24 << 20;
+const MIN_BUDGET: usize = 8 << 20;
 
 /// What one object costs, counting the buffer it owns when it is allocated.
 fn weight(o: &Obj) -> usize {
