@@ -18,7 +18,7 @@ mod reflect;
 mod sync;
 mod uihost;
 
-pub use libs::{set_args, Builtin};
+pub use libs::{linked_for_lean, set_args, Builtin};
 pub use uihost::{glass as ui_glass, register_ui_host, UiHostTable};
 
 enum Entry {
