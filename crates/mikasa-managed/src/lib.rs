@@ -131,8 +131,8 @@ pub fn drive(
         let at = pe + 24 + 68;
         packed[at..at + 2].copy_from_slice(&2u16.to_le_bytes());
     }
-    cc::ship_libraries(out)?;
     fs::write(out, packed).map_err(|e| format!("{}: {e}", out.display()))?;
+    cc::ship_libraries(out)?;
     Ok(0)
 }
 
@@ -284,7 +284,6 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
             &format!("define i32 @main() {{\n  call void @{init}()\n"),
         );
     }
-    cc::ship_libraries(out)?;
     let module = out.with_extension("ll");
     fs::write(&module, ir).map_err(|e| format!("{}: {e}", module.display()))?;
     let clang = clang();
@@ -322,6 +321,7 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
             runtime.display()
         ));
     }
+    cc::ship_libraries(out)?;
     if std::env::var_os("MIKASA_KEEP_IR").is_none() {
         let _ = fs::remove_file(module);
     }
