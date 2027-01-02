@@ -22,7 +22,13 @@ fn res<T, E: std::fmt::Display>(r: Result<T, E>, f: impl FnOnce(T) -> V) -> V {
 macro_rules! table {
     ($name:expr, $($k:literal => $f:expr),* $(,)?) => {
         match $name {
-            $($k => Some($f as Builtin),)*
+            // Each builtin is also a symbol of its own, so that a program can link
+            // just the ones it calls.
+            $($k => {
+                #[export_name = concat!("mikasa_b_", $k)]
+                static ONE: Builtin = $f;
+                Some(ONE)
+            })*
             _ => None,
         }
     };

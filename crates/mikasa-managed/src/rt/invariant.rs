@@ -82,6 +82,9 @@ fn eval(e: &Expr, class: u32, values: &[V]) -> Scalar {
 
 /// Whether `values` satisfy every rule of the class.
 pub fn holds(class: u32, values: &[V]) -> bool {
+    if cfg!(feature = "bare") {
+        return true;
+    }
     rt().meta.classes[class as usize]
         .rules
         .iter()

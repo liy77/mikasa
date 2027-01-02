@@ -154,6 +154,7 @@ pub unsafe extern "C" fn mikasa_linked_main(
     count: usize,
     base: *const u8,
     context: *mut usize,
+    builtins: *const *const rt::Builtin,
 ) -> i32 {
     let bytes = std::slice::from_raw_parts(meta, len);
     let table = std::slice::from_raw_parts(funcs, count);
@@ -178,7 +179,14 @@ pub unsafe extern "C" fn mikasa_linked_main(
     }
     CONTEXT_SLOT.store(context as usize, std::sync::atomic::Ordering::SeqCst);
     rt::set_args(std::env::args().skip(1).collect());
-    rt::run_linked(base as usize, meta)
+    // Programs for the bare runtime name the builtins they call; others pass null.
+    let linked = (!builtins.is_null()).then(|| {
+        std::slice::from_raw_parts(builtins, meta.builtins.len())
+            .iter()
+            .map(|one| **one)
+            .collect()
+    });
+    rt::run_linked(base as usize, meta, linked)
 }
 
 /// Libraries of Windows and of the C runtime that the runtime library calls.
@@ -254,6 +262,23 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
     } else {
         runtime
     };
+    let mut builtins = String::from("null");
+    if runtime == small.as_path() {
+        let mut refs = Vec::new();
+        for name in &meta.builtins {
+            let _ = writeln!(ir, "@\"mikasa_b_{name}\" = external constant ptr");
+            refs.push(format!("ptr @\"mikasa_b_{name}\""));
+        }
+        if !refs.is_empty() {
+            let _ = writeln!(
+                ir,
+                "@mikasa_builtins = constant [{} x ptr] [{}]",
+                refs.len(),
+                refs.join(", ")
+            );
+            builtins = "@mikasa_builtins".into();
+        }
+    }
     let meta = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
     let mut text = String::with_capacity(meta.len() * 3);
     for b in &meta {
@@ -267,9 +292,9 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
     let _ = write!(
         ir,
         "@mikasa_meta = constant [{len} x i8] c\"{text}\"\n\
-         declare i32 @{entry}(ptr, i64, ptr, i64, ptr, ptr)\n\
+         declare i32 @{entry}(ptr, i64, ptr, i64, ptr, ptr, ptr)\n\
          define i32 @main() {{\n\
-         \x20 %r = call i32 @{entry}(ptr @mikasa_meta, i64 {len}, ptr @mikasa_funcs, i64 {count}, ptr @{image}, ptr @mikasa_ctx)\n\
+         \x20 %r = call i32 @{entry}(ptr @mikasa_meta, i64 {len}, ptr @mikasa_funcs, i64 {count}, ptr @{image}, ptr @mikasa_ctx, ptr {builtins})\n\
          \x20 ret i32 %r\n\
          }}\n",
         len = meta.len(),

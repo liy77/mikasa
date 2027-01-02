@@ -18,7 +18,7 @@ mod reflect;
 mod sync;
 mod uihost;
 
-pub use libs::set_args;
+pub use libs::{set_args, Builtin};
 pub use uihost::{glass as ui_glass, register_ui_host, UiHostTable};
 
 enum Entry {
@@ -1477,7 +1477,7 @@ pub fn run(code: &[u8], meta: Meta) -> i32 {
 }
 
 fn start(code: &[u8], meta: Meta) -> i32 {
-    start_at(map_code(code), meta)
+    start_at(map_code(code), meta, None)
 }
 
 /// Run the managed entry directly from a statically linked native image.
@@ -1486,29 +1486,45 @@ fn start(code: &[u8], meta: Meta) -> i32 {
 /// The caller must provide a trusted executable image with matching offsets,
 /// ABI and metadata. The image must remain loaded until process exit. Like
 /// run(), this owns the runtime for the lifetime of the process.
-pub unsafe fn run_linked(base: usize, meta: Meta) -> i32 {
+pub unsafe fn run_linked(base: usize, meta: Meta, linked: Option<Vec<libs::Builtin>>) -> i32 {
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || start_at(base, meta))
+        .spawn(move || start_at(base, meta, linked))
         .expect("managed worker")
         .join()
         .unwrap_or(101)
 }
 
-fn start_at(base: usize, meta: Meta) -> i32 {
+/// The builtins of `meta`, found by name.
+#[cfg(not(feature = "bare"))]
+fn named_builtins(meta: &Meta) -> Option<Vec<Entry>> {
+    let find = |name: &String| {
+        let found = libs::lookup(name)
+            .map(Entry::Direct)
+            .or_else(|| host::linked(name).map(|(m, f)| Entry::Host(m.into(), f.into())));
+        if found.is_none() {
+            eprintln!("runtime has no {name}");
+        }
+        found
+    };
+    meta.builtins.iter().map(find).collect()
+}
+
+fn start_at(base: usize, meta: Meta, linked: Option<Vec<libs::Builtin>>) -> i32 {
     acquire();
     enter_thread();
-    let mut builtins = Vec::new();
-    for name in &meta.builtins {
-        if let Some(f) = libs::lookup(name) {
-            builtins.push(Entry::Direct(f));
-        } else if let Some((m, f)) = host::linked(name) {
-            builtins.push(Entry::Host(m.into(), f.into()));
-        } else {
-            eprintln!("runtime has no {name}");
-            return 101;
-        }
-    }
+    let builtins: Vec<Entry> = match linked {
+        Some(fs) => fs.into_iter().map(Entry::Direct).collect(),
+        // The bare runtime holds no table of names, so that the linker keeps only
+        // the builtins the program refers to.
+        #[cfg(feature = "bare")]
+        None => return 101,
+        #[cfg(not(feature = "bare"))]
+        None => match named_builtins(&meta) {
+            Some(found) => found,
+            None => return 101,
+        },
+    };
     let names: HashMap<String, u32> = meta
         .names
         .iter()

@@ -1117,6 +1117,7 @@ pub fn compile_llvm(entry: &Path, tests: bool) -> Res<(String, Meta, bool)> {
     // The lean runtime links no native service: it serves only programs that
     // import no library and call none of the host's builtins, C functions included.
     let lean = c.libs.is_empty()
+        && meta.classes.iter().all(|class| class.rules.is_empty())
         && !meta.builtins.iter().any(|name| {
             name.starts_with("__mika_")
                 || name.starts_with("native_")

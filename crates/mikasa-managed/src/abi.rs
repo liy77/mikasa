@@ -149,6 +149,8 @@ pub struct ClassInfo {
     pub fields: Vec<String>,
     pub defaults: Vec<Default>,
     /// The predicates of an `invariant` block.
+    // The bare runtime runs no program with rules, and carries no syntax tree.
+    #[cfg_attr(feature = "bare", serde(skip))]
     pub rules: Vec<mikasa_syntax::expr::Expr>,
     /// method name id -> function offset
     pub methods: Vec<(u32, u32)>,
