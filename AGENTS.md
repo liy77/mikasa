@@ -33,7 +33,7 @@ or [PT-BR guide](docs/pt-br/agent-workflow.md) for focused examples.
   Prefer `cat!` and file-local macros. Built-in `@` libraries are discovered
   from hosted `std/native_*.mika` modules and the Astra service table; do not keep a second LSP allowlist.
 - Use explicit files and the intended backend in smoke tests. `mikasa check`
-  checks without rendering or running the program. Ordinary `mikasa run` and `mikasa build` use LLVM AOT, and warn and use the native compiler when clang or the runtime library is missing or LLVM rejects the program (`MIKASA_LLVM=0` skips LLVM); choose another `--backend` explicitly. No silent fallback.
+  checks without rendering or running the program. Ordinary `mikasa run` and `mikasa build` use the static native compiler and LLVM AOT for what it refuses, and warn and use the native compiler when clang or the runtime library is missing or LLVM rejects the program (`MIKASA_LLVM=0` skips LLVM); choose another `--backend` explicitly. No silent fallback.
   Native AOT, optional JIT, owned artifacts, and MocidaUI hosts are separate
   modes. Do not treat a build, syntax check, or renderer as runtime proof
   for another mode.

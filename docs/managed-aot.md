@@ -103,7 +103,7 @@ Mikasa Native also runs this example, within the limits in [AOT coverage](en/aot
 
 The same compiler is `mikasa build --backend llvm` and `mikasa run --backend llvm` (or `backend = "llvm"` in the project configuration). It needs clang and the runtime static library, taken from `MIKASA_RT_LIB` or from beside `mikasa`; without them it stops with an error.
 
-LLVM AOT is also what `mikasa build` and `mikasa run` use when no `--backend` is given. If clang or the runtime library is missing, or LLVM rejects the program, every compilation prints a warning saying why and uses the native compiler. Flags only the native compiler knows (`--dynamic`, `--strict`, `--target`, `--services`, `--gui` and the grants) also select it, as does `MIKASA_LLVM=0`.
+Without `--backend`, `mikasa build` and `mikasa run` try the static native compiler first (`--backend native --strict`), whose programs carry no runtime, and use LLVM AOT for what it refuses. If clang or the runtime library is missing, or LLVM rejects the program, every compilation prints a warning saying why and uses the native compiler. Flags only the native compiler knows (`--dynamic`, `--strict`, `--target`, `--services`, `--gui` and the grants) also select it, as does `MIKASA_LLVM=0`.
 
 A library named `mikasa_managed_lean.lib` (`libmikasa_managed_lean.a`) beside the runtime library, built with `--no-default-features --features lean`, is linked for programs that import no library.
 

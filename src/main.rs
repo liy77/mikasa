@@ -1222,6 +1222,41 @@ fn run_llvm(input: &path::Path, args: &[String]) -> Result<i32, String> {
     Ok(status?.code().unwrap_or(1))
 }
 
+/// Builds with the static native compiler in a process of its own, which ends
+/// with an error for any program outside what it compiles.
+fn static_native(input: &path::Path, output: &path::Path) -> bool {
+    env::current_exe().is_ok_and(|exe| {
+        std::process::Command::new(exe)
+            .args(["build", "--backend", "native", "--strict"])
+            .arg(input)
+            .arg("-o")
+            .arg(output)
+            .output()
+            .is_ok_and(|out| out.status.success())
+    }) && !needs_services(output)
+}
+
+/// A static program that reaches for a native service carries no host for it and
+/// stops with this message.
+fn needs_services(exe: &path::Path) -> bool {
+    const MARK: &[u8] = b"native service protocol unavailable";
+    fs::read(exe).map_or(true, |image| image.windows(MARK.len()).any(|at| at == MARK))
+}
+
+/// Runs the program as the static compiler builds it, if that compiles it.
+fn run_static(input: &path::Path, args: &[String]) -> Option<i32> {
+    let dir = env::temp_dir().join(format!("mikasa-static-{}", std::process::id()));
+    fs::create_dir_all(&dir).ok()?;
+    let exe = dir
+        .join("program")
+        .with_extension(env::consts::EXE_EXTENSION);
+    let status = static_native(input, &exe)
+        .then(|| std::process::Command::new(&exe).args(args).status().ok())
+        .flatten();
+    let _ = fs::remove_dir_all(&dir);
+    status.map(|status| status.code().unwrap_or(1))
+}
+
 fn run_managed(
     mode: mikasa_managed::Mode,
     input: &path::Path,
@@ -2005,18 +2040,36 @@ fn compiler_main(matches: clap::ArgMatches) {
         if flag(sub, "owned") {
             fail("--owned requires --backend vm");
         }
-        // LLVM AOT is the default. Flags only the other native compiler knows keep it,
-        // and so does a machine without the LLVM toolchain, with a warning each time.
+        // The static compiler is tried first, as its programs carry no runtime, then
+        // LLVM AOT. Flags only the native compiler knows go straight to it, and so
+        // does a machine without the LLVM toolchain, with a warning each time.
         if requested_backend.is_none()
             && backend == "native"
             && explicit_target.is_none()
             && !(services || native_build_flags || gui || build_services || is_artifact)
             && grant.is_none()
             && project.rust_target().is_none()
+            && selected_native_target(&project, None).is_none()
             && dynamic_mode == astra_vm::native_cli::dynamic::Mode::Auto
             && !(flag(sub, "compress") || flag(sub, "shared-runtime"))
             && env::var_os("MIKASA_LLVM").is_none_or(|v| v != "0")
         {
+            if run {
+                if let Some(status) = run_static(&input, &args) {
+                    std::process::exit(status);
+                }
+            } else {
+                let output = backend_output(
+                    &project,
+                    &input,
+                    explicit_output,
+                    env::consts::EXE_EXTENSION,
+                );
+                if static_native(&input, &output) {
+                    println!("compiled: {}", output.display());
+                    return;
+                }
+            }
             let built = if run {
                 run_llvm(&input, &args).map(|status| std::process::exit(status))
             } else {
