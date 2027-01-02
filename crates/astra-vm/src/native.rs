@@ -13,9 +13,9 @@
 mod atomic;
 mod float;
 mod image;
-mod raw_memory;
 mod output;
 pub(crate) mod pe;
+mod raw_memory;
 mod runtime;
 mod scopes;
 mod statics;
