@@ -1518,7 +1518,9 @@ fn start_at(base: usize, meta: Meta, linked: Option<Vec<libs::Builtin>>) -> i32 
         // The bare runtime holds no table of names, so that the linker keeps only
         // the builtins the program refers to.
         #[cfg(feature = "bare")]
-        None => return 101,
+        None if !meta.builtins.is_empty() => return 101,
+        #[cfg(feature = "bare")]
+        None => Vec::new(),
         #[cfg(not(feature = "bare"))]
         None => match named_builtins(&meta) {
             Some(found) => found,

@@ -269,15 +269,13 @@ pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), Strin
             let _ = writeln!(ir, "@\"mikasa_b_{name}\" = external constant ptr");
             refs.push(format!("ptr @\"mikasa_b_{name}\""));
         }
-        if !refs.is_empty() {
-            let _ = writeln!(
-                ir,
-                "@mikasa_builtins = constant [{} x ptr] [{}]",
-                refs.len(),
-                refs.join(", ")
-            );
-            builtins = "@mikasa_builtins".into();
-        }
+        let _ = writeln!(
+            ir,
+            "@mikasa_builtins = constant [{} x ptr] [{}]",
+            refs.len(),
+            refs.join(", ")
+        );
+        builtins = "@mikasa_builtins".into();
     }
     let meta = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
     let mut text = String::with_capacity(meta.len() * 3);
