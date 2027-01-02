@@ -85,11 +85,22 @@ pub fn build(
                 line.split_once(' ')
                     .is_some_and(|(hash, path)| digest(Path::new(path)) == hash)
             });
-        // An earlier executable is replaced; other files are left for the build to refuse.
-        let free = !output.exists()
-            || (crate::native_cli::replaceable(output) && std::fs::remove_file(output).is_ok());
-        if fresh && free && std::fs::copy(&artifact, output).is_ok() {
-            return Ok((output.to_path_buf(), true));
+        if fresh {
+            let restored = if !output.exists() {
+                std::fs::copy(&artifact, output).is_ok()
+            } else if crate::native_cli::replaceable(output) {
+                matches!(
+                    std::fs::read(&artifact)
+                        .ok()
+                        .map(|bytes| crate::native_cli::replace_executable(output, &bytes)),
+                    Some(Ok(()))
+                )
+            } else {
+                false
+            };
+            if restored {
+                return Ok((output.to_path_buf(), true));
+            }
         }
     }
     *read_list() = Some(Vec::new());

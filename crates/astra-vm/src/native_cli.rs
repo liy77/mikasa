@@ -713,6 +713,10 @@ pub(crate) fn replaceable(path: &Path) -> bool {
 
 /// Writes beside `out` and renames over it, so a failed write keeps the old
 /// executable and hard links to it are not truncated.
+pub(crate) fn replace_executable(out: &Path, bytes: &[u8]) -> Result<(), String> {
+    replace(out, bytes)
+}
+
 fn replace(out: &Path, bytes: &[u8]) -> Result<(), String> {
     let name = out.file_name().unwrap_or_default().to_string_lossy();
     let temp = out.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
