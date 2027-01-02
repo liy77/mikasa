@@ -781,13 +781,13 @@ fn arith(op: u64, a: V, b: V) -> V {
                 if y == 0 {
                     fail("division by zero")
                 }
-                x.wrapping_div(y)
+                x.checked_div(y).unwrap_or_else(|| fail("integer division overflow"))
             }
             op::REM => {
                 if y == 0 {
                     fail("remainder by zero")
                 }
-                x.wrapping_rem(y)
+                x.checked_rem(y).unwrap_or_else(|| fail("integer remainder overflow"))
             }
             op::BAND => x & y,
             op::BOR => x | y,
