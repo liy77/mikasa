@@ -813,12 +813,16 @@ fn list_method(v: V, name: &str, args: &[V]) -> Option<V> {
             NULL
         }
         "resize" => {
+            let before = xs.capacity();
             xs.resize(want_usize(f()), a(args, 1));
+            heap::vec_capacity_growth(before, xs);
             NULL
         }
         "extend" | "extend_from_slice" | "append" => {
             let more = iterate(f());
-            want_items(v).extend(more);
+            let before = xs.capacity();
+            xs.extend(more);
+            heap::vec_capacity_growth(before, xs);
             NULL
         }
         "first" | "front" => opt(xs.first().copied()),
@@ -1266,7 +1270,9 @@ fn bytes_method(v: V, name: &str, args: &[V]) -> Option<V> {
             NULL
         }
         "push" => {
+            let before = b.capacity();
             b.push(want_int(a(args, 0)) as u8);
+            heap::vec_capacity_growth(before, b);
             NULL
         }
         "extend" => {
@@ -1278,7 +1284,9 @@ fn bytes_method(v: V, name: &str, args: &[V]) -> Option<V> {
             } else {
                 bytes_of(x).clone()
             };
-            bytes_of(v).extend(more);
+            let before = b.capacity();
+            b.extend(more);
+            heap::vec_capacity_growth(before, b);
             NULL
         }
         "slice" => {
@@ -1297,7 +1305,9 @@ fn bytes_method(v: V, name: &str, args: &[V]) -> Option<V> {
             NULL
         }
         "resize" => {
+            let before = b.capacity();
             b.resize(off(), args.get(1).map_or(0, |x| want_int(*x) as u8));
+            heap::vec_capacity_growth(before, b);
             NULL
         }
         "ptr" => int(b.as_mut_ptr() as i64),
