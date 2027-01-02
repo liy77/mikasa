@@ -134,7 +134,9 @@ pub fn wrapper(c: &mut Compiler, f: usize) -> Res<()> {
     a.bind(label);
     a.push(RBP);
     a.mov(RBP, RSP);
-    a.sub_imm(RSP, 32 + ((n + 1) * 8 + 15) / 16 * 16);
+    // Recorded as a frame: the LLVM backend sizes the locals below RBP from it.
+    let reserve = a.reserve_probed();
+    a.patch(reserve, 32 + ((n + 1) * 8 + 15) / 16 * 16);
     let ok = a.label();
     a.cmp_imm(RDX, n);
     a.jcc(JE, ok);
