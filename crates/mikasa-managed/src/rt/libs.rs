@@ -402,6 +402,9 @@ static mut HOST: Option<astra_vm::service_host::ServiceHost> = None;
 
 #[allow(static_mut_refs)]
 fn host() -> &'static mut astra_vm::service_host::ServiceHost {
+    if cfg!(feature = "bare") {
+        fail("this runtime carries no native services");
+    }
     unsafe { HOST.get_or_insert_with(astra_vm::service_host::ServiceHost::default) }
 }
 

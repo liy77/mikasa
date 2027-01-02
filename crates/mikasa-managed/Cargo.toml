@@ -17,6 +17,8 @@ default = ["services"]
 scalar = []
 # Runtime builds leave the source loader and its messages out.
 lean = ["astra-vm/lean"]
+# For programs that import no library: no native service is linked at all.
+bare = ["lean"]
 # Each service can be linked alone, so that a program carries only what it imports.
 services = ["astra-vm/services", "crypto", "gpu", "image", "pdf", "db", "quic"]
 crypto = ["astra-vm/crypto", "dep:aws-lc-rs", "dep:zeroize"]

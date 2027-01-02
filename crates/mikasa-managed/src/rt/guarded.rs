@@ -14,6 +14,10 @@ pub fn grant(origin: &str, connect_ip: Option<std::net::IpAddr>) -> Result<(), S
 
 #[allow(static_mut_refs)]
 pub fn get(a: &[V]) -> V {
+    // Only programs that import `@http_guarded` get here.
+    if cfg!(feature = "bare") {
+        return err_str("http_denied");
+    }
     let Some(grant) = (unsafe { GRANT.as_ref() }) else {
         return err_str("http_denied");
     };

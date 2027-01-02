@@ -1114,8 +1114,14 @@ pub fn compile_llvm(entry: &Path, tests: bool) -> Res<(String, Meta, bool)> {
     let twins = llvm::Twins::default();
     let mut ir = llvm::emit(&a.ins, &a.frames, &a.table.borrow(), &kernels, &twins)?;
     ir.push_str(&a.kernel_assembly());
-    // The lean runtime serves only programs that import no library.
-    let lean = c.libs.is_empty();
+    // The lean runtime links no native service: it serves only programs that
+    // import no library and call none of the host's builtins, C functions included.
+    let lean = c.libs.is_empty()
+        && !meta.builtins.iter().any(|name| {
+            name.starts_with("__mika_")
+                || name.starts_with("native_")
+                || crate::rt::host::linked(name).is_some()
+        });
     Ok((ir, meta, lean))
 }
 

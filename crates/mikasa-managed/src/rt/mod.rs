@@ -3,7 +3,7 @@
 pub mod bank;
 pub(crate) mod guarded;
 mod heap;
-mod host;
+pub(crate) mod host;
 mod invariant;
 mod json;
 mod libs;
