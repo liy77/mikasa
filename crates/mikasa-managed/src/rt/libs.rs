@@ -136,7 +136,8 @@ fn prompt(a: &[V]) {
     let _ = std::io::stdout().flush();
 }
 
-pub fn lookup(name: &str) -> Option<Builtin> {
+/// Builtins the lean runtime links by `mikasa_b_*` symbol; not sync, UI or `@c` memory ops.
+fn table_builtin(name: &str) -> Option<Builtin> {
     table!(name,
         "println" => |a| { println!("{}", printed(a)); NULL },
         "print" => |a| { use std::io::Write; print!("{}", printed(a)); let _ = std::io::stdout().flush(); NULL },
@@ -378,9 +379,17 @@ pub fn lookup(name: &str) -> Option<Builtin> {
         "native_math_to_bits32" => |a| int(i64::from((want_float(arg(a, 0)) as f32).to_bits())),
         "native_math_from_bits32" => |a| float(f64::from(f32::from_bits(n(a, 0) as u32))),
     )
-    .or_else(|| sync::lookup(name))
-    .or_else(|| uihost::lookup(name))
-    .or_else(|| memory::lookup(name))
+}
+
+pub fn linked_for_lean(name: &str) -> bool {
+    table_builtin(name).is_some()
+}
+
+pub fn lookup(name: &str) -> Option<Builtin> {
+    table_builtin(name)
+        .or_else(|| sync::lookup(name))
+        .or_else(|| uihost::lookup(name))
+        .or_else(|| memory::lookup(name))
 }
 
 thread_local! { static C_ERROR: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
