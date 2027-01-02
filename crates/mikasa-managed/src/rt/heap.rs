@@ -140,6 +140,30 @@ struct Heap {
     live: PtrSet,
     since: usize,
     limit: usize,
+    /// Bytes allocated since the last collection, and how many may pile up.
+    bytes: usize,
+    budget: usize,
+}
+
+/// Garbage a program may hold before a collection, however few objects it is:
+/// a frame of long strings and lists weighs far more than its object count says.
+const MIN_BUDGET: usize = 24 << 20;
+
+/// What one object costs, counting the buffer it owns when it is allocated.
+fn weight(o: &Obj) -> usize {
+    let buffer = match o {
+        Obj::Str(s) => s.capacity(),
+        Obj::Bytes(b) => b.capacity(),
+        Obj::List(xs)
+        | Obj::Tuple(xs)
+        | Obj::Record(_, xs)
+        | Obj::Variant(_, xs)
+        | Obj::Closure(_, xs) => xs.capacity() * std::mem::size_of::<V>(),
+        Obj::Map(m) | Obj::Set(m) => m.entries.capacity() * 48,
+        Obj::Iter(it) => it.items.capacity() * std::mem::size_of::<V>(),
+        _ => 0,
+    };
+    std::mem::size_of::<Obj>() + buffer
 }
 
 static mut HEAP: Option<Heap> = None;
@@ -152,17 +176,21 @@ fn heap() -> &'static mut Heap {
             live: PtrSet::default(),
             since: 0,
             limit: 400_000,
+            bytes: 0,
+            budget: MIN_BUDGET,
         })
     }
 }
 
 pub fn alloc(o: Obj) -> V {
+    let size = weight(&o);
     let p = Box::into_raw(Box::new(o));
     let h = heap();
     h.all.push(p);
     h.live.insert(p as usize);
     h.since += 1;
-    if h.since > h.limit {
+    h.bytes += size;
+    if h.since > h.limit || h.bytes > h.budget {
         super::poll_on();
     }
     p as V
@@ -176,7 +204,7 @@ pub fn obj<'a>(v: V) -> &'a mut Obj {
 
 pub fn due() -> bool {
     let h = heap();
-    h.since > h.limit
+    h.since > h.limit || h.bytes > h.budget
 }
 
 fn children(o: &Obj, out: &mut Vec<V>) {
@@ -236,5 +264,8 @@ pub fn collect(roots: Vec<V>, stacks: &[(usize, usize)]) {
     }
     h.all = kept;
     h.since = 0;
+    h.bytes = 0;
+    let live: usize = h.all.iter().map(|p| weight(unsafe { &**p })).sum();
+    h.budget = live.max(MIN_BUDGET);
     h.limit = (h.all.len() * 2).max(400_000);
 }
