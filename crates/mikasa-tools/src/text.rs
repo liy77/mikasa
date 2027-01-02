@@ -77,6 +77,9 @@ pub struct Grep {
     /// Accepted for habit: directories are always searched in full.
     #[arg(short = 'r', long)]
     recursive: bool,
+    /// Accepted for habit: input is searched as bytes, so binary files already are text.
+    #[arg(short = 'a', long)]
+    text: bool,
 }
 
 #[derive(Args)]
@@ -958,6 +961,7 @@ impl Grep {
             before_context: None,
             context: None,
             recursive: false,
+            text: false,
         })
     }
     /// The outputs that need more than whether a line matches: -o, -l and context.
@@ -1584,9 +1588,15 @@ mod tests {
             vec!["WARN", "one", "two"],
             vec!["-E", "WARN"],
             vec!["-Fin", "WARN"],
+            vec!["-a", "WARN"],
         ] {
             let args: Vec<OsString> = args.into_iter().map(OsString::from).collect();
             assert!(Grep::simple_args(&args).is_none(), "{args:?}");
+        }
+        for flags in ["-a", "--text", "-ain"] {
+            let options = canonical(&[flags.into(), "WARN".into()]);
+            assert!(options.text, "{flags}");
+            assert_eq!(options.pattern, "WARN");
         }
         #[cfg(unix)]
         {
