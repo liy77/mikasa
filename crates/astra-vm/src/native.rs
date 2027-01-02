@@ -13,6 +13,7 @@
 mod atomic;
 mod float;
 mod image;
+mod object;
 mod output;
 pub(crate) mod pe;
 mod raw_memory;
@@ -57,6 +58,7 @@ pub(crate) struct NativeArtifact {
 
 /// Perform native checking and produce a complete executable in memory.
 /// Callers must resolve local imports and reject foreign modules before this.
+pub use object::compile_object;
 pub(crate) use raw_memory::arity as raw_memory_arity;
 
 pub fn compile(program: &Program, target: Target) -> Result<Vec<u8>, String> {

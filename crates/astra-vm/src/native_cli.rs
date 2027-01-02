@@ -577,8 +577,22 @@ pub fn build_with_size_limit(
     let object = name
         .and_then(object::Target::named)
         .filter(|_| lock.is_none());
+    // An x86-64 object of the functions, for another linker.
+    let exported = object.is_none()
+        && lock.is_none()
+        && output
+            .and_then(Path::extension)
+            .is_some_and(|e| e == "obj" || e == "o");
     let (bytes, extension) = match object {
         Some(target) => (object_file(file, target)?, "o"),
+        None if exported => {
+            let target = target(name)?;
+            check_source_path(file)?;
+            let resolved =
+                crate::loader::resolve_direct_source(file, config(file, target)?, false)?;
+            let checked = crate::native_contract::prepare_direct_text(resolved.program)?;
+            (native::compile_object(&checked, target)?, "obj")
+        }
         None if apple::host() && name.is_none() && lock.is_none() => {
             let linked = apple::link(file)?;
             let bytes = std::fs::read(linked.executable()).map_err(|e| e.to_string())?;
@@ -708,7 +722,8 @@ pub(crate) fn replaceable(path: &Path) -> bool {
         && std::fs::File::open(path)
             .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
             .is_ok()
-        && (magic.starts_with(b"MZ") || magic == *b"\x7fELF" || magic == [0xcf, 0xfa, 0xed, 0xfe])
+        // 64 86 is an x86-64 COFF object.
+        && (magic.starts_with(b"MZ") || magic.starts_with(&[0x64, 0x86]) || magic == *b"\x7fELF" || magic == [0xcf, 0xfa, 0xed, 0xfe])
 }
 
 /// Writes beside `out` and renames over it, so a failed write keeps the old

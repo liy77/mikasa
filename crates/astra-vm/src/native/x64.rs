@@ -321,6 +321,11 @@ impl Code {
         Ok(())
     }
 
+    /// Where a bound label is, once branches are compacted.
+    pub fn position(&self, label: Label) -> usize {
+        self.labels[label.0].unwrap_or_default()
+    }
+
     pub fn link(mut self) -> Result<Vec<u8>, String> {
         if self.len() > i32::MAX as usize {
             return Err("native image exceeds signed 32-bit address range".into());

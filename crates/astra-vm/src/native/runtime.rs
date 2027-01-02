@@ -121,6 +121,13 @@ impl Runtime {
         self.target
     }
 
+    pub fn contract_labels(&self) -> Vec<Label> {
+        self.contract_errors
+            .iter()
+            .map(|(_, label)| *label)
+            .collect()
+    }
+
     /// The stop for a contract of `function` that does not hold.
     pub fn contract_error(&mut self, c: &mut Code, function: &str) -> Label {
         if let Some((_, label)) = self

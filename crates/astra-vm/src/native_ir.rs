@@ -113,6 +113,8 @@ pub(crate) struct Definition<'ast> {
     pub(crate) result: Scalar,
 }
 
+const NOTHING_TO_RUN: &str = "no main function or top-level statements";
+
 pub(crate) struct Layout<'ast> {
     pub(crate) functions: Vec<Definition<'ast>>,
     pub(crate) arg_types: Vec<Scalar>,
@@ -129,6 +131,15 @@ impl<'ast> Layout<'ast> {
     /// Input must have passed native contract checking/loan normalization.
     pub(crate) fn new(program: &'ast Program) -> Result<Self, String> {
         Self::new_backend(program, false)
+    }
+
+    /// A program of functions only, which needs no `main`.
+    pub(crate) fn library(program: &'ast Program) -> Result<Self, String> {
+        let mut with_main = Self::new_backend(program, false);
+        if with_main.as_ref().is_err_and(|e| e == NOTHING_TO_RUN) {
+            with_main = Self::new_backend(program, true);
+        }
+        with_main
     }
 
     #[cfg(feature = "jit")]
@@ -261,8 +272,8 @@ impl<'ast> Layout<'ast> {
             if layout.functions[main.0].result.is_vec() {
                 return Err("native main cannot return an owned vector".into());
             }
-        } else if layout.top.is_empty() {
-            return Err("no main function or top-level statements".into());
+        } else if layout.top.is_empty() && !jit {
+            return Err(NOTHING_TO_RUN.into());
         }
         Ok(layout)
     }
