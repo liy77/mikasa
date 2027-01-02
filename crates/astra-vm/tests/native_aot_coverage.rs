@@ -588,6 +588,43 @@ async func main() {
 }
 
 #[test]
+fn select_dropping_barrier_waiter_releases_other_parties() {
+    let p = Project::new();
+    let source = r#"
+async func int wait_on(gate: &tokio::sync::Barrier) {
+    await gate.wait()
+    return 1
+}
+async func int fast_win() {
+    sleep(1)
+    return 2
+}
+async func int late_peer(gate: &tokio::sync::Barrier) {
+    sleep(20)
+    await gate.wait()
+    println("peer")
+    return 0
+}
+async func int pick(gate: &tokio::sync::Barrier) {
+    return select!(
+        barrier = wait_on(&gate) => barrier,
+        fast = fast_win() => fast,
+    )
+}
+async func main() {
+    gate = tokio::sync::Barrier::new(2)
+    (chosen, _) = join!(pick(&gate), late_peer(&gate))
+    println(chosen)
+    println("ok")
+}
+"#;
+    let out = p.run(source);
+    assert!(out.contains("peer\n"), "{out}");
+    assert!(out.contains("2\n"), "{out}");
+    assert!(out.ends_with("ok\n"), "{out}");
+}
+
+#[test]
 fn closures_and_json_literals_run_natively() {
     let p = Project::new();
     assert_eq!(

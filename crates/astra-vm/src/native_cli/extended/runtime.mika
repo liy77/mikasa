@@ -231,7 +231,24 @@ func void __mika_x_barrier_wait(base: int) {
         if x_load(base + 3) != generation { return }
         if __mika_x_cancelled() {
             __mika_x_lock(base)
-            if x_load(base + 3) == generation { x_store(base + 2, x_load(base + 2) - 1) }
+            if x_load(base + 3) == generation {
+                x_store(base + 1, x_load(base + 1) - 1)
+                x_store(base + 2, x_load(base + 2) - 1)
+                if x_load(base + 1) < 1 {
+                    x_store(base + 2, 0)
+                    x_store(base + 3, generation + 1)
+                    __mika_x_unlock(base)
+                    __mika_x_event()
+                    return
+                }
+                if x_load(base + 2) == x_load(base + 1) {
+                    x_store(base + 2, 0)
+                    x_store(base + 3, generation + 1)
+                    __mika_x_unlock(base)
+                    __mika_x_event()
+                    return
+                }
+            }
             __mika_x_unlock(base)
             return
         }
