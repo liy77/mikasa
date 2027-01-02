@@ -1,0 +1,5 @@
+// aot: managed
+func main() {
+    mut by = 64
+    println(1 << by)
+}
