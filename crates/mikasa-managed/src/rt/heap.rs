@@ -207,6 +207,25 @@ pub fn due() -> bool {
     h.since > h.limit || h.bytes > h.budget
 }
 
+/// Capacity that grew on an existing object without a new allocation.
+pub fn grow(delta: usize) {
+    if delta == 0 {
+        return;
+    }
+    let h = heap();
+    h.bytes = h.bytes.saturating_add(delta);
+    if h.since > h.limit || h.bytes > h.budget {
+        super::poll_on();
+    }
+}
+
+pub(crate) fn vec_capacity_growth<T>(before: usize, after: &Vec<T>) {
+    let cap = after.capacity();
+    if cap > before {
+        grow((cap - before) * std::mem::size_of::<T>());
+    }
+}
+
 fn children(o: &Obj, out: &mut Vec<V>) {
     match o {
         Obj::List(xs)
@@ -268,4 +287,23 @@ pub fn collect(roots: Vec<V>, stacks: &[(usize, usize)]) {
     let live: usize = h.all.iter().map(|p| weight(unsafe { &**p })).sum();
     h.budget = live.max(MIN_BUDGET);
     h.limit = (h.all.len() * 2).max(400_000);
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn in_place_growth_counts_toward_the_byte_budget() {
+        let heap = super::Heap {
+            all: Vec::new(),
+            live: Default::default(),
+            since: 0,
+            limit: 400_000,
+            bytes: 0,
+            budget: 64,
+        };
+        unsafe { super::HEAP = Some(heap) };
+        super::grow(100);
+        assert!(super::due());
+        unsafe { super::HEAP = None };
+    }
 }
