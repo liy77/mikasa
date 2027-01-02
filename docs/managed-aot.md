@@ -1,17 +1,16 @@
-# Managed AOT backend
+# LLVM AOT backend
 
 [English](en/managed-aot.md) · [Português (Brasil)](pt-br/managed-aot.md).
 
-`--backend managed` compiles a Mikasa program to x86-64 machine code with a garbage-collected runtime. It supports classes, closures, collections, `json`, threads and the standard library modules. It currently targets Windows x64.
+`--backend llvm` compiles a Mikasa program through LLVM into an executable with a garbage-collected runtime. It supports classes, closures, collections, `json`, threads and the standard library modules, on Windows x64, Linux x64 and macOS.
 
 ```sh
-mikasa run --backend managed app.mika -- first second
-mikasa build --backend managed app.mika -o app.exe
-mikasa build --backend managed --gui app.mika -o app.exe
-mikasa test --backend managed app.mika
+mikasa run --backend llvm app.mika -- first second
+mikasa build --backend llvm app.mika -o app.exe
+mikasa test --backend llvm app.mika
 ```
 
-Set `backend` to `managed` in the `$runtime` section of `properties.kson` to use it for `run` and `build`. `--gui` builds an executable that opens no console. The standalone `mikasa-managed` tool offers the same commands: `run`, `test`, `build`, `build-gui` and `build-tests`.
+Set `backend` to `llvm` in the `$runtime` section of `properties.kson` to use it for `run` and `build`. `mikasa test` runs every test block; it takes no filter.
 
 ## Values
 
@@ -75,7 +74,7 @@ Kernels support `abs`, `sqrt`, `min`, `max`, `clamp`, `signum` on integers, and 
 
 ## In-process windows
 
-`UiHost` from `@uikit` drives a MocidaUI document inside the same process. It comes from a host linked into the executable: a program that embeds `mikasa-managed` calls `register_ui_host` with a `UiHostTable` before `mikasa_managed::cli()`. `UiHost::available()` tells whether such a host is present.
+`UiHost` from `@uikit` drives a MocidaUI document inside the same process. It comes from a host linked into the executable: a program that embeds `mikasa` calls `register_ui_host` with a `UiHostTable` before `the program starts (`MIKASA_RT_INIT`)`. `UiHost::available()` tells whether such a host is present.
 
 ```mika
 import { UiHost } from @uikit
@@ -99,9 +98,7 @@ Mikasa Native also runs this example, within the limits in [AOT coverage](en/aot
 
 ## Building through LLVM
 
-`mikasa-managed build-llvm app.mika app.exe` lowers the same program to LLVM IR and links it with the runtime as a static library, so the executable carries no compiler. It is experimental and runs on Windows x64, Linux x64 and macOS (arm64 and x64); see [requirements](../REQUIREMENTS.md).
-
-The same compiler is `mikasa build --backend llvm` and `mikasa run --backend llvm` (or `backend = "llvm"` in the project configuration). It needs clang and the runtime static library, taken from `MIKASA_RT_LIB` or from beside `mikasa`; without them it stops with an error.
+`mikasa build --backend llvm app.mika -o app.exe` lowers the program to LLVM IR and links it with the runtime as a static library, so the executable carries no compiler. It needs clang and the runtime library, taken from `MIKASA_RT_LIB` or from beside `mikasa`; without them it stops with an error. See [requirements](../REQUIREMENTS.md).
 
 Without `--backend`, `mikasa build` and `mikasa run` try the static native compiler first (`--backend native --strict`), whose programs carry no runtime, and use LLVM AOT for what it refuses. If clang or the runtime library is missing, or LLVM rejects the program, every compilation prints a warning saying why and uses the native compiler. Flags only the native compiler knows (`--dynamic`, `--strict`, `--target`, `--services`, `--gui` and the grants) also select it, as does `MIKASA_LLVM=0`.
 
@@ -109,11 +106,11 @@ A library named `mikasa_managed_lean.lib` (`libmikasa_managed_lean.a`) beside th
 
 A program with Rust imports is built with their libraries (`mika_bridge_*`, or the adapter) copied beside the executable. Ship them together.
 
-The runtime library must be built from the same sources as `mikasa-managed`; a different one does not link.
+The runtime library must be built from the same sources as `mikasa`; a different one does not link.
 
 | Variable | Use |
 | --- | --- |
-| `MIKASA_RT_LIB` | The runtime static library. Defaults to `mikasa_managed.lib` next to `mikasa-managed`. |
+| `MIKASA_RT_LIB` | The runtime static library. Defaults to `mikasa_managed.lib` next to `mikasa`. |
 | `MIKASA_CLANG` | The `clang` to use. |
 | `MIKASA_LINK_ARGS` | Further linker arguments, separated by `;`. |
 | `MIKASA_RT_INIT` | A function of the runtime library to call first, used by UI hosts. |
@@ -128,4 +125,4 @@ Each optional service is a feature of the runtime library (`gpu`, `image`, `pdf`
 - `invariant` blocks of a struct, checked on every field write.
 - Rust imports: `.rs` files, Cargo packages and `@cargo` adapters whose functions take and return one of `i32`, `i64`, `f32` or `f64`, with up to three arguments. Set `MIKASA_TRUST_RUST=1` to allow the build. The built program loads the library from the build cache, so it does not yet move to another computer.
 
-`#[kernel]` functions keep the machine code of the managed backend; LLVM does not optimize them.
+`#[kernel]` functions keep the machine code of the Mikasa compiler; LLVM does not optimize them.

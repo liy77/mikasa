@@ -1,17 +1,16 @@
-# Managed AOT backend
+# LLVM AOT backend
 
 [Português (Brasil)](../pt-br/managed-aot.md) · [Repository reference](../managed-aot.md).
 
-`--backend managed` compiles a Mikasa program to x86-64 machine code with a garbage-collected runtime. It supports classes, closures, collections, `json`, threads and the standard library modules. It currently targets Windows x64.
+`--backend llvm` compiles a Mikasa program through LLVM into an executable with a garbage-collected runtime. It supports classes, closures, collections, `json`, threads and the standard library modules, on Windows x64, Linux x64 and macOS.
 
 ```sh
-mikasa run --backend managed app.mika -- first second
-mikasa build --backend managed app.mika -o app.exe
-mikasa build --backend managed --gui app.mika -o app.exe
-mikasa test --backend managed app.mika
+mikasa run --backend llvm app.mika -- first second
+mikasa build --backend llvm app.mika -o app.exe
+mikasa test --backend llvm app.mika
 ```
 
-Set `backend` to `managed` in the `$runtime` section of `properties.kson` to use it for `run` and `build`. `--gui` builds an executable that opens no console. The standalone `mikasa-managed` tool offers the same commands: `run`, `test`, `build`, `build-gui` and `build-tests`.
+Set `backend` to `llvm` in the `$runtime` section of `properties.kson` to use it for `run` and `build`. `mikasa test` runs every test block; it takes no filter.
 
 ## Values
 
@@ -74,7 +73,7 @@ Kernels support `abs`, `sqrt`, `min`, `max`, `clamp`, `signum` on integers, and 
 
 ## In-process windows
 
-`UiHost` from `@uikit` drives a MocidaUI document inside the same process. It comes from a host linked into the executable: a program that embeds `mikasa-managed` calls `register_ui_host` with a `UiHostTable` before `mikasa_managed::cli()`. `UiHost::available()` tells whether such a host is present.
+`UiHost` from `@uikit` drives a MocidaUI document inside the same process. It comes from a host linked into the executable: a program that embeds `mikasa` calls `register_ui_host` with a `UiHostTable` before `the program starts (`MIKASA_RT_INIT`)`. `UiHost::available()` tells whether such a host is present.
 
 ```mika
 import { UiHost } from @uikit

@@ -2,15 +2,11 @@
 name = "mikasa-managed"
 version = "0.1.0"
 edition = "2021"
-description = "Managed AOT profile: x86-64 code for classes, closures, collections and json"
+description = "LLVM AOT backend and runtime: classes, closures, collections and json"
 
 [lib]
 name = "mikasa_managed"
 path = "src/lib.rs"
-
-[[bin]]
-name = "mikasa-managed"
-path = "src/main.rs"
 
 [features]
 default = ["services"]

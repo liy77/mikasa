@@ -466,8 +466,8 @@ static BASE_CMD: Lazy<ClapCommand> = Lazy::new(|| {
                 .help("List test names without running them"))
             .arg(Arg::new("cases").long("cases").value_name("N").default_value("16")
                 .help("Number of seeds for a property test"))
-            .arg(Arg::new("backend").long("backend").value_parser(["managed"])
-                .help("Run the tests as managed AOT code")))
+            .arg(Arg::new("backend").long("backend").value_parser(["llvm"])
+                .help("Run the tests compiled through LLVM")))
         .subcommand(ClapCommand::new("check")
             .about("Check source syntax, imports, and warnings without compiling")
             .arg(Arg::new("input")
@@ -527,7 +527,7 @@ fn native_lock_command() -> ClapCommand {
 fn backend_flag() -> Arg {
     Arg::new("backend")
         .long("backend")
-        .value_parser(["native", "llvm", "managed", "vm", "jit", "rust"])
+        .value_parser(["native", "llvm", "vm", "jit", "rust"])
         .help("Execution backend (default: native); --jit is short for --backend jit")
 }
 
@@ -1202,17 +1202,19 @@ fn llvm_toolchain() -> Result<path::PathBuf, String> {
 }
 
 fn build_llvm(input: &path::Path, output: &path::Path) -> Result<(), String> {
-    mikasa_managed::build_llvm(input, output, &llvm_toolchain()?)
+    mikasa_managed::build_llvm(input, output, &llvm_toolchain()?, false)
 }
 
 /// Builds the program in a directory of its own and runs it.
-fn run_llvm(input: &path::Path, args: &[String]) -> Result<i32, String> {
+fn run_llvm(input: &path::Path, args: &[String], tests: bool) -> Result<i32, String> {
     let dir = env::temp_dir().join(format!("mikasa-llvm-{}", std::process::id()));
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let exe = dir
         .join("program")
         .with_extension(env::consts::EXE_EXTENSION);
-    let status = build_llvm(input, &exe).and_then(|()| {
+    let built = llvm_toolchain()
+        .and_then(|runtime| mikasa_managed::build_llvm(input, &exe, &runtime, tests));
+    let status = built.and_then(|()| {
         std::process::Command::new(&exe)
             .args(args)
             .status()
@@ -1257,35 +1259,6 @@ fn run_static(input: &path::Path, args: &[String]) -> Option<i32> {
     status.map(|status| status.code().unwrap_or(1))
 }
 
-fn run_managed(
-    mode: mikasa_managed::Mode,
-    input: &path::Path,
-    output: Option<&path::Path>,
-    args: Vec<String>,
-) -> i32 {
-    let exe = env::current_exe().unwrap_or_else(|error| fail(error));
-    let sibling = exe.with_file_name("mikasa-managed.exe");
-    let stub = if sibling.is_file() { sibling } else { exe };
-    mikasa_managed::drive(mode, input, output, &stub, args).unwrap_or_else(|error| fail(error))
-}
-
-/// A managed program built on top of this executable runs instead of the CLI.
-fn packed_managed() -> Option<i32> {
-    use std::io::{Read, Seek, SeekFrom};
-    if !mikasa_managed::supported() {
-        return None;
-    }
-    let exe = env::current_exe().ok()?;
-    let mut file = fs::File::open(&exe).ok()?;
-    let mut tail = [0u8; 8];
-    file.seek(SeekFrom::End(-8)).ok()?;
-    file.read_exact(&mut tail).ok()?;
-    if &tail != mikasa_managed::abi::MAGIC {
-        return None;
-    }
-    mikasa_managed::run_packed(&fs::read(&exe).ok()?)
-}
-
 fn dynamic_flags() -> [Arg; 2] {
     [
         Arg::new("dynamic")
@@ -1302,9 +1275,6 @@ fn dynamic_flags() -> [Arg; 2] {
 
 fn main() -> std::process::ExitCode {
     if let Some(status) = astra_vm::interp::compiled::run_packed() {
-        std::process::exit(status);
-    }
-    if let Some(status) = packed_managed() {
         std::process::exit(status);
     }
     let mut argv: Vec<_> = env::args_os().collect();
@@ -1740,14 +1710,9 @@ fn compiler_main(matches: clap::ArgMatches) {
             let input = project.input(explicit, "main.mika");
             if args.get_one::<String>("backend").is_some() {
                 if args.get_one::<String>("filter").is_some() || args.get_flag("list") {
-                    fail("--backend managed runs every test; FILTER and --list are not supported");
+                    fail("--backend llvm runs every test; FILTER and --list are not supported");
                 }
-                std::process::exit(run_managed(
-                    mikasa_managed::Mode::Test,
-                    &input,
-                    None,
-                    Vec::new(),
-                ));
+                std::process::exit(run_llvm(&input, &[], true).unwrap_or_else(|error| fail(error)));
             }
             let cases = args
                 .get_one::<String>("cases")
@@ -1965,8 +1930,8 @@ fn compiler_main(matches: clap::ArgMatches) {
             Mode::Auto
         }
     };
-    if backend != "managed" && backend != "native" && gui {
-        fail("--gui requires --backend native or --backend managed");
+    if backend != "native" && gui {
+        fail("--gui requires --backend native");
     }
     if ((backend != "native" && backend != "jit") || ui || grant.is_some())
         && (build_services
@@ -2071,7 +2036,7 @@ fn compiler_main(matches: clap::ArgMatches) {
                 }
             }
             let built = if run {
-                run_llvm(&input, &args).map(|status| std::process::exit(status))
+                run_llvm(&input, &args, false).map(|status| std::process::exit(status))
             } else {
                 let output = backend_output(
                     &project,
@@ -2096,7 +2061,9 @@ fn compiler_main(matches: clap::ArgMatches) {
                 if explicit_output.is_some() {
                     fail("run does not create output; use mikasa build --backend llvm");
                 }
-                std::process::exit(run_llvm(&input, &args).unwrap_or_else(|error| fail(error)));
+                std::process::exit(
+                    run_llvm(&input, &args, false).unwrap_or_else(|error| fail(error)),
+                );
             }
             let output = backend_output(
                 &project,
@@ -2107,31 +2074,6 @@ fn compiler_main(matches: clap::ArgMatches) {
             fs::create_dir_all(output.parent().unwrap_or(path::Path::new(".")))
                 .unwrap_or_else(|error| fail(error));
             build_llvm(&input, &output).unwrap_or_else(|error| fail(error));
-            println!("compiled: {}", output.display());
-            return;
-        }
-        if backend == "managed" {
-            if explicit_target.is_some() || services || native_build_flags {
-                fail("managed AOT does not accept native targets, --locked, --max-bytes or service flags");
-            }
-            if run {
-                if explicit_output.is_some() {
-                    fail("managed run does not create output; use mikasa build --backend managed");
-                }
-                std::process::exit(run_managed(mikasa_managed::Mode::Run, &input, None, args));
-            }
-            let output = backend_output(&project, &input, explicit_output, "exe");
-            fs::create_dir_all(output.parent().unwrap_or(path::Path::new(".")))
-                .unwrap_or_else(|error| fail(error));
-            let mode = if flag(sub, "gui") {
-                mikasa_managed::Mode::BuildGui
-            } else {
-                mikasa_managed::Mode::Build
-            };
-            let status = run_managed(mode, &input, Some(&output), Vec::new());
-            if status != 0 {
-                std::process::exit(status);
-            }
             println!("compiled: {}", output.display());
             return;
         }

@@ -4,21 +4,7 @@ pub mod rt;
 
 use std::{fs, path::Path};
 
-/// What a managed command does with its source.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Mode {
-    Run,
-    Test,
-    Build,
-    BuildGui,
-    BuildTests,
-}
-
-pub fn supported() -> bool {
-    cfg!(all(windows, target_arch = "x86_64"))
-}
-
-/// Whether `build-llvm` can build for this system.
+/// Whether `build_llvm` can build for this system.
 pub fn llvm_supported() -> bool {
     cfg!(any(
         all(any(windows, target_os = "linux"), target_arch = "x86_64"),
@@ -27,113 +13,6 @@ pub fn llvm_supported() -> bool {
             any(target_arch = "x86_64", target_arch = "aarch64")
         )
     ))
-}
-
-/// Runs the program packed into `image`, when there is one.
-pub fn run_packed(image: &[u8]) -> Option<i32> {
-    if !supported() {
-        return None;
-    }
-    abi::unpack(image).map(|(code, meta)| rt::run(code, meta))
-}
-
-/// Runs the program packed into this executable, or the command line of the compiler.
-pub fn cli() -> Result<i32, Box<dyn std::error::Error>> {
-    use std::env;
-    if !llvm_supported() {
-        return Err("the LLVM backend supports Windows x64, Linux x64 and macOS".into());
-    }
-    let exe = env::current_exe()?;
-    if let Some(status) = run_packed(&fs::read(&exe)?) {
-        return Ok(status);
-    }
-    let args: Vec<_> = env::args_os().skip(1).collect();
-    let usage = "usage: mikasa-managed (test|run) SOURCE or (build|build-gui|build-tests) SOURCE OUTPUT.exe";
-    let (cmd, source, rest) = match args.as_slice() {
-        [cmd, source, rest @ ..] => (cmd.to_string_lossy().into_owned(), source, rest),
-        _ => return Err(usage.into()),
-    };
-    if let ("build-llvm", [out]) = (cmd.as_str(), rest) {
-        let runtime = env::var_os("MIKASA_RT_LIB")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                exe.with_file_name(if cfg!(windows) {
-                    "mikasa_managed.lib"
-                } else {
-                    "libmikasa_managed.a"
-                })
-            });
-        build_llvm(Path::new(source), Path::new(out), &runtime)?;
-        return Ok(0);
-    }
-    let (mode, output, program) = match (cmd.as_str(), rest) {
-        ("test", []) => (Mode::Test, None, Vec::new()),
-        ("run", rest) => (Mode::Run, None, granted(rest)?),
-        ("build", [out]) => (Mode::Build, Some(Path::new(out)), Vec::new()),
-        ("build-gui", [out]) => (Mode::BuildGui, Some(Path::new(out)), Vec::new()),
-        ("build-tests", [out]) => (Mode::BuildTests, Some(Path::new(out)), Vec::new()),
-        _ => return Err(usage.into()),
-    };
-    Ok(drive(mode, Path::new(source), output, &exe, program)?)
-}
-
-/// Takes the leading `--allow-http-origin ORIGIN [--http-connect-ip IP]`, which grants
-/// `@http_guarded` its one origin, and returns the program's own arguments.
-fn granted(rest: &[std::ffi::OsString]) -> Result<Vec<String>, String> {
-    let mut args: Vec<String> = rest
-        .iter()
-        .map(|a| a.to_string_lossy().into_owned())
-        .collect();
-    let flag = |args: &mut Vec<String>, name: &str| {
-        (args.first().map(String::as_str) == Some(name) && args.len() > 1)
-            .then(|| args.drain(..2).nth(1))
-            .flatten()
-    };
-    if let Some(origin) = flag(&mut args, "--allow-http-origin") {
-        let ip = flag(&mut args, "--http-connect-ip")
-            .map(|ip| ip.parse().map_err(|_| format!("not an IP address: {ip}")))
-            .transpose()?;
-        rt::guarded::grant(&origin, ip)?;
-    }
-    Ok(args)
-}
-
-/// Compiles `source` and runs it, or writes it to `output` on top of the `stub` executable.
-pub fn drive(
-    mode: Mode,
-    source: &Path,
-    output: Option<&Path>,
-    stub: &Path,
-    args: Vec<String>,
-) -> Result<i32, String> {
-    if !supported() {
-        return Err("managed code currently requires Windows x64".into());
-    }
-    let tests = matches!(mode, Mode::Test | Mode::BuildTests);
-    if mode == Mode::Run {
-        rt::set_args(args);
-    }
-    let (code, meta) = cc::compile(source, tests).map_err(|e| e.to_string())?;
-    let Some(out) = output else {
-        return Ok(rt::run(&code, meta));
-    };
-    if out
-        .extension()
-        .is_none_or(|ext| !ext.eq_ignore_ascii_case("exe"))
-    {
-        return Err("expected an .exe output".into());
-    }
-    let image = fs::read(stub).map_err(|e| format!("{}: {e}", stub.display()))?;
-    let mut packed = abi::pack(&image, &code, &meta);
-    if mode == Mode::BuildGui {
-        // PE optional header Subsystem: 2 is the Windows GUI subsystem.
-        let pe = u32::from_le_bytes(packed[0x3c..0x40].try_into().unwrap()) as usize;
-        let at = pe + 24 + 68;
-        packed[at..at + 2].copy_from_slice(&2u16.to_le_bytes());
-    }
-    cc::ship_libraries(out)?;
-    fs::write(out, packed).map_err(|e| format!("{}: {e}", out.display()))?;
-    Ok(0)
 }
 
 /// Where the running program keeps the address of the runtime context.
@@ -248,9 +127,10 @@ pub fn clang() -> std::path::PathBuf {
 }
 
 /// Compiles `source` to LLVM IR and links it with the runtime library into `out`.
-pub fn build_llvm(source: &Path, out: &Path, runtime: &Path) -> Result<(), String> {
+/// With `tests`, the program runs the source's `test` blocks instead of `main`.
+pub fn build_llvm(source: &Path, out: &Path, runtime: &Path, tests: bool) -> Result<(), String> {
     use std::fmt::Write;
-    let (mut ir, meta, lean) = cc::compile_llvm(source, false).map_err(|e| e.to_string())?;
+    let (mut ir, meta, lean) = cc::compile_llvm(source, tests).map_err(|e| e.to_string())?;
     // A smaller library beside the runtime serves the programs that need no heavy service.
     let small = runtime.with_file_name(if cfg!(windows) {
         "mikasa_managed_lean.lib"

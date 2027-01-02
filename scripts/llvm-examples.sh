@@ -6,13 +6,13 @@ cd "$(dirname "$0")/.."
 export out=${1:-target/llvm-examples}
 target=${CARGO_TARGET_DIR:-target}
 
-cargo build -q --release -p mikasa-managed || exit 1
+cargo build -q --release -p mikasa || exit 1
 cargo rustc -q --profile compact-sdk-cgu1 -p mikasa-managed --lib \
   --no-default-features --features services --crate-type staticlib || exit 1
 
 case $(uname -s) in
-  MINGW* | MSYS*) library=mikasa_managed.lib bin=mikasa-managed.exe ;;
-  *) library=libmikasa_managed.a bin=mikasa-managed ;;
+  MINGW* | MSYS*) library=mikasa_managed.lib bin=mikasa.exe ;;
+  *) library=libmikasa_managed.a bin=mikasa ;;
 esac
 export MIKASA_RT_LIB="$PWD/$target/compact-sdk-cgu1/$library"
 [[ $target = /* ]] && MIKASA_RT_LIB="$target/compact-sdk-cgu1/$library"
@@ -32,7 +32,7 @@ limit() { perl -e 'alarm shift; exec @ARGV' "$@"; }
 one() {
   local f=$1 n s
   n=$(echo "$f" | tr / _)
-  if ! limit 600 "$bin" build-llvm "$f" "$out/$n.exe" >"$out/$n.log" 2>&1; then
+  if ! limit 600 "$bin" build --backend llvm "$f" -o "$out/$n.exe" >"$out/$n.log" 2>&1; then
     echo "BUILD $f :: $(grep -m1 -E 'undefined|error|available|requires|examples' "$out/$n.log" | cut -c1-200)"
     return
   fi

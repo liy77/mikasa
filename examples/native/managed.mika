@@ -1,4 +1,4 @@
-// mikasa run --backend managed examples/native/managed.mika
+// mikasa run --backend llvm examples/native/managed.mika
 import { spawn_with, join } from @sync
 
 class Counter {

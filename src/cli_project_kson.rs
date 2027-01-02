@@ -54,13 +54,8 @@ impl Runtime {
             }
         }
         if let Some(backend) = self.backend.as_deref() {
-            if !matches!(
-                backend,
-                "native" | "llvm" | "managed" | "vm" | "rust" | "jit"
-            ) {
-                return Err(
-                    "runtime.backend must be native, llvm, managed, vm, rust, or jit".into(),
-                );
+            if !matches!(backend, "native" | "llvm" | "vm" | "rust" | "jit") {
+                return Err("runtime.backend must be native, llvm, vm, rust, or jit".into());
             }
             if backend != "native" && self.services == Some(true) {
                 return Err("runtime.services requires runtime.backend = \"native\"".into());
