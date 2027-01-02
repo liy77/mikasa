@@ -86,9 +86,12 @@ pub fn build(
                     .is_some_and(|(hash, path)| digest(Path::new(path)) == hash)
             });
         // An earlier executable is replaced; other files are left for the build to refuse.
-        let free = !output.exists()
-            || (crate::native_cli::replaceable(output) && std::fs::remove_file(output).is_ok());
-        if fresh && free && std::fs::copy(&artifact, output).is_ok() {
+        // Only a restore removes it: a build that fails keeps the previous one.
+        let free = || {
+            !output.exists()
+                || (crate::native_cli::replaceable(output) && std::fs::remove_file(output).is_ok())
+        };
+        if fresh && free() && std::fs::copy(&artifact, output).is_ok() {
             return Ok((output.to_path_buf(), true));
         }
     }
@@ -112,4 +115,26 @@ pub fn build(
         let _ = std::fs::write(&record, text);
     }
     Ok((built, false))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_failed_rebuild_keeps_the_previous_executable() {
+        let dir = std::env::temp_dir().join(format!("mikasa-cache-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (source, output) = (dir.join("a.mika"), dir.join("a.exe"));
+        std::fs::write(&source, "1").unwrap();
+        let build = || {
+            super::note(&source);
+            std::fs::write(&output, "MZold").unwrap();
+            Ok(output.clone())
+        };
+        super::build(&dir.join("cache"), "x", &[], &output, build).unwrap();
+        std::fs::write(&source, "2").unwrap();
+        let failed = super::build(&dir.join("cache"), "x", &[], &output, || Err("no".into()));
+        assert!(failed.is_err());
+        assert_eq!(std::fs::read(&output).unwrap(), b"MZold");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
