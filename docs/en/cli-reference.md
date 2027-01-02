@@ -1888,7 +1888,7 @@ Project fields of text records from files or stdin
 Usage: mikasa awk [OPTIONS] <PROGRAM> [FILES]...
 
 Arguments:
-  <PROGRAM>   Field projection: e.g. '{print $2}', '{print NR, NF, $1}', or '{print $0}'
+  <PROGRAM>   e.g. '{print $2}', '{print NR, NF, $1}', '/error/', '!/^#/ {print $1}' or '$2 ~ /x/'
   [FILES]...  Read files in order; - or no files reads stdin
 
 Options:
@@ -2408,7 +2408,7 @@ Project fields of text records from files or stdin
 Usage: astra awk [OPTIONS] <PROGRAM> [FILES]...
 
 Arguments:
-  <PROGRAM>   Field projection: e.g. '{print $2}', '{print NR, NF, $1}', or '{print $0}'
+  <PROGRAM>   e.g. '{print $2}', '{print NR, NF, $1}', '/error/', '!/^#/ {print $1}' or '$2 ~ /x/'
   [FILES]...  Read files in order; - or no files reads stdin
 
 Options:

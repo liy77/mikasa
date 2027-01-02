@@ -87,7 +87,7 @@ pub struct Awk {
     /// Literal field separator. A space collapses runs of space and tab.
     #[arg(short = 'F', long, default_value = " ")]
     separator: String,
-    /// Field projection: e.g. '{print $2}', '{print NR, NF, $1}', or '{print $0}'.
+    /// e.g. '{print $2}', '{print NR, NF, $1}', '/error/', '!/^#/ {print $1}' or '$2 ~ /x/'.
     program: String,
     /// Read files in order; - or no files reads stdin.
     files: Vec<PathBuf>,
@@ -1257,6 +1257,80 @@ fn projection(program: &str) -> Result<Vec<Projection>, &'static str> {
         .collect()
 }
 
+/// `/regex/`, `!/regex/`, `$N ~ /regex/` or `$N !~ /regex/` before the action.
+struct Filter {
+    field: usize,
+    regex: Regex,
+    negate: bool,
+}
+
+impl Filter {
+    fn accepts(&self, record: &str, separator: &str) -> bool {
+        let text = match self.field {
+            0 => record.as_bytes(),
+            field => single_field(record, separator, field),
+        };
+        self.regex.is_match(text) != self.negate
+    }
+}
+
+/// Splits a program into its pattern and its projections; a bare pattern prints the record.
+fn program(source: &str) -> Result<(Option<Filter>, Vec<Projection>), String> {
+    let mut rest = source.trim();
+    if rest.starts_with('{') {
+        return Ok((None, projection(rest)?));
+    }
+    let mut field = 0;
+    let mut negate = false;
+    if let Some(after) = rest.strip_prefix('$') {
+        let end = after
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(after.len());
+        field = after[..end]
+            .parse()
+            .map_err(|_| "expected a field number after $")?;
+        rest = after[end..].trim_start();
+        if let Some(after) = rest.strip_prefix("!~") {
+            negate = true;
+            rest = after.trim_start();
+        } else {
+            rest = rest
+                .strip_prefix('~')
+                .ok_or("expected ~ or !~ after the field")?
+                .trim_start();
+        }
+    } else if let Some(after) = rest.strip_prefix('!') {
+        negate = true;
+        rest = after.trim_start();
+    }
+    let body = rest
+        .strip_prefix('/')
+        .ok_or("expected /regex/ or an awk field projection, e.g. '{print $2}'")?;
+    let mut escaped = false;
+    let end = body
+        .char_indices()
+        .find(|&(_, c)| {
+            let closes = c == '/' && !escaped;
+            escaped = c == '\\' && !escaped;
+            closes
+        })
+        .map(|(at, _)| at)
+        .ok_or("unterminated /regex/")?;
+    let regex = Regex::new(&body[..end].replace("\\/", "/")).map_err(|err| err.to_string())?;
+    let action = body[end + 1..].trim();
+    let projections = if action.is_empty() {
+        vec![Projection::Field(0)]
+    } else {
+        projection(action)?
+    };
+    let filter = Filter {
+        field,
+        regex,
+        negate,
+    };
+    Ok((Some(filter), projections))
+}
+
 fn fields<'a>(record: &'a str, separator: &'a str) -> impl Iterator<Item = &'a str> {
     let whitespace = separator == " ";
     let split = record.split(if whitespace { "" } else { separator });
@@ -1351,8 +1425,8 @@ fn write_record(
 
 impl Awk {
     pub fn run(self) -> ExitCode {
-        let projections = match projection(&self.program) {
-            Ok(projections) => projections,
+        let (filter, projections) = match program(&self.program) {
+            Ok(parsed) => parsed,
             Err(err) => {
                 eprintln!("awk: {err}");
                 return ExitCode::from(2);
@@ -1365,7 +1439,10 @@ impl Awk {
         let stdin = io::stdin();
         let mut out = BufWriter::with_capacity(BLOCK_SIZE, io::stdout().lock());
         let mut number = 0;
-        let parallel_plan = awk_parallel::Plan::new(&self.separator, &projections);
+        let parallel_plan = match filter {
+            Some(_) => None,
+            None => awk_parallel::Plan::new(&self.separator, &projections),
+        };
         for path in default_stdin(self.files) {
             let parallel =
                 parallel_plan.and_then(|plan| awk_parallel::try_file(&path, plan, &mut out));
@@ -1373,7 +1450,12 @@ impl Awk {
                 open_records(&path, &stdin, |reader| {
                     each_text_record(reader, |text, _| {
                         number += 1;
-                        write_record(&mut out, text, number, &self.separator, &projections)?;
+                        if filter
+                            .as_ref()
+                            .is_none_or(|filter| filter.accepts(text, &self.separator))
+                        {
+                            write_record(&mut out, text, number, &self.separator, &projections)?;
+                        }
                         Ok(true)
                     })
                 })
@@ -1726,5 +1808,18 @@ mod tests {
         write_record(&mut out, "a,,c", 1, ",", &projection("{print $2}").unwrap()).unwrap();
         assert_eq!(out, b"\n");
         assert!(projection("BEGIN {print system(\"echo no\")}").is_err());
+    }
+    #[test]
+    fn awk_patterns() {
+        let run = |source: &str, line: &str| {
+            let (filter, _) = program(source).unwrap();
+            filter.unwrap().accepts(line, " ")
+        };
+        assert!(run("/a\\/b/", "x a/b"));
+        assert!(!run("!/^#/ {print $1}", "# note"));
+        assert!(run("$2 ~ /^b/", "a bee"));
+        assert!(!run("$2 !~ /^b/", "a bee"));
+        assert!(program("/open").is_err());
+        assert!(program("/a/ {system(1)}").is_err());
     }
 }
