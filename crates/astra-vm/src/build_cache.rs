@@ -86,9 +86,7 @@ pub fn build(
                     .is_some_and(|(hash, path)| digest(Path::new(path)) == hash)
             });
         // An earlier executable is replaced; other files are left for the build to refuse.
-        let free = !output.exists()
-            || (crate::native_cli::replaceable(output) && std::fs::remove_file(output).is_ok());
-        if fresh && free && std::fs::copy(&artifact, output).is_ok() {
+        if fresh && crate::native_cli::install_output(&artifact, output) {
             return Ok((output.to_path_buf(), true));
         }
     }
