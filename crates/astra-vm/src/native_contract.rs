@@ -591,6 +591,7 @@ struct Checker<'a> {
     collection_reads: bool,
     native_text: bool,
     output: bool,
+    in_unsafe: bool,
     calls: HashSet<String>,
 }
 
@@ -607,6 +608,7 @@ impl<'a> Checker<'a> {
             collection_reads: false,
             native_text: false,
             output: false,
+            in_unsafe: false,
             calls: HashSet::new(),
         }
     }
@@ -1054,8 +1056,13 @@ impl<'a> Checker<'a> {
                 self.block(body)?;
                 self.scopes.pop();
             }
-            Stmt::Unsafe { .. } => {
-                return Err(error(at, "unsafe blocks are forbidden in native mode"))
+            // What an `unsafe` block adds is raw memory; everything else in it is
+            // checked as outside.
+            Stmt::Unsafe { body, .. } => {
+                let outer = std::mem::replace(&mut self.in_unsafe, true);
+                let exits = self.block(body).map(|done| done.1);
+                self.in_unsafe = outer;
+                return exits;
             }
             Stmt::BlockStmt(block) => return Ok(self.block(block)?.1),
             Stmt::Expr(expr) => {
@@ -1152,6 +1159,20 @@ impl<'a> Checker<'a> {
                 let ExprKind::Ident(name) = &callee.kind else {
                     return Err(error(at, "indirect calls are not supported in native mode"));
                 };
+                if let Some(arity) = crate::native::raw_memory_arity(name) {
+                    if !self.in_unsafe {
+                        return Err(error(at, format!("`{name}` needs an `unsafe` block")));
+                    }
+                    if args.len() != arity {
+                        return Err(error(at, format!("`{name}` takes {arity} arguments")));
+                    }
+                    // A write or a new mapping must not be folded away.
+                    self.output = true;
+                    for arg in args {
+                        self.expr(arg)?;
+                    }
+                    return Ok(Bounds::ANY);
+                }
                 if name == "dbg" {
                     self.output = true;
                     // The checked one-word ABI cannot return a tuple. Preserve

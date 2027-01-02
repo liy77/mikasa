@@ -13,6 +13,7 @@
 mod atomic;
 mod float;
 mod image;
+mod raw_memory;
 mod output;
 pub(crate) mod pe;
 mod runtime;
@@ -56,6 +57,8 @@ pub(crate) struct NativeArtifact {
 
 /// Perform native checking and produce a complete executable in memory.
 /// Callers must resolve local imports and reject foreign modules before this.
+pub(crate) use raw_memory::arity as raw_memory_arity;
+
 pub fn compile(program: &Program, target: Target) -> Result<Vec<u8>, String> {
     compile_owned(program.clone(), target)
 }
@@ -227,6 +230,8 @@ struct Compiler<'ast> {
     scopes: scopes::Scopes,
     /// The scope of the function being compiled.
     scope: usize,
+    /// Whether the program allocates or releases raw memory.
+    raw_memory: bool,
 }
 
 impl<'ast> Compiler<'ast> {
@@ -246,6 +251,7 @@ impl<'ast> Compiler<'ast> {
             function: "main",
             scopes: scopes::Scopes::default(),
             scope: 0,
+            raw_memory: false,
         }
     }
 
@@ -337,7 +343,10 @@ impl<'ast> Compiler<'ast> {
             Target::WindowsX64 => image::pe(
                 self.code,
                 self.rt.imports,
-                self.rt.stream_imports() | thread_imports,
+                self.rt.stream_imports()
+                    | thread_imports
+                    // VirtualAlloc and VirtualFree.
+                    | if self.raw_memory { 0b11000 } else { 0 },
                 state,
             ),
         }?;
@@ -552,7 +561,8 @@ impl<'ast> Compiler<'ast> {
                 });
                 return Ok(true);
             }
-            Stmt::Unsafe { .. } => return Err("unsafe blocks are forbidden".into()),
+            // The checker allowed it: an `unsafe` block is a block like any other.
+            Stmt::Unsafe { body, .. } => return Ok(self.block(body)?.1),
             _ => {
                 return Err(format!(
                     "unsupported native statement at {}",
@@ -1223,7 +1233,35 @@ impl<'ast> Compiler<'ast> {
         Ok(ty)
     }
 
+    fn raw_memory_call(&mut self, name: &str, args: &'ast [Expr]) -> NativeResult<Ty> {
+        let scope = self.frame.mark();
+        if let [first, second] = args {
+            let slot = self.frame.slot()?;
+            self.expr(first)?.expect(Ty::Int, "an address")?;
+            self.code.store(slot);
+            self.expr(second)?.expect(Ty::Int, "a value")?;
+            self.code.emit(&[0x48, 0x89, 0xc1]); // mov rcx,rax
+            self.code.load(slot);
+        } else if let [only] = args {
+            self.expr(only)?.expect(Ty::Int, "an address or size")?;
+        }
+        self.frame.restore(scope);
+        self.raw_memory = true;
+        raw_memory::emit(
+            &mut self.code,
+            self.rt.target(),
+            name,
+            self.rt.imports[3],
+            self.rt.imports[4],
+        );
+        let unit = matches!(name, "mem_free" | "mem_write" | "mem_write_byte");
+        Ok(if unit { Ty::Unit } else { Ty::Int })
+    }
+
     fn call(&mut self, name: &str, args: &'ast [Expr]) -> NativeResult<Ty> {
+        if self.layout.get(name).is_none() && raw_memory::arity(name) == Some(args.len()) {
+            return self.raw_memory_call(name, args);
+        }
         let id = self
             .layout
             .get(name)

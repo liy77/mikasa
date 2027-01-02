@@ -1,0 +1,35 @@
+func fill(at: int, count: int) {
+    unsafe {
+        for i in 0..count {
+            mem_write(at + i * 8, i * i)
+        }
+    }
+}
+
+func int total(at: int, count: int) {
+    mut sum = 0
+    unsafe {
+        for i in 0..count {
+            sum += mem_read(at + i * 8)
+        }
+    }
+    return sum
+}
+
+func main() {
+    unsafe {
+        block = mem_alloc(8000)
+        fill(block, 1000)
+        println(total(block, 1000))
+        mem_write_byte(block, 65)
+        mem_write_byte(block + 1, 300)
+        println(mem_read_byte(block), mem_read_byte(block + 1))
+        mem_free(block, 8000)
+        for round in 0..100000 {
+            p = mem_alloc(4096)
+            mem_write(p, round)
+            mem_free(p, 4096)
+        }
+        println("done")
+    }
+}
