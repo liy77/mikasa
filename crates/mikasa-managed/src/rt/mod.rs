@@ -765,6 +765,16 @@ fn args<'a>(p: u64, n: u64) -> &'a [V] {
     }
 }
 
+fn int_shift(op: u64, x: i64, y: i64) -> i64 {
+    let by = mikasa_syntax::expr::shift(y)
+        .unwrap_or_else(|| fail("shift amount must be from 0 to 63"));
+    if op == op::SHL {
+        x << by
+    } else {
+        x >> by
+    }
+}
+
 fn arith(op: u64, a: V, b: V) -> V {
     if let (Some(x), Some(y)) = (as_int(a), as_int(b)) {
         return int(match op {
@@ -792,8 +802,7 @@ fn arith(op: u64, a: V, b: V) -> V {
             op::BAND => x & y,
             op::BOR => x | y,
             op::BXOR => x ^ y,
-            op::SHL => x.wrapping_shl(y as u32),
-            op::SHR => x.wrapping_shr(y as u32),
+            op::SHL | op::SHR => int_shift(op, x, y),
             _ => unreachable!(),
         });
     }
@@ -1621,4 +1630,31 @@ fn enter_with(code: usize, _: usize, env: u64, argc: u64, argv: usize) -> V {
 
 pub fn known_builtin(name: &str) -> bool {
     libs::lookup(name).is_some() || host::split(name).is_some()
+}
+
+#[cfg(test)]
+mod shift_tests {
+    use crate::abi::op;
+
+    fn try_shift(op: u64, x: i64, y: i64) -> Result<i64, &'static str> {
+        let by = mikasa_syntax::expr::shift(y).ok_or("shift amount must be from 0 to 63")?;
+        Ok(if op == op::SHL {
+            x << by
+        } else {
+            x >> by
+        })
+    }
+
+    #[test]
+    fn shift_rejects_out_of_range_amounts() {
+        for bad in [64, -1, 63_i64 + 1] {
+            assert!(try_shift(op::SHL, 1, bad).is_err(), "bad={bad}");
+        }
+    }
+
+    #[test]
+    fn shift_matches_vm_for_valid_amounts() {
+        assert_eq!(try_shift(op::SHL, 1, 10).unwrap(), 1024);
+        assert_eq!(try_shift(op::SHR, -8, 2).unwrap(), -2);
+    }
 }
