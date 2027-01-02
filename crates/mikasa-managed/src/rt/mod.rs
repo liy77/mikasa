@@ -1232,7 +1232,9 @@ extern "C" fn dispatch(o: u64, a: u64, b: u64, c: u64) -> V {
         op::GT => boolean(compare(a, b) == Greater),
         op::GE => boolean(compare(a, b) != Less),
         op::NEG => match as_int(a) {
-            Some(i) => int(i.wrapping_neg()),
+            Some(i) => int(i
+                .checked_neg()
+                .unwrap_or_else(|| fail("integer negation overflow"))),
             None => float(-want_float(a)),
         },
         op::NOT => match as_int(a) {
