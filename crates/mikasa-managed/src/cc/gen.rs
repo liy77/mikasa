@@ -2266,12 +2266,17 @@ impl<'a> G<'a> {
                 expr,
             } => {
                 if let E::Ident(n) = &expr.kind {
-                    if self
-                        .locals
-                        .get(n)
-                        .is_some_and(|l| l.cell || !matches!(l.ty, Ty::Native | Ty::Any))
-                    {
-                        return self.assign(expr, o, value);
+                    if let Some(l) = self.locals.get(n) {
+                        if l.cell {
+                            return self.assign(expr, o, value);
+                        }
+                        // Rebinding the name would not reach what it borrows.
+                        if !matches!(l.ty, Ty::Native | Ty::Any) {
+                            return self.err(
+                                expr.span.start,
+                                "the managed AOT cannot replace a borrowed value through `*`",
+                            );
+                        }
                     }
                 }
                 self.expr(expr)?;

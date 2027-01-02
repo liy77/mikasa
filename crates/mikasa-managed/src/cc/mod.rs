@@ -617,6 +617,16 @@ impl Compiler {
                         }
                     }
                     Item::Trait { .. } if self.is_bundled(m) => {}
+                    Item::Impl {
+                        trait_name: Some(name),
+                        span,
+                        ..
+                    } if name == "Drop" => {
+                        return Err(format!(
+                            "{}: the managed AOT does not run `Drop`",
+                            self.at(m, span.start)
+                        ));
+                    }
                     Item::Impl { target, .. } if !target.contains(" for ") => {}
                     Item::Impl { span, .. } | Item::Trait { span, .. } => {
                         return Err(format!(
