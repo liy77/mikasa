@@ -202,9 +202,13 @@ pub fn obj<'a>(v: V) -> &'a mut Obj {
     unsafe { &mut *(v as *mut Obj) }
 }
 
+fn footprint(h: &Heap) -> usize {
+    h.all.iter().map(|p| weight(unsafe { &**p })).sum()
+}
+
 pub fn due() -> bool {
     let h = heap();
-    h.since > h.limit || h.bytes > h.budget
+    h.since > h.limit || h.bytes > h.budget || footprint(h) > h.budget
 }
 
 fn children(o: &Obj, out: &mut Vec<V>) {
