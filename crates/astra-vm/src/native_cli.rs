@@ -677,8 +677,12 @@ fn write_image(
     if out == file || (out.exists() && out.canonicalize().ok() == file.canonicalize().ok()) {
         return Err("refusing to overwrite the input source".into());
     }
-    // Exclusive creation avoids truncated executables on symlinks, preserves
-    // existing files (including imports), and is consistent across hosts.
+    // An earlier build is replaced; anything else that exists (sources, data,
+    // links) is preserved by the exclusive creation below.
+    if replaceable(&out) {
+        replace(&out, bytes)?;
+        return Ok(out);
+    }
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -695,6 +699,41 @@ fn write_image(
         return Err(format!("cannot write {}: {e}", out.display()));
     }
     Ok(out)
+}
+
+/// Whether `path` is a regular file holding a native executable (PE, ELF or Mach-O).
+pub(crate) fn replaceable(path: &Path) -> bool {
+    let mut magic = [0u8; 4];
+    std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file())
+        && std::fs::File::open(path)
+            .and_then(|mut f| std::io::Read::read_exact(&mut f, &mut magic))
+            .is_ok()
+        && (magic.starts_with(b"MZ") || magic == *b"\x7fELF" || magic == [0xcf, 0xfa, 0xed, 0xfe])
+}
+
+/// Writes beside `out` and renames over it, so a failed write keeps the old
+/// executable and hard links to it are not truncated.
+fn replace(out: &Path, bytes: &[u8]) -> Result<(), String> {
+    let name = out.file_name().unwrap_or_default().to_string_lossy();
+    let temp = out.with_file_name(format!(".{name}.{}.tmp", std::process::id()));
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o755);
+    }
+    let mut handle = options
+        .open(&temp)
+        .map_err(|e| format!("cannot create {}: {e}", temp.display()))?;
+    let written = handle.write_all(bytes).and_then(|_| handle.flush());
+    drop(handle);
+    written
+        .and_then(|_| std::fs::rename(&temp, out))
+        .map_err(|e| {
+            let _ = std::fs::remove_file(&temp);
+            format!("cannot replace {} (is it running?): {e}", out.display())
+        })
 }
 
 /// Puts the support library next to an object, replacing only an earlier copy of it.

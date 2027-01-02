@@ -111,6 +111,18 @@ fn rejects_invalid_types_without_writing_and_does_not_overwrite_existing_output(
 }
 
 #[test]
+fn rebuilding_replaces_an_earlier_executable() {
+    let dir = Scratch::new();
+    let input = dir.put("main.mika", "func main() { println(1) }");
+    let args = ["--target", "windows-x86_64"];
+    success(&dir.astra("build", &input, &args));
+    let first = fs::read(input.with_extension("exe")).unwrap();
+    dir.put("main.mika", "func main() { println(2) }");
+    success(&dir.astra("build", &input, &args));
+    assert_ne!(fs::read(input.with_extension("exe")).unwrap(), first);
+}
+
+#[test]
 fn cross_compiles_pe_with_no_external_tool() {
     let dir = Scratch::new();
     let input = dir.put("main.mika", "func main() { println(\"hello\") }");

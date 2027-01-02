@@ -102,7 +102,7 @@ mikasa build main.mika --target linux-x86_64 -o hello
 mikasa build main.mika --target windows-x86_64 -o hello.exe
 ```
 
-Run the result on its matching platform. Select a fresh output path; native builds do not overwrite existing files. Explore the [AOT library coverage](./docs/en/aot-stdlib-coverage.md), [measured executable sizes](./docs/en/native-size.md) and [reproducible benchmarks](./scripts/benchmarks/). [Full CLI reference](./docs/en/cli-reference.md) · [Project configuration](./docs/en/project-cli.md)
+Run the result on its matching platform. A rebuild replaces an earlier executable at the output path; other existing files are never overwritten. Explore the [AOT library coverage](./docs/en/aot-stdlib-coverage.md), [measured executable sizes](./docs/en/native-size.md) and [reproducible benchmarks](./scripts/benchmarks/). [Full CLI reference](./docs/en/cli-reference.md) · [Project configuration](./docs/en/project-cli.md)
 
 ## Language and tools
 
