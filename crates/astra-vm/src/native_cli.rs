@@ -701,6 +701,26 @@ fn write_image(
     Ok(out)
 }
 
+/// Installs a cached build at `output`, replacing only an earlier executable.
+/// A failed install leaves a prior file unchanged.
+pub(crate) fn install_output(artifact: &Path, output: &Path) -> bool {
+    if !output.exists() {
+        return std::fs::copy(artifact, output).is_ok();
+    }
+    if !replaceable(output) {
+        return false;
+    }
+    let name = output.file_name().unwrap_or_default().to_string_lossy();
+    let temp = output.with_file_name(format!(".{name}.{}.inst", std::process::id()));
+    match std::fs::copy(artifact, &temp).and_then(|_| std::fs::rename(&temp, output)) {
+        Ok(()) => true,
+        Err(_) => {
+            let _ = std::fs::remove_file(&temp);
+            false
+        }
+    }
+}
+
 /// Whether `path` is a regular file holding a native executable (PE, ELF or Mach-O).
 pub(crate) fn replaceable(path: &Path) -> bool {
     let mut magic = [0u8; 4];
@@ -881,6 +901,34 @@ fn launch(
 #[cfg(test)]
 mod installer_tests {
     use super::*;
+
+    #[test]
+    fn install_output_refuses_non_executable() {
+        let dir = std::env::temp_dir().join(format!("mikasa-install-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let artifact = dir.join("artifact.bin");
+        let output = dir.join("data.txt");
+        std::fs::write(&artifact, b"new").unwrap();
+        std::fs::write(&output, b"old").unwrap();
+        assert!(!install_output(&artifact, &output));
+        assert_eq!(std::fs::read(&output).unwrap(), b"old");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn install_output_keeps_old_executable_when_install_fails() {
+        let dir = std::env::temp_dir().join(format!("mikasa-install-fail-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let artifact = dir.join("artifact.bin");
+        let output = dir.join("app");
+        std::fs::write(&artifact, b"\x7fELFnew").unwrap();
+        std::fs::write(&output, b"\x7fELFold").unwrap();
+        assert!(!install_output(Path::new("/nonexistent/volume/artifact"), &output));
+        assert_eq!(std::fs::read(&output).unwrap(), b"\x7fELFold");
+        assert!(install_output(&artifact, &output));
+        assert_eq!(std::fs::read(&output).unwrap(), b"\x7fELFnew");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn installer_source_emits_real_service_images_for_both_targets() {
